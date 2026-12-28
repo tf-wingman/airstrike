@@ -5,7 +5,7 @@ import { Button, Notice, Status, duration, errorMessage, timestamp } from '../..
 import { useWorkspace } from '../../workspace'
 import { terminal } from './controls'
 import { LogViewer } from './logs'
-import { Output } from './output'
+import { observedValue, Output } from './output'
 import './evidence.css'
 
 export function saveFile(blob: Blob, name: string) {
@@ -179,7 +179,7 @@ export function Check({ result, run, job }: { result: CheckResult; run: Run; job
         <dt>Observed</dt>
         <dd>
           <pre>
-            <Output text={result.actual || '—'} />
+            <Output text={observedValue(result, behavior?.check)} />
           </pre>
         </dd>
       </dl>

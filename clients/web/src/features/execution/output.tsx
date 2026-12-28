@@ -1,3 +1,5 @@
+import type { CheckResult, Matcher } from '../../generated'
+
 // Escape terminal and bidi control characters before filtering, displaying or
 // copying worker output. Leave tabs and line feeds intact for diagnostics.
 export function displayOutput(text: string) {
@@ -14,6 +16,16 @@ export function displayOutput(text: string) {
 
 export function searchPattern(query: string) {
   return query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu') : null
+}
+
+// An observed empty string can satisfy a comparison. A failed presence
+// check means no value was available, even when its excerpt is empty.
+export function observedValue(result: CheckResult, matcher?: Matcher) {
+  if (!result.actual) {
+    if (result.verdict === 'fail' && matcher?.comparison === 'exists') return '(absent)'
+    if (result.verdict !== 'pass' && result.verdict !== 'fail') return '—'
+  }
+  return result.actual.trim() ? result.actual : JSON.stringify(result.actual)
 }
 
 // One mark per log entry bounds DOM growth on repetitive worker output.

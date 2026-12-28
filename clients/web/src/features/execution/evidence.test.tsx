@@ -61,3 +61,18 @@ it('does not embed active documents or offer corrupt downloads', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Download' }))
   await screen.findByText(/digest differs/)
 })
+
+it('distinguishes empty observations from absent evidence and pending checks', () => {
+  const run = sample()
+  const check = run.assessment.checks[0]
+  check.actual = ''
+  const { rerender } = render(<Check result={check} run={run} />)
+  expect(screen.getByText('""')).toBeTruthy()
+  run.plan.definition.behaviors[0].check.comparison = 'exists'
+  rerender(<Check result={check} run={run} />)
+  expect(screen.getByText('(absent)')).toBeTruthy()
+  rerender(<Check result={{ ...check, verdict: 'running' }} run={run} />)
+  expect(screen.getByText('—')).toBeTruthy()
+  rerender(<Check result={{ ...check, verdict: 'pass', actual: '\t' }} run={run} />)
+  expect(screen.getByText('"\\t"')).toBeTruthy()
+})
