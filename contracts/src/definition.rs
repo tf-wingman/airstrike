@@ -279,7 +279,6 @@ declaration!(required Step {
     requires: Vec<String>,
     #[serde(default)]
     timeout_ms: u32,
-    #[serde(deserialize_with = "decode::object")]
     task: Task,
     #[serde(default)]
     parser: String,
@@ -294,41 +293,69 @@ fn imports_require_a_real_task() {
     assert!(parse(r#"{"key":"a","action":"act","task":{"kind":"echo","text":""}}"#).is_ok());
 }
 
-/// Operator-owned command bindings are the only way to invoke preinstalled
-/// host executables. Untrusted scripts always require a separate sandbox.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
-#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
-pub enum Task {
-    Echo {
-        text: String,
-        #[serde(default)]
-        delay_ms: u32,
-    },
-    Command {
-        command: String,
-    },
-    Http {
-        url: String,
-        #[serde(default)]
-        method: String,
-        #[serde(default)]
-        body: String,
-    },
-    Browser {
-        url: String,
-        #[serde(deserialize_with = "decode::list::<_, _, BROWSER_OPERATIONS>")]
-        steps: Vec<Value>,
-        #[serde(default)]
-        screenshot: bool,
-    },
-    Script {
-        script: String,
-    },
-    Agent {
-        agent: String,
-        goal: String,
-        rationale: String,
-    },
+// Internally tagged enums also accept positional sequences by default.
+// Keep one variant list for Step imports and standalone worker requests.
+macro_rules! tasks {
+    ($(#[$attr:meta])* pub enum $name:ident {
+        $($kind:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }),* $(,)?
+    }) => {
+        /// Operator-owned command bindings are the only way to invoke preinstalled
+        /// host executables. Untrusted scripts always require a separate sandbox.
+        #[derive(Debug, Clone, Serialize, PartialEq, TS)]
+        $(#[$attr])*
+        pub enum $name {
+            $($kind { $($field: $ty),* }),*
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+                #[derive(Deserialize)]
+                $(#[$attr])*
+                enum Fields {
+                    $($kind { $($(#[$field_attr])* $field: $ty),* }),*
+                }
+                Ok(match decode::object(input)? {
+                    $(Fields::$kind { $($field),* } => Self::$kind { $($field),* }),*
+                })
+            }
+        }
+    };
+}
+
+tasks! {
+    #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+    pub enum Task {
+        Echo {
+            text: String,
+            #[serde(default)]
+            delay_ms: u32,
+        },
+        Command {
+            command: String,
+        },
+        Http {
+            url: String,
+            #[serde(default)]
+            method: String,
+            #[serde(default)]
+            body: String,
+        },
+        Browser {
+            url: String,
+            #[serde(deserialize_with = "decode::list::<_, _, BROWSER_OPERATIONS>")]
+            steps: Vec<Value>,
+            #[serde(default)]
+            screenshot: bool,
+        },
+        Script {
+            script: String,
+        },
+        Agent {
+            agent: String,
+            goal: String,
+            rationale: String,
+        },
+    }
 }
 
 impl Default for Task {

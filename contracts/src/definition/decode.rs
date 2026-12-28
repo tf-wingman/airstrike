@@ -107,6 +107,29 @@ mod tests {
     use serde_json::{from_str, from_value, json};
 
     #[test]
+    fn standalone_tasks_also_require_a_named_kind_and_payload() {
+        for positional in [
+            json!(["echo", "ok"]),
+            json!(["command", "build"]),
+            json!(["http", "https://example.org", "", ""]),
+            json!(["browser", "https://example.org", [], false]),
+            json!(["script", "echo hi"]),
+            json!(["agent", "driver", "ask", "adapt"]),
+        ] {
+            assert!(from_value::<Task>(positional).is_err());
+        }
+        let command = from_value::<Task>(json!({"kind":"command","command":"build"})).unwrap();
+        assert_eq!(
+            command,
+            Task::Command {
+                command: "build".into()
+            }
+        );
+        assert!(from_value::<Task>(json!({"kind":"echo"})).is_err());
+        assert!(from_value::<Task>(json!({"kind":"echo","text":"","extra":0})).is_err());
+    }
+
+    #[test]
     fn filter_keys_and_values_cannot_outgrow_the_matrix() {
         let repeated = r#"{"cases":[{"when":{"x":["a"],"x":["b"]}}]}"#;
         assert!(from_str::<Definition>(repeated).is_err());
