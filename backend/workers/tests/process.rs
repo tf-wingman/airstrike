@@ -78,6 +78,40 @@ async fn redacts_across_reads_and_removes_the_private_workspace() {
 }
 
 #[tokio::test]
+async fn json_lines_are_redacted_in_both_pipes_before_receipt_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let (worker, req) = fixture(
+        dir.path(),
+        r#"
+        printf '%s\r\n' '{"tok\u0065n":"private-output"}' '{"id":1}'
+        printf '%s\n' '{"id":2}' '{"label":"fixt\u0075re-value"}' >&2
+    "#,
+    );
+    let (tx, mut rx) = mpsc::channel(16);
+    let result = worker
+        .invoke(req.clone(), CancellationToken::new(), Some(tx))
+        .await;
+    assert_eq!(result.state, OutcomeState::Completed);
+    assert_eq!(
+        result.stdout,
+        "{\"token\":\"[redacted]\"}\r\n{\"id\":1}\r\n"
+    );
+    assert_eq!(result.stderr, "{\"id\":2}\n{\"label\":\"[redacted]\"}\n");
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    while let Some(frame) = rx.recv().await {
+        match frame.stream.as_str() {
+            "stdout" => stdout.push_str(&frame.text),
+            "stderr" => stderr.push_str(&frame.text),
+            _ => {}
+        }
+    }
+    assert_eq!(result.stdout, stdout);
+    assert_eq!(result.stderr, stderr);
+    assert_eq!(worker.receipt(&req).await.unwrap(), Some(result));
+}
+
+#[tokio::test]
 async fn cancellation_preserves_partial_output_and_stops_the_process_group() {
     let dir = tempfile::tempdir().unwrap();
     let (worker, req) = fixture(

@@ -154,7 +154,10 @@ use an independent resolver and client.
   and retains the observations.
 - The worker masks configured `redact` literals, the selected command's
   environment values and common credential patterns before storing text
-  evidence. Matchers see the masked text. Pattern matching cannot guarantee
+  evidence. Each JSON Lines record is decoded and masked on either stream.
+  Repeated object keys or keys that collide after masking invalidate the
+  observation. The worker withholds the ambiguous record before scoring.
+  Matchers see the masked text. Pattern matching cannot guarantee
   secret removal. Keep secrets out of test inputs, prompts and outputs.
   Treat screenshots, logs and receipts as sensitive Target data.
 - The private Host journal binds the Target, attempt ID and Step key to a

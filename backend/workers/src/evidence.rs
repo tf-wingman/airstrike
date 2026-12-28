@@ -9,6 +9,7 @@ use std::{
     },
 };
 
+use airstrike_model::strict_json;
 use anyhow::{Result, ensure};
 use regex::Regex;
 use serde_json::Value;
@@ -57,6 +58,23 @@ pub(crate) struct Evidence {
     literals: Option<Regex>,
     channel: Option<Sender<WorkerLog>>,
     gap: AtomicBool,
+}
+
+#[derive(Default)]
+struct Filtered {
+    text: String,
+    ambiguous: bool,
+}
+
+impl Filtered {
+    fn withheld(input: &str) -> Self {
+        let mut text = MASK.to_owned();
+        text.extend(input.chars().filter(|c| matches!(c, '\r' | '\n')));
+        Self {
+            text,
+            ambiguous: true,
+        }
+    }
 }
 
 /// A remote frame boundary can split a credential. A PEM block can span
@@ -185,19 +203,24 @@ impl Evidence {
             .collect()
     }
 
-    fn structured(&self, value: &mut Value) {
+    fn structured(&self, value: &mut Value) -> bool {
         match value {
             Value::Object(map) => {
                 for (key, mut child) in std::mem::take(map) {
                     if SENSITIVE_KEY.is_match(&key) {
                         child = Value::String(MASK.into());
-                    } else {
-                        self.structured(&mut child);
+                    } else if !self.structured(&mut child) {
+                        return false;
                     }
-                    map.insert(self.plain(&key), child);
+                    // Two different decoded keys can collapse to the same
+                    // name when their literal secrets are replaced.
+                    if key.contains('\0') || map.insert(self.plain(&key), child).is_some() {
+                        return false;
+                    }
                 }
             }
-            Value::Array(array) => array.iter_mut().for_each(|v| self.structured(v)),
+            Value::Array(array) => return array.iter_mut().all(|v| self.structured(v)),
+            Value::String(text) if text.contains('\0') => return false,
             Value::String(text) => *text = self.plain(text),
             Value::Number(_) | Value::Bool(_)
                 if self
@@ -209,28 +232,105 @@ impl Evidence {
             }
             _ => {}
         }
+        true
+    }
+
+    fn record(&self, input: &str) -> Option<Filtered> {
+        let body = input.trim_matches([' ', '\t', '\n', '\r']);
+        if !matches!(
+            body.as_bytes().first(),
+            Some(b'{' | b'[' | b'"' | b'-' | b'0'..=b'9' | b't' | b'f' | b'n')
+        ) {
+            return None;
+        }
+        let mut value = match strict_json(body) {
+            Ok(value) => value,
+            // A duplicate in the first of several records can be detected
+            // before the decoder reaches the line break. Check framing only.
+            Err(err)
+                if err.is_data()
+                    && (!body.contains('\n')
+                        || serde_json::from_str::<serde::de::IgnoredAny>(body).is_ok()) =>
+            {
+                return Some(Filtered::withheld(input));
+            }
+            Err(_) => return None,
+        };
+        let original = value.clone();
+        if !self.structured(&mut value) {
+            return Some(Filtered::withheld(input));
+        }
+        let text = if original == value {
+            input.to_owned()
+        } else {
+            // Preserve the original record delimiter, including CRLF and
+            // leading or trailing blank lines. Only replace the JSON value.
+            input.replacen(body, &value.to_string(), 1)
+        };
+        Some(Filtered {
+            text,
+            ambiguous: false,
+        })
+    }
+
+    fn filter(&self, input: &str) -> Filtered {
+        // Try a single document first so formatted objects remain structured.
+        if let Some(record) = self.record(input) {
+            return record;
+        }
+        if !input.contains('\n') {
+            return Filtered {
+                text: self.plain(input),
+                ambiguous: false,
+            };
+        }
+        let mut result = Filtered::default();
+        let mut start = 0;
+        let mut offset = 0;
+        let mut in_key = false;
+        for line in input.split_inclusive('\n') {
+            // Leave adjacent plain-text lines together for multiline secrets.
+            if !in_key && let Some(record) = self.record(line) {
+                if start < offset {
+                    result.text.push_str(&self.plain(&input[start..offset]));
+                }
+                result.text.push_str(&record.text);
+                result.ambiguous |= record.ambiguous;
+                start = offset + line.len();
+            } else {
+                in_key = (in_key || KEY_BEGIN.is_match(line)) && !KEY_END.is_match(line);
+            }
+            offset += line.len();
+        }
+        if start < input.len() {
+            result.text.push_str(&self.plain(&input[start..]));
+        }
+        result
     }
 
     fn text(&self, input: &str) -> String {
-        if input.trim_start().starts_with(['{', '[', '"'])
-            && let Ok(mut value) = serde_json::from_str::<Value>(input)
-        {
-            let original = value.clone();
-            self.structured(&mut value);
-            if original != value {
-                return value.to_string();
-            }
-            // Keep exact whitespace for tests asserting the wire response.
-            return input.into();
-        }
-        self.plain(input)
+        self.filter(input).text
     }
 
     pub(crate) fn sanitize(&self, outcome: &mut Outcome) {
-        outcome.stdout = self.text(&outcome.stdout);
-        outcome.stderr = self.text(&outcome.stderr);
-        outcome.message = self.plain(&outcome.message);
-        self.structured(&mut outcome.data);
+        let stdout = self.filter(&outcome.stdout);
+        let stderr = self.filter(&outcome.stderr);
+        outcome.stdout = stdout.text;
+        outcome.stderr = stderr.text;
+        outcome.message = self.text(&outcome.message);
+        if stdout.ambiguous || stderr.ambiguous || !self.structured(&mut outcome.data) {
+            // Discard any already-decoded last-key-wins representation too.
+            outcome.data = Value::Null;
+            if outcome.state == OutcomeState::Completed {
+                outcome.state = OutcomeState::Error;
+            }
+            if !outcome.message.is_empty() {
+                outcome.message.push(' ');
+            }
+            outcome
+                .message
+                .push_str("Invalid or ambiguous JSON evidence withheld.");
+        }
         if outcome.stdout.len() > MAX_TEXT || outcome.stderr.len() > MAX_TEXT {
             if outcome.state == OutcomeState::Completed {
                 outcome.state = OutcomeState::Error;
@@ -289,6 +389,77 @@ mod tests {
             assert!(!safe.contains("hidden") && !safe.contains("windows"));
         }
         assert_eq!(sanitize_text("Job 5 completed"), "Job 5 completed");
+    }
+
+    #[test]
+    fn json_lines_keep_delimiters_and_mask_decoded_keys_and_values() {
+        let secrets = ["hidden".into()];
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
+        let policy = Evidence::new(secrets.iter(), Some(sender)).unwrap();
+        let input = concat!(
+            "  {\"tok\\u0065n\":\"one\"}\r\n",
+            "{\"rows\":[{\"value\":\"hidd\\u0065n\"}]}\n",
+            "{\"id\": 3}\r\n",
+            "\"\\u0068idden\"\n"
+        );
+        let expected = concat!(
+            "  {\"token\":\"[redacted]\"}\r\n",
+            "{\"rows\":[{\"value\":\"[redacted]\"}]}\n",
+            "{\"id\": 3}\r\n",
+            "\"[redacted]\"\n"
+        );
+        let mut result = Outcome::completed();
+        result.stdout = input.into();
+        result.stderr = format!("plain\n{input}\nend");
+        policy.sanitize(&mut result);
+        assert_eq!(result.state, OutcomeState::Completed);
+        assert_eq!(result.stdout, expected);
+        assert_eq!(result.stderr, format!("plain\n{expected}\nend"));
+        assert_eq!(policy.text(&result.stdout), expected);
+        assert!(!policy.safe_input(input));
+        let mut live = policy.live("stderr");
+        for fragment in input.as_bytes().chunks(39) {
+            live.push(std::str::from_utf8(fragment).unwrap());
+        }
+        live.finish();
+        let mut frames = String::new();
+        while let Ok(log) = receiver.try_recv() {
+            frames.push_str(&log.text);
+        }
+        assert_eq!(frames, expected);
+    }
+
+    #[test]
+    fn ambiguous_records_are_withheld_before_normalization_or_scoring() {
+        let secrets = ["alpha".into(), "beta".into()];
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
+        let policy = Evidence::new(secrets.iter(), Some(sender)).unwrap();
+        for row in [
+            r#"{"name":"unsafe","\u006eame":"hidden","api_key":"unsafe"}"#,
+            r#"{"nested":[{"name":"unsafe","name":"hidden"}]}"#,
+            r#"{"alpha":"unsafe","beta":"hidden"}"#,
+        ] {
+            let input = format!("{row}\r\n{{\"ok\":true}}\n");
+            let mut result = Outcome::completed();
+            result.data = serde_json::from_str(row).unwrap();
+            result.stdout = input.clone();
+            result.stderr = row.into();
+            policy.sanitize(&mut result);
+            assert_eq!(result.state, OutcomeState::Error);
+            assert_eq!(result.stdout, "[redacted]\r\n{\"ok\":true}\n");
+            assert_eq!(result.stderr, MASK);
+            assert!(result.data.is_null());
+            assert!(result.message.contains("ambiguous JSON"));
+            policy.log("stdout", &input);
+            assert_eq!(receiver.try_recv().unwrap().text, result.stdout);
+            assert!(!policy.safe_input(&input));
+
+            let mut uncertain = Outcome::uncertain("Interrupted");
+            uncertain.stderr = row.into();
+            policy.sanitize(&mut uncertain);
+            assert_eq!(uncertain.state, OutcomeState::Uncertain);
+            assert!(uncertain.message.starts_with("Interrupted"));
+        }
     }
 
     #[test]
