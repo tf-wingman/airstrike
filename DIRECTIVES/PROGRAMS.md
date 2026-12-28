@@ -11,22 +11,43 @@ can still change.
 
 ## Supervision within one Target
 
+This example shows an Agent-led testing effort. Each branch runs only when
+needed. The Coordinator is an AI Agent. The Results Coordinator is a
+deterministic Program that can finish processing a run without the Agent.
+
 ```text
 Human owner and delegated reviewers
-└── Coordinator Agent
-    ├── Discovery and specification Agent
-    ├── Case authoring Agents
-    ├── Plan compiler and Test Executors
-    │   ├── Scheduler, allocator and build workers
-    │   ├── Environment preparation and cleanup workers
-    │   ├── Case runners, including authorized testing Agents
-    │   └── Recovery controller
-    │       └── Solver of Last Resort, on escalation
-    ├── Results coordinator
-    │   ├── Collectors, parsers, evaluators and report renderers
-    │   └── Grading and analysis Agents, when requested
-    └── Incident review Agent
+└── Coordinator (AI)
+    ├── Discovery Agent (AI)
+    ├── Specification Agent (AI)
+    ├── Case Author (AI)
+    ├── Program Author (AI)
+    ├── Plan Compiler
+    ├── Test Executor
+    │   ├── Scheduler
+    │   ├── Resource Allocator
+    │   ├── Build Worker
+    │   ├── Environment Manager
+    │   ├── Case Runner
+    │   │   ├── Scripted Test Case
+    │   │   └── Test Driver (AI)
+    │   └── Recovery Controller
+    │       ├── Recovery Procedure
+    │       └── Solver of Last Resort (AI)
+    ├── Results Coordinator
+    │   ├── Result Collector
+    │   ├── Result Parser
+    │   ├── Judge (AI)
+    │   ├── Evaluator
+    │   └── Report Renderer
+    ├── Analyst (AI)
+    └── Incident Reviewer (AI)
 ```
+
+Three core Programs also serve requests across these branches. The backend
+invokes the Access Controller for protected operations, the Resource Registrar
+for enrollment and capability checks, and the Evidence Recorder for durable
+receipts. They remain available to a scripted run with no connected Agent.
 
 The tree answers who assigns work and receives the outcome. An invocation
 has one supervising invocation or a recorded root request. The human sets
@@ -74,14 +95,14 @@ restricted diagnostic evidence with a reason.
 
 | Participant | Consumes | May return or request | Kept outside its authority |
 | --- | --- | --- | --- |
-| Coordinator and discovery | Authorized source view, user decisions and prior results | Working revisions, cited assumptions and requests to run | New grants, implicit host enrollment, claiming user approval |
-| Case author | Working matrix, gaps, reusable adapters | Runnable cases, mappings and fixtures | Rewriting a frozen expectation |
+| Coordinator, Discovery Agent and Specification Agent | Authorized source view, user decisions and prior results | Working revisions, cited assumptions and requests to run | New grants, implicit host enrollment, claiming user approval |
+| Case Author and Program Author | Working matrix, gaps, reusable adapters and extension contracts | Runnable cases, mappings, fixtures and Target extensions | Rewriting a frozen expectation or replacing core |
 | Test Executor | Accepted plan and verified resources | Allocations, prepared handles, receipts and release proofs | Deciding what the product should promise |
-| Case runner | One prepared scenario and permitted interfaces | Actions and observations for assigned checks | Host provisioning, allocation, final report or verdict |
-| Collector and parser | Allowlisted evidence and schema | Attributed raw files and typed facts | Changing originals or silently dropping expected checks |
+| Case Runner, Scripted Test Case and Test Driver | One prepared scenario and permitted interfaces | Actions and observations for assigned checks | Host provisioning, allocation, final report or verdict |
+| Result Collector and Result Parser | Allowlisted evidence and schema | Attributed raw files and typed facts | Changing originals or silently dropping expected checks |
 | Judge | Frozen rubric and permitted sample | Structured grade, citations or abstention | Mutating the Target or counting its own votes |
-| Reporter and analyst | Results and authorized evidence | Views, explanations and proposed investigations | Altering canonical records |
-| Solver and incident reviewer | A bounded incident record | Recovery requests or a separate change proposal | Authorizing their own escalation or modifying core |
+| Report Renderer and Analyst | Results and authorized evidence | Views, explanations and proposed investigations | Altering canonical records |
+| Solver of Last Resort and Incident Reviewer | A bounded incident record | Recovery requests or a separate change proposal | Authorizing their own escalation or modifying core |
 
 ## Clone, validate and activate
 

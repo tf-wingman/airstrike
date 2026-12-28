@@ -58,6 +58,11 @@ requested change. Users need no separate approval pass over unrelated work.
 
 ## Interaction rules
 
+- Use the [Program catalog](PROGRAM_CATALOG.md) for role names in both
+  dashboards. Group implementations by role and show the selected revision,
+  owner and activity. Expand an Agent role to see its configured instances
+  and threads. Distinguish a role with no active work from an unavailable
+  implementation. Link each invocation to its caller, inputs and outputs.
 - Changing Target closes current streams and clears or partitions cached data,
   pending approvals, drafts and selections. Recheck membership on reconnect
   and deep links. Never apply an old action to the new context.
