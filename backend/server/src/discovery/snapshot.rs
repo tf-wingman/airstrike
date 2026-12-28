@@ -1,10 +1,11 @@
 //! Keep discovery input finite and auditable. The digest identifies this
 //! exact sample, including its file hashes.
 
-use std::{fs::File, io};
+use std::{collections::HashSet, fs::File, io};
 
 use airstrike_model::digest;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::{excerpt, filesystem, inventory, selection};
 
@@ -44,6 +45,7 @@ pub(super) fn render(root: &File) -> io::Result<String> {
         output_left -= length;
         files.push(record);
     }
+    verify(root, &files)?;
     let snapshot = json!({
         "format": "airstrike.source.v1",
         "untrusted": true,
@@ -58,6 +60,25 @@ pub(super) fn render(root: &File) -> io::Result<String> {
     Ok(encoded)
 }
 
+// A working copy may change during a scan. Re-read current exclusions and
+// check every sampled file before handing the complete sample to an Agent.
+fn verify(root: &File, files: &[excerpt::Excerpt]) -> io::Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let eligible: HashSet<_> = inventory::scan(root)?.files.into_iter().collect();
+    for file in files {
+        if !eligible.contains(&file.path) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let current = filesystem::text(root, &file.path, file.bytes)?;
+        if hex::encode(Sha256::digest(current.as_bytes())) != file.sha256 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,6 +87,29 @@ mod tests {
     use serde_json::Value;
     use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
     use uuid::Uuid;
+
+    #[test]
+    fn discard_samples_if_source_or_exclusions_changed_while_reading() {
+        let project = tempfile::tempdir().unwrap();
+        let readme = project.path().join("README.md");
+        let grant = crate::discovery::pin(project.path()).unwrap();
+        fs::write(&readme, "safe").unwrap();
+        let selected = selection::prioritize(inventory::scan(&grant).unwrap().files);
+        let files = [excerpt::sample(selected.into_iter().next().unwrap(), "safe").unwrap()];
+        verify(&grant, &files).unwrap();
+
+        fs::write(&readme, "edit").unwrap();
+        assert_eq!(
+            verify(&grant, &files).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        fs::write(&readme, "safe").unwrap();
+        fs::write(project.path().join(".airstrikeignore"), "*.md").unwrap();
+        assert_eq!(
+            verify(&grant, &files).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
 
     #[tokio::test]
     async fn editable_locators_never_select_the_source_and_repeated_samples_are_stable() {

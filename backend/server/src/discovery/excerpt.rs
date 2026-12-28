@@ -32,10 +32,11 @@ static SURFACE: LazyLock<Regex> = LazyLock::new(|| {
 
 #[derive(Serialize)]
 pub(super) struct Excerpt {
-    path: PathBuf,
+    pub path: PathBuf,
     kind: Kind,
     language: &'static str,
-    sha256: String,
+    pub sha256: String,
+    pub bytes: usize,
     abridged: bool,
     lines: Vec<(usize, String)>,
 }
@@ -81,6 +82,7 @@ pub(super) fn sample(candidate: Candidate, source: &str) -> Option<Excerpt> {
         kind: candidate.kind,
         language: candidate.language,
         sha256: hex::encode(Sha256::digest(source.as_bytes())),
+        bytes: source.len(),
         abridged,
         lines: selected,
     })
