@@ -3,24 +3,26 @@
 //! API records come from the same crate as the server. Keep untrusted logs and
 //! provider text inert in native clients with [display_text].
 
-pub use airstrike_model as model;
-
-mod display;
-pub use display::display_text;
-mod theme;
-pub use theme::{Palette, Theme};
-mod error;
-pub use error::Error;
-mod credentials;
-pub use credentials::token_from_env;
+mod chat;
 mod client;
-pub use client::{Client, DEFAULT_URL};
+mod credentials;
+mod display;
+mod error;
+mod export;
 mod inspection;
+mod light;
+mod matrix;
 mod run;
 mod target;
+mod theme;
+
+pub use airstrike_model as model;
+pub use client::{Client, DEFAULT_URL};
+pub use credentials::token_from_env;
+pub use display::display_text;
+pub use error::Error;
+pub use export::save_export;
 pub use inspection::{EventQuery, LogQuery, ReportFormat};
-mod light;
 pub use light::{Light, light, verdict_light};
-mod matrix;
 pub use matrix::{MatrixCell, matrix_cells, preview_cells};
-mod chat;
+pub use theme::{Palette, Theme};
