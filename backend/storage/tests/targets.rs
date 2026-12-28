@@ -1,15 +1,21 @@
 mod common;
 
 use airstrike_model::{Access, CreateTarget, Definition, Target};
-use airstrike_storage::{Command, Error};
+use airstrike_storage::{Command, Error, Store};
 use uuid::Uuid;
 
 #[tokio::test]
 async fn concurrent_target_creation_commits_once_and_replays_the_original_response()
 -> anyhow::Result<()> {
-    let Some((store, actor, first)) = common::fixture().await? else {
+    let Some((_, actor, first)) = common::fixture().await? else {
         return Ok(());
     };
+    // Exercise the reservation race with a nonstandard role default. A
+    // transaction snapshot taken before the competing commit would miss it.
+    let mut url = std::env::var("AIRSTRIKE_TEST_DATABASE_URL")?;
+    url.push(if url.contains('?') { '&' } else { '?' });
+    url.push_str("options=-c%20default_transaction_isolation%3Dserializable");
+    let store = Store::connect(&url).await?;
     let req = CreateTarget {
         name: "Second".into(),
         ..Default::default()

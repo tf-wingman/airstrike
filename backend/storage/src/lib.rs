@@ -142,12 +142,14 @@ impl Store {
     }
 
     async fn begin(&self, actor: Uuid, target: Option<Uuid>, read_only: bool) -> Result<Tx> {
-        let mut tx = self.pool.begin().await?;
-        if read_only {
-            sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                .execute(&mut *tx)
-                .await?;
-        }
+        // Pin both isolation levels regardless of per-role defaults. Writers
+        // must see membership and idempotency records committed while waiting.
+        let begin = if read_only {
+            "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+        } else {
+            "BEGIN ISOLATION LEVEL READ COMMITTED"
+        };
+        let mut tx = self.pool.begin_with(begin).await?;
         // Always set both variables, including the empty Target on list and
         // bootstrap. LOCAL settings disappear on commit or rollback.
         sqlx::query(
