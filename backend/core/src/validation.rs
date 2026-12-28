@@ -58,6 +58,7 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
                 .map_err(|e| format!("{e} at step '{}' in case '{}'", step.key, case.key))?;
         }
     }
+    let mut patterns = BTreeSet::new();
     for behavior in &definition.behaviors {
         if !actions.contains_key(behavior.action.as_str()) {
             return Err(format!("Unknown action in behavior '{}'", behavior.key));
@@ -69,7 +70,7 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
             behavior.expectation,
             Expectation::Allow | Expectation::Refuse
         ) {
-            validate_matcher(&behavior.check, &sample)
+            matchers::check(&behavior.check, &sample, &mut patterns)
                 .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
         }
     }

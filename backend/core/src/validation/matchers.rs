@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use airstrike_model::{Comparison, Field, Labels, Matcher};
 
 use crate::planner::expand_text;
@@ -7,6 +9,16 @@ use super::pattern;
 /// Check operand syntax with a concrete configuration. Judge roles and
 /// rubrics are validated separately against the Target's agent directory.
 pub fn validate_matcher(m: &Matcher, config: &Labels) -> Result<(), String> {
+    check(m, config, &mut BTreeSet::new())
+}
+
+/// A common pattern can appear on thousands of promises. Remember which
+/// compiled successfully during this validation only, without retaining them.
+pub(super) fn check<'a>(
+    m: &'a Matcher,
+    config: &Labels,
+    patterns: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
     if !m.pointer.is_empty() && (m.field != Field::Json || !valid_pointer(&m.pointer)) {
         return Err("Invalid JSON pointer".into());
     }
@@ -20,7 +32,10 @@ pub fn validate_matcher(m: &Matcher, config: &Labels) -> Result<(), String> {
         if m.value.is_empty() {
             return Err("Empty regular expression".into());
         }
-        pattern(&m.value)?;
+        if !patterns.contains(m.value.as_str()) {
+            pattern(&m.value)?;
+            patterns.insert(&m.value);
+        }
         return Ok(());
     }
     let value = expand_text(&m.value, config)?;
@@ -59,6 +74,30 @@ fn valid_pointer(pointer: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn share_only_valid_patterns_and_still_check_other_fields() {
+        let mut patterns = BTreeSet::new();
+        let m = Matcher {
+            comparison: Comparison::Matches,
+            value: "[a-z]+".into(),
+            ..Default::default()
+        };
+        let invalid = Matcher {
+            value: "[".into(),
+            ..m.clone()
+        };
+        let wrong_field = Matcher {
+            pointer: "/state".into(),
+            ..m.clone()
+        };
+        let labels = Labels::new();
+        check(&m, &labels, &mut patterns).unwrap();
+        check(&m, &labels, &mut patterns).unwrap();
+        assert!(check(&wrong_field, &labels, &mut patterns).is_err());
+        assert!(check(&invalid, &labels, &mut patterns).is_err());
+        assert_eq!(patterns, BTreeSet::from(["[a-z]+"]));
+    }
 
     #[test]
     fn json_pointers_use_rfc_6901_escapes() {
