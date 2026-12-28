@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use airstrike_model::{Definition, Expectation};
 
+mod cases;
+
 pub(super) fn preserve_checks(current: &Definition, changes: &Definition) -> Result<(), String> {
     let previous: BTreeMap<_, _> = current.behaviors.iter().map(|b| (&b.key, b)).collect();
     for next in &changes.behaviors {
@@ -24,7 +26,7 @@ pub(super) fn preserve_checks(current: &Definition, changes: &Definition) -> Res
             ));
         }
     }
-    Ok(())
+    cases::preserve(&current.cases, &changes.cases)
 }
 
 #[cfg(test)]

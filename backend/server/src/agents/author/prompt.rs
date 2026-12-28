@@ -52,6 +52,7 @@ Other task shapes include {"kind":"http","url":"https://example.com/","method":"
     }
     if scope.launch {
         text.push_str("Keep existing checks, criticality and applicable configurations intact during a run. You may resolve an unspecified expectation with evidence. Explain why each refinement is needed. Ask for /edit if an existing assertion needs correction.\n");
+        text.push_str("Retain case scope, setup, prerequisites, step order, parsers, browser assertions and sample thresholds. Repair selectors and add useful checks. Keep deterministic steps deterministic.\n");
         text.push_str(
             r#"Use top-level "launch" to request one run after any changes. Prefer the smallest useful scope such as {"cases":["open-test"]}. Optional filters include campaign, host, cases, behaviors and when. An empty object targets the entire project. If there is no grounded runnable case, explain the gap and omit launch."#,
         );
