@@ -228,9 +228,37 @@ impl Scope {
         cmd: &Command,
         edit: impl FnOnce(&mut Incident) -> Result<()> + Send,
     ) -> Result<Incident> {
+        self.edit_incident(id, cmd, None, edit).await
+    }
+
+    /// Bind a proposal or decision to the Target revision it was reviewed
+    /// against. A completed request still replays after the Target changes.
+    pub async fn update_incident_at(
+        &self,
+        id: Uuid,
+        cmd: &Command,
+        target_revision: i32,
+        edit: impl FnOnce(&mut Incident) -> Result<()> + Send,
+    ) -> Result<Incident> {
+        self.edit_incident(id, cmd, Some(target_revision), edit)
+            .await
+    }
+
+    async fn edit_incident(
+        &self,
+        id: Uuid,
+        cmd: &Command,
+        target_revision: Option<i32>,
+        edit: impl FnOnce(&mut Incident) -> Result<()> + Send,
+    ) -> Result<Incident> {
         let (mut tx, target) = self.write_as(Access::Operator, false).await?;
         if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
             return Ok(response);
+        }
+        if target_revision.is_some_and(|revision| revision != target.revision) {
+            return Err(Error::Conflict(
+                "Target revision changed. Review the incident again.".into(),
+            ));
         }
         let Json(before): Json<Incident> = sqlx::query_scalar(
             "SELECT data FROM recovery.incident WHERE target_id = $1 AND id = $2 FOR UPDATE",

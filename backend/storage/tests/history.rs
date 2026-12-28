@@ -1,9 +1,58 @@
 mod common;
 
-use airstrike_model::{Access, Incident, IncidentCommand, IncidentEntry, IncidentStatus};
+use airstrike_model::{
+    Access, Incident, IncidentCommand, IncidentEntry, IncidentStatus, SaveDefinition,
+};
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
 use uuid::Uuid;
+
+#[tokio::test]
+async fn stale_target_revision_blocks_new_approvals_but_preserves_replays() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let run = common::run(&store, &actor, &target).await?;
+    let issue = Incident {
+        id: Uuid::now_v7(),
+        target_id: target.id,
+        run_id: run.id,
+        revision: 1,
+        status: IncidentStatus::AwaitingApproval,
+        ..Default::default()
+    };
+    scope.create_incident(&issue).await?;
+    let approval = Command::new("approve", Uuid::now_v7(), &issue.id)?;
+    let accepted = scope
+        .update_incident_at(issue.id, &approval, target.revision, |i| {
+            i.status = IncidentStatus::Approved;
+            Ok(())
+        })
+        .await?;
+    let change = SaveDefinition {
+        revision: target.revision,
+        reason: "Revised plan".into(),
+        ..Default::default()
+    };
+    let save = Command::new("definition", Uuid::now_v7(), &change)?;
+    scope.save_definition(&save, &change).await?;
+    let unexpected = |_: &mut Incident| panic!("stale or replayed callback ran");
+    let fresh = Command::new("approve", Uuid::now_v7(), &issue.id)?;
+    assert!(matches!(
+        scope
+            .update_incident_at(issue.id, &fresh, target.revision, unexpected)
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(
+        scope
+            .update_incident_at(issue.id, &approval, target.revision, unexpected)
+            .await?,
+        accepted
+    );
+    Ok(())
+}
 
 #[tokio::test]
 async fn incident_retries_append_once_and_require_owner_resolution() -> anyhow::Result<()> {
