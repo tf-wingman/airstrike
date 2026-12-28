@@ -9,7 +9,13 @@ mod decode;
 // A positional array must never become a defaulted declaration. Keep the
 // serialized and TypeScript shapes while decoding only named fields.
 macro_rules! declaration {
-    ($(#[$attr:meta])* $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
+    ($name:ident { $($fields:tt)* }) => {
+        declaration!(@decode #[serde(default)] $name { $($fields)* });
+    };
+    (required $name:ident { $($fields:tt)* }) => {
+        declaration!(@decode $name { $($fields)* });
+    };
+    (@decode $(#[$attr:meta])* $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
         #[derive(Debug, Clone, Default, Serialize, PartialEq, TS)]
         pub struct $name {
             $(pub $field: $ty),*
@@ -127,19 +133,19 @@ record!(TargetDetail {
     target: Target,
     definition: Definition
 });
-declaration!(SaveDefinition {
+declaration!(required SaveDefinition {
     revision: i32,
     definition: Definition,
     reason: String
 });
 record!(Revision { revision: i32, reason: String, actor: String, created_at: DateTime<Utc>, digest: String });
-declaration!(#[serde(default)] Definition {
+declaration!(Definition {
     hosts: Vec<Host>, resources: Vec<Resource>, dimensions: Vec<Dimension>,
     exclusions: Vec<Exclusion>, actions: Vec<Action>, behaviors: Vec<Behavior>,
     cases: Vec<TestCase>, campaigns: Vec<Campaign>, agents: Vec<Agent>, programs: Vec<Program>
 });
 
-record!(Host {
+declaration!(Host {
     key: String,
     name: String,
     binding: String,
@@ -154,7 +160,7 @@ record!(Host {
     parallelism: u32,
     notes: String
 });
-record!(Resource {
+declaration!(Resource {
     key: String, name: String, kind: String, hosts: Vec<String>, capacity: u32,
     unit: String, disabled: bool, notes: String
 });
@@ -167,14 +173,14 @@ record!(ProbeResult {
     host: String, available: bool, message: String, platform: String, architecture: String,
     observed_at: DateTime<Utc>
 });
-record!(Dimension { key: String, name: String, values: Vec<String> });
-record!(Exclusion {
+declaration!(Dimension { key: String, name: String, values: Vec<String> });
+declaration!(Exclusion {
     key: String,
     when: Filters,
     reason: String,
     invalid: bool
 });
-record!(Action {
+declaration!(Action {
     key: String,
     name: String,
     description: String,
@@ -182,7 +188,7 @@ record!(Action {
     origin: Origin,
     source: String
 });
-record!(Behavior {
+declaration!(Behavior {
     key: String,
     action: String,
     name: String,
@@ -194,7 +200,7 @@ record!(Behavior {
     source: String,
     critical: bool
 });
-record!(Matcher {
+declaration!(Matcher {
     field: Field,
     comparison: Comparison,
     value: String,
@@ -202,30 +208,28 @@ record!(Matcher {
     judge: String,
     rubric: String
 });
-record!(TestCase {
+declaration!(TestCase {
     key: String, name: String, description: String, when: Filters, tags: Vec<String>,
     labels: Labels, claims: Quantities, hosts: Vec<String>, requires: Vec<String>,
     build: String, fixture: String, steps: Vec<Step>, trials: u32, min_pass: u32,
     exclusive: bool, disabled: bool, origin: Origin, source: String
 });
-/// Missing task data must never turn an imported step into a successful echo.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, TS)]
-#[serde(deny_unknown_fields)]
-pub struct Step {
-    pub key: String,
+// Missing task data must never turn an imported step into a successful echo.
+declaration!(required Step {
+    key: String,
     #[serde(default)]
-    pub name: String,
-    pub action: String,
+    name: String,
+    action: String,
     #[serde(default)]
-    pub behaviors: Vec<String>,
+    behaviors: Vec<String>,
     #[serde(default)]
-    pub requires: Vec<String>,
+    requires: Vec<String>,
     #[serde(default)]
-    pub timeout_ms: u32,
-    pub task: Task,
+    timeout_ms: u32,
+    task: Task,
     #[serde(default)]
-    pub parser: String,
-}
+    parser: String,
+});
 
 #[test]
 fn imports_require_a_real_task() {
@@ -279,11 +283,11 @@ impl Default for Task {
     }
 }
 
-record!(Campaign {
+declaration!(Campaign {
     key: String, name: String, description: String, cases: Vec<String>, behaviors: Vec<String>,
     when: Filters, policy: Coverage, retired: bool
 });
-record!(Agent {
+declaration!(Agent {
     key: String,
     name: String,
     role: AgentRole,
@@ -293,7 +297,7 @@ record!(Agent {
     instructions: String,
     disabled: bool
 });
-record!(Program {
+declaration!(Program {
     key: String,
     name: String,
     kind: ProgramKind,
