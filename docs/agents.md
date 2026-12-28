@@ -186,3 +186,21 @@ airstrike models "$target"
 printf '%s\n' '/review What checks cover service readiness?' | airstrike message "$target" -
 airstrike messages "$target" --agent coordinator
 ```
+
+## Try the workflow without a model account
+
+On Linux with the [PostgreSQL prerequisites](../backend/db/README.md),
+run `scripts/check.sh --postgres` from the repository root. The test
+suite uses temporary databases. The [iteration example](../backend/server/src/agents/integration/postgres/chat/run/iterate.rs)
+uses a scripted Codex connection and a real loopback HTTP worker. A first
+case checks the greeting. The same Coordinator then adds an HTTP status
+check, launches one linked run and stops. Other tests exercise a duplicate
+proposal, interruption and restart. No real product or model is contacted.
+
+To run just these tests on an existing **disposable** test database,
+set [both test URLs](../backend/storage/README.md#run-the-storage-checks)
+first. The tests skip the database work if the runtime URL is missing.
+
+```bash
+cargo test --locked -p airstrike-server --lib agents::integration::postgres::chat::run::iterate
+```
