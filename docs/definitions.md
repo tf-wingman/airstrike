@@ -11,6 +11,12 @@ Agent settings and adds only new Agent keys. Keep live definitions outside
 Git and keep credentials out of fields, test inputs, URLs and logs.
 The [CLI tour](../examples/README.md) walks through import, preview and replay.
 
+| Goal | Sections |
+| --- | --- |
+| Define what to test | [Example](#a-complete-example) · [Keys](#keys-and-values) · [Actions and checks](#actions-behaviors-and-checks) |
+| Decide where and how to run | [Inventory](#inventory-and-placement) · [Cases](#cases-and-ordered-steps) · [Tasks](#task-kinds-and-inputs) |
+| Customize or narrow a run | [Agents](#agent-settings-and-semantic-checks) · [Campaigns](#campaign-selection-and-limits) |
+
 ## A complete example
 
 This definition checks AirStrike's parameter expansion and a Target-owned
