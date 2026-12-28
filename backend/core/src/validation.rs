@@ -7,6 +7,7 @@ mod filters;
 mod inventory;
 mod matchers;
 pub use filters::validate_filters;
+pub use matchers::validate_matcher;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,7 +62,7 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
             behavior.expectation,
             Expectation::Allow | Expectation::Refuse
         ) {
-            matchers::check(&behavior.check, &sample)
+            validate_matcher(&behavior.check, &sample)
                 .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
         }
     }

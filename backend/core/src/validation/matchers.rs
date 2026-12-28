@@ -4,7 +4,9 @@ use crate::planner::expand_text;
 
 use super::pattern;
 
-pub(super) fn check(m: &Matcher, sample: &Labels) -> Result<(), String> {
+/// Check operand syntax with a concrete configuration. Judge roles and
+/// rubrics are validated separately against the Target's agent directory.
+pub fn validate_matcher(m: &Matcher, config: &Labels) -> Result<(), String> {
     if !m.pointer.is_empty() && (m.field != Field::Json || !valid_pointer(&m.pointer)) {
         return Err("Invalid JSON pointer".into());
     }
@@ -21,7 +23,7 @@ pub(super) fn check(m: &Matcher, sample: &Labels) -> Result<(), String> {
         pattern(&m.value)?;
         return Ok(());
     }
-    let value = expand_text(&m.value, sample)?;
+    let value = expand_text(&m.value, config)?;
     let valid = match m.comparison {
         Comparison::GreaterOrEqual | Comparison::LessOrEqual => {
             value.trim().parse::<f64>().is_ok_and(f64::is_finite)
@@ -67,11 +69,11 @@ mod tests {
         };
         for value in ["", "/", "/a~1b/0", "/~0/~1", "/x//"] {
             m.pointer = value.into();
-            check(&m, &Labels::new()).unwrap();
+            validate_matcher(&m, &Labels::new()).unwrap();
         }
         for value in ["user", "#/id", "/~2", "/~", "/~~1"] {
             m.pointer = value.into();
-            assert!(check(&m, &Labels::new()).is_err());
+            assert!(validate_matcher(&m, &Labels::new()).is_err());
         }
     }
 
@@ -79,23 +81,23 @@ mod tests {
     fn check_operands_against_replay_semantics() {
         let mut m = Matcher::default();
         let sample = Labels::from([("exit".into(), "1".into())]);
-        assert!(check(&m, &sample).is_err());
+        assert!(validate_matcher(&m, &sample).is_err());
         m.value = "{{exit}}".into();
-        check(&m, &sample).unwrap();
-        assert!(check(&m, &Labels::new()).is_err());
+        validate_matcher(&m, &sample).unwrap();
+        assert!(validate_matcher(&m, &Labels::new()).is_err());
         m.comparison = Comparison::LessOrEqual;
         m.value = "Infinity".into();
-        assert!(check(&m, &sample).is_err());
+        assert!(validate_matcher(&m, &sample).is_err());
         m.comparison = Comparison::Matches;
         m.value = "[".into();
-        assert!(check(&m, &sample).is_err());
+        assert!(validate_matcher(&m, &sample).is_err());
         m.value = "^4[0-9]{2}$".into();
-        check(&m, &sample).unwrap();
+        validate_matcher(&m, &sample).unwrap();
         m.field = Field::Stderr;
         m.comparison = Comparison::Equals;
         m.value.clear();
-        check(&m, &sample).unwrap();
+        validate_matcher(&m, &sample).unwrap();
         m.comparison = Comparison::Contains;
-        assert!(check(&m, &sample).is_err());
+        assert!(validate_matcher(&m, &sample).is_err());
     }
 }
