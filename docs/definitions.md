@@ -357,8 +357,10 @@ launching a case with side effects.
 | `regression` | Cases tagged `regression` |
 | `change` | Cases tagged `change`. The author identifies affected cases. |
 
-Use lowercase tags as shown. Narrow a large preview by filtering dimensions
-or choosing a smaller Campaign. A truncated preview cannot be launched.
+Use lowercase tags as shown. Narrow a large preview by filtering dimensions,
+choosing a smaller Campaign or [requesting a numbered configuration
+slice](scale.md#review-one-configuration-slice). A truncated preview cannot
+be launched.
 
 | Limit | Maximum |
 | --- | --- |

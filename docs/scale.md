@@ -19,10 +19,9 @@ together.
   2,048 assignments, 4,096 trials, 8,192 steps,
   8,192 checks and 16,384 obligations. Compact JSON must fit within 4 MiB for
   the definition and 10 MiB for the plan.
-- For a truncated preview, narrow dimensions with `when` and preview again.
-  The planner rejects incomplete launches. A valid slice can still have
-  unknown global totals. Keep the Target revision fixed across slices and
-  count shared prerequisites once when computing combined coverage.
+- For a truncated preview, narrow dimensions with `when`, select a numbered
+  slice or reduce the number of cases. The planner rejects incomplete
+  launches. A valid plan can still have unknown global coverage totals.
 - Start with one slot per Host. Increase `parallelism` only after verifying
   isolation and measuring CPU, memory and service capacity. A machine with
   many cores can still have just one exclusive test account.
@@ -38,6 +37,42 @@ This launch selector produces just two jobs and a warning about global totals.
 ```json
 {"when":{"source":["7"],"destination":["10","11"]}}
 ```
+
+## Review one configuration slice
+
+To preview the last 64 configurations of that same million-row grid, use
+the following selector. Slice numbers start at 1.
+
+```json
+{"slice":{"number":16384,"rows":64}}
+```
+
+The [planner](../backend/core/src/planner/configurations.rs) jumps straight
+to row 1,048,513. The returned `configuration_range` includes `first`,
+`last`, `total` and `slices`. The final row is 1,048,576. Only this slice
+can start with the previewed digest. An [HTTP integration test](../backend/server/tests/api/runs.rs)
+selects the last row alone, rejects the same digest with a different
+slice and replays the resulting single job.
+
+- Campaign, Host and dimension filters apply first. Dimensions are ordered
+  by key. Values retain their declared order. The last dimension changes
+  fastest. Keep filters, Host, policy, slice size and Target revision fixed
+  when stepping through a series.
+- Choose 1 to 16,384 rows per slice. The planner can address up to
+  4,294,967,295 slices per selection. Narrow very large grids first.
+  One row can produce several jobs, no jobs or enough work to exceed a plan
+  limit by itself. Exclusions and missing coverage stay visible.
+- **Pairwise** requires a single view of the interactions being sampled.
+  Use a smaller Campaign with that policy. Exhaustive, boundary, risk,
+  change and regression selections can be sliced.
+- Each launch records a separate Run. Check and obligation keys stay
+  stable across slices of the same definition. Prerequisites stay with
+  their configuration. A single-job rerun keeps only that job and its
+  prerequisites. Review repeated checks separately when combining results.
+
+These row counts measure the filtered grid before exclusions. Use
+the actual per-Run counts for evaluated coverage. A single slice never
+establishes a verdict for other slices.
 
 ## Measure the core
 
