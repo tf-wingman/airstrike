@@ -88,3 +88,47 @@ fn inventory_corrections_keep_hosts_unbound_and_resources_disabled() {
         assert!(parse(Coordinator, Edit, request, &current).is_err());
     }
 }
+
+#[test]
+fn an_inactive_clone_can_be_corrected_without_activating_or_reparenting_it() {
+    let draft = json!({"key":"draft","kind":"parser","parent":"result_parser",
+        "origin":"inferred","content":"{}"});
+    let mut edited = draft.clone();
+    edited["name"] = json!("Parse greeting");
+    revise("programs", draft.clone(), edited.clone(), ProgramAuthor);
+
+    let current = serde_json::from_value(json!({
+        "programs":[draft,{"key":"live","parent":"draft","kind":"parser",
+            "active":true,"content":"{}","origin":"inferred"}]
+    }))
+    .unwrap();
+    for (field, value) in [
+        ("active", json!(true)),
+        ("parent", json!("live")),
+        ("kind", json!("recovery")),
+    ] {
+        let mut bad = edited.clone();
+        bad[field] = value;
+        let proposal = json!({"answer":"Edit","changes":{"programs":[bad]}});
+        assert!(parse(Coordinator, Edit, &proposal.to_string(), &current).is_err());
+    }
+    assert!(
+        parse(
+            Coordinator,
+            Edit,
+            r#"{"answer":"Remove","remove":{"programs":["live"]}}"#,
+            &current
+        )
+        .is_err()
+    );
+    let next = parse(
+        Coordinator,
+        Edit,
+        r#"{"answer":"Remove","remove":{"programs":["draft"]}}"#,
+        &current,
+    )
+    .unwrap()
+    .changes
+    .unwrap();
+    assert!(crate::validate_edit(airstrike_model::Access::Owner, &current, &next).is_err());
+}

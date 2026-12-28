@@ -41,6 +41,7 @@ struct Removals {
     behaviors: Vec<String>,
     cases: Vec<String>,
     campaigns: Vec<String>,
+    programs: Vec<String>,
 }
 
 /// This is a proposal against one snapshot. The controller must separately
@@ -92,6 +93,7 @@ pub(super) fn parse(
             && (!remove.cases.is_empty() || !remove.campaigns.is_empty())
         || !(scope.delete && scope.inventory)
             && (!remove.hosts.is_empty() || !remove.resources.is_empty())
+        || !(scope.delete && scope.programs) && !remove.programs.is_empty()
     {
         return Err("The proposed removals exceed this Agent's role or request.".into());
     }
@@ -155,9 +157,9 @@ pub(super) fn parse(
         programs: merge(
             &current.programs,
             changes.programs,
-            &[],
+            &remove.programs,
             |v| &v.key,
-            |_| false,
+            |v| scope.editable_draft(v.origin) && !v.active,
         )?,
         agents: current.agents.clone(),
         exclusions: current.exclusions.clone(),
@@ -232,6 +234,13 @@ fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<()
     if !changes.programs.is_empty() {
         let roles = catalog().roles;
         for p in &changes.programs {
+            if let Some(prior) = current.programs.iter().find(|old| old.key == p.key)
+                && (p.active || prior.kind != p.kind || prior.parent != p.parent)
+            {
+                return Err(
+                    "Keep a revised Program inactive and retain its kind and parent.".into(),
+                );
+            }
             let from_release = roles
                 .iter()
                 .any(|r| r.key == p.parent && r.kind == p.kind.to_string());

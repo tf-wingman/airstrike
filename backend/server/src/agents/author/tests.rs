@@ -187,7 +187,7 @@ fn proposal_attribution_covers_all_drafts_and_refuses_impersonation() {
 }
 
 #[test]
-fn program_changes_must_be_new_target_clones() {
+fn active_programs_require_a_new_target_clone() {
     let proposal = |key: &str, parent: &str, kind: &str| {
         serde_json::json!({
             "answer": "Clone the default",
