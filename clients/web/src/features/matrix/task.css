@@ -1,0 +1,14 @@
+.matrix-operation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  font-size: 13px;
+}
+.matrix-operation > .field {
+  flex: 1 1 112px;
+}
+.matrix-operation textarea {
+  min-height: 34px;
+  height: 34px;
+}

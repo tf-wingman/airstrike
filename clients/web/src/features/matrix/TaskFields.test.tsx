@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { useState } from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { Agent, Task } from '../../generated'
+import { newTask } from './declarations'
+import { TaskFields } from './TaskFields'
+
+vi.mock('../../workspace', () => ({ useWorkspace: () => ({ bindings: [] }) }))
+afterEach(cleanup)
+
+function Setup({ initial, agents = [] }: { initial: Task; agents?: Agent[] }) {
+  const [task, change] = useState(initial)
+  return (
+    <form aria-label="Task editor">
+      <TaskFields task={task} agents={agents} onChange={change} />
+      <output>{JSON.stringify(task)}</output>
+    </form>
+  )
+}
+const current = () => JSON.parse(screen.getByRole('status').textContent!)
+const valid = () => (screen.getByRole('form') as HTMLFormElement).checkValidity()
+
+it('builds browser actions with accessible selectors, screenshots and optional global key presses', async () => {
+  const user = userEvent.setup()
+  render(<Setup initial={newTask('command')} />)
+  await user.selectOptions(screen.getByLabelText('Task'), 'browser')
+  await user.type(screen.getByLabelText('URL'), 'https://example.org/')
+  await user.click(screen.getByText('Add browser operation'))
+  await user.selectOptions(screen.getByLabelText('Operation 1'), 'click')
+  await user.selectOptions(screen.getByLabelText('Locator'), 'role')
+  await user.type(screen.getByLabelText('Selector'), 'button')
+  await user.type(screen.getByLabelText('Accessible name'), 'Save')
+  await user.click(screen.getByText('Capture screenshot'))
+  await user.click(screen.getByText('Add browser operation'))
+  await user.selectOptions(screen.getByLabelText('Operation 2'), 'press')
+  await user.type(screen.getByLabelText('Key to press'), 'Enter')
+  expect(current()).toEqual({
+    kind: 'browser',
+    url: 'https://example.org/',
+    screenshot: true,
+    steps: [
+      { op: 'click', selector: { role: 'button', name: 'Save' } },
+      { op: 'press', key: 'Enter' },
+    ],
+  })
+  expect(valid()).toBe(true)
+})
+
+it('preserves existing operation metadata while changing fields', async () => {
+  const user = userEvent.setup()
+  const step = { op: 'visible', selector: { text: 'Confirm' }, nth: 0, id: 'one', timeout_ms: 4000 }
+  render(
+    <Setup
+      initial={{ kind: 'browser', url: 'https://example.org', screenshot: false, steps: [step] }}
+    />,
+  )
+  await user.selectOptions(screen.getByLabelText('Operation 1'), 'click')
+  expect(current().steps).toEqual([{ ...step, op: 'click' }])
+  await user.click(screen.getByLabelText('Remove operation 1'))
+  expect(current().steps).toEqual([])
+})
+
+it('prevents an HTTP body left over from a previous write method', async () => {
+  const user = userEvent.setup()
+  render(
+    <Setup
+      initial={{ kind: 'http', url: 'https://example.org', body: 'request', method: 'POST' }}
+    />,
+  )
+  expect(valid()).toBe(true)
+  await user.selectOptions(screen.getByLabelText('Method'), 'HEAD')
+  expect(valid()).toBe(false)
+  await user.clear(screen.getByLabelText('Request body'))
+  expect(valid()).toBe(true)
+})
+
+it('requires a driver, goal and rationale before using an agent', async () => {
+  const user = userEvent.setup()
+  render(
+    <Setup
+      initial={newTask('agent')}
+      agents={[
+        { key: 'drive', role: 'test_driver', name: 'Driver' } as Agent,
+        { key: 'judge', role: 'judge', name: 'Judge' } as Agent,
+      ]}
+    />,
+  )
+  expect(screen.queryByRole('option', { name: 'Judge' })).toBeNull()
+  await user.selectOptions(screen.getByLabelText('Test driver'), 'drive')
+  await user.type(screen.getByLabelText('Goal'), 'Ask for help')
+  expect(valid()).toBe(false)
+  await user.type(screen.getByLabelText('Why use an agent?'), 'Adapt to ambiguous replies')
+  expect(valid()).toBe(true)
+})
