@@ -6,7 +6,6 @@ import {
   Grid2X2,
   ListChecks,
   Logs,
-  Play,
   RefreshCw,
 } from 'lucide-react'
 import type { Counts, Job, Run, State } from '../../generated'
@@ -107,15 +106,15 @@ function Filters({
           Clear filters
         </Button>
       )}
-      <span className="execution-total small-text muted">
-        {visible} of {total} {label}
+      <span className="small-text muted">
+        {visible} of {total}
       </span>
     </div>
   )
 }
 
 function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filter) => void }) {
-  const { target, runs, launch, canWrite, stale } = useWorkspace()
+  const { target, runs, canWrite, stale } = useWorkspace()
   const filtered = runs.filter((run) =>
     matches(filter, { status: run.status, hosts: [...run.hosts, run.scope.host] }, [
       run.id,
@@ -128,28 +127,19 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
   const active = runs.filter((run) => !terminal(run.status)).length
   const reason = stale
     ? 'Reconnect to start a run.'
-    : !canWrite
-      ? 'Operator access is required.'
-      : ''
+    : target.archived
+      ? 'Restore this archived Target to start a run.'
+      : !canWrite
+        ? 'Operator access is required.'
+        : ''
   return (
     <>
       <PageHeader
         title="Runs"
         description={
           runs.length
-            ? runs.length + ' total · ' + active + ' open'
+            ? runs.length + (runs.length === 1 ? ' run' : ' runs') + ' · ' + active + ' open'
             : 'Run history for ' + target.name
-        }
-        actions={
-          <Button
-            icon={Play}
-            variant="primary"
-            disabled={!!reason}
-            title={reason || undefined}
-            onClick={() => launch()}
-          >
-            Start run
-          </Button>
         }
       />
       {!runs.length ? (

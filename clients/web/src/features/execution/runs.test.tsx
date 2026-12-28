@@ -8,7 +8,7 @@ import { sample, workspace } from './tests/sample'
 afterEach(cleanup)
 
 describe('Runs workspace', () => {
-  it('exposes launch on an empty Target and filters historical runs without losing scope', () => {
+  it('uses the shared launch action and filters historical runs without losing scope', () => {
     const run = sample()
     const context = workspace(run, { route: { page: 'runs', targetId: run.target_id } })
     const { rerender } = render(
@@ -17,8 +17,8 @@ describe('Runs workspace', () => {
       </WorkspaceContext.Provider>,
     )
     expect(screen.getByText('No runs yet')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }))
-    expect(context.launch).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Start run' })).toBeNull()
+    expect(screen.getByText(/Start a run for this Target/)).toBeTruthy()
     rerender(
       <WorkspaceContext.Provider value={context}>
         <RunsPage />

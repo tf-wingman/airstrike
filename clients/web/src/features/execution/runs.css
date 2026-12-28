@@ -22,10 +22,6 @@
   color: var(--ink);
 }
 
-.execution-total {
-  margin-inline-start: auto;
-}
-
 .execution-revision {
   display: block;
   max-width: 14ch;
