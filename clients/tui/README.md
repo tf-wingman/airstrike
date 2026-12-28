@@ -61,6 +61,8 @@ The working matrix uses a server preview. Press `M` to switch to the latest run 
 | ▶ Blue | Evaluation in progress |
 | – Dash | No selected result. Review the mapping, exclusion or coverage gap |
 
+“Provisional AI” flags a recorded model judgment in a run, job or check. Open its attempt to see the grade, model, reasoning setting, rationale and citations. Replay uses recorded evidence.
+
 Run controls apply to the whole run on the run page. To affect a single job, enter the job first. The confirmation shows the run and job IDs. Use `s` to start a stopped job, `o` to stop at a safe boundary, `u` to resume, `x` to abort, `y` to retry or `Y` to rerun. A retry of completed work starts a linked run and retains the original evidence.
 
 Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pause or resume following. Moving up or opening a filter also pauses following. Search by source, timestamp, severity, step or message. The client keeps a recent window of up to 500 entries. Use `p` and `n` for earlier and later server pages. Opening a file under an attempt lets you export authorized evidence to a new local path. On a run, `b` requests replay from recorded evidence, and `v` opens the report. Choose `v` for text, `J` for JSON or `H` for HTML, then press `w` to save. Existing files are preserved.

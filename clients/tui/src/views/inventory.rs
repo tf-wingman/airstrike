@@ -596,6 +596,13 @@ impl Context<'_> {
                 .iter()
                 .map(|item| (item.key.as_str(), item))
                 .collect::<std::collections::HashMap<_, _>>();
+            let provisional = run
+                .assessment
+                .checks
+                .iter()
+                .filter(|check| check.provisional)
+                .map(|check| check.assignment_key.as_str())
+                .collect::<std::collections::HashSet<_>>();
             for job in &run.jobs {
                 let Some(assignment) = assignments.get(job.assignment_key.as_str()) else {
                     continue;
@@ -634,6 +641,8 @@ impl Context<'_> {
                 } else {
                     (super::run::state_tone(job.status), job.status.to_string())
                 };
+                let status =
+                    super::run::judgment(status, provisional.contains(job.assignment_key.as_str()));
                 page.push(
                     Row::new(
                         job.id,
@@ -725,6 +734,11 @@ mod tests {
             case: "read".into(),
             ..Default::default()
         });
+        run.assessment.checks.push(CheckResult {
+            assignment_key: "assignment".into(),
+            provisional: true,
+            ..Default::default()
+        });
         for (id, host) in [(job_id, "primary"), (Uuid::new_v4(), "other")] {
             run.jobs.push(Job {
                 id,
@@ -751,6 +765,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(jobs, [(run_id, job_id)]);
+        assert!(sheet.rows.last().unwrap().status.contains("Provisional AI"));
         assert!(sheet.rows[1].actions.iter().all(|a| a.key != 'v'));
     }
 }

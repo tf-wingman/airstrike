@@ -39,15 +39,18 @@ pub(super) fn state_tone(state: State) -> Tone {
     }
 }
 
-fn check_text(check: &CheckResult) -> String {
+pub(super) fn judgment(label: impl std::fmt::Display, provisional: bool) -> String {
+    if provisional {
+        format!("Provisional AI · {label}")
+    } else {
+        label.to_string()
+    }
+}
+
+pub(super) fn check_text(check: &CheckResult) -> String {
     format!(
-        "{}{} · {}\n{}\nExpected  {}\nObserved  {}\n{}",
-        if check.provisional {
-            "Provisional · "
-        } else {
-            ""
-        },
-        check.step,
+        "{} · {}\n{}\nExpected  {}\nObserved  {}\n{}",
+        judgment(&check.step, check.provisional),
         check.behavior,
         check.verdict,
         check.expected,
@@ -131,7 +134,7 @@ impl Context<'_> {
             short(id),
             run.status,
             verdict_light(result.verdict).symbol(),
-            result.verdict,
+            judgment(result.verdict, result.checks.iter().any(|c| c.provisional)),
             run.revision
         );
         page.subtitle = format!(
@@ -177,6 +180,7 @@ impl Context<'_> {
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             let failed = checks.iter().any(|check| check.verdict == Verdict::Fail);
+            let provisional = checks.iter().any(|check| check.provisional);
             let active = job.status == State::Running;
             let note = format!(
                 "{} · {config}",
@@ -204,7 +208,7 @@ impl Context<'_> {
             }
             let mut row = Row::new(job.id, case, note)
                 .detail(info)
-                .badge(state_tone(job.status), job.status.to_string())
+                .badge(state_tone(job.status), judgment(job.status, provisional))
                 .open("Job", Cmd::Go(Page::Job(id, job.id)))
                 .action('l', "Job logs", logs(id, Some(job.id), None));
             if failed {
@@ -250,10 +254,17 @@ impl Context<'_> {
         let Some(job) = run.jobs.iter().find(|j| j.id == job_id) else {
             return page;
         };
+        let checks = run
+            .assessment
+            .checks
+            .iter()
+            .filter(|c| c.assignment_key == job.assignment_key)
+            .collect::<Vec<_>>();
+        let provisional = checks.iter().any(|c| c.provisional);
         page.title = format!(
             "Job {} · {} · Run {} v{}",
             short(job_id),
-            job.status,
+            judgment(job.status, provisional),
             short(id),
             run.revision
         );
@@ -339,7 +350,17 @@ impl Context<'_> {
                         title,
                         elapsed(Some(attempt.started_at), attempt.finished_at),
                     )
-                    .badge(state_tone(attempt.status), attempt.status.to_string())
+                    .badge(
+                        state_tone(attempt.status),
+                        judgment(
+                            attempt.status,
+                            attempt
+                                .observations
+                                .iter()
+                                .flat_map(|obs| &obs.grades)
+                                .any(|grade| grade.provisional),
+                        ),
+                    )
                     .detail(text)
                     .open("Steps", Cmd::Go(Page::Attempt(id, job_id, attempt.id)))
                     .action(
@@ -355,12 +376,7 @@ impl Context<'_> {
                 .detail(info)
                 .open("Inspect", Cmd::Inspect),
         );
-        for check in run
-            .assessment
-            .checks
-            .iter()
-            .filter(|c| c.assignment_key == job.assignment_key)
-        {
+        for check in checks {
             let light = verdict_light(check.verdict);
             let mut row = Row::new(
                 format!("{}-{}-{:?}", check.key, check.trial_id, check.attempt_id),
@@ -369,7 +385,10 @@ impl Context<'_> {
             )
             .badge(
                 light.into(),
-                format!("{} {}", light.symbol(), check.verdict),
+                judgment(
+                    format!("{} {}", light.symbol(), check.verdict),
+                    check.provisional,
+                ),
             )
             .detail(check_text(check));
             if let Some(attempt) = check.attempt_id {
@@ -443,7 +462,7 @@ impl Context<'_> {
                         } else {
                             Tone::Warn
                         },
-                        obs.state.to_string(),
+                        judgment(obs.state, obs.grades.iter().any(|grade| grade.provisional)),
                     )
                     .detail(info)
                     .open("Read", Cmd::Inspect),
@@ -592,9 +611,16 @@ impl Context<'_> {
             }
         });
         page.push(
-            Row::new("decision", status, counts(&result.counts))
-                .detail(json(result))
-                .open("Read", Cmd::Inspect),
+            Row::new(
+                "decision",
+                status,
+                judgment(
+                    counts(&result.counts),
+                    result.checks.iter().any(|c| c.provisional),
+                ),
+            )
+            .detail(json(result))
+            .open("Read", Cmd::Inspect),
         );
         for check in &result.checks {
             let light = verdict_light(check.verdict);
@@ -606,7 +632,10 @@ impl Context<'_> {
                 )
                 .badge(
                     light.into(),
-                    format!("{} {}", light.symbol(), check.verdict),
+                    judgment(
+                        format!("{} {}", light.symbol(), check.verdict),
+                        check.provisional,
+                    ),
                 )
                 .detail(check_text(check))
                 .open("Read", Cmd::Inspect),
@@ -645,6 +674,7 @@ mod tests {
             run.assessment.checks.push(CheckResult {
                 assignment_key: key.into(),
                 actual: format!("output-{key}"),
+                provisional: key == "second",
                 verdict: if key == "first" {
                     Verdict::Fail
                 } else {
@@ -653,13 +683,22 @@ mod tests {
                 ..Default::default()
             });
         }
+        let job = run.jobs[0].id;
+        store.replay = Some((id, run.assessment.clone()));
         store.put_run(run);
-        let page = Context {
+        let context = Context {
             session: &session,
             store: &store,
             detail: &detail,
-        }
-        .run(id);
+        };
+        let page = context.run(id);
+        assert!(page.title.contains("Provisional AI"));
+        assert!(page.rows[0].status.contains("Provisional AI"));
+        assert!(!page.rows[1].status.contains("Provisional AI"));
+        let job = context.job(id, job);
+        assert!(job.title.contains("Provisional AI"));
+        assert!(job.rows.last().unwrap().status.contains("Provisional AI"));
+        assert!(context.replay(id).rows[2].status.contains("Provisional AI"));
         assert_eq!(page.rows[0].title, "case-second");
         assert!(page.rows[0].detail.contains("output-second"));
         assert!(!page.rows[0].detail.contains("output-first"));
