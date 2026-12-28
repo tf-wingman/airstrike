@@ -8,6 +8,7 @@ mod decode;
 
 /// Collection limits shared by the JSON reader and in-memory validation.
 pub mod definition_limits;
+use definition_limits::*;
 
 // A positional array must never become a defaulted declaration. Keep the
 // serialized and TypeScript shapes while decoding only named fields.
@@ -143,9 +144,26 @@ declaration!(required SaveDefinition {
 });
 record!(Revision { revision: i32, reason: String, actor: String, created_at: DateTime<Utc>, digest: String });
 declaration!(Definition {
-    hosts: Vec<Host>, resources: Vec<Resource>, dimensions: Vec<Dimension>,
-    exclusions: Vec<Exclusion>, actions: Vec<Action>, behaviors: Vec<Behavior>,
-    cases: Vec<TestCase>, campaigns: Vec<Campaign>, agents: Vec<Agent>, programs: Vec<Program>
+    #[serde(deserialize_with = "decode::list::<_, _, HOSTS>")]
+    hosts: Vec<Host>,
+    #[serde(deserialize_with = "decode::list::<_, _, RESOURCES>")]
+    resources: Vec<Resource>,
+    #[serde(deserialize_with = "decode::list::<_, _, DIMENSIONS>")]
+    dimensions: Vec<Dimension>,
+    #[serde(deserialize_with = "decode::list::<_, _, EXCLUSIONS>")]
+    exclusions: Vec<Exclusion>,
+    #[serde(deserialize_with = "decode::list::<_, _, ACTIONS>")]
+    actions: Vec<Action>,
+    #[serde(deserialize_with = "decode::list::<_, _, BEHAVIORS>")]
+    behaviors: Vec<Behavior>,
+    #[serde(deserialize_with = "decode::list::<_, _, CASES>")]
+    cases: Vec<TestCase>,
+    #[serde(deserialize_with = "decode::list::<_, _, CAMPAIGNS>")]
+    campaigns: Vec<Campaign>,
+    #[serde(deserialize_with = "decode::list::<_, _, AGENTS>")]
+    agents: Vec<Agent>,
+    #[serde(deserialize_with = "decode::list::<_, _, PROGRAMS>")]
+    programs: Vec<Program>,
 });
 
 declaration!(Host {

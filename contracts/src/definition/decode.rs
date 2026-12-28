@@ -1,4 +1,7 @@
-use serde::de::{Deserialize, Deserializer, MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::de::{
+    Deserialize, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor,
+    value::MapAccessDeserializer,
+};
 use std::{fmt, marker::PhantomData};
 
 /// Serde's derived struct visitor accepts a map or a positional sequence.
@@ -25,10 +28,85 @@ where
     input.deserialize_map(Named(PhantomData))
 }
 
+/// A few bytes per empty JSON object can otherwise allocate millions of
+/// fully defaulted records before validation sees the collection length.
+pub(super) fn list<'de, D, T, const MAX: usize>(input: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Limited<T, const N: usize>(PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>, const N: usize> Visitor<'de> for Limited<T, N> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "an array of at most {N} items")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            if let Some(n) = seq.size_hint().filter(|n| *n > N) {
+                return Err(A::Error::invalid_length(n, &self));
+            }
+            let mut items = Vec::new();
+            while items.len() < N {
+                let Some(item) = seq.next_element()? else {
+                    return Ok(items);
+                };
+                items.push(item);
+            }
+            if seq.next_element::<IgnoredAny>()?.is_some() {
+                return Err(A::Error::invalid_length(N + 1, &self));
+            }
+            Ok(items)
+        }
+    }
+
+    input.deserialize_seq(Limited::<T, MAX>(PhantomData))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{Definition, SaveDefinition};
     use serde_json::{from_str, from_value, json};
+
+    #[test]
+    fn top_level_limits_apply_during_streaming_and_value_decoding() {
+        let dimensions = vec![json!({}); 64];
+        let boundary = json!({"dimensions": dimensions});
+        assert_eq!(
+            from_value::<Definition>(boundary).unwrap().dimensions.len(),
+            64
+        );
+
+        // Stop before expanding or interpreting any surplus record.
+        let raw = format!(r#"{{"dimensions":[{}null,invalid"#, "{},".repeat(64));
+        assert!(
+            from_str::<Definition>(&raw)
+                .unwrap_err()
+                .to_string()
+                .contains("at most 64")
+        );
+        for (key, max) in [
+            ("hosts", 1024),
+            ("resources", 4096),
+            ("dimensions", 64),
+            ("exclusions", 4096),
+            ("actions", 16384),
+            ("behaviors", 16384),
+            ("cases", 4096),
+            ("campaigns", 4096),
+            ("agents", 1024),
+            ("programs", 4096),
+        ] {
+            let oversized = json!({key: vec![json!(null); max + 1]});
+            let error = from_value::<Definition>(oversized).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("at most {max}")),
+                "{key} returned {error}"
+            );
+        }
+    }
 
     #[test]
     fn nested_declarations_cannot_be_positional_or_silently_defaulted() {
