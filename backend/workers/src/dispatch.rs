@@ -6,7 +6,7 @@ use tokio::{sync::mpsc, task::spawn_blocking, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Invocation, Outcome, OutcomeState, Probe, WorkerLog, WorkerProfile,
+    Invocation, Outcome, OutcomeState, Probe, WorkerLog, WorkerProfile, browser,
     evidence::{Evidence, MAX_TEXT},
     http,
     journal::{Delivery, Journal},
@@ -251,7 +251,8 @@ impl Worker {
             Task::Command { .. } | Task::Script { .. } => {
                 process::execute(&self.profile, req, cancel, evidence).await
             }
-            _ => Outcome::blocked("Unsupported local worker capability"),
+            Task::Browser { .. } => browser::execute(&self.profile, req, cancel, evidence).await,
+            Task::Agent { .. } => Outcome::blocked("Agent steps require the server agent driver"),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! AirStrike isolated test and build workers.
 
+mod browser;
 mod dispatch;
 mod evidence;
 mod http;
