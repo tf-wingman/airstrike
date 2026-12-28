@@ -19,6 +19,21 @@ fn read_only_turns_never_parse_commands() {
 }
 
 #[test]
+fn malformed_run_selectors_cannot_default_to_the_whole_target() {
+    for reply in [
+        r#"{"answer":"Run","launch":[]}"#,
+        r#"{"answer":"Run","launch":{"case":"specific"}}"#,
+        r#"{"answer":"Run","launch":{"host":"first","host":""}}"#,
+        r#"["Run",{},{},{}]"#,
+    ] {
+        assert!(
+            parse(Coordinator, Run, reply, &Definition::default()).is_err(),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
 fn edit_replies_are_strict_and_do_not_echo_bad_input() {
     for reply in [
         r#"{"answer":"ready","privilege":"secret"}"#,

@@ -1,6 +1,7 @@
 //! Validate and scope proposed changes to a Target's working definition.
 
 mod merge;
+mod object;
 mod prompt;
 mod scope;
 
@@ -8,6 +9,7 @@ use super::Mode;
 use airstrike_core::programs::catalog;
 use airstrike_model::{AgentRole, Definition, LaunchScope, Origin, ProgramKind};
 use merge::merge;
+use object::Object;
 use scope::Scope;
 use serde::Deserialize;
 
@@ -24,10 +26,10 @@ pub(super) struct Outcome {
 struct Proposal {
     answer: String,
     #[serde(default)]
-    changes: Definition,
+    changes: Object<Definition>,
     #[serde(default)]
-    remove: Removals,
-    launch: Option<LaunchScope>,
+    remove: Object<Removals>,
+    launch: Option<Object<LaunchScope>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -58,12 +60,12 @@ pub(super) fn parse(
     }
     let scope =
         Scope::for_request(role, mode).ok_or("This role cannot author the requested change.")?;
-    let Proposal {
+    let Object(Proposal {
         answer,
-        mut changes,
-        remove,
+        changes: Object(mut changes),
+        remove: Object(remove),
         launch,
-    } = serde_json::from_str(reply)
+    }) = serde_json::from_str(reply)
         .map_err(|_| "The Agent returned an invalid proposal. No changes were made.")?;
     if answer.trim().is_empty() || answer.contains('\0') {
         return Err("A proposal needs an explanation.".into());
@@ -139,7 +141,7 @@ pub(super) fn parse(
     Ok(Outcome {
         answer: answer.trim().into(),
         changes: (&next != current).then_some(next),
-        launch,
+        launch: launch.map(|Object(selector)| selector),
     })
 }
 
