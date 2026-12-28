@@ -120,6 +120,20 @@ async fn aliases_compete_for_one_dedication_and_failed_changes_roll_back() -> an
             .await,
         Err(Error::Conflict(_))
     ));
+    let mut unrelated = SaveDefinition {
+        revision: 2,
+        reason: "Update notes".into(),
+        definition: saved.definition.clone(),
+    };
+    unrelated.definition.hosts[0].notes = "Changed".into();
+    assert!(matches!(
+        drifted
+            .scope(actor.id, winner.target_id())
+            .save_definition(&save(&unrelated)?, &unrelated)
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    winner.check_bindings(&saved.definition).await?;
     let release = SaveDefinition {
         revision: 2,
         reason: "Retire".into(),

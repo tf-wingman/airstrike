@@ -76,9 +76,33 @@ impl Scope {
 
     /// Called only on owner-authorized inventory changes, after checking that
     /// no active work or quarantined job could still require the old bindings.
-    pub(super) async fn enroll(&self, tx: &mut Tx, definition: &Definition) -> Result<()> {
+    pub(super) async fn enroll(
+        &self,
+        tx: &mut Tx,
+        previous: Option<&Definition>,
+        definition: &Definition,
+    ) -> Result<()> {
         let desired = resolve(&self.store.bindings, definition)?;
         let active = self.active_bindings(tx).await?;
+        if let Some(previous) = previous {
+            // A server profile may now point at different hardware. Editing a
+            // label, notes or another Host must never approve that reassignment.
+            let old_keys: BTreeMap<_, _> = previous
+                .hosts
+                .iter()
+                .map(|host| (host.key.as_str(), host.binding.as_str()))
+                .collect();
+            for host in &definition.hosts {
+                if !host.binding.is_empty()
+                    && old_keys.get(host.key.as_str()) == Some(&host.binding.as_str())
+                    && active.get(&host.key) != desired.get(&host.key)
+                {
+                    return Err(Error::Conflict(
+                        "Host identity changed. Clear or replace the affected binding.".into(),
+                    ));
+                }
+            }
+        }
         for (key, identity) in &active {
             if desired.get(key) != Some(identity) {
                 sqlx::query(

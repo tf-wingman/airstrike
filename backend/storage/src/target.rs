@@ -38,7 +38,7 @@ impl Store {
             .bind(details(&req.description, &req.source_revision))
             .execute(&mut *tx)
             .await?;
-        scope.enroll(&mut tx, definition).await?;
+        scope.enroll(&mut tx, None, definition).await?;
         scope
             .insert_revision(&mut tx, 1, "Target created", definition)
             .await?;
@@ -168,7 +168,7 @@ impl Scope {
             }
             self.require_idle(&mut tx).await?;
             if before.hosts != next.hosts {
-                self.enroll(&mut tx, next).await?;
+                self.enroll(&mut tx, Some(&before), next).await?;
             }
         }
         self.insert_revision(&mut tx, revision, &req.reason, next)

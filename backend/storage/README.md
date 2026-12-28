@@ -41,7 +41,8 @@ Keep both credentials outside version control.
 - The operator maps binding aliases to stable Host identities with
   `with_bindings`. A bound Host remains dedicated when disabled or archived.
   An owner can remove its binding while the Target is active and no run or
-  quarantined job still needs it. Verified incident resolution releases the
+  quarantined job still needs it. If a profile now refers to another Host,
+  explicitly clear or replace the binding. Verified incident resolution releases the
   affected job without rewriting the original run.
 - Logs and events use independent forward cursors. Pass the returned
   `next` value to the next request, preserving any job or attempt filters.
