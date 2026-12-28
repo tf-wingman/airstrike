@@ -10,6 +10,7 @@ import {
   Notice,
   PageHeader,
   Search,
+  Status,
   errorMessage,
   humanize,
 } from '../../ui'
@@ -412,23 +413,22 @@ function Campaigns() {
               }
             />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap inventory-adaptive">
               <table aria-label="Campaigns">
                 <thead>
                   <tr>
                     <th>Campaign</th>
-                    <th>Scope</th>
-                    <th>Coverage</th>
-                    <th>Last run</th>
-                    <th>
-                      <span className="sr-only">Actions</span>
-                    </th>
+                    <th className="inventory-secondary">Scope</th>
+                    <th className="inventory-secondary">Coverage</th>
+                    <th className="inventory-secondary">Last run</th>
+                    <th className="inventory-action-title">Run</th>
                   </tr>
                 </thead>
                 <tbody>
                   {page.visible.map((item) => {
                     const latest = runs.find((r) => r.scope.campaign === item.key)
                     const reason = runReason(item, operatorReason)
+                    const cases = item.cases.length ? count(item.cases.length, 'case') : 'All cases'
                     return (
                       <tr key={item.key}>
                         <th scope="row" className="inventory-name">
@@ -438,23 +438,43 @@ function Campaigns() {
                           >
                             {item.name || item.key}
                           </button>
-                          <span className="inventory-caption">
+                          <span className="inventory-caption inventory-secondary">
                             {item.retired && 'Retired · '}
                             <code>{item.key}</code>
                           </span>
+                          <span className="inventory-compact inventory-caption">
+                            {cases} · {policyNames[item.policy]}
+                          </span>
+                          <span className="inventory-compact">
+                            {item.retired ? (
+                              <Status status="retired" />
+                            ) : latest ? (
+                              <Status
+                                status={latest.status}
+                                label={'Last run ' + humanize(latest.status).toLowerCase()}
+                              />
+                            ) : (
+                              <Status status="idle" label="No runs" />
+                            )}
+                          </span>
                         </th>
-                        <td className="inventory-name">
-                          {item.cases.length ? count(item.cases.length, 'case') : 'All cases'}
+                        <td className="inventory-name inventory-secondary">
+                          {cases}
                           {' · '}
                           {item.behaviors.length
                             ? count(item.behaviors.length, 'behavior')
                             : 'All behaviors'}
                           <span className="inventory-caption">{filters(item)}</span>
                         </td>
-                        <td>{policyNames[item.policy]}</td>
-                        <td>
+                        <td className="inventory-secondary">{policyNames[item.policy]}</td>
+                        <td className="inventory-secondary">
                           {latest ? (
-                            <RunLink run={latest} />
+                            <>
+                              <RunLink run={latest} />
+                              <span className="inventory-caption">
+                                <Status status={latest.status} />
+                              </span>
+                            </>
                           ) : (
                             <span className="muted">No runs</span>
                           )}
@@ -464,6 +484,7 @@ function Campaigns() {
                             <IconButton
                               small
                               icon={Copy}
+                              className="inventory-secondary"
                               label={'Duplicate ' + (item.name || item.key)}
                               disabled={!!operatorReason}
                               title={operatorReason ?? 'Duplicate campaign'}
@@ -472,6 +493,7 @@ function Campaigns() {
                             <Button
                               small
                               icon={Play}
+                              aria-label={'Start run for ' + (item.name || item.key)}
                               disabled={!!reason}
                               title={reason || undefined}
                               onClick={() => launch({ campaign_id: item.key })}

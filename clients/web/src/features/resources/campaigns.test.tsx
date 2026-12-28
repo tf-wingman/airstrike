@@ -54,6 +54,17 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it('shows the last run state and scopes each campaign action to its row', async () => {
+  const user = userEvent.setup()
+  render(<CampaignsPage />)
+  const table = within(screen.getByRole('table', { name: 'Campaigns' }))
+  expect(table.getByText('Last run finished')).toBeTruthy()
+  await user.click(table.getByRole('button', { name: 'Start run for Legacy' }))
+  expect(state.launch).not.toHaveBeenCalled()
+  await user.click(table.getByRole('button', { name: 'Start run for Viewer' }))
+  expect(state.launch).toHaveBeenCalledWith({ campaign_id: 'viewer' })
+})
+
 it('saves a reusable case, behavior and configuration intersection on creation', async () => {
   const user = userEvent.setup()
   state.route.id = '~new'
