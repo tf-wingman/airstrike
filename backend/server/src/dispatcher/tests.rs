@@ -3,7 +3,7 @@
 
 use super::*;
 use airstrike_core::{execution, planner};
-use airstrike_model::{ObservationState, Run, SaveDefinition};
+use airstrike_model::{CommandKind, Control, ObservationState, Run, SaveDefinition, State};
 use airstrike_storage::Command;
 use airstrike_workers::WorkerProfile;
 use serde_json::json;
@@ -19,7 +19,7 @@ struct Fixture {
     run: Run,
 }
 
-async fn launch(delay_ms: u32) -> anyhow::Result<Option<Fixture>> {
+async fn launch(delay_ms: u32, count: usize) -> anyhow::Result<Option<Fixture>> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(None);
     };
@@ -39,6 +39,10 @@ async fn launch(delay_ms: u32) -> anyhow::Result<Option<Fixture>> {
         ArtifactStore::new(root.path().join("objects"))?,
         Agents::new(Default::default(), Default::default()),
     );
+    let steps: Vec<_> = (0..count).map(|index| json!({
+        "key": format!("echo-{index}"), "action":"say", "behaviors":["ready"],
+        "task":{"kind":"echo", "text":"ready", "delay_ms": if index == 0 {delay_ms} else {0}}
+    })).collect();
     let save = SaveDefinition {
         revision: target.revision,
         reason: "Exercise the dispatcher".into(),
@@ -47,10 +51,7 @@ async fn launch(delay_ms: u32) -> anyhow::Result<Option<Fixture>> {
             "actions": [{"key":"say", "name":"Say"}],
             "behaviors": [{"key":"ready", "name":"Ready", "action":"say",
                 "check":{"field":"stdout", "value":"ready"}}],
-            "cases": [{"key":"smoke", "name":"Smoke", "steps":[{
-                "key":"echo", "action":"say", "behaviors":["ready"],
-                "task":{"kind":"echo", "text":"ready", "delay_ms":delay_ms}
-            }]}]
+            "cases": [{"key":"smoke", "name":"Smoke", "steps":steps}]
         }))?,
     };
     let command = Command::new("definition", Uuid::now_v7(), &save)?;
@@ -88,7 +89,7 @@ impl Fixture {
 
 #[tokio::test]
 async fn only_a_current_lease_can_invoke_and_retrieve_a_step() -> anyhow::Result<()> {
-    let Some(f) = launch(0).await? else {
+    let Some(f) = launch(0, 1).await? else {
         return Ok(());
     };
     let (scope, work) = f.admit().await?;
@@ -135,9 +136,9 @@ async fn only_a_current_lease_can_invoke_and_retrieve_a_step() -> anyhow::Result
 #[tokio::test]
 async fn takeover_reconciles_only_verified_receipts_and_quarantines_the_rest() -> anyhow::Result<()>
 {
-    use airstrike_model::{State, Verdict};
+    use airstrike_model::Verdict;
     for known in [false, true] {
-        let Some(f) = launch(0).await? else {
+        let Some(f) = launch(0, 1).await? else {
             return Ok(());
         };
         let (old, work) = f.admit().await?;
@@ -185,7 +186,7 @@ async fn takeover_reconciles_only_verified_receipts_and_quarantines_the_rest() -
 
 #[tokio::test]
 async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Result<()> {
-    let Some(f) = launch(0).await? else {
+    let Some(f) = launch(0, 1).await? else {
         return Ok(());
     };
     let lease = f
@@ -199,7 +200,10 @@ async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Res
     let (work, plan) = jobs.admit(&scope).await?.unwrap();
     assert!(jobs.admit(&scope).await?.is_none());
     let persisted = scope.run(f.run.id).await?;
-    assert_eq!(execution::pending(&persisted).unwrap(), [work.clone()]);
+    assert_eq!(
+        execution::pending(&persisted).unwrap(),
+        std::slice::from_ref(&work)
+    );
     let obs = runtime
         .perform(&scope, &plan, &work, CancellationToken::new())
         .await?;
@@ -213,26 +217,88 @@ async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Res
 
 #[tokio::test]
 async fn simultaneous_wakes_dispatch_one_terminal_receipt() -> anyhow::Result<()> {
-    let Some(f) = launch(50).await? else {
+    let Some(f) = launch(50, 1).await? else {
         return Ok(());
     };
     for _ in 0..8 {
         f.dispatcher.spawn(f.scope.clone());
     }
-    let completed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let run = f.scope.run(f.run.id).await?;
-            if run.status.terminal() {
-                return Result::Ok(run);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await??;
+    let completed = f.wait_for(State::Finished).await?;
     f.dispatcher.shutdown().await;
     assert_eq!(completed.assessment.verdict, airstrike_model::Verdict::Pass);
     let attempts = &completed.jobs[0].trials[0].attempts;
     assert_eq!(attempts.len(), 1);
     assert_eq!(attempts[0].observations.len(), 1);
+    Ok(())
+}
+
+impl Fixture {
+    async fn wait_for(&self, state: State) -> anyhow::Result<Run> {
+        Ok(
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let run = self.scope.run(self.run.id).await?;
+                    if run.status == state {
+                        return Result::Ok(run);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await??,
+        )
+    }
+
+    async fn control(&self, command: CommandKind) -> Result<Run> {
+        let result = self
+            .scope
+            .update_run(self.run.id, None, |current| {
+                let request = Control {
+                    command,
+                    revision: current.revision,
+                    ..Default::default()
+                };
+                execution::control(current, &request, "operator").map_err(Error::Invalid)
+            })
+            .await?;
+        self.dispatcher.spawn(self.scope.clone());
+        Ok(result)
+    }
+}
+
+#[tokio::test]
+async fn abort_interrupts_a_running_worker_and_closes_admission() -> anyhow::Result<()> {
+    let Some(f) = launch(20_000, 2).await? else {
+        return Ok(());
+    };
+    f.dispatcher.spawn(f.scope.clone());
+    f.wait_for(State::Running).await?;
+    f.control(CommandKind::Abort).await?;
+    let run = f.wait_for(State::Aborted).await?;
+    f.dispatcher.shutdown().await;
+    let receipts = &run.jobs[0].trials[0].attempts[0].observations;
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].state, ObservationState::Aborted);
+    assert!(f.scope.incidents().await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_retains_the_attempt_and_starts_at_the_next_step() -> anyhow::Result<()> {
+    let Some(f) = launch(600, 2).await? else {
+        return Ok(());
+    };
+    f.dispatcher.spawn(f.scope.clone());
+    f.wait_for(State::Running).await?;
+    f.control(CommandKind::Stop).await?;
+    let paused = f.wait_for(State::Stopped).await?;
+    let first = &paused.jobs[0].trials[0].attempts[0];
+    assert_eq!(first.observations.len(), 1);
+    f.control(CommandKind::Resume).await?;
+    let run = f.wait_for(State::Finished).await?;
+    f.dispatcher.shutdown().await;
+    let last = &run.jobs[0].trials[0].attempts[0];
+    assert_eq!(last.id, first.id);
+    assert_eq!(last.observations.len(), 2);
+    assert!(last.observations.starts_with(&first.observations));
     Ok(())
 }
