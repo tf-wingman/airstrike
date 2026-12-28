@@ -55,7 +55,7 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 | --- | --- | --- |
 | How do we spot a mistaken expectation? | Keep the assumption, its source and each run's results together. Compare revisions whenever the user asks | A changed expectation can explain a new pass even if the product never changed |
 | What must be reproducible? | Recompute decisions from frozen observations without another model call. Label a new interaction as a fresh experiment | A model or external dependency can change even if the inputs look identical |
-| How should a new test earn its place? | Show the additional promise, counterexample or independent evidence it contributes. Extend an existing case when that preserves the behavior | A matrix can produce the same maintenance problem as a large script collection if every row requires individual review |
+| How should large matrices evolve? | Keep coverage selection separate from execution. Adapt the planner and views as real Targets grow | The same declaration can support several coverage strategies without rewriting cases |
 
 The strongest early check is whether a reviewer can understand one changed
 promise, the work it affects and the evidence for it without opening every

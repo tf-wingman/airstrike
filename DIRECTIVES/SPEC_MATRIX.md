@@ -99,9 +99,10 @@ that a second session survives requires a real second session.
    missing a live resource can still be planned and blocked.
 5. Estimate placements, peak demand, critical dependencies, elapsed time,
    trials and evidence volume. Identify each high-impact gap requiring an
-   Agent and what a deterministic test would miss. Mark uncertainty. Respect
-   explicit expansion limits. If exact enumeration is infeasible, report
-   bounds or unknown counts and request narrower scope. Never silently truncate.
+   Agent and what a deterministic test would miss. If the full matrix is
+   too large to enumerate, the Coordinator can select a tractable subset
+   for this round. Record its scope, selection reason and any unknown totals.
+   Never present a partial run as exhaustive.
 
 For interaction coverage, state the dimensions, strength and feasible tuples.
 For three independent Boolean flags, the four rows `000, 011, 101, 110` cover

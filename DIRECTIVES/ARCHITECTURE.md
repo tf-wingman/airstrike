@@ -56,6 +56,19 @@ consume published extension interfaces. Core behavior cannot depend on code
 from a Target. Run privileged operations through a trusted worker that checks
 the current grant and ownership independently of the case process.
 
+## Let matrix handling evolve with real Targets
+
+Keep declarations, coverage selection and execution separate. The planner
+can start by enumerating small matrices directly. Clients request filtered
+views and grouped counts. Executors consume selected assignments. Neither
+needs to know how the planner found them.
+
+Use real runs to identify where growth hurts. If a few dimensions dominate
+planning time, expand those combinations in batches. If the problem is
+review volume, group changes by the rule that produced them. Keep the same
+logical identities and coverage accounting as the implementation evolves.
+No single strategy or fixed matrix size is required for every Target.
+
 ## What belongs where
 
 | Ownership | Source of truth | Permitted writer |
