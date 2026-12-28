@@ -15,6 +15,12 @@ use crate::{
 const SCREENSHOT: &str = "browser.png";
 const MAX_SCREENSHOT: u64 = 8 * 1024 * 1024;
 
+pub(crate) fn available(config: &crate::BrowserConfig) -> bool {
+    process::executable(&config.node)
+        && config.executable.is_file()
+        && process::executable(&config.chromium)
+}
+
 pub(crate) async fn execute(
     profile: &WorkerProfile,
     req: &Invocation,
@@ -32,7 +38,7 @@ pub(crate) async fn execute(
     else {
         return Outcome::blocked("Missing browser grant");
     };
-    if !config.node.is_file() || !config.executable.is_file() || !config.chromium.is_file() {
+    if !available(config) {
         return Outcome::blocked("Browser runtime unavailable");
     }
     let Ok(work) = process::workspace() else {

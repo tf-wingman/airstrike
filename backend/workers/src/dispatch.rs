@@ -69,12 +69,12 @@ impl Worker {
             commands: profile
                 .commands
                 .iter()
-                .filter(|(_, c)| c.executable.is_file() && (c.trusted || sandbox::available()))
+                .filter(|(_, c)| {
+                    process::executable(&c.executable) && (c.trusted || sandbox::available())
+                })
                 .map(|(key, _)| key.clone())
                 .collect(),
-            browser: profile.browser.as_ref().is_some_and(|b| {
-                b.node.is_file() && b.executable.is_file() && b.chromium.is_file()
-            }),
+            browser: profile.browser.as_ref().is_some_and(browser::available),
         })
     }
 
@@ -497,5 +497,29 @@ mod tests {
             profile.identity = identity.into();
             assert!(Worker::new(profile, dir.path().into()).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn probe_excludes_files_without_execute_permission() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        let mut profile = profile();
+        profile.commands.insert(
+            "check".into(),
+            crate::CommandSpec {
+                executable: file.path().into(),
+                trusted: true,
+                ..Default::default()
+            },
+        );
+        profile.browser = Some(crate::BrowserConfig {
+            executable: file.path().into(),
+            node: file.path().into(),
+            chromium: file.path().into(),
+            ..Default::default()
+        });
+        let worker = Worker::new(profile, dir.path().into()).unwrap();
+        let probe = worker.probe().await.unwrap();
+        assert!(probe.commands.is_empty() && !probe.browser);
     }
 }

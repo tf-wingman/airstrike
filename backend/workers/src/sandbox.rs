@@ -32,6 +32,7 @@ pub(crate) use linux::{Sandbox, available, prepare};
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use crate::process::executable;
     use anyhow::ensure;
     use std::{
         fs::{self, File},
@@ -42,13 +43,6 @@ mod linux {
 
     const BWRAP: &str = "/usr/bin/bwrap";
     const MAX_STATUS: u64 = 4096;
-
-    fn executable(path: &Path) -> bool {
-        path.is_absolute()
-            && path
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
-    }
 
     pub(crate) fn available() -> bool {
         executable(Path::new(BWRAP)) && executable(Path::new("/usr/bin/sh"))

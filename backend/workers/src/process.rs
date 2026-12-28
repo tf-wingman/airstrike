@@ -18,6 +18,22 @@ use crate::{
     sandbox,
 };
 
+pub(crate) fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.is_absolute()
+            && path
+                .metadata()
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 pub(crate) fn workspace() -> io::Result<TempDir> {
     let mut builder = tempfile::Builder::new();
     builder.prefix("as-");
