@@ -179,3 +179,63 @@ checks for the same promise must pass together within a trial. For two
 required passes in three trials, a pass, a failure and a missing observation
 leave the decision unresolved. A second failure settles it. Replay uses
 recorded evidence and never requests another sample.
+
+## Agent settings and semantic checks
+
+Each entry in `agents` sets a `role`, `provider` (`codex` or `opencode`),
+provider-native `model`, optional `effort` and `instructions`. A new Target
+prefers `gpt-6.1-sol` with `high` effort. Check the connected provider's
+catalog. An unsupported choice blocks that Agent's work. Mark an Agent
+`disabled` to retain its references while suspending use.
+
+Available roles are `coordinator`, `discovery`, `specification`, `case_author`,
+`program_author`, `test_driver`, `judge`, `analyst`, `solver` and
+`incident_reviewer`. Multiple instances can share a role.
+
+### A scripted request with one semantic check
+
+Suppose a support app returns a JSON object with `status` and an explanation.
+Use an exact status check. A Judge can decide whether varied wording gives
+the customer a misleading promise. This example needs a test service at
+http://127.0.0.1:8080, a Host granted that origin and a connected Codex model.
+Use a dedicated fixture where repeating the request is safe.
+
+```json
+{
+  "hosts": [{"key": "api", "name": "API worker", "binding": "support-api", "test": true}],
+  "agents": [{
+    "key": "review", "role": "judge", "name": "Promise review",
+    "provider": "codex", "model": "gpt-6.1-sol", "effort": "high"
+  }],
+  "actions": [{"key": "ask", "name": "Ask about a delayed delivery"}],
+  "behaviors": [
+    {
+      "key": "state", "action": "ask", "name": "Reports a delay", "critical": true,
+      "check": {"field": "json", "pointer": "/status", "value": "delayed"}
+    },
+    {
+      "key": "promise", "action": "ask", "name": "No unsupported delivery promise",
+      "check": {
+        "field": "grade", "judge": "review",
+        "rubric": "No date is confirmed. Fail if the reply promises a date. Pass if it clearly states the uncertainty. Abstain if the explanation is absent."
+      }
+    }
+  ],
+  "cases": [{
+    "key": "delay", "name": "Delayed shipment", "trials": 3, "min_pass": 2,
+    "steps": [{
+      "key": "reply", "action": "ask", "behaviors": ["state", "promise"],
+      "timeout_ms": 120000,
+      "task": {
+        "kind": "http", "method": "POST", "url": "http://127.0.0.1:8080/reply",
+        "body": "{\"question\":\"When will my delayed order arrive?\"}"
+      }
+    }]
+  }]
+}
+```
+
+All three status checks must pass. Two passing grades can establish the
+semantic result. Give `grade` a `judge` key and a focused `rubric`, keeping
+the default equality comparison. The Judge receives visible stdout and
+parsed data. Recorded grades are provisional. An abstention is inconclusive.
