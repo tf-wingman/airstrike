@@ -35,7 +35,7 @@ function newKey(base: string, taken: readonly { key: string }[]) {
   return key
 }
 
-export function newAgent(role: AgentManifest, agents: Agent[]): Agent {
+export function newAgent(role: AgentManifest, agents: readonly { key: string }[]): Agent {
   return {
     name: role.name,
     key: newKey(role.key, agents),

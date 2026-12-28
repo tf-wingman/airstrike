@@ -23,6 +23,8 @@ import {
 } from './Providers'
 import { editRestriction, RevisionDiff } from './Revisions'
 import { RolePicker } from './RolePicker'
+import { Output } from '../execution/output'
+import { AgentRemoval } from './AgentRemoval'
 import { useRead } from './useRead'
 
 interface Edit {
@@ -47,12 +49,14 @@ function AgentDetails({
   role,
   discovery,
   messages,
+  remove,
   edit,
 }: {
   agent: Agent
   role: AgentManifest
   discovery: Discovery
   messages: Message[]
+  remove: () => void
   edit: () => void
 }) {
   const {
@@ -75,6 +79,14 @@ function AgentDetails({
       onClose={() => navigate('agents')}
       footer={
         <>
+          <Button
+            variant="quiet"
+            disabled={!canWrite}
+            title={editRestriction(canWrite, stale)}
+            onClick={remove}
+          >
+            Remove Agent
+          </Button>
           {chatRole(agent.role) && (
             <Button icon={MessageSquare} onClick={() => navigate('chat', agent.key)}>
               Open chat
@@ -176,7 +188,9 @@ function AgentDetails({
                   <span className="muted small-text">
                     {timestamp(message.updated_at)} · {message.role} · {message.status}
                   </span>
-                  <p className="truncate">{message.error || message.content}</p>
+                  <p className="truncate">
+                    <Output text={message.error || message.content} />
+                  </p>
                 </div>
               ))}
           </div>
@@ -266,6 +280,7 @@ function Agents() {
   const [expanded, setExpanded] = useState<string[]>([])
   const [picker, setPicker] = useState(false)
   const [tree, setTree] = useState(false)
+  const [removing, setRemoving] = useState<Agent>()
   const [editing, setEditing] = useState<Edit>()
   const roles = catalog.roles.filter(agentManifest)
   const selected = agents.find((a) => a.key === route.id)
@@ -281,7 +296,8 @@ function Agents() {
 
   function add(role: AgentManifest) {
     setPicker(false)
-    setEditing({ role, initial: newAgent(role, agents), creating: true })
+    const taken = [...agents, ...Array.from(byAgent.keys(), (key) => ({ key }))]
+    setEditing({ role, initial: newAgent(role, taken), creating: true })
   }
   const groups = roles.flatMap((role) => {
     const entries = agents.filter((a) => a.role === role.key)
@@ -318,7 +334,7 @@ function Agents() {
               variant="primary"
               icon={Plus}
               disabled={!canWrite || !roles.length}
-              title={restriction}
+              title={restriction || (!roles.length ? 'No Agent roles available.' : undefined)}
               onClick={() => setPicker(true)}
             >
               New Agent
@@ -516,17 +532,24 @@ function Agents() {
           onClose={() => setPicker(false)}
         />
       )}
-      {selected && manifest && !editing && (
+      {removing && <AgentRemoval agent={removing} onClose={() => setRemoving(undefined)} />}
+      {selected && manifest && !editing && !removing && (
         <AgentDetails
           agent={selected}
           role={manifest}
           discovery={discovery}
           messages={byAgent.get(selected.key) ?? []}
+          remove={() => setRemoving(selected)}
           edit={() => setEditing({ role: manifest, initial: selected, creating: false })}
         />
       )}
       {editing && (
-        <AgentEditor {...editing} discovery={discovery} onClose={() => setEditing(undefined)} />
+        <AgentEditor
+          {...editing}
+          previousThreads={byAgent}
+          discovery={discovery}
+          onClose={() => setEditing(undefined)}
+        />
       )}
     </>
   )

@@ -486,9 +486,7 @@ function Chat() {
   const choices = agents.filter((agent) => chatRole(agent.role))
   const selected = route.id
     ? choices.find((a) => a.key === route.id)
-    : (choices.find((a) => a.key === 'coordinator') ??
-      choices.find((a) => a.role === 'coordinator') ??
-      choices[0])
+    : choices.find((a) => a.role === 'coordinator' && !a.disabled)
   const [hasOrigin] = useState(!!chatContext)
   return (
     <>
@@ -530,9 +528,9 @@ function Chat() {
         <Thread key={selected.key + '/' + (route.sub ?? '')} agent={selected} />
       ) : (
         <Empty
-          title={route.id ? 'Conversation unavailable' : 'No chat Agents'}
+          title={route.id ? 'Conversation unavailable' : 'No enabled Coordinator'}
           icon={MessageSquare}
-          description="Choose a Coordinator or another Agent with an interactive role for this Target."
+          description="Enable a Coordinator to manage this Target, or choose another available Agent above."
           action={<Button onClick={() => navigate('agents')}>View Agents</Button>}
         />
       )}

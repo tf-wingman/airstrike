@@ -186,12 +186,14 @@ export function AgentEditor({
   initial,
   role,
   creating,
+  previousThreads,
   discovery,
   onClose,
 }: {
   initial: Agent
   role: AgentManifest
   creating: boolean
+  previousThreads?: ReadonlyMap<string, unknown>
   discovery: Discovery
   onClose: () => void
 }) {
@@ -205,6 +207,11 @@ export function AgentEditor({
     >
       {(agent, patch) => (
         <>
+          {creating && previousThreads?.has(agent.key) && (
+            <Notice tone="warning">
+              This key has previous messages. Reusing it can resume an existing provider thread.
+            </Notice>
+          )}
           <Preferences agent={agent} patch={patch} discovery={discovery} />
           {!creating && agent.provider !== initial.provider && (
             <Notice tone="warning">
@@ -234,7 +241,8 @@ export function AgentEditor({
           </label>
           {agent.disabled && (
             <Notice tone="warning">
-              New turns are suspended. Existing messages remain available.
+              New turns are suspended and active requests may be revoked. Existing messages remain
+              available.
             </Notice>
           )}
         </>

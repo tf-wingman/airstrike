@@ -31,12 +31,14 @@ const api = {
     .fn()
     .mockResolvedValue([{ target_id: 'other', agent: agents[0].key, content: 'unrelated' }]),
 }
+const saveDefinition = vi.fn()
 const navigate = vi.fn()
 let route: { id?: string }
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     api,
     navigate,
+    saveDefinition,
     route,
     canWrite: true,
     target: { id: 'target' },
@@ -91,4 +93,33 @@ it('links deterministic roles in the Program Tree to their contracts', async () 
   await user.click(screen.getByRole('button', { name: 'Program Tree' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Case Runner' }))
   expect(navigate).toHaveBeenCalledWith('programs', 'case_runner')
+})
+
+it('removes only the chosen instance after reviewing historical thread reuse', async () => {
+  const user = userEvent.setup()
+  route = { id: 'case_author' }
+  render(<AgentsPage />)
+  await user.click(screen.getByRole('button', { name: 'Remove Agent' }))
+  expect(screen.getByText(/Reusing this key/)).toBeTruthy()
+  expect(saveDefinition).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Confirm removal' }))
+  expect(saveDefinition).toHaveBeenCalledWith(
+    { cases: [], behaviors: [], agents: agents.slice(1) },
+    expect.stringContaining('case_author'),
+    4,
+  )
+  expect(navigate).toHaveBeenCalledWith('agents')
+})
+
+it('avoids assigning existing thread keys to a new Agent', async () => {
+  const user = userEvent.setup()
+  api.messages.mockResolvedValueOnce([{ target_id: 'target', agent: 'case_author-2' }])
+  render(<AgentsPage />)
+  await screen.findAllByText('Available')
+  await user.click(screen.getByRole('button', { name: 'New Agent' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Case Author/ }))
+  expect(screen.getByDisplayValue('case_author-3')).toBeTruthy()
+  await user.clear(screen.getByLabelText('Key'))
+  await user.type(screen.getByLabelText('Key'), 'case_author-2')
+  expect(screen.getByText(/resume an existing provider thread/)).toBeTruthy()
 })
