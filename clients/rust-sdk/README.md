@@ -1,0 +1,168 @@
+# AirStrike CLI and native Rust SDK
+
+The `airstrike` binary and `airstrike_sdk::Client` use the same typed API
+as the desktop and terminal clients. They work with a running AirStrike
+server. They do not open a database connection or execute tests locally.
+
+## Install and connect
+
+From the repository root, use the stable Rust toolchain.
+
+```sh
+cargo install --locked --path clients/rust-sdk --bin airstrike
+airstrike --help
+```
+
+Set `AIRSTRIKE_TOKEN_FILE` to the private token file created beside the
+server's configuration at initialization, or set `AIRSTRIKE_TOKEN` from a
+secret manager. Supply exactly one. The file must contain one token and
+may end with a newline. On Unix give it mode 0600 or 0400. The CLI has no
+token flag. Keep tokens, exported Target data and logs outside Git.
+
+```sh
+airstrike me
+airstrike targets
+```
+
+The default endpoint is http://127.0.0.1:8484. Set `AIRSTRIKE_URL` or use
+`--url` to select another server, including a reverse proxy path if needed.
+The client supplies the API version. Use HTTPS outside loopback. The client
+rejects redirects, embedded credentials, query strings and fragments in
+the configured base URL.
+
+## Onboard a Target
+
+For a two-minute walkthrough using the local Echo worker, follow
+`examples/README.md`. The sample needs no model or external application.
+
+- `airstrike create NAME --source SOURCE --source-revision REF` creates an
+  independent Target. Creation requires an administrator. A source label
+  describes the project. Operators separately authorize source and Host access.
+- `airstrike target TARGET` returns metadata, the current revision and the
+  working definition. `airstrike bindings TARGET` lists available Host
+  profiles. `airstrike probe TARGET HOST` asks the server to verify a Host.
+- `airstrike definition TARGET` exports the definition. Use
+  `airstrike revisions TARGET` and `airstrike definition TARGET --revision N`
+  to inspect an earlier version.
+- `airstrike import TARGET FILE --revision N --reason TEXT` replaces the
+  **entire working definition**. Pass the revision you edited. An omitted
+  collection becomes empty. With `--keep-agents`, Agents from that revision
+  keep their settings and new Agent keys from the input are appended.
+- `airstrike update TARGET FILE` accepts a complete `UpdateTarget` record
+  with `revision`, `name`, `description`, `source`, `source_revision` and
+  `archived`. A saved run keeps its frozen definition.
+
+Use UUIDs for Targets, runs, jobs, attempts, artifacts, incidents and
+principals. Hosts, Campaigns, cases, behaviors and Agents have Target-local
+keys. File inputs accept `-` for stdin.
+
+## Launch and inspect
+
+With the example imported and `target` set to its UUID, the following
+commands preview the intersection of a Campaign and Host. Omitting both
+selectors previews the entire Target. Review the selection, blocked work,
+omissions and warnings before starting.
+
+```sh
+work=$(mktemp -d)
+airstrike preview "$target" --campaign viewer --host local > "$work/plan.json"
+jq '{scope, assignments, warnings, truncated}' "$work/plan.json"
+```
+
+```sh
+airstrike start "$target" --plan "$work/plan.json" > "$work/start.json"
+run=$(jq -er .id "$work/start.json")
+airstrike logs "$target" "$run" --follow
+airstrike run "$target" "$run" --check > "$work/result.json"
+airstrike report "$target" "$run" --format html --output "$work/report.html"
+airstrike replay "$target" "$run"
+```
+
+- `start --plan` uses the saved Target, scope and digest. You can also pass
+  `--digest DIGEST` with the same selectors used for `preview`. Repeat
+  `--case`, `--behavior` or `--when DIMENSION=VALUE` to include more values.
+  `--policy` and `--seed` select the coverage policy and seed.
+- `runs TARGET` lists summaries. `run TARGET RUN` returns the full snapshot.
+  `--wait` polls until a terminal state. `--check` also waits, writes the
+  snapshot and exits 5 unless the state is `finished` and the verdict is
+  `pass`. A stopped run can resume and remains nonterminal.
+- `control TARGET RUN COMMAND --revision N [--job JOB]` targets the whole
+  run unless you supply a Job. Use the run revision. Commands are `start`,
+  `stop`, `resume`, `abort`, `retry` and `rerun`. Inspect the returned run
+  ID because a retry or rerun may create a linked run.
+- `logs TARGET RUN` accepts `--job` and `--attempt`. `events TARGET` follows
+  activity across that Target. Both commands return one JSON page with
+  `entries`, `next` and `more`. Resume with `--after NEXT` using identical
+  filters. `--follow` emits JSON Lines when piped. Logs drain after the run
+  terminates. Event following continues until interrupted.
+- `report` accepts `text`, `json` and `html` and defaults to text on stdout.
+  `artifact TARGET RUN ARTIFACT --output FILE` saves binary evidence.
+  Explicit export paths must be new files in an existing directory.
+  `replay` recomputes decisions from recorded evidence.
+
+## Agents, access and incidents
+
+`models TARGET` reports provider capabilities. `messages TARGET --agent KEY`
+reads chat history. `message TARGET FILE` submits a UTF-8 request to the
+Coordinator by default. It returns an acknowledgment. `interrupt TARGET KEY`
+requests interruption of the Agent's current turn.
+
+Ordinary chat is read-only. Use `/review` for requested analysis,
+`/discover` to save inferred additions, `/edit` for changes or `/run` to
+authorize the Coordinator to prepare and launch tests. The server enforces
+permissions and role restrictions. Use `/approve case KEY`, `/approve action KEY`
+or `/approve behavior KEY` in Coordinator chat to approve one item.
+
+Owners manage access with `members TARGET` and
+`member TARGET PRINCIPAL viewer|operator|owner|remove`. Inspect decisions
+with `incidents TARGET`. Supply the reviewed incident revision to
+`incident TARGET INCIDENT COMMAND --revision N`. Use `--note-file FILE`
+for a note or proposal. Investigation and review can involve Agents.
+Resolution requires a verification note and `--confirm-resolution` because
+it may release a quarantined resource.
+
+## Automation and recovery
+
+The CLI writes JSON to stdout for API records and diagnostics to stderr.
+Reports and exported files retain their original contents. Terminal output
+neutralizes control characters. CLI text inputs and HTTP responses are
+bounded to 64 MiB each. Each HTTP request times out after 60 seconds.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Command completed |
+| 1 | API, configuration, file or transport error |
+| 2 | Command-line syntax error |
+| 3 | Write outcome uncertain |
+| 4 | Conflict with server state |
+| 5 | `run --check` did not observe a finished, passing run |
+
+Writes get a random idempotency key. On uncertain delivery, inspect current
+state and the returned request key. To replay, use `--request-key UUID`
+with the exact same operation, revision and input. For a conflict, fetch the
+current snapshot and review the change again. A changed request needs a new
+key. The client never automatically repeats a write.
+
+## Use the SDK
+
+```rust,no_run
+use airstrike_sdk::{Client, Error, model::LaunchScope, preview_cells};
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    let client = Client::from_env()?;
+    if let Some(target) = client.targets().await?.first() {
+        let plan = client.preview(target.id, &LaunchScope::default()).await?;
+        for cell in preview_cells(&plan) {
+            println!("{} {}", cell.light.symbol(), cell.status_label());
+        }
+    }
+    Ok(())
+}
+```
+
+Clone `Client` to share its connection pool. Use `Client::with_key` only
+for one operation and its exact replay. Use `matrix_cells` on frozen runs
+and `preview_cells` on working plans. Group counts are per selected
+obligation. An active marker can coexist with a red failure light. Apply
+`display_text` to untrusted text and `save_export` to user-selected paths.

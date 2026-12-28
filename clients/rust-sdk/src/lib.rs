@@ -1,7 +1,4 @@
-//! Shared AirStrike Rust client SDK.
-//!
-//! API records come from the same crate as the server. Keep untrusted logs and
-//! provider text inert in native clients with [display_text].
+#![doc = include_str!("../README.md")]
 
 mod chat;
 mod client;
