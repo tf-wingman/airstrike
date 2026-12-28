@@ -1,0 +1,62 @@
+//! Measure a complete multi-slot launch against the real worker journal and
+//! PostgreSQL. Assertions focus on execution identities and durable transitions.
+
+use super::*;
+use airstrike_model::Verdict;
+use std::{collections::HashSet, time::Duration};
+
+async fn matrix(count: usize, slots: usize) -> anyhow::Result<Option<Fixture>> {
+    let cases: Vec<_> = (0..count)
+        .map(|i| {
+            json!({
+                "key":format!("case-{i}"),
+                "steps":[{"key":"probe", "action":"fetch", "behaviors":["ready"],
+                    "task":{"kind":"echo", "text":"ready"}}]
+            })
+        })
+        .collect();
+    let definition = json!({
+        "hosts":[{"key":"test", "binding":"local", "test":true, "parallelism":slots}],
+        "actions":[{"key":"fetch"}],
+        "behaviors":[{"key":"ready", "action":"fetch",
+            "check":{"field":"stdout", "value":"ready"}}],
+        "cases": cases
+    });
+    launch_profiles(definition, [("local", WorkerProfile::default())]).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_echoes_commit_each_identity_once() -> anyhow::Result<()> {
+    let Some(f) = matrix(64, 8).await? else {
+        return Ok(());
+    };
+    let start = std::time::Instant::now();
+    f.dispatcher.spawn(f.scope.clone());
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !f.scope.work().await?.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Result::Ok(())
+    })
+    .await??;
+    f.dispatcher.shutdown().await;
+    let run = f.scope.run(f.run.id).await?;
+    eprintln!(
+        "64 cases on 8 slots took {:?} and {} revisions",
+        start.elapsed(),
+        run.revision
+    );
+    assert_eq!(run.jobs.len(), 64);
+    assert_eq!(run.assessment.verdict, Verdict::Pass);
+    let mut attempts = HashSet::new();
+    for job in &run.jobs {
+        assert_eq!(job.status, State::Finished);
+        let trial = &job.trials[0];
+        assert_eq!(trial.attempts.len(), 1);
+        let attempt = &trial.attempts[0];
+        assert!(attempts.insert(attempt.id));
+        assert_eq!(attempt.observations.len(), 1);
+        assert_eq!(attempt.observations[0].stdout, "ready");
+    }
+    Ok(())
+}

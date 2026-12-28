@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::storage_test as common;
 
+mod batches;
 mod preparation;
 
 struct Fixture {
