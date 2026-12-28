@@ -517,14 +517,14 @@ impl Context<'_> {
                 Row::new(
                     log.sequence,
                     format!("#{} {}", log.sequence, log.step_key),
-                    note,
+                    "",
                 )
+                .excerpt(&note)
                 .badge(tone, &log.level)
                 .detail(format!(
-                    "{} UTC · {} · {}\nStep  {}\nSequence  {}\n\n{}",
+                    "{} UTC · {}\nStep  {}\nSequence  {}\n\n{}",
                     log.observed_at.format("%F %T%.3f"),
                     log.source,
-                    log.level,
                     log.step_key,
                     log.sequence,
                     log.message

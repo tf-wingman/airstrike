@@ -96,6 +96,7 @@ pub struct Row<C> {
     pub id: String,
     pub title: String,
     pub note: String,
+    excerpt: Option<String>,
     pub status: String,
     pub lights: Vec<(Light, bool)>,
     pub tone: Tone,
@@ -109,6 +110,7 @@ impl<C> Row<C> {
             id: id.to_string(),
             title: inline(&title.into()),
             note: inline(&note.into()),
+            excerpt: None,
             status: String::new(),
             lights: Vec::new(),
             tone: Tone::Normal,
@@ -119,8 +121,35 @@ impl<C> Row<C> {
 
     pub fn badge(mut self, tone: Tone, status: impl Into<String>) -> Self {
         self.status = inline(&status.into());
+        if self.note == self.status {
+            self.note.clear();
+        }
         self.tone = tone;
         self
+    }
+
+    /// Long messages need only a short excerpt in the list. Keep the full
+    /// searchable body in the reader without repeating the list preview.
+    pub fn excerpt(mut self, text: &str) -> Self {
+        let end = text.char_indices().nth(160).map(|(end, _)| end);
+        self.excerpt = Some(match end {
+            Some(end) => format!("{}…", inline(&text[..end])),
+            None => inline(text),
+        });
+        self
+    }
+
+    fn inspection(&self) -> String {
+        let heading = [self.note.as_str(), self.status.as_str()]
+            .into_iter()
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        [heading.as_str(), self.detail.trim_matches('\n')]
+            .into_iter()
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 
     pub fn detail(mut self, text: impl Into<String>) -> Self {
@@ -406,7 +435,10 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
             spans.extend([
                 Span::raw(inline(&row.title)),
                 Span::raw("  "),
-                Span::styled(inline(&row.note), if focus { style } else { ink.muted }),
+                Span::styled(
+                    inline(row.excerpt.as_deref().unwrap_or(&row.note)),
+                    if focus { style } else { ink.muted },
+                ),
             ]);
             frame.render_widget(Line::from(spans), Rect::new(rect.x, rect.y, width, 1));
             if badge_width > 0 {
@@ -420,18 +452,12 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
     if !detail.is_empty()
         && let Some(row) = n.and_then(|i| sheet.rows.get(i))
     {
-        let text = [&row.note, &row.status, &row.detail]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
         reader(
             frame,
             detail,
             ink,
             &row.title,
-            &text,
+            &row.inspection(),
             &mut pos.detail_scroll,
         );
     }
@@ -443,6 +469,26 @@ mod tests {
     use crate::theme::Depth;
     use airstrike_sdk::Theme;
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn long_messages_have_one_inert_searchable_body_and_a_bounded_list_preview() {
+        let mut sheet: Sheet<()> = Sheet::new("Messages", "", "");
+        let text = format!("A line\n{}\x1btail", "λ".repeat(200));
+        let row = Row::new("1", "Agent", "completed")
+            .excerpt(&text)
+            .badge(Tone::Muted, "completed")
+            .detail(&text);
+        let excerpt = row.excerpt.as_deref().unwrap();
+        assert_eq!(excerpt.chars().count(), 161);
+        assert!(excerpt.ends_with('…') && !excerpt.contains('\n'));
+        assert_eq!(
+            row.inspection(),
+            format!("completed\n\n{}", display_text(&text))
+        );
+        sheet.push(row);
+        sheet.filter("tail");
+        assert_eq!(sheet.rows.len(), 1);
+    }
 
     fn setup() -> Sheet<u32> {
         let mut sheet = Sheet::new("Cases", "Project", "Empty");

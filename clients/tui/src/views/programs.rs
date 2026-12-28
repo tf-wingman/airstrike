@@ -347,25 +347,41 @@ impl Context<'_> {
                 _ => Tone::Muted,
             };
             let who = match message.role {
-                MessageRole::User => "You",
+                MessageRole::User
+                    if self
+                        .session
+                        .me
+                        .as_ref()
+                        .is_some_and(|me| me.id == message.actor) =>
+                {
+                    "You"
+                }
+                MessageRole::User => "User",
                 MessageRole::Assistant => key,
                 MessageRole::System => "System",
             };
+            let model = [message.model.as_str(), message.effort.as_str()]
+                .into_iter()
+                .filter(|item| !item.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let mut body = vec![message.content.as_str(), message.error.as_str(), &model];
+            let timestamp = message.created_at.to_string();
+            body.push(&timestamp);
+            let actor = format!("User  {}", message.actor);
+            if message.role == MessageRole::User {
+                body.push(&actor);
+            }
+            body.retain(|part| !part.is_empty());
             page.push(
                 Row::new(
                     message.id,
                     format!("{} {who}", message.created_at.format("%H:%M")),
-                    &message.content,
+                    "",
                 )
+                .excerpt(&message.content)
                 .badge(tone, message.status.to_string())
-                .detail(format!(
-                    "{}\n{}\n\n{} · {}\n{}",
-                    message.content,
-                    message.error,
-                    message.model,
-                    message.effort,
-                    message.created_at
-                ))
+                .detail(body.join("\n\n"))
                 .open("Read", Cmd::Inspect),
             );
         }
@@ -504,6 +520,50 @@ impl Context<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_labels_only_the_signed_in_principals_own_messages_as_you() {
+        let user = Me {
+            id: Uuid::new_v4(),
+            ..Default::default()
+        };
+        let mut detail = TargetDetail::default();
+        detail.definition.agents.push(Agent {
+            key: "chat".into(),
+            role: AgentRole::Coordinator,
+            ..Default::default()
+        });
+        let mut store = Store::default();
+        let actors = [user.id, Uuid::new_v4()];
+        store.messages.insert(
+            "chat".into(),
+            actors
+                .into_iter()
+                .map(|actor| Message {
+                    actor,
+                    role: MessageRole::User,
+                    content: "Please review".into(),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        let session = Session {
+            me: Some(user),
+            ..Default::default()
+        };
+        let page = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        }
+        .chat("chat");
+        assert!(page.rows[0].title.ends_with(" You"));
+        assert!(page.rows[1].title.ends_with(" User"));
+        for (row, actor) in page.rows.iter().zip(actors) {
+            assert!(row.detail.contains(&actor.to_string()));
+            assert!(!row.detail.contains(" · "));
+        }
+    }
 
     #[test]
     fn core_has_no_clone_action_and_non_chat_roles_have_no_chat() {
