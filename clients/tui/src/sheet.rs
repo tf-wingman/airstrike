@@ -97,6 +97,7 @@ pub struct Row<C> {
     pub title: String,
     pub note: String,
     pub status: String,
+    pub lights: Vec<(Light, bool)>,
     pub tone: Tone,
     pub detail: String,
     pub actions: Vec<Button<C>>,
@@ -109,6 +110,7 @@ impl<C> Row<C> {
             title: inline(&title.into()),
             note: inline(&note.into()),
             status: String::new(),
+            lights: Vec::new(),
             tone: Tone::Normal,
             detail: String::new(),
             actions: vec![],
@@ -388,15 +390,23 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
             frame.render_widget(Block::new().style(style), rect);
             let badge_width = (row.status.width().min(usize::from(rect.width / 2))) as u16;
             let width = rect.width.saturating_sub(badge_width + 1);
-            let spans = vec![
-                Span::styled(
-                    if focus { "› " } else { "  " },
-                    if focus { style } else { ink.muted },
-                ),
+            let mut spans = vec![Span::styled(
+                if focus { "› " } else { "  " },
+                if focus { style } else { ink.muted },
+            )];
+            for &(light, active) in &row.lights {
+                spans.push(Span::styled(light.symbol(), Tone::from(light).style(ink)));
+                spans.push(if light == Light::Red && active {
+                    Span::styled("▶", ink.live)
+                } else {
+                    Span::raw(" ")
+                });
+            }
+            spans.extend([
                 Span::raw(row.title.as_str()),
                 Span::raw("  "),
                 Span::styled(row.note.as_str(), if focus { style } else { ink.muted }),
-            ];
+            ]);
             frame.render_widget(Line::from(spans), Rect::new(rect.x, rect.y, width, 1));
             if badge_width > 0 {
                 frame.render_widget(

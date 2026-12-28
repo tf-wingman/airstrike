@@ -524,3 +524,4 @@ mod tests {
     }
 }
 mod inventory;
+mod matrix;

@@ -27,6 +27,8 @@ pub enum Page {
     Detail(Section, String),
     Bindings,
     Matrix(Matrix),
+    Grid(Matrix),
+    Configuration(Matrix, String),
     Cell(Matrix, String),
     Plan(Option<Uuid>),
     Runs,
@@ -60,7 +62,9 @@ impl Page {
 
     pub fn workspace(&self) -> Workspace {
         match self {
-            Self::Matrix(_) | Self::Cell(_, _) => Workspace::Matrix,
+            Self::Matrix(_) | Self::Grid(_) | Self::Configuration(..) | Self::Cell(_, _) => {
+                Workspace::Matrix
+            }
             Self::Collection(section) | Self::Detail(section, _) => match section {
                 Section::Hosts | Section::Resources => Workspace::Hosts,
                 Section::Cases => Workspace::Cases,
@@ -94,6 +98,8 @@ impl Page {
             | Self::Report(run, _)
             | Self::Replay(run)
             | Self::Matrix(Matrix::Frozen(run))
+            | Self::Grid(Matrix::Frozen(run))
+            | Self::Configuration(Matrix::Frozen(run), _)
             | Self::Cell(Matrix::Frozen(run), _) => Some(*run),
             Self::Logs(scope) => Some(scope.run),
             _ => None,
