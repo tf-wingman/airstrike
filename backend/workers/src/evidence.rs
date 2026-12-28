@@ -21,12 +21,24 @@ static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
     // Discard the rest of a line containing an assignment. Quoted cookie
     // values and signatures can themselves contain separators and spaces.
     Regex::new(r#"(?ix)
-        \b(?:authorization|cookie|password|passwd|[\w-]*(?:secret|token|signature|credential)|sig|api[-_]?key|access[-_]?key|private[-_]?key)["']?\s*[:=].*
+        \b[\w.-]*(?:authorization|cookie|password|passwd|secret|token|signature|credential|sig|api[-_]?key|access[-_]?key|private[-_]?key)["']?\s*[:=].*
         |\b(?:basic|bearer)\s+\S+
-        |https?://[^/\s@]+@
+        |[a-z][a-z0-9+.-]*://[^/\s@]+@
+        |(?s:-----BEGIN\x20(?:[A-Z]+\x20)*PRIVATE\x20KEY-----.*?(?:-----END\x20(?:[A-Z]+\x20)*PRIVATE\x20KEY-----|\z))
         |\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_\-]{12,}
     "#).unwrap()
 });
+
+/// Mask common credential fields and inline signatures in bounded log or
+/// message text. This is defense in depth. Keep secrets out of prompts and
+/// use a worker profile's explicit redaction list for known secret values.
+pub fn sanitize_text(input: &str) -> String {
+    Evidence {
+        literals: None,
+        channel: None,
+    }
+    .text(input)
+}
 
 #[derive(Clone)]
 pub(crate) struct Evidence {
@@ -156,6 +168,20 @@ impl Evidence {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn shared_filter_covers_inline_credentials_and_keys() {
+        for input in [
+            "OPENAI_API_KEY=hidden",
+            "postgres://db:windows@db.example.com/service?password=hidden",
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nhidden\n-----END OPENSSH PRIVATE KEY-----",
+            r#"{"service":{"access_token":"hidden"}}"#,
+        ] {
+            let safe = sanitize_text(input);
+            assert!(!safe.contains("hidden") && !safe.contains("windows"));
+        }
+        assert_eq!(sanitize_text("Job 5 completed"), "Job 5 completed");
+    }
 
     #[test]
     fn removes_signatures_nested_credentials_and_declared_literals() {

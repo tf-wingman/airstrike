@@ -13,4 +13,5 @@ pub use wire::*;
 
 mod profile;
 pub use dispatch::Worker;
+pub use evidence::sanitize_text;
 pub use profile::*;
