@@ -99,8 +99,15 @@ fn ready(
             .find(|b| b.key == check.behavior)
             .is_some_and(|b| {
                 b.expectation == Expectation::Allow
-                    && outcome::observed(&plan.definition, &assignment.config, b, obs, patterns)
-                        .verdict
+                    && outcome::observed(
+                        &plan.definition,
+                        &assignment.config,
+                        step,
+                        b,
+                        obs,
+                        patterns,
+                    )
+                    .verdict
                         == Verdict::Pass
             })
     })

@@ -78,6 +78,11 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
     let mut patterns = compare::Patterns::default();
     for assignment in &run.plan.assignments {
         let case = cases.get(assignment.case.as_str()).copied();
+        let steps: BTreeMap<_, _> = case
+            .into_iter()
+            .flat_map(|case| case.steps.iter())
+            .map(|step| (step.key.as_str(), step))
+            .collect();
         let job = jobs.get(assignment.key.as_str()).copied().flatten();
         let trials = job.map(history::trials).unwrap_or_default();
         for ordinal in 1..=assignment.trials {
@@ -92,20 +97,22 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                     Some(a) => history::receipt(a, &check.step),
                     None => Ok(None),
                 });
-                let mut result = match (observed, behavior, job) {
-                    (Err(reason), _, _) => error(reason),
-                    (_, None, _) => error("Missing behavior in the plan"),
-                    (Ok(Some(obs)), Some(behavior), _) => outcome::observed(
+                let mut result = match (observed, behavior, job, steps.get(check.step.as_str())) {
+                    (Err(reason), _, _, _) => error(reason),
+                    (_, None, _, _) => error("Missing behavior in the plan"),
+                    (_, _, _, None) => error("Missing step in the plan"),
+                    (Ok(Some(obs)), Some(behavior), _, Some(step)) => outcome::observed(
                         definition,
                         &assignment.config,
+                        step,
                         behavior,
                         obs,
                         &mut patterns,
                     ),
-                    (Ok(None), _, Some(job)) => {
+                    (Ok(None), _, Some(job), _) => {
                         pending(job, attempt.ok().flatten(), case, &check.step)
                     }
-                    (_, _, None) => error("Missing or conflicting jobs"),
+                    (_, _, None, _) => error("Missing or conflicting jobs"),
                 };
                 if result.expected.is_empty()
                     && let Some(behavior) = behavior

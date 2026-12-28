@@ -40,6 +40,7 @@ pub(super) fn expected(matcher: &Matcher) -> String {
 pub(super) fn observed(
     definition: &Definition,
     config: &Labels,
+    step: &Step,
     behavior: &Behavior,
     obs: &Observation,
     patterns: &mut compare::Patterns,
@@ -68,7 +69,12 @@ pub(super) fn observed(
         return result;
     }
 
-    if matcher.field == Field::Grade {
+    if matcher.field == Field::Json && !crate::programs::json_present(definition, step, obs) {
+        if matcher.comparison == Comparison::Exists {
+            result.verdict = Verdict::Fail;
+        }
+        result.reason = "Missing JSON evidence".into();
+    } else if matcher.field == Field::Grade {
         match grade::recorded(definition, behavior, obs) {
             Ok(grade) => {
                 result.verdict = grade.verdict;
@@ -103,10 +109,31 @@ mod tests {
         observed(
             &Definition::default(),
             &Labels::default(),
+            &Step::default(),
             behavior,
             obs,
             &mut compare::Patterns::default(),
         )
+    }
+
+    #[test]
+    fn an_absent_json_document_cannot_satisfy_a_null_or_presence_check() {
+        let mut behavior = Behavior {
+            check: Matcher {
+                field: Field::Json,
+                value: "null".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut obs = Observation::default();
+        assert_eq!(check(&behavior, &obs).verdict, Verdict::Error);
+        behavior.check.comparison = Comparison::Exists;
+        assert_eq!(check(&behavior, &obs).verdict, Verdict::Fail);
+        obs.stdout = "null\n".into();
+        assert_eq!(check(&behavior, &obs).verdict, Verdict::Pass);
+        behavior.check.comparison = Comparison::Equals;
+        assert_eq!(check(&behavior, &obs).verdict, Verdict::Pass);
     }
 
     #[test]
