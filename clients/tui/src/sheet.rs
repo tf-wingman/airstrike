@@ -265,21 +265,26 @@ pub fn scroll(offset: &mut u16, key: KeyCode, page: u16) -> bool {
 }
 
 pub fn reader(frame: &mut Frame, area: Rect, ink: Ink, title: &str, text: &str, offset: &mut u16) {
-    if area.width < 3 || area.height < 3 {
+    if area.is_empty() {
         return;
     }
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .style(ink.panel)
-        .border_style(ink.border)
-        .title(Line::styled(format!(" {} ", inline(title)), ink.title));
+    let framed = area.width > 3 && area.height > 3;
+    let block = if framed {
+        Block::new()
+            .borders(Borders::ALL)
+            .style(ink.panel)
+            .border_style(ink.border)
+            .title(Line::styled(format!(" {} ", inline(title)), ink.title))
+    } else {
+        Block::new().style(ink.panel)
+    };
     let content = block.inner(area);
     let paragraph = Paragraph::new(display_text(text)).wrap(Wrap { trim: false });
     let lines = paragraph
         .line_count(content.width)
         .min(usize::from(u16::MAX)) as u16;
     *offset = (*offset).min(lines.saturating_sub(content.height));
-    let block = if lines > content.height {
+    let block = if framed && lines > content.height {
         block.title_bottom(
             Line::styled(
                 format!(" {}–{} / {lines} ", *offset + 1, *offset + content.height),
@@ -315,7 +320,7 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
     };
     frame.render_widget(
         Line::from(vec![
-            Span::styled(sheet.title.clone(), ink.title),
+            Span::styled(inline(&sheet.title), ink.title),
             Span::styled(counter, ink.muted),
         ]),
         Rect::new(area.x, y, area.width, 1),
@@ -323,7 +328,7 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
     y += 1;
     if !sheet.subtitle.is_empty() {
         frame.render_widget(
-            Line::styled(sheet.subtitle.clone(), ink.muted),
+            Line::styled(inline(&sheet.subtitle), ink.muted),
             Rect::new(area.x, y, area.width, 1),
         );
         y += 1;
@@ -336,15 +341,10 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
                 .map(|(tone, text)| Span::styled(*text, tone.style(ink)))
                 .collect::<Vec<_>>(),
         );
-        let height = if line.width() > area.width.into() {
-            2
-        } else {
-            1
-        };
-        frame.render_widget(
-            Paragraph::new(line).wrap(Wrap { trim: true }),
-            Rect::new(area.x, y, area.width, height),
-        );
+        let legend = Paragraph::new(line).wrap(Wrap { trim: true });
+        let height =
+            (legend.line_count(area.width) as u16).min(area.bottom().saturating_sub(y + 1));
+        frame.render_widget(legend, Rect::new(area.x, y, area.width, height));
         y += height;
     }
     let body = Rect::new(area.x, y, area.width, area.bottom().saturating_sub(y));
@@ -353,7 +353,7 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
     }
     if keys.is_empty() {
         frame.render_widget(
-            Paragraph::new(sheet.empty.as_str())
+            Paragraph::new(display_text(&sheet.empty))
                 .style(ink.muted)
                 .wrap(Wrap { trim: true }),
             body,
@@ -388,7 +388,8 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
             let focus = n == Some(index);
             let style = if focus { ink.focus } else { ink.base };
             frame.render_widget(Block::new().style(style), rect);
-            let badge_width = (row.status.width().min(usize::from(rect.width / 2))) as u16;
+            let status = inline(&row.status);
+            let badge_width = (status.width().min(usize::from(rect.width / 2))) as u16;
             let width = rect.width.saturating_sub(badge_width + 1);
             let mut spans = vec![Span::styled(
                 if focus { "› " } else { "  " },
@@ -403,14 +404,14 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
                 });
             }
             spans.extend([
-                Span::raw(row.title.as_str()),
+                Span::raw(inline(&row.title)),
                 Span::raw("  "),
-                Span::styled(row.note.as_str(), if focus { style } else { ink.muted }),
+                Span::styled(inline(&row.note), if focus { style } else { ink.muted }),
             ]);
             frame.render_widget(Line::from(spans), Rect::new(rect.x, rect.y, width, 1));
             if badge_width > 0 {
                 frame.render_widget(
-                    Line::styled(row.status.as_str(), row.tone.style(ink)),
+                    Line::styled(status, row.tone.style(ink)),
                     Rect::new(rect.right() - badge_width, rect.y, badge_width, 1),
                 );
             }
@@ -511,5 +512,40 @@ mod tests {
             assert!(!position.fullscreen);
             assert_eq!(sheet.selected(&position.cursor).unwrap().id, "b");
         }
+    }
+
+    #[test]
+    fn dynamically_updated_titles_are_inert_and_a_two_line_reader_can_scroll() {
+        let mut sheet = setup();
+        sheet.title = "Updated\x1b[2J".into();
+        sheet.subtitle = "Worker\u{202e}text".into();
+        sheet.rows[0].note = "Step\x07".into();
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        let mut position = Position::default();
+        let ink = Ink::new(Theme::MaterialDark, Depth::TrueColor);
+        let mut offset = u16::MAX;
+        terminal
+            .draw(|frame| {
+                render(frame, Rect::new(0, 0, 40, 6), ink, &sheet, &mut position);
+                reader(
+                    frame,
+                    Rect::new(0, 6, 40, 2),
+                    ink,
+                    "Details",
+                    "one\ntwo\nthree",
+                    &mut offset,
+                );
+            })
+            .unwrap();
+        let screen = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(screen.contains("Updated�[2J") && screen.contains("Worker�text"));
+        assert!(screen.contains("Step�") && screen.contains("three"));
+        assert_eq!(offset, 1);
     }
 }
