@@ -198,6 +198,23 @@ it('requests the real planned intersection and narrows one launch without editin
   expect(state.saveDefinition).not.toHaveBeenCalled()
 })
 
+it('distinguishes a truncated campaign preview from a complete selection with no jobs', async () => {
+  state.route.id = viewer.key
+  preview.mockResolvedValueOnce({
+    target_id: 'alpha',
+    definition,
+    revision: 1,
+    assignments: [],
+    obligations: [],
+    warnings: [],
+    truncated: true,
+  })
+  render(<CampaignsPage />)
+  expect(await screen.findByText(/preview one configuration slice/)).toBeTruthy()
+  expect(screen.queryByText(/No jobs match/)).toBeNull()
+  expect(state.launch).not.toHaveBeenCalled()
+})
+
 it('keeps retired campaigns inspectable without launching or previewing', async () => {
   const user = userEvent.setup()
   state.route.id = retired.key

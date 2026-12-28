@@ -80,6 +80,12 @@ it('shows working coverage and switches to the selected frozen run without relab
   expect(workspace.api.run).not.toHaveBeenCalled()
 })
 
+it('points to numbered launches when a working matrix preview is incomplete', async () => {
+  workspace.api.preview.mockResolvedValueOnce({ ...run.plan, revision: 2, truncated: true })
+  render(<MatrixPage />)
+  expect(await screen.findByText(/one configuration slice in Start run/)).toBeTruthy()
+})
+
 it('does not apply a preview to another revision', async () => {
   const user = userEvent.setup()
   workspace.api.preview.mockResolvedValueOnce(run.plan)

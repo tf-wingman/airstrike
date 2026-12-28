@@ -151,7 +151,10 @@ function Summary({ plan }: { plan: Plan }) {
   return (
     <>
       {plan.truncated && (
-        <Notice tone="warning">Partial preview. Counts cover the returned rows.</Notice>
+        <Notice tone="warning">
+          Partial preview. Counts cover the returned rows. Open Start run to narrow the filters or
+          preview one configuration slice. Pairwise coverage requires the full filtered grid.
+        </Notice>
       )}
       {plan.warnings.length > 0 && <Notice tone="warning">{plan.warnings.join(' ')}</Notice>}
       <div className="muted">
@@ -176,7 +179,7 @@ function Summary({ plan }: { plan: Plan }) {
         </details>
       )}
       {blockers.size > 0 && <Notice tone="warning">{[...blockers].join(' ')}</Notice>}
-      {!assignments.length && (
+      {!plan.truncated && !assignments.length && (
         <p>No jobs match this selection. Check the host, filters and case mappings.</p>
       )}
       {page.visible.map(([key, jobs]) => (

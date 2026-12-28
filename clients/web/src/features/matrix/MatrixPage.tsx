@@ -223,6 +223,8 @@ export function MatrixPage() {
               {plan?.truncated && (
                 <Notice tone="warning">
                   Partial matrix. Counts cover only the planning records returned.
+                  {!frozen &&
+                    ' Narrow the matrix scope here. For a run, choose filters or one configuration slice in Start run.'}
                 </Notice>
               )}
               {!!plan?.warnings.length && (
