@@ -3,18 +3,19 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../connection'
-import type { Run } from '../../generated'
+import type { Run, RunSummary } from '../../generated'
 import { WorkspaceContext, type Workspace } from '../../workspace'
 import { useRun } from './run-data'
 
 const latest = { id: 'last', target_id: 'project', revision: 2 } as Run
 
-function setup(read: ReturnType<typeof vi.fn>, initialProps = 'last') {
+function setup(read: ReturnType<typeof vi.fn>, initialProps = 'last', openRuns: RunSummary[] = []) {
   const workspace = {
     api: { run: read },
     target: { id: 'project' },
     latestRun: latest,
     runs: [],
+    openRuns,
     stale: false,
   } as unknown as Workspace
   return renderHook((id: string) => useRun(id), {
@@ -26,6 +27,25 @@ function setup(read: ReturnType<typeof vi.fn>, initialProps = 'last') {
 }
 
 afterEach(cleanup)
+
+it('keeps an older linked run live until its final receipt arrives', async () => {
+  const old = { ...latest, id: 'old' }
+  const active = [{ id: old.id, revision: 2 }] as RunSummary[]
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(old)
+    .mockResolvedValueOnce({ ...old, revision: 3 })
+    .mockResolvedValueOnce({ ...old, revision: 4, status: 'finished' })
+  const { result, rerender } = setup(read, old.id, active)
+  await waitFor(() => expect(result.current.run?.revision).toBe(2))
+  active[0].revision = 3
+  rerender(old.id)
+  await waitFor(() => expect(result.current.run?.revision).toBe(3))
+  active.pop()
+  rerender(old.id)
+  await waitFor(() => expect(result.current.run?.status).toBe('finished'))
+  expect(read).toHaveBeenCalledTimes(3)
+})
 
 it('reuses current data and preserves a newer command receipt while the workspace refreshes', () => {
   const read = vi.fn()

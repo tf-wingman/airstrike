@@ -13,10 +13,13 @@ export function inaccessible(error: unknown) {
 }
 
 export function useRun(id?: string) {
-  const { target, latestRun, runs, api, stale } = useWorkspace()
+  const { target, latestRun, runs, openRuns, api, stale } = useWorkspace()
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [retry, setRetry] = useState(0)
-  const revision = runs.find((item) => item.id === id)?.revision
+  // An open job can predate the oldest loaded summary. The transition out
+  // of the open set also triggers a final evidence read for that deep link.
+  const revision = (openRuns?.find((item) => item.id === id) ?? runs.find((item) => item.id === id))
+    ?.revision
   const current = snapshot?.id === id && snapshot?.target === target.id ? snapshot : undefined
   const latest = latestRun?.id === id && latestRun?.target_id === target.id ? latestRun : undefined
   const loaded = !!latest && latest.revision >= (revision ?? 0)
