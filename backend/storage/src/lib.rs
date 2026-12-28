@@ -55,6 +55,9 @@ impl From<sqlx::Error> for Error {
                 Some("23503") => {
                     return Self::Invalid("Invalid or missing related record".into());
                 }
+                Some("22021" | "22P05") => {
+                    return Self::Invalid("Unsupported text or embedded null character".into());
+                }
                 Some("23502" | "23514" | "22001" | "22003" | "22P02") => {
                     return Self::Invalid("The record violates a storage constraint".into());
                 }
