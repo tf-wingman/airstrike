@@ -1,11 +1,13 @@
 //! Schedule frozen assignments and enforce run and job transitions.
 
+mod admission;
 mod control;
 mod launch;
 mod lifecycle;
 mod placement;
 mod work;
 
+pub use admission::admit;
 pub use control::control;
 pub use launch::create;
 pub use lifecycle::recover;

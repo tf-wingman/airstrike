@@ -1,0 +1,160 @@
+use super::lifecycle::{settle, transition};
+use super::work::intent;
+use super::{Placement, Work, placement};
+use crate::{evaluator, planner};
+use airstrike_model::{Attempt, Job, Run, State};
+use chrono::Utc;
+use uuid::Uuid;
+
+/// Admit at most one step under a Target lease. The caller must commit the
+/// returned intent before invoking a worker and include it in future snapshots.
+/// A scan without an admission can still finish blocked jobs.
+pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
+    if !matches!(run.status, State::Queued | State::Running) {
+        return Ok(None);
+    }
+
+    let current = run.plan.compiler == planner::compiler();
+    let mut changed = false;
+    for index in 0..run.jobs.len() {
+        let job = &run.jobs[index];
+        if job.status != State::Queued || job.held {
+            continue;
+        }
+        let decision = if current {
+            eligible(run, job, others)?
+        } else {
+            Placement::Blocked("The frozen Program versions are no longer available".into())
+        };
+        match decision {
+            Placement::Blocked(reason) => {
+                transition(&mut run.jobs[index], State::Blocked, &reason);
+                changed = true;
+            }
+            Placement::Wait => {
+                let reason = "Waiting for prerequisites or capacity to become available";
+                if job.reason != reason {
+                    run.jobs[index].reason = reason.into();
+                    changed = true;
+                }
+            }
+            Placement::Ready { host, build_host } => {
+                let now = Utc::now();
+                let job = &mut run.jobs[index];
+                job.host = host;
+                job.build_host = build_host;
+                job.started_at.get_or_insert(now);
+                let trial = job
+                    .trials
+                    .iter_mut()
+                    .find(|trial| {
+                        trial
+                            .attempts
+                            .last()
+                            .is_none_or(|attempt| attempt.status != State::Finished)
+                    })
+                    .ok_or("No remaining trial for this job")?;
+                match trial.attempts.last().map(|a| a.status) {
+                    Some(State::Queued) => (),
+                    None => trial.attempts.push(Attempt {
+                        id: Uuid::now_v7(),
+                        ordinal: trial.attempts.len() as u32 + 1,
+                        started_at: now,
+                        ..Default::default()
+                    }),
+                    _ => return Err("Attempt is not eligible for dispatch".into()),
+                }
+                transition(job, State::Running, "");
+                run.status = State::Running;
+                run.started_at.get_or_insert(now);
+                let work = intent(run, &run.jobs[index])?;
+                settle(run);
+                return Ok(Some(work));
+            }
+        }
+    }
+    if changed {
+        settle(run);
+    }
+    Ok(None)
+}
+
+fn eligible(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
+    let assignment = run
+        .plan
+        .assignments
+        .iter()
+        .find(|a| a.key == job.assignment_key)
+        .ok_or("Missing accepted assignment")?;
+    let mut waiting = false;
+    for key in &assignment.requires {
+        let prior = run
+            .jobs
+            .iter()
+            .find(|j| &j.assignment_key == key)
+            .ok_or("Missing prerequisite job")?;
+        if !prior.status.terminal() {
+            waiting = true;
+        } else if !evaluator::job_passed(run, prior) {
+            return Ok(Placement::Blocked(format!(
+                "Prerequisite {} supplied no verified output",
+                prior.id
+            )));
+        }
+    }
+    if waiting {
+        Ok(Placement::Wait)
+    } else {
+        placement(run, job, others)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::execution::{example, pending, recover};
+
+    #[test]
+    fn repeated_scans_skip_live_intents_and_foreign_claims_block_overcommit() {
+        let mut first = example(&["one"], 2, 1);
+        let work = admit(&mut first, &[]).unwrap().unwrap();
+        assert_eq!(pending(&first).unwrap(), [work]);
+        assert!(admit(&mut first, &[]).unwrap().is_none());
+        assert_eq!(first.jobs[0].trials[0].attempts.len(), 1);
+        assert_eq!(first.jobs[1].status, State::Queued);
+        let mut second = example(&["two"], 1, 1);
+        second.target_id = first.target_id;
+        assert!(
+            admit(&mut second, std::slice::from_ref(&first))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(second.jobs[0].status, State::Queued);
+        recover(&mut first).unwrap();
+        assert!(admit(&mut second, &[first]).unwrap().is_none());
+        assert_eq!(second.status, State::Blocked);
+        assert!(second.jobs[0].reason.contains("quarantined"));
+    }
+
+    #[test]
+    fn failed_dependencies_do_not_stop_independent_work() {
+        let mut run = example(&["check"], 3, 1);
+        run.plan.assignments[0].blocked = "Missing toolchain".into();
+        run.plan.assignments[1].requires.push("job0".into());
+        let independent = admit(&mut run, &[]).unwrap().unwrap();
+        assert_eq!(independent.job_id, run.jobs[2].id);
+        assert_eq!(run.jobs[0].status, State::Blocked);
+        assert_eq!(run.jobs[1].status, State::Blocked);
+        assert!(run.jobs[1].reason.contains("Prerequisite"));
+    }
+
+    #[test]
+    fn compiler_drift_closes_dispatch() {
+        let mut run = example(&["check"], 1, 1);
+        run.plan.compiler.clear();
+        assert!(admit(&mut run, &[]).unwrap().is_none());
+        assert_eq!(run.status, State::Blocked);
+        assert!(run.started_at.is_none());
+        assert!(run.finished_at.is_some());
+    }
+}
