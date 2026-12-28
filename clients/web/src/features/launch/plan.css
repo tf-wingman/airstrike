@@ -1,0 +1,80 @@
+.launch-plan {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  gap: 12px;
+}
+.launch-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--surface);
+  padding-block: 13px;
+  border-radius: var(--radius);
+}
+.launch-metrics > div {
+  padding-inline: 16px;
+  display: grid;
+  border-inline-start: 1px solid var(--border);
+}
+.launch-metrics > div:first-child {
+  border: 0;
+}
+.launch-metrics strong {
+  font-size: 19px;
+  font-weight: 590;
+}
+.launch-jobs > details {
+  border-bottom: 1px solid var(--line);
+}
+.launch-jobs summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 0;
+}
+.launch-jobs summary::-webkit-details-marker {
+  display: none;
+}
+.launch-jobs summary > svg {
+  margin-top: 2px;
+  transform: rotate(-90deg);
+  color: var(--subtle);
+}
+.launch-jobs details[open] summary > svg {
+  transform: none;
+}
+.launch-jobs summary > span:nth-child(2) {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+}
+.launch-jobs summary > span:last-child {
+  max-width: 36%;
+  text-align: right;
+}
+.launch-reason {
+  color: var(--warning);
+}
+.launch-job-details {
+  display: grid;
+  grid-template-columns: minmax(86px, 24%) 1fr;
+  gap: 8px 12px;
+  padding: 12px;
+  background: var(--surface);
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.launch-job-details > dt {
+  color: var(--muted);
+}
+.launch-omissions > div {
+  border-bottom: 1px solid var(--line);
+  padding-block: 9px;
+}
+.launch-plan .btn {
+  margin-top: 8px;
+}
+@media (max-width: 500px) {
+  .launch-metrics > div {
+    padding-inline: 8px;
+  }
+}
