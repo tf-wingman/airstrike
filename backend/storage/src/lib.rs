@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 mod command;
 mod enrollment;
+mod evidence;
 mod history;
 mod lease;
 mod membership;
