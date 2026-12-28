@@ -130,7 +130,7 @@ export class TargetApi {
   }
 
   preview(data: LaunchScope, signal?: AbortSignal) {
-    return this.#request<Plan>('/preview', { method: 'POST', data, signal })
+    return this.#request<Plan>('/preview', { method: 'POST', data, signal, readOnly: true })
   }
 
   start(data: StartRun, signal?: AbortSignal) {
@@ -168,7 +168,11 @@ export class TargetApi {
   }
 
   replay(id: string, signal?: AbortSignal) {
-    return this.#request<Assessment>(`/runs/${segment(id)}/replay`, { method: 'POST', signal })
+    return this.#request<Assessment>(`/runs/${segment(id)}/replay`, {
+      method: 'POST',
+      signal,
+      readOnly: true,
+    })
   }
 
   events(options: EventQuery, signal?: AbortSignal) {

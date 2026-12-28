@@ -55,3 +55,21 @@ it('clears expired tokens without requesting Target data', async () => {
   expect(sessionStorage.length).toBe(0)
   expect(fetch.mock.calls.some(([url]) => String(url).includes('targets'))).toBe(false)
 })
+
+it('allows retrying an interrupted reconnect without losing the session', async () => {
+  sessionStorage.setItem('airstrike.session:' + origin, 'saved')
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ apiOrigin: origin }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json({ name: 'Reader' }))
+      .mockResolvedValueOnce(Response.json({ roles: [] })),
+  )
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('button', { name: 'Sign out Reader' })).toBeTruthy()
+  expect(sessionStorage.getItem('airstrike.session:' + origin)).toBe('saved')
+})

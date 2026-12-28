@@ -51,7 +51,8 @@ a selection.
 
 When an operation's delivery is uncertain, check the latest state before
 retrying. The current session reuses the original request key for an
-identical retry. Reloading the page discards pending keys. Closing the tab
+identical retry, including after a reload if session storage is available.
+Only the pending key and a request fingerprint are saved. Closing the tab
 leaves accepted runs on the server.
 
 ## Deploy static assets

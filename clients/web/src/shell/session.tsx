@@ -35,11 +35,11 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
     setError('')
     setBusy(true)
     connected.current?.close()
-    const disconnect = (message = '') => {
+    const disconnect = (message = '', clear = true) => {
       if (connected.current !== api) return
       connected.current = null
       api.close()
-      sessionToken(server, null)
+      if (clear) sessionToken(server, null)
       setSession(undefined)
       setBusy(false)
       setError(message)
@@ -56,7 +56,7 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
       setSession({ api, me, catalog, signOut: () => disconnect() })
       setBusy(false)
     } catch (reason) {
-      disconnect(errorMessage(reason))
+      disconnect(errorMessage(reason), false)
     }
   }, [])
 
@@ -92,7 +92,32 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
       <Loading label="Loading server settings" />
     )
   }
-  if (busy && sessionToken(origin)) return <Loading label="Connecting to AirStrike" />
+  const remembered = sessionToken(origin)
+  if (remembered) {
+    if (busy) return <Loading label="Connecting to AirStrike" />
+    return (
+      <Empty
+        title="Could not reconnect"
+        description={error}
+        action={
+          <>
+            <Button
+              onClick={() => {
+                sessionToken(origin, null)
+                setError('')
+                location.hash = '#/targets'
+              }}
+            >
+              Sign out
+            </Button>
+            <Button variant="primary" onClick={() => void connect(origin, remembered)}>
+              Try again
+            </Button>
+          </>
+        }
+      />
+    )
+  }
   return (
     <SignIn
       origin={origin}

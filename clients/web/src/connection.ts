@@ -44,9 +44,14 @@ export async function deployment() {
   return config.apiOrigin ? trustedOrigin(config.apiOrigin) : origin
 }
 
+const pending = (origin: string) => 'airstrike.pending:' + origin
+
 export function sessionToken(origin: string, update?: string | null) {
   const key = 'airstrike.session:' + origin
   try {
+    if (update !== undefined && (update === null || update !== sessionStorage.getItem(key))) {
+      sessionStorage.removeItem(pending(origin))
+    }
     if (update === null) sessionStorage.removeItem(key)
     else if (update !== undefined) sessionStorage.setItem(key, update)
     return sessionStorage.getItem(key)
@@ -60,6 +65,7 @@ type RequestConfig = {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   data?: unknown
   format?: 'text' | 'blob'
+  readOnly?: boolean
 }
 
 async function failure(response: Response) {
@@ -99,6 +105,34 @@ export class Connection {
     this.origin = trustedOrigin(origin)
     this.#token = token
     this.#onExpired = onExpired
+    if (sessionToken(this.origin) === token) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(pending(this.origin)) ?? '{}')
+        for (const [hash, key] of Object.entries(saved)) {
+          if (
+            /^[a-f0-9]{64}$/.test(hash) &&
+            typeof key === 'string' &&
+            /^[a-f0-9-]{36}$/.test(key)
+          ) {
+            this.#uncertain.set(hash, key)
+          }
+        }
+      } catch {
+        // Unavailable or malformed session data must not prevent sign-in.
+      }
+    }
+  }
+
+  #persist() {
+    if (this.#lifetime.signal.aborted || sessionToken(this.origin) !== this.#token) return
+    try {
+      const key = pending(this.origin)
+      if (this.#uncertain.size)
+        sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(this.#uncertain)))
+      else sessionStorage.removeItem(key)
+    } catch {
+      // The in-memory map still protects retries until this page closes.
+    }
   }
 
   close() {
@@ -108,7 +142,7 @@ export class Connection {
 
   async request<T>(
     path: string,
-    { method = 'GET', data, signal, format }: RequestConfig = {},
+    { method = 'GET', data, signal, format, readOnly }: RequestConfig = {},
   ): Promise<T> {
     const lifetime = this.#lifetime.signal
     const abort = AbortSignal.any([
@@ -119,16 +153,18 @@ export class Connection {
     const headers = new Headers({ Authorization: 'Bearer ' + this.#token })
     const body = data === undefined ? undefined : JSON.stringify(data)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
-    const identity = method === 'GET' ? null : await fingerprint(method, path, body)
+    const identity = method === 'GET' || readOnly ? null : await fingerprint(method, path, body)
     abort.throwIfAborted()
     if (identity) {
       const key = this.#uncertain.get(identity) ?? crypto.randomUUID()
       this.#uncertain.set(identity, key)
+      this.#persist()
       headers.set('Idempotency-Key', key)
-    }
+    } else if (method !== 'GET') headers.set('Idempotency-Key', crypto.randomUUID())
     const forgetKey = () => {
       if (identity && this.#uncertain.get(identity) === headers.get('Idempotency-Key')) {
         this.#uncertain.delete(identity)
+        this.#persist()
       }
     }
     try {

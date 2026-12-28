@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { Connection, deployment } from './connection'
+import { Connection, deployment, sessionToken } from './connection'
 
 const origin = 'https://tests.example'
 const connection = () => new Connection(origin, 'fixture')
@@ -68,4 +68,39 @@ it('expires a session on unauthorized responses and rejects later calls', async 
   await expect(client.request('/targets')).rejects.toThrow()
   expect(expire).toHaveBeenCalledOnce()
   expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('keeps only opaque request hashes and receipt keys across a same-session reload', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  })
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(() => Response.json({ ok: true }))
+  vi.stubGlobal('fetch', fetch)
+  sessionToken(origin, 'fixture')
+  const original = connection()
+  const send = (client: Connection) =>
+    client.request('/targets/project/messages', {
+      method: 'POST',
+      data: { content: 'private turn' },
+    })
+  await expect(send(original)).rejects.toMatchObject({ code: 'uncertain' })
+  original.close()
+  const pending = storage.get('airstrike.pending:' + origin)
+  const key = fetch.mock.calls[0][1].headers.get('Idempotency-Key')
+  expect(pending).toContain(key)
+  expect(pending).not.toContain('private turn')
+  expect(pending).not.toContain('project')
+  await send(connection())
+  expect(fetch.mock.calls[1][1].headers.get('Idempotency-Key')).toBe(key)
+  expect(storage.size).toBe(1)
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  await expect(send(connection())).rejects.toThrow()
+  sessionToken(origin, null)
+  expect(storage.size).toBe(0)
 })
