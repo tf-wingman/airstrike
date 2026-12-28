@@ -8,6 +8,9 @@ use std::{collections::BTreeMap, fs::File, path::PathBuf, sync::Arc};
 use anyhow::{Result, ensure};
 use uuid::Uuid;
 
+#[cfg(target_os = "linux")]
+mod filesystem;
+
 #[derive(Clone, Default)]
 pub struct Sources(Arc<BTreeMap<Uuid, File>>);
 
