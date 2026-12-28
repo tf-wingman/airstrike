@@ -292,6 +292,7 @@ mod tests {
                 .is_err()
         );
         store.discard_duplicate(target, run, other.id, &other_upload)?;
+        upload.unlock()?; // Concurrent test subprocesses may inherit the lock until exec.
         drop(upload);
         assert_eq!(
             store.load(target, run, artifact.id, &name, &artifact)?,
