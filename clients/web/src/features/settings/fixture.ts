@@ -62,6 +62,7 @@ export function fixture(overrides: Partial<Target> = {}): Workspace {
     api: { update: vi.fn().mockResolvedValue(target) } as unknown as TargetApi,
     navigate: vi.fn(),
     refresh: vi.fn(),
+    watchReferences: vi.fn(),
     notice: vi.fn(),
     saveDefinition: vi.fn(),
     launch: vi.fn(),

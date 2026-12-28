@@ -22,6 +22,31 @@ const fixture = () => {
 
 afterEach(() => vi.useRealTimers())
 
+it('coalesces reference events only for watched runs and stops after collapse', async () => {
+  const { bound, api, update } = fixture()
+  const event = { kind: 'judge_reference.recorded', run_id: 'one' }
+  bound.events
+    .mockResolvedValueOnce({ next: 10, more: false, entries: [] })
+    .mockResolvedValueOnce({
+      next: 13,
+      more: false,
+      entries: [event, { kind: 'run.finished', run_id: 'other' }, event],
+    })
+    .mockResolvedValueOnce({ next: 14, more: false, entries: [event] })
+  const feed = monitor(api, id, update)
+  const refresh = vi.fn()
+  const other = vi.fn()
+  const close = feed.watchReferences('one', refresh)
+  feed.watchReferences('other', other)
+  await vi.advanceTimersByTimeAsync(5)
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(other).not.toHaveBeenCalled()
+  close()
+  await vi.advanceTimersByTimeAsync(600)
+  expect(refresh).toHaveBeenCalledOnce()
+  feed.close()
+})
+
 it('serializes paging and polling, coalescing repeated clicks without losing older runs', async () => {
   const { bound, api, update } = fixture()
   const rows = Array.from({ length: 218 }, (_, i) => ({

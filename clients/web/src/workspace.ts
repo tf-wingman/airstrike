@@ -37,6 +37,7 @@ export type Workspace = {
   isOwner: boolean
   stale: boolean
   refresh: () => Promise<void>
+  watchReferences: (id: string, reload: () => void) => () => void
   navigate: Navigate
   launch: (selection?: Selection) => void
   notice: Notify

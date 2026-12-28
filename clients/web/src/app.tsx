@@ -120,6 +120,7 @@ function TargetWorkspace({ route, session }: { route: TargetRoute; session: Sess
     loadingOlder,
     olderError,
     loadOlderRuns: feed.loadOlderRuns,
+    watchReferences: feed.watchReferences,
     eventTick,
     route,
     navigate,

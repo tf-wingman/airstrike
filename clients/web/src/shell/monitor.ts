@@ -46,6 +46,7 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
   const controller = new AbortController()
   const { signal } = controller
   const target = api.target(targetId, signal)
+  const referenceWatchers = new Set<(runs: Set<string>) => void>()
   let state = initial
   let cursor: number | undefined
   let wait = 20_000
@@ -152,6 +153,13 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
       const changed = next > cursor
       cursor = next
       wait = page.more ? 0 : 20_000
+      if (changed && referenceWatchers.size) {
+        const touched = new Set<string>()
+        for (const entry of page.entries) {
+          if (entry.kind === 'judge_reference.recorded' && entry.run_id) touched.add(entry.run_id)
+        }
+        for (const notify of referenceWatchers) notify(touched)
+      }
       if ((changed && !page.more) || state.error) await refresh()
       // Bound traffic when an intermediary answers a long poll immediately.
       delay = page.more ? 0 : Math.max(0, 600 - (Date.now() - started))
@@ -171,7 +179,17 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
     api: target,
     refresh,
     loadOlderRuns,
+    watchReferences(id: string, reload: () => void) {
+      const notify = (runs: Set<string>) => {
+        if (runs.has(id)) reload()
+      }
+      referenceWatchers.add(notify)
+      return () => {
+        referenceWatchers.delete(notify)
+      }
+    },
     close() {
+      referenceWatchers.clear()
       controller.abort()
       clearTimeout(timer)
     },
