@@ -22,6 +22,14 @@ pub struct Matrix {
 
 impl Matrix {
     pub fn declarations(def: &Definition, selection: &Selection) -> Result<Self, String> {
+        Self::from_dimensions(def, selection, &def.dimensions)
+    }
+
+    pub(super) fn from_dimensions(
+        def: &Definition,
+        selection: &Selection,
+        dimensions: &[airstrike_model::Dimension],
+    ) -> Result<Self, String> {
         let actions: BTreeMap<_, _> = def.actions.iter().map(|a| (&a.key, digest(a))).collect();
         let mut bound = BTreeSet::new();
         let mut columns = Vec::new();
@@ -40,7 +48,7 @@ impl Matrix {
             return Ok(Self::default());
         }
 
-        let rows = Configurations::new(&def.dimensions, &selection.when, columns.len());
+        let rows = Configurations::new(dimensions, &selection.when, columns.len());
         let mut result = Self {
             width: columns.len(),
             narrowed: rows.narrowed,

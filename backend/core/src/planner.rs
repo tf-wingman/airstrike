@@ -17,7 +17,7 @@ mod scope;
 mod steps;
 mod subset;
 
-use airstrike_model::{Disposition, LaunchScope, Plan, TargetDetail};
+use airstrike_model::{Definition, Disposition, LaunchScope, Plan, TargetDetail};
 use configurations::Configurations;
 use hosts::Inventory;
 pub use identity::plan_digest;
@@ -61,13 +61,58 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
     let mut scope = scope.clone();
     identity::normalize_scope(&mut scope);
     let selection = resolve_scope(&def, &scope)?;
-    let mut matrix = Matrix::declarations(&def, &selection)?;
-    let mut requested = matrix.select(&def, &scope, &selection);
-    requested.include_prerequisites(&def, &matrix)?;
+    let matrix = Matrix::declarations(&def, &selection)?;
+    let width = matrix.width;
+    let can_narrow = !matrix.narrowed
+        && def.dimensions.iter().any(|d| {
+            selection
+                .when
+                .get(&d.key)
+                .is_some_and(|v| v.len() < d.values.len())
+        });
+    let mut plan = materialize(detail, &def, &scope, &selection, matrix)?;
+    if plan.truncated && can_narrow {
+        // Wide labels or numerous checks can exhaust the serialized size
+        // budget even when row counts fit. Retry only the exact requested
+        // configurations, retaining the original boundary and placement rules.
+        drop(plan);
+        let mut dimensions = def.dimensions.clone();
+        for d in &mut dimensions {
+            if let Some(values) = selection.when.get(&d.key) {
+                d.values.clone_from(values);
+            }
+        }
+        let mut slice = Matrix::from_dimensions(&def, &selection, &dimensions)?;
+        slice.narrowed = true;
+        plan = materialize(detail, &def, &scope, &selection, slice)?;
+    }
+    if plan.truncated {
+        // Return complete rows and a clear reason even for oversized previews.
+        while check_limits(&plan).is_err() && !plan.obligations.is_empty() {
+            let rows = plan.obligations.len() / width;
+            plan.obligations.truncate((rows / 2) * width);
+        }
+        check_limits(&plan)?;
+    } else {
+        inputs::validate(&plan)?;
+    }
+    plan.digest = plan_digest(&plan);
+    Ok(plan)
+}
+
+fn materialize(
+    detail: &TargetDetail,
+    def: &Definition,
+    scope: &LaunchScope,
+    selection: &Selection,
+    mut matrix: Matrix,
+) -> Result<Plan, String> {
+    let mut requested = matrix.select(def, scope, selection);
+    requested.include_prerequisites(def, &matrix)?;
     let assignments = if matrix.truncated || requested.truncated {
         Vec::new()
     } else {
-        matrix.bind(&def, &requested, &scope.host, selection.policy)?
+        matrix.bind(def, &requested, &scope.host, selection.policy)?
     };
     let mut plan = Plan {
         target_id: detail.target.id,
@@ -76,7 +121,7 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
         source_revision: detail.target.source_revision.clone(),
         definition: detail.definition.clone(),
         compiler: compiler(),
-        scope,
+        scope: scope.clone(),
         assignments,
         obligations: matrix.obligations,
         // Reserve the serialized space before verifying the size limit.
@@ -94,18 +139,6 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
     } else if let Err(reason) = check_limits(&plan) {
         truncate(&mut plan, &reason);
     }
-    if plan.truncated {
-        // Return complete rows and a clear reason even for oversized previews.
-        while check_limits(&plan).is_err() && !plan.obligations.is_empty() {
-            let rows = plan.obligations.len() / matrix.width;
-            plan.obligations.truncate((rows / 2) * matrix.width);
-        }
-        check_limits(&plan)?;
-    }
-    if !plan.truncated {
-        inputs::validate(&plan)?;
-    }
-    plan.digest = plan_digest(&plan);
     Ok(plan)
 }
 

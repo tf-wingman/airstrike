@@ -141,3 +141,26 @@ fn large_products_require_an_exact_slice_and_never_dispatch_a_prefix() {
     assert_eq!(narrow.assignments.len(), 4);
     assert_eq!(count(&narrow, Disposition::Selected), 8);
 }
+
+#[test]
+fn wide_labels_can_exceed_the_byte_budget_before_the_row_limit() {
+    let mut detail = documents();
+    let mut scope = LaunchScope::default();
+    for i in 0..8 {
+        let key = format!("input{i}");
+        let values = vec!["a".repeat(512), "b".repeat(512)];
+        scope.when.insert(key.clone(), vec![values[0].clone()]);
+        detail
+            .definition
+            .dimensions
+            .push(airstrike_model::Dimension {
+                key,
+                values,
+                ..Default::default()
+            });
+    }
+    let slice = compile(&detail, &scope).unwrap();
+    assert!(!slice.truncated);
+    assert!(!slice.warnings.is_empty());
+    assert_eq!(slice.assignments.len(), 4);
+}
