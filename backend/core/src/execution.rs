@@ -15,6 +15,7 @@ pub use launch::create;
 pub use lifecycle::{block_remaining, recover};
 pub use placement::{Placement, placement};
 pub use receipt::record;
+pub(crate) use retry::before_response;
 pub use work::{Work, pending};
 
 #[cfg(test)]

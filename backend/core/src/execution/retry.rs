@@ -1,5 +1,22 @@
 use crate::programs;
-use airstrike_model::{ObservationState, Plan, State, Task, Trial};
+use airstrike_model::{Attempt, ObservationState, Plan, State, Task, Trial};
+
+/// A replacement attempt can be considered only before a product response.
+/// This evidence test is shared with replay. It does not authorize dispatch.
+pub(crate) fn before_response(attempt: &Attempt) -> bool {
+    let [obs] = attempt.observations.as_slice() else {
+        return false;
+    };
+    attempt.status == State::Error
+        && obs.state == ObservationState::Error
+        && obs.http_status.is_none()
+        && obs.exit_code.is_none()
+        && obs.stdout.is_empty()
+        && obs.stderr.is_empty()
+        && obs.files.is_empty()
+        && obs.grades.is_empty()
+        && (obs.data.is_null() || obs.data == serde_json::json!({"transport":"not_connected"}))
+}
 
 /// Only an explicitly named case can repeat. Inspect every prior attempt
 /// before granting another one. Earlier setup or a response would make the
@@ -31,16 +48,7 @@ pub(super) fn authorized(plan: &Plan, assignment_key: &str, trial: &Trial) -> bo
         let [obs] = attempt.observations.as_slice() else {
             return false;
         };
-        if attempt.status != State::Error
-            || obs.state != ObservationState::Error
-            || obs.step != first.key
-            || obs.http_status.is_some()
-            || obs.exit_code.is_some()
-            || !obs.stdout.is_empty()
-            || !obs.stderr.is_empty()
-            || !obs.files.is_empty()
-            || !obs.grades.is_empty()
-        {
+        if !super::before_response(attempt) || obs.step != first.key {
             return false;
         }
         match &first.task {
