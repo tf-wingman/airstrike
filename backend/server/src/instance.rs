@@ -1,0 +1,111 @@
+//! One API owner reconciles in-flight provider sessions on this installation.
+//! Per-Target leases still fence worker dispatch and database writes.
+
+use airstrike_server::{api, config::Config, service::Service, web};
+use anyhow::{Context, Result, ensure};
+use sqlx::{Connection, PgConnection};
+use std::{fs::File, path::Path, time::Duration};
+use tokio::{net::TcpListener, time::timeout};
+use tokio_util::sync::CancellationToken;
+
+fn lock_state(data: &Path) -> Result<File> {
+    let handle = File::open(data)?;
+    handle
+        .try_lock()
+        .context("Another AirStrike service owns this data directory")?;
+    Ok(handle)
+}
+
+async fn lock_database(url: &str) -> Result<PgConnection> {
+    let mut connection = PgConnection::connect(url)
+        .await
+        .map_err(|_| anyhow::anyhow!("Cannot connect to the configured PostgreSQL service"))?;
+    let acquired: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_lock(hashtextextended('airstrike.service.v1', 0))",
+    )
+    .fetch_one(&mut connection)
+    .await?;
+    ensure!(acquired, "Another AirStrike service owns this database");
+    Ok(connection)
+}
+
+async fn monitor(connection: &mut PgConnection) -> Result<()> {
+    loop {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        timeout(Duration::from_secs(5), connection.ping())
+            .await
+            .context("Timed out checking database ownership")?
+            .context("Lost service ownership connection")?;
+    }
+}
+
+async fn stop_signal() -> Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate())?;
+        tokio::select! {
+            result=tokio::signal::ctrl_c()=>result?,
+            _=terminate.recv()=>{},
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await?;
+    Ok(())
+}
+
+pub async fn serve(config: &Config, url: &str) -> Result<()> {
+    let _directory = lock_state(&config.data_dir)?;
+    let mut lease = lock_database(url).await?;
+    let public = config
+        .web_dir
+        .as_deref()
+        .map(web::bundle)
+        .transpose()
+        .context("Build the SPA or remove web_dir to serve only the API")?;
+    let service = Service::connect(config, url).await?;
+    let mut router = api::router(service.clone()).layer(web::cors(&config.origins)?);
+    if let Some(web) = public {
+        router = router.merge(web)
+    }
+    let listener = TcpListener::bind(config.listen)
+        .await
+        .context("Cannot open HTTP listener")?;
+    service.recover().await?;
+    println!("AirStrike listening on http://{}", listener.local_addr()?);
+    let shutdown = CancellationToken::new();
+    let http = axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
+        .into_future();
+    tokio::pin!(http);
+    let exit = tokio::select! {
+        result=&mut http=>{
+            service.shutdown().await;
+            return result.context("HTTP service stopped");
+        }
+        result=monitor(&mut lease)=>result,
+        result=stop_signal()=>result,
+    };
+    shutdown.cancel();
+    let drained = timeout(Duration::from_secs(30), http).await;
+    service.shutdown().await;
+    exit?;
+    drained.context("HTTP connections failed to drain")??;
+    lease.close().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[cfg(unix)]
+    fn state_ownership_excludes_a_second_instance() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let lock = lock_state(dir.path())?;
+        assert!(lock_state(dir.path()).is_err());
+        drop(lock);
+        lock_state(dir.path())?;
+        Ok(())
+    }
+}

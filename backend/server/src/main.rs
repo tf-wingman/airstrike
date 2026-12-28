@@ -6,6 +6,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::{env, path::PathBuf};
 
+mod instance;
+
 #[derive(Parser)]
 #[command(
     name = "airstrike-server",
@@ -22,6 +24,8 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Serve the HTTP API and optional built web client.
+    Serve,
     /// Create a local operator login and an echo-only Host profile.
     Init {
         #[arg(long)]
@@ -60,6 +64,14 @@ fn settings(path: Option<PathBuf>) -> Result<PathBuf> {
 async fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
+        Action::Serve => {
+            let path = settings(args.config)?;
+            let config = Config::read(&path)?;
+            config.check_paths(&path)?;
+            let database = env::var("DATABASE_URL")
+                .context("Set DATABASE_URL to the restricted service login")?;
+            instance::serve(&config, &database).await?;
+        }
         Action::Migrate => {
             let url = env::var("AIRSTRIKE_MIGRATION_URL")
                 .context("Set AIRSTRIKE_MIGRATION_URL for migration only")?;
