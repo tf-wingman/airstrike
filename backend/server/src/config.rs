@@ -15,6 +15,7 @@ use url::Url;
 use uuid::Uuid;
 
 mod init;
+mod providers;
 pub use init::{initialize, private_directory};
 
 #[derive(Deserialize, Serialize)]
