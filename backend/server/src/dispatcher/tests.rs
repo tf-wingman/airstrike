@@ -131,3 +131,54 @@ async fn only_a_current_lease_can_invoke_and_retrieve_a_step() -> anyhow::Result
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn takeover_reconciles_only_verified_receipts_and_quarantines_the_rest() -> anyhow::Result<()>
+{
+    use airstrike_model::{State, Verdict};
+    for known in [false, true] {
+        let Some(f) = launch(0).await? else {
+            return Ok(());
+        };
+        let (old, work) = f.admit().await?;
+        let runtime = &f.dispatcher.runtime;
+        if known {
+            // Simulate a crash after the worker persisted the result but
+            // before the first scheduler committed it to PostgreSQL.
+            runtime
+                .perform(&old, &f.run.plan, &work, CancellationToken::new())
+                .await?;
+        }
+        old.release_lease().await?;
+        let lease = f
+            .scope
+            .acquire_lease(Uuid::now_v7(), LEASE_SECONDS)
+            .await?
+            .unwrap();
+        let scope = f.scope.with_lease(lease);
+        for _ in 0..2 {
+            let mut ledger = ledger::Ledger::default();
+            let snapshot = scope.active_run(work.run_id).await?;
+            let run = ledger.recover(runtime, &scope, snapshot).await?;
+            let job = &run.jobs[0];
+            assert_eq!(job.trials[0].attempts.len(), 1);
+            let attempt = &job.trials[0].attempts[0];
+            assert_eq!(attempt.id, work.attempt_id);
+            assert_eq!(attempt.observations.len(), 1);
+            let incidents = scope.incidents().await?;
+            if known {
+                assert_eq!(run.status, State::Finished);
+                assert_eq!(run.assessment.verdict, Verdict::Pass);
+                assert!(!job.quarantined);
+                assert!(incidents.is_empty());
+            } else {
+                assert_eq!(run.status, State::Error);
+                assert!(job.quarantined);
+                assert_eq!(incidents.len(), 1);
+                assert_eq!(incidents[0].job_id, Some(job.id));
+            }
+        }
+        scope.release_lease().await?;
+    }
+    Ok(())
+}
