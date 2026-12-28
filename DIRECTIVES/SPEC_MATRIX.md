@@ -17,7 +17,7 @@ Pivoting an axis changes the view without changing what is counted.
 | Action | Named operation, parameters, preconditions and possible state transitions |
 | Behavior | One observable postcondition, side effect or invariant, including how to observe it |
 | Applicability rule | Subject, configuration and state predicate, expectation, source and rationale |
-| Exception | Explicitly overridden rule, narrower scope, reason and reviewer |
+| Exception | Explicitly overridden rule, narrower scope, reason and author |
 | Fixture | Starting state, creation or retrieval method, version, digest and validation |
 | Workflow | Ordered steps with stable occurrence IDs, branches, necessary outputs and witnesses |
 
@@ -61,7 +61,7 @@ product close.
 ## Maintain cases at scenario granularity
 
 A Test Case is a versioned Target definition. An authoring Agent takes
-accepted obligations and the coverage gaps as input. It must first look for
+working obligations and the coverage gaps as input. It first looks for
 a suitable existing case, reusable action implementation, observer or fixture.
 Show the proposed change in coverage and resource demand. Prefer one
 parameterized case to copies per environment.
@@ -92,7 +92,7 @@ that a second session survives requires a real second session.
 3. Apply the requested policies. Support exhaustive, boundary, interaction,
    change-based, risk-based and regression selections. Combine by union and
    record each selection reason. Keep explicit exclusions with reasons,
-   approver and review date separate from ordinary unselected work.
+   author and date separate from ordinary unselected work.
 4. Expand required prerequisites and witnesses. Expose any extra work and
    resource demand. A dependency conflicting with an exclusion needs resolution.
    Reject selected checks with no valid implementation. A well-defined case
@@ -113,10 +113,12 @@ https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/faqs
 
 ## Accept and identify the plan
 
-A preview compares its base revisions with the accepted state. Group added,
+A preview compares working revisions with the previous plan. Group added,
 changed, removed and uncovered obligations by shared cause. Highlight changed
 expectations, weaker checks, new privileges, increased demand and loss of a
-previous regression case. Reject a stale acceptance and regenerate the diff.
+previous regression case. A Coordinator can accept a valid plan automatically.
+If working revisions change before dispatch authorization, regenerate the
+preview against the new revisions. An open preview screen is never required.
 
 Freeze the Target source, declaration revisions, coverage algorithm and seed,
 logical mappings, case and Program revisions, fixture identities, resource

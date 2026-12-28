@@ -13,6 +13,9 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 
 ## Decisions that shape the design
 
+- The Coordinator Agent can start testing and iterate without waiting for
+  review. Users decide when to ask for reports, summaries or an architecture
+  review and which details to correct, remove or approve in chat.
 - Use deterministic testing whenever it gives equal or better evidence.
   Reserve Agent testing for high-impact questions where it adds something
   material. This applies even to AI-native Targets. Token consumption does
@@ -50,7 +53,7 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 
 | Question | Proposed starting point | Why it matters |
 | --- | --- | --- |
-| Who can change the definition of success? | A Target owner or delegated reviewer accepts changed expectations, reduced coverage and judge qualification. Agents draft changes. Routine case maintenance may use an explicit policy | An Agent that changes both the test and its answer can conceal a regression |
+| How do we spot a mistaken expectation? | Keep the assumption, its source and each run's results together. Compare revisions whenever the user asks | A changed expectation can explain a new pass even if the product never changed |
 | What must be reproducible? | Recompute decisions from frozen observations without another model call. Label a new interaction as a fresh experiment | A model or external dependency can change even if the inputs look identical |
 | How should a new test earn its place? | Show the additional promise, counterexample or independent evidence it contributes. Extend an existing case when that preserves the behavior | A matrix can produce the same maintenance problem as a large script collection if every row requires individual review |
 

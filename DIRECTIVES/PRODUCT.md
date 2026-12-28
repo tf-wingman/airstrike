@@ -25,7 +25,7 @@ implementation exists. They take precedence for new work over the earlier
 acceptance examples. No Lurker host, platform or workflow is mandatory for
 other projects.
 
-Two decisions update the earlier design.
+Three decisions update the earlier design.
 
 1. A frozen plan may authorize an Agent to exercise a Target, observe a
    result or grade an answer. A deterministic evaluator applies the declared
@@ -35,6 +35,9 @@ Two decisions update the earlier design.
    with explicit obligations and inputs. The engine generates its assignments
    to combinations. Editing a generated assignment would create a second,
    conflicting source of truth.
+3. Agents can start testing and refine their understanding over multiple
+   rounds before anyone reviews the details. A person decides when to
+   inspect the work and which parts to keep, correct, remove or approve.
 
 ## The review surface
 
@@ -54,30 +57,44 @@ The first two are durable declarations. The last two are computed views with
 links back to those declarations. Discovery can find a missing driver. Only
 a specification change can withdraw the promise that needs it.
 
-## From a project to a decision
+## Start testing and refine the suite
 
-1. A person registers a source and its access boundary. A supervising Agent
-   discusses the project with them and drafts the Resource Inventory and
-   Spec Matrix. It cites the revision and source of each
-   suggestion. Observed implementation behavior alone cannot define correctness.
-2. The reviewer resolves conflicts and accepts a change set. They can leave
-   a question open. It will appear as a gap. Manual authoring remains
-   available when no agent provider is connected.
-3. A case authoring Agent covers accepted obligations with reusable cases.
-   It shows what each new case proves, what existing work it reuses and
-   which obligations still lack a means of observation.
-4. Deterministic Programs compile a preview. A reviewer or delegated policy
-   selects coverage, stopping conditions and allowed effects. Acceptance fixes
-   the plan.
-5. Test Executors obtain resources, build or fetch the Target, prepare the
-   environment, run the cases and verify release. A case gets the context
-   needed to test one scenario.
-6. Result Programs collect observations, parse them and produce reports.
-   A reviewer can get from a summary cell to an expected outcome, actual
-   observation, evidence and responsible revision.
-7. A blocker enters bounded recovery. An unsolved incident can reach a Solver
-   of Last Resort. Later review can turn the lesson into a repeatable procedure
-   or regression case. An accepted change affects subsequent plans.
+1. A person registers the Target, defines access and starts testing. The
+   **Coordinator Agent** directs discovery, case authoring and later rounds.
+   It can work while the user is away and the clients are closed.
+2. Agents populate a working Resource Inventory and Spec Matrix from the
+   project. They can test inferred expectations immediately. Record their
+   sources and uncertainties. Leave genuinely unknown behavior as a gap
+   and continue with the parts that can run.
+3. Authoring Agents write reusable cases. The Coordinator selects coverage
+   and starts a run within existing grants. Deterministic Programs validate
+   and freeze the plan. No human sign-off is required to start each round.
+4. Executors obtain resources, prepare the environment, run the cases and
+   verify release. Result Programs store observations and decisions in the
+   Target's history. Blockers follow the [recovery process](RECOVERY.md).
+5. Agents use the evidence to correct assumptions, consolidate redundant
+   cases, remove unnecessary work and exercise newly identified scenarios.
+   Record what changed and why. A new round should answer a remaining
+   question or test a concrete change. A red result alone is no reason to
+   keep rewriting a test.
+6. Whenever they choose, users can inspect the clients or ask the Coordinator
+   for a report, summary or architecture review. They can update, correct,
+   remove or approve details in chat. Results stay in the Target history
+   without automatic chat messages or a required review after any round.
+
+## What approval means
+
+A **working revision** is usable immediately. A **user approval** records
+that a person endorses a particular detail at a particular revision. A
+**frozen plan** records exactly what a run will test. Throughout these
+directives, accepting a plan means committing to its inputs for that run.
+It carries no implied user approval of the expectations.
+
+A passing result against an Agent's assumption means the observed behavior
+matched that assumption. Keep the provenance visible. Approval is optional
+and can cover a single rule or a group. A user correction takes precedence
+over subsequent inference. Keep earlier results tied to their original rules.
+Manual authoring and scripted execution remain available without a provider.
 
 ## Units of work and accountability
 

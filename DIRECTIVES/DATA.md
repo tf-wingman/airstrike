@@ -89,9 +89,9 @@ https://www.postgresql.org/docs/current/functions-uuid.html
 
 | Operation | Atomic guarantee |
 | --- | --- |
-| Accept a proposal | Check base revisions and permissions, write versions, update heads and append the decision together |
+| Update working definitions | Check base revisions and permissions, write versions, update heads and record the author and reason together |
 | Enroll or retire a host or VM | Lock the enrolled resource identity. An active uniqueness constraint prevents concurrent dedications. Retain the claim during draining and quarantine |
-| Accept a plan | Persist immutable inputs, mappings, digest and approval together. A partially built preview is never dispatchable |
+| Accept a plan | Persist immutable inputs, mappings, digest and initiating actor together. The Coordinator can initiate a run without user review |
 | Start work | Unique key by Target, actor, operation and request ID. Reject a repeated key with a different content digest. Commit run and work request together |
 | Reserve capacity | Lock the requested resources and any declared capacity dependencies in a stable order. Check available capacity and incompatible claims before issuing the ownership generation |
 | Ingest evidence | Deduplicate by producer and event identity. Persist receipt, ownership validation, derived state and outgoing event consistently |

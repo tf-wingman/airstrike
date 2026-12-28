@@ -51,6 +51,7 @@ be able to explain that change without opening generated cases.
 
 | Experiment | Observable requirement |
 | --- | --- |
+| Start a Target and close all clients | Agents infer expectations, create cases, run, refine the suite and run again within granted access. Both plans and the reason for the change survive. Neither run requires user review or posts results to chat |
 | Onboard twice with a conflicting source and a human correction | Keep the correction, cite the conflict, and avoid duplicate actions, cases and resources |
 | Use two Targets with the same source and names | Independent revisions, grants, chats, plans and artifacts. Neither gains the other's references |
 | Enroll one build host and several test VMs | The Target can use all of them. No hypervisor inventory is required. A different VM on the same hardware can belong to another Target |

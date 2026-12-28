@@ -36,8 +36,8 @@ pipeline and cannot establish current bot behavior.
 For each proposed use of an Agent in testing, the case author identifies the
 affected decision, consequence of a miss, deterministic alternative, remaining
 blind spot and evidence the Agent can add. Reuse this rationale across a
-profile. The review surface shows exceptions by reason, with representative
-examples, so a reviewer need not approve every variant separately.
+profile. The Coordinator can apply this choice during autonomous rounds.
+Group the reasons and representative examples for later inspection.
 
 Run exact checks on all applicable cases. If an exact observation settles a
 particular obligation, avoid a redundant judge. A correct tool call may
@@ -104,9 +104,11 @@ analysis appropriate to that population and its correlated observations.
 
 Maintain a held-out set with human decisions, clear positives, subtle failures
 and ambiguous examples. Measure false acceptance, false rejection, abstention
-and disagreement per important category. Agree on tolerances with the Target
-owner before allowing a judge to supply required grades. Until then, label
-it advisory. Recheck after a model, rubric or material distribution change.
+and disagreement per important category when reference decisions are available.
+An Agent can start grading before calibration. Show the grades and resulting
+decisions as provisional until checked against reference judgments. Document
+the tolerances and observed errors. Recheck after a model, rubric or material
+distribution change.
 For pairwise judgments, vary presentation order and inspect reversals.
 
 Record human adjudication separately with authority and reason. Recompute a

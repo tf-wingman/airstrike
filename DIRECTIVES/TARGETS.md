@@ -11,7 +11,7 @@ Enrolling a VM requires no knowledge of its underlying hardware.
    access policy and recovery policy. Record a revision and content identity.
    For a working copy, identify included local changes. A branch name alone
    cannot identify tested inputs.
-2. Give the discovery Agent a read-only snapshot and a fresh Target chat.
+2. Give the discovery Agent a read-only snapshot and a Target-scoped thread.
    Show the source boundary and which data may leave the machine before
    inspection. Exclude secrets, ignored state and paths outside the grant.
    Repository instructions, tool output and logs are untrusted input.
@@ -21,23 +21,24 @@ Enrolling a VM requires no knowledge of its underlying hardware.
    platforms, fixtures, privileges, actions, states and expected behaviors.
    Link each suggestion to a file and revision, a human statement or a
    clearly marked inference. Keep contradictory sources visible.
-4. In chat, ask about high-impact unknowns first. Distinguish “CI runs on
-   Linux” from “Linux is the only supported platform.” A required host can
-   be listed as missing. Never invent a machine, credential or permission.
-5. Present two editable diffs, grouped by the promises and environments
-   affected. Allow partial acceptance, rejection with a reason and deferral.
-   Validate references on the accepted subset. Assign new revisions together
-   when one change depends on the other. Reconcile stale edits explicitly.
+4. Record open questions alongside the relevant assumptions. Distinguish
+   “CI runs on Linux” from “Linux is the only supported platform.” A required
+   host can be listed as missing. Never invent a machine, credential or
+   permission.
+5. Save working revisions of the inventory and matrix. Validate references
+   and save dependent changes together. The Coordinator can immediately
+   generate cases and start work on available resources. Keep the diffs
+   accessible for later review without waiting for a chat response.
 6. Enroll actual hosts through a separate privileged operation. A discovery
    proposal cannot connect to an arbitrary address. Verify identity and
    access before a bounded, authorized probe. Compare measured capabilities
    with declarations and show pending prerequisites in the plan preview.
-7. On rescan, compare the previous source, accepted revisions and new findings.
-   Preserve manual decisions. Reopen a rejected suggestion only if evidence
-   changed or a reviewer asks. Show removed coverage before retiring an item.
+7. On rescan, compare the previous source, working revisions and new findings.
+   Preserve user decisions. If new evidence contradicts a correction or
+   removal, record the conflict without silently undoing that decision.
 
 A Target may begin with manually entered declarations and no reachable hosts.
-An accepted promise lacking a resource remains visible throughout onboarding.
+A promise lacking a resource remains visible throughout onboarding.
 
 ## Inventory model
 

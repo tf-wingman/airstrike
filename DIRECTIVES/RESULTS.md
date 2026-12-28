@@ -3,6 +3,11 @@
 The expected matrix exists before any worker runs. Results attach to that
 matrix by identity. A missing report cannot make a planned obligation vanish.
 
+Keep each check's outcome separate from the source and review status of its
+expectation. An inferred requirement can pass or fail before a user has seen
+it. Surface provisional judgments and changes in expectations across rounds.
+Later approval, correction or removal leaves the original result intact.
+
 ## Evidence flow
 
 | Step | Responsibility | Output |
@@ -10,7 +15,7 @@ matrix by identity. A missing report cannot make a planned obligation vanish.
 | Capture | Core records requests, validation, dispatch, process, ownership and release events | Durable receipts for every attempt |
 | Collect | Collectors retrieve required and supplemental evidence from authorized sources | Manifest with checksums, origin, completeness and transfer status |
 | Parse | Pinned parsers validate and normalize the payload | Typed observations linked to raw evidence and parser revision |
-| Grade | A declared observer, comparator or qualified judge evaluates its assigned question | Measured value or grade with method, evidence and uncertainty |
+| Grade | A declared observer, comparator or judge evaluates its assigned question | Measured value or grade with method, calibration status, evidence and uncertainty |
 | Decide | Core applies the accepted comparison and aggregation rules | Versioned check results and obligation decisions |
 | Present | Matrix views, templates and optional Agent analyses consume the decisions | Reports, explanations, reproductions and linked investigations |
 

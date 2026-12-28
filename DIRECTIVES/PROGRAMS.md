@@ -2,7 +2,7 @@
 
 A Program is a named participant with a versioned contract. **How it works,
 who owns it and what it may do are independent decisions.** A deterministic
-parser can be editable. A supervising Agent can be read-only. Calling a
+parser can be editable. A review Agent can be read-only. Calling a
 Program deterministic describes its procedure. The environment it observes
 can still change.
 
@@ -10,7 +10,7 @@ can still change.
 
 ```text
 Human owner and delegated reviewers
-└── Supervising Agent
+└── Coordinator Agent
     ├── Discovery and specification Agent
     ├── Case authoring Agents
     ├── Plan compiler and Test Executors
@@ -27,9 +27,10 @@ Human owner and delegated reviewers
 
 The tree answers who assigns work and receives the outcome. An invocation
 has one supervising invocation or a recorded root request. The human sets
-policy and can inspect, suspend or revoke delegation. A supervising Agent
-may ask for a run under that policy. The backend checks authority on every
-request. An accepted run survives the loss of that Agent's thread.
+policy and can inspect, suspend or revoke delegation. The Coordinator can
+revise working expectations, dispatch case authors and start successive runs
+without a user turn between rounds. The backend checks authority on every
+request. An accepted run survives the loss of the Coordinator's thread.
 
 Dependencies form a separate graph. A build can supply several cases and one
 case can supply several reports. Do not duplicate a build or inherit scheduling
@@ -70,8 +71,8 @@ restricted diagnostic evidence with a reason.
 
 | Participant | Consumes | May return or request | Kept outside its authority |
 | --- | --- | --- | --- |
-| Supervisor and discovery | Approved source view, chat, declarations | Cited changes and decisions for review | New grants, implicit host enrollment |
-| Case author | Accepted matrix, gaps, reusable adapters | Case drafts, mappings and fixtures | Changing the promise to match observed output |
+| Coordinator and discovery | Authorized source view, user decisions and prior results | Working revisions, cited assumptions and requests to run | New grants, implicit host enrollment, claiming user approval |
+| Case author | Working matrix, gaps, reusable adapters | Runnable cases, mappings and fixtures | Rewriting a frozen expectation |
 | Test Executor | Accepted plan and verified resources | Allocations, prepared handles, receipts and release proofs | Deciding what the product should promise |
 | Case runner | One prepared scenario and permitted interfaces | Actions and observations for assigned checks | Host provisioning, allocation, final report or verdict |
 | Collector and parser | Allowlisted evidence and schema | Attributed raw files and typed facts | Changing originals or silently dropping expected checks |
@@ -91,9 +92,9 @@ restricted diagnostic evidence with a reason.
    isolation. For parsers, compare output against known good, malformed,
    truncated and contradictory records. Show changes to verdict inputs.
    For templates, verify required totals, labels and escaping.
-4. An authorized reviewer or explicit policy activates the immutable revision
-   for a Target and role. An Agent cannot approve its own change. The next
-   plan resolves the binding. In-flight plans retain their pins.
+4. A user or authorized Agent can activate a validated Target revision
+   within existing grants. Activation records who changed the binding.
+   User approval is separate. In-flight plans retain their pins.
 5. Rollback selects an earlier validated revision for future use. Retire
    through a recorded event. Upgrading AirStrike offers a comparison with
    new defaults. No automatic merge into a clone or replacement of an
