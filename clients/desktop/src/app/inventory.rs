@@ -4,9 +4,18 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Inventory {
     pub host: String,
-    pub probe: BTreeMap<String, ProbeResult>,
+    probes: BTreeMap<String, (i32, ProbeResult)>,
     tab: Tab,
     filter: String,
+}
+
+impl Inventory {
+    fn probe_for(&self, host: &str, revision: i32) -> Option<&ProbeResult> {
+        self.probes
+            .get(host)
+            .filter(|(observed, _)| *observed == revision)
+            .map(|(_, probe)| probe)
+    }
 }
 
 #[derive(Default, PartialEq)]
@@ -222,10 +231,14 @@ impl Session {
             }
             if action(ui, "Probe", denial) {
                 let request = ProbeRequest { host: key.clone() };
+                let revision = current.target.revision;
                 self.net.submit(
                     move |api| async move { api.probe(id, &request).await },
-                    |app, result| {
-                        app.work.inventory.probe.insert(result.host.clone(), result);
+                    move |app, result| {
+                        app.work
+                            .inventory
+                            .probes
+                            .insert(result.host.clone(), (revision, result));
                     },
                 );
             }
@@ -268,7 +281,7 @@ impl Session {
             "Binding   {binding}    •    Parallel jobs    {}",
             host.parallelism.max(1)
         ));
-        if let Some(probe) = self.work.inventory.probe.get(key) {
+        if let Some(probe) = self.work.inventory.probe_for(key, current.target.revision) {
             let p = self.theme.palette();
             ui.colored_label(
                 rgb(if probe.available { p.green } else { p.yellow }),
@@ -281,7 +294,7 @@ impl Session {
                 ),
             );
         } else {
-            ui.weak("No probe results in this session.");
+            ui.weak("No probe results for this revision in this session.");
         }
         if !host.notes.is_empty() {
             ui.label(&host.notes);
@@ -354,4 +367,20 @@ fn matches_host(host: &Host, needle: &str) -> bool {
     ]
     .iter()
     .any(|s| s.to_lowercase().contains(needle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reused_host_key_cannot_inherit_a_previous_revisions_probe() {
+        let mut inventory = Inventory::default();
+        inventory
+            .probes
+            .insert("builder".into(), (3, ProbeResult::default()));
+        assert!(inventory.probe_for("builder", 3).is_some());
+        assert!(inventory.probe_for("builder", 4).is_none());
+        assert!(inventory.probe_for("worker", 3).is_none());
+    }
 }
