@@ -46,4 +46,36 @@ impl Client {
         self.json(self.request(Method::POST, &path).json(body))
             .await
     }
+
+    pub async fn members(&self, target: Uuid) -> Result<Vec<Member>, Error> {
+        let path = format!("targets/{target}/members");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Assign an access level or explicitly remove access with None.
+    pub async fn change_membership(
+        &self,
+        target: Uuid,
+        principal: Uuid,
+        body: &ChangeMembership,
+    ) -> Result<Vec<Member>, Error> {
+        let path = format!("targets/{target}/members/{principal}");
+        self.json(self.request(Method::PUT, &path).json(body)).await
+    }
+
+    pub async fn incidents(&self, target: Uuid) -> Result<Vec<Incident>, Error> {
+        let path = format!("targets/{target}/incidents");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    pub async fn incident_action(
+        &self,
+        target: Uuid,
+        incident: Uuid,
+        body: &IncidentAction,
+    ) -> Result<Incident, Error> {
+        let path = format!("targets/{target}/incidents/{incident}");
+        self.json(self.request(Method::POST, &path).json(body))
+            .await
+    }
 }
