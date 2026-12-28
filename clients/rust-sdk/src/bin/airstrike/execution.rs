@@ -188,7 +188,7 @@ impl Execution {
                 plan,
             } => {
                 let body = if let Some(path) = plan {
-                    let plan: Plan = input_json(&path)?;
+                    let plan: Plan = input_json(&path, &["target_id", "scope", "digest"])?;
                     ensure!(
                         plan.target_id == target,
                         "the plan belongs to a different Target"

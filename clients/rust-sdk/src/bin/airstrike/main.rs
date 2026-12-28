@@ -122,7 +122,17 @@ impl Action {
             }
             Self::Target { target } => emit(&client.target(target).await?),
             Self::Update { target, file } => {
-                let body = input_json(&file)?;
+                let body = input_json(
+                    &file,
+                    &[
+                        "name",
+                        "revision",
+                        "source",
+                        "source_revision",
+                        "description",
+                        "archived",
+                    ],
+                )?;
                 emit(&client.update_target(target, &body).await?)
             }
             Self::Definition { target, revision } => match revision {
@@ -136,7 +146,7 @@ impl Action {
                 reason,
                 keep_agents,
             } => {
-                let mut definition: Definition = input_json(&file)?;
+                let mut definition: Definition = input_json(&file, &[])?;
                 if keep_agents {
                     // Use the immutable base so a replay can reconstruct this
                     // request even if the original save already advanced head.
@@ -181,7 +191,7 @@ fn input_text(path: &Path) -> Result<String> {
     Ok(text)
 }
 
-fn input_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
+fn input_json<T: DeserializeOwned>(path: &Path, required: &[&str]) -> Result<T> {
     let text = input_text(path)?;
     // Match API ingress before a typed map can collapse duplicate keys or
     // a defaulted record can interpret an empty array as an empty object.
@@ -198,6 +208,12 @@ fn input_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
         )
     })?;
     ensure!(document.is_object(), "expected a JSON object");
+    for &field in required {
+        ensure!(document.get(field).is_some(), "missing field '{field}'");
+    }
+    if let Some(scope) = document.get("scope") {
+        ensure!(scope.is_object(), "expected scope to be a JSON object");
+    }
     // Decode the original text for precise schema error locations. Keep
     // input contents out of diagnostics.
     drop(document);

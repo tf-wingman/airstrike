@@ -569,3 +569,43 @@ async fn all_json_inputs_reject_duplicate_decoded_keys_before_contacting_the_ser
         assert!(!error.contains("private"));
     }
 }
+
+#[tokio::test]
+async fn metadata_updates_and_saved_plans_cannot_supply_implicit_mutation_fields() {
+    let target = Uuid::new_v4().to_string();
+    let (url, requests) = server([ok("{}")]).await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    for (args, body, expected) in [
+        (
+            vec!["update", &target, path],
+            serde_json::json!({"name":"demo","revision":3}),
+            "missing field",
+        ),
+        (
+            vec!["start", &target, "--plan", path],
+            serde_json::json!({"target_id":target,"digest":"reviewed"}),
+            "missing field 'scope'",
+        ),
+        (
+            vec!["start", &target, "--plan", path],
+            serde_json::json!({"target_id":target,"digest":"reviewed","scope":[]}),
+            "scope to be a JSON object",
+        ),
+    ] {
+        std::fs::write(file.path(), body.to_string()).unwrap();
+        let output = cli(&url).args(args).output().await.unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8(output.stderr).unwrap().contains(expected));
+    }
+    let complete = serde_json::json!({"name":"demo","revision":3,"source":"source","source_revision":"v1","description":"","archived":false});
+    std::fs::write(file.path(), complete.to_string()).unwrap();
+    let result = cli(&url)
+        .args(["update", &target, path])
+        .output()
+        .await
+        .unwrap();
+    assert!(result.status.success());
+    let posted: serde_json::Value = serde_json::from_str(&requests.await.unwrap()[0].body).unwrap();
+    assert_eq!(posted, complete);
+}
