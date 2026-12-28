@@ -48,3 +48,25 @@ Keep both credentials outside version control.
   `next` value to the next request, preserving any job or attempt filters.
   Sequence numbers can have gaps. Store evidence bytes privately and publish
   the verified metadata using a stable producer key for each step attachment.
+  Use `executor_events` for incident diagnostics. It filters the source in
+  PostgreSQL before pagination so worker streams stay out of that sample.
+
+## Coordinator iterations
+
+`Scope::create_iteration_run` records the first Run and a wait for its
+running user message in one transaction. After restart, recover only a
+`waiting_iteration`. The requester or a Target owner can inspect that wait.
+Use `run_status` to poll without loading the plan or attempt history.
+
+Before a second provider call, verify external grants against the saved
+digest and claim the review with `claim_iteration`. Only the original
+requester with the same role can claim it, once the first Run has finished
+and the Target revision still matches. Proceed only on `Ok(Some(...))`
+and recheck the returned digest. A claimed review may already have reached
+the provider, so a restart leaves it for reconciliation.
+
+Use a distinct command operation for a follow-up. Include the first Run ID
+as its parent, retain the launch scope and grant digest, and use the next
+Target revision. The child launch consumes the claim atomically. A terminal
+message blocks further launches. `interrupt_iteration` cancels an outstanding
+wait or review and leaves existing Runs under their own controls.
