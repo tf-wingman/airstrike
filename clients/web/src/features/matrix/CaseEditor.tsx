@@ -242,7 +242,8 @@ export function CaseEditor({
   ...actions
 }: EditActions & { value: TestCase; creating?: boolean }) {
   const { snapshot, navigate } = useWorkspace()
-  if (!snapshot.definition.actions.length && creating) {
+  const [hasActions] = useState(!!snapshot.definition.actions.length)
+  if (!hasActions && creating) {
     return (
       <Dialog
         title="Add the first action"

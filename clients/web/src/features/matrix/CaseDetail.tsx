@@ -309,19 +309,43 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
   )
 }
 
-export function CaseDetail({
-  test,
-  run,
-  assignment,
-}: {
-  test: TestCase
-  run?: Run
-  assignment?: string
-}) {
-  const { runs, navigate, launch, canWrite, ask, revision, snapshot, notice, stale } =
-    useWorkspace()
+type Detail = { test: TestCase; run?: Run; assignment?: string }
+type Draft = { value: TestCase; creating?: boolean }
+
+// A refresh may remove this case while a save or another edit is pending.
+// Keep the editor mounted so it can finish or expose the stale draft.
+export function CaseDetail({ test, run, assignment }: Partial<Detail>) {
+  const { notice, navigate } = useWorkspace()
+  const [editing, setEditing] = useState<Draft>()
+  return (
+    <>
+      {test ? (
+        <CaseView test={test} run={run} assignment={assignment} edit={setEditing} />
+      ) : (
+        <Empty
+          title="Test case unavailable"
+          description="Check the target and selected revision."
+          action={<Button onClick={() => navigate('cases')}>All test cases</Button>}
+        />
+      )}
+      {editing && (
+        <CaseEditor
+          {...editing}
+          onClose={() => setEditing(undefined)}
+          onSaved={(item) => {
+            setEditing(undefined)
+            notice(item ? 'Test case saved.' : 'Test case removed.')
+            if (!item || editing.creating) navigate('cases', item?.key)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draft) => void }) {
+  const { runs, navigate, launch, canWrite, ask, revision, snapshot, stale } = useWorkspace()
   const [view, setView] = useState(run ? 'Execution' : 'Definition')
-  const [editing, setEditing] = useState<'edit' | 'copy'>()
   const history = runs.filter((item) => item.cases.includes(test.key))
   const reason = stale
     ? 'Reconnect to make changes.'
@@ -329,10 +353,14 @@ export function CaseDetail({
       ? 'Operator access is required on an active target.'
       : ''
   const blocked = reason || (test.disabled ? 'Enable this case to start a run.' : '')
-  let copyKey = test.key.slice(0, 55) + '-copy'
-  if (editing === 'copy') {
+  function duplicate() {
+    let copyKey = test.key.slice(0, 55) + '-copy'
     const keys = new Set(snapshot.definition.cases.map((item) => item.key))
     for (let n = 2; keys.has(copyKey); n++) copyKey = test.key.slice(0, 53) + '-copy-' + n
+    edit({
+      creating: true,
+      value: { ...test, key: copyKey, name: test.name + ' copy', origin: 'manual' },
+    })
   }
   const source = run
     ? `Run ${shortId(run.id)} · Frozen revision ${run.plan.revision} · ${run.plan.source_revision}`
@@ -366,7 +394,7 @@ export function CaseDetail({
                   icon={Copy}
                   disabled={!canWrite}
                   title={reason || undefined}
-                  onClick={() => setEditing('copy')}
+                  onClick={duplicate}
                 >
                   Duplicate
                 </Button>
@@ -374,7 +402,7 @@ export function CaseDetail({
                   icon={Pencil}
                   disabled={!canWrite}
                   title={reason || undefined}
-                  onClick={() => setEditing('edit')}
+                  onClick={() => edit({ value: test })}
                 >
                   Edit
                 </Button>
@@ -468,22 +496,6 @@ export function CaseDetail({
             </div>
           ))}
       </div>
-      {editing && (
-        <CaseEditor
-          creating={editing === 'copy'}
-          value={
-            editing === 'copy'
-              ? { ...test, key: copyKey, name: test.name + ' copy', origin: 'manual' }
-              : test
-          }
-          onClose={() => setEditing(undefined)}
-          onSaved={(item) => {
-            setEditing(undefined)
-            notice(item ? 'Test case saved.' : 'Test case removed.')
-            if (item?.key !== test.key) navigate('cases', item?.key)
-          }}
-        />
-      )}
     </>
   )
 }

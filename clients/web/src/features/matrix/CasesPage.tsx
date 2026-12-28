@@ -244,8 +244,31 @@ function CaseList() {
   )
 }
 
-export function CasesPage() {
+function NewCase() {
   const { route, snapshot, navigate, notice } = useWorkspace()
+  const [draft] = useState(() => initial(snapshot.definition, route.sub))
+  return draft ? (
+    <CaseEditor
+      creating
+      value={draft}
+      onClose={() => navigate('cases')}
+      onSaved={(item) => {
+        notice('Test case added.')
+        navigate('cases', item?.key)
+      }}
+    />
+  ) : (
+    <Notice tone="warning">
+      This selection is no longer available.{' '}
+      <Button small onClick={() => navigate('matrix')}>
+        Open action matrix
+      </Button>
+    </Notice>
+  )
+}
+
+export function CasesPage() {
+  const { route, snapshot, navigate } = useWorkspace()
   const creating = route.id === '~new'
   const link = readCaseLink(!route.id || creating ? undefined : route.sub)
   const frozen = link?.run
@@ -258,30 +281,10 @@ export function CasesPage() {
       />
     )
   if (!route.id || creating) {
-    const draft = creating ? initial(snapshot.definition, route.sub) : null
     return (
       <>
         <CaseList />
-        {creating &&
-          (draft ? (
-            <CaseEditor
-              key={route.sub}
-              creating
-              value={draft}
-              onClose={() => navigate('cases')}
-              onSaved={(item) => {
-                notice('Test case added.')
-                navigate('cases', item?.key)
-              }}
-            />
-          ) : (
-            <Notice tone="warning">
-              This selection is no longer available.{' '}
-              <Button small onClick={() => navigate('matrix')}>
-                Open action matrix
-              </Button>
-            </Notice>
-          ))}
+        {creating && <NewCase key={route.sub} />}
       </>
     )
   }
@@ -298,20 +301,14 @@ export function CasesPage() {
         </Notice>
       )}
       {run && stale && <Notice tone="warning">Showing the last available run data.</Notice>}
-      {test ? (
+      {frozen && !run && !error ? (
+        <p role="status">Loading the frozen case…</p>
+      ) : (
         <CaseDetail
-          key={JSON.stringify([test.key, run?.id, link.assignment])}
+          key={JSON.stringify([route.id, route.sub])}
           test={test}
           run={run}
           assignment={link.assignment}
-        />
-      ) : frozen && !run && !error ? (
-        <p role="status">Loading the frozen case…</p>
-      ) : (
-        <Empty
-          title="Test case unavailable"
-          description="Check the target and selected revision."
-          action={<Button onClick={() => navigate('cases')}>All test cases</Button>}
         />
       )}
     </>

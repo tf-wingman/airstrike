@@ -119,11 +119,9 @@ export function Editor<T extends Entry>({
         ? 'This target changed. Copy your edits and reopen the latest revision.'
         : ''
   useEffect(() => {
-    if (error || disabled)
-      form.current
-        ?.querySelector('[role=alert],[role=status]')
-        ?.scrollIntoView?.({ block: 'nearest' })
-  }, [error, disabled])
+    if (!busy && (error || disabled))
+      form.current?.lastElementChild?.scrollIntoView?.({ block: 'nearest' })
+  }, [error, disabled, busy])
 
   function input(): T {
     if (json === null) return draft

@@ -16,6 +16,8 @@ const workspace = {
   bindings: [],
   latestRun: run,
   navigate: vi.fn(),
+  notice: vi.fn(),
+  saveDefinition: vi.fn(),
   ask: vi.fn(),
   launch: vi.fn(),
   api: { logs: vi.fn(), run: vi.fn() },
@@ -23,6 +25,8 @@ const workspace = {
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 beforeEach(() => {
   workspace.route = {}
+  workspace.revision = 2
+  workspace.saveDefinition.mockReset()
   workspace.latestRun = preparedRun()
   workspace.snapshot.definition = preparedRun().plan.definition
   workspace.canWrite = true
@@ -47,6 +51,43 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+it.each(['private', '~new'])('preserves a stale %s draft if its source is removed', async (id) => {
+  const user = userEvent.setup()
+  workspace.route = { id, sub: id === '~new' ? 'denied' : undefined }
+  const view = render(<CasesPage />)
+  if (id !== '~new') await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const name = screen.getByLabelText('Name') as HTMLInputElement
+  await user.clear(name)
+  await user.type(name, 'Keep my changes')
+  workspace.revision++
+  workspace.snapshot.definition = {
+    ...workspace.snapshot.definition,
+    cases: [],
+    behaviors: [],
+    actions: [],
+  }
+  view.rerender(<CasesPage />)
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Keep my changes')
+  expect(screen.getByText(/target changed/)).toBeTruthy()
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+})
+
+it('finishes a removal when the new snapshot arrives before the save acknowledgement', async () => {
+  const user = userEvent.setup()
+  workspace.route = { id: 'private' }
+  const view = render(<CasesPage />)
+  workspace.saveDefinition.mockImplementation(async () => {
+    workspace.snapshot.definition = { ...workspace.snapshot.definition, cases: [] }
+    workspace.revision++
+    view.rerender(<CasesPage />)
+  })
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  await user.click(screen.getByRole('button', { name: 'Remove test case' }))
+  expect(workspace.notice).toHaveBeenCalledWith('Test case removed.')
+  expect(workspace.navigate).toHaveBeenCalledWith('cases', undefined)
 })
 
 it('launches only the chosen case and finds historical definitions without reading every run', async () => {
