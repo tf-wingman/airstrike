@@ -1,6 +1,7 @@
 //! Export recorded decisions and references without serializing the source
 //! definition, raw worker streams or parsed response bodies.
 
+use super::metrics::{Metric, metrics};
 use airstrike_model::*;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -10,6 +11,7 @@ use uuid::Uuid;
 struct Report<'a> {
     schema: &'static str,
     run: RunSummary,
+    metrics: [Metric; 5],
     definition_revision: i32,
     compiler: &'a str,
     warnings: &'a [String],
@@ -120,6 +122,7 @@ pub(super) fn render(run: &Run) -> Result<String, String> {
     let report = Report {
         schema: "airstrike.report.v1",
         run: run.into(),
+        metrics: metrics(run),
         definition_revision: run.plan.revision,
         compiler: &run.plan.compiler,
         warnings: &run.plan.warnings,

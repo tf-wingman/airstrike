@@ -2,6 +2,7 @@
 //! Rendering never launches work, fetches attachments or recomputes decisions.
 
 mod json;
+mod metrics;
 
 use airstrike_model::Run;
 
