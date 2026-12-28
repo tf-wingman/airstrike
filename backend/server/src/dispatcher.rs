@@ -3,6 +3,7 @@
 mod alerts;
 mod bindings;
 mod budget;
+mod handoff;
 mod ledger;
 mod logs;
 mod perform;

@@ -1,7 +1,7 @@
 //! Invocation and reconciliation deliberately have different entry points.
 //! Recovery only asks for existing evidence, never for a fresh response.
 
-use super::{logs, receipt, request::Request};
+use super::{handoff, logs, receipt, request::Request};
 use crate::artifacts::ArtifactStore;
 use airstrike_model::{Observation, Task};
 use airstrike_storage::{Error, Result, Scope};
@@ -65,7 +65,12 @@ impl Request<'_> {
         artifacts: &ArtifactStore,
         outcome: Outcome,
     ) -> Observation {
+        let checked = handoff::validate(self.worker.profile(), &self.step, &outcome);
         let (mut observation, files) = receipt::unpack(&self.step.key, outcome);
+        if let Err(reason) = checked {
+            receipt::evidence_error(&mut observation, reason);
+            return observation;
+        }
         for file in files {
             receipt::attach(artifacts, scope, self.work, &mut observation, file).await;
         }
