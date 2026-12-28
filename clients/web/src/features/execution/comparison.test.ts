@@ -40,3 +40,13 @@ it('does not assume a missing assessment is a pass or compare different Targets'
   expect(compareRuns(current)[0].current?.state).toBe('unavailable')
   expect(() => compareRuns(current, { ...sample(), target_id: 'different' })).toThrow(/Target/)
 })
+
+it('detects changes in provisional grades even when the obligation verdict is stable', () => {
+  const prior = sample('prior')
+  const current = sample()
+  current.assessment.checks[0].provisional = false
+  const [row] = compareRuns(current, prior)
+  expect(row.change).toBe('grade')
+  expect(row.prior?.provisional).toBe(true)
+  expect(row.current?.provisional).toBe(false)
+})

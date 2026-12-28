@@ -25,6 +25,7 @@ export interface Result {
   fact: Fact
   behavior?: Behavior
   contributions: Contribution[]
+  provisional: boolean
   state: ReturnType<typeof stateOf>
 }
 
@@ -34,6 +35,7 @@ export const changes = {
   scope: 'Scope changed',
   inputs: 'Inputs changed',
   decision: 'Verdict changed',
+  grade: 'Provisional status changed',
   same: 'Unchanged',
 }
 
@@ -70,13 +72,15 @@ function records(run: Run) {
   const records = new Map<string, Result>()
   for (const fact of attachResults(obligations, run.assessment.cells)) {
     const behavior = behaviors.get(fact.behavior)
+    const contributions = links.get(fact.key) ?? []
     records.set(fact.key, {
       key: fact.key,
       fact,
       behavior,
       label: behavior?.name || fact.behavior || actions.get(fact.action)?.name || fact.action,
       config: configLabel(fact.config),
-      contributions: links.get(fact.key) ?? [],
+      contributions,
+      provisional: contributions.some((item) => item.results.some((result) => result.provisional)),
       state: stateOf(fact, true),
     })
   }
@@ -181,11 +185,10 @@ export function compareRuns(run: Run, baseline?: Run) {
       else if (previous.fact.disposition !== result.fact.disposition) row.change = 'scope'
       else {
         row.differences = differences(result, previous)
-        row.change = row.differences.some((input) => input !== 'Source revision')
-          ? 'inputs'
-          : previous.state !== result.state
-            ? 'decision'
-            : 'same'
+        if (row.differences.some((input) => input !== 'Source revision')) row.change = 'inputs'
+        else if (previous.state !== result.state) row.change = 'decision'
+        else if (previous.provisional !== result.provisional) row.change = 'grade'
+        else row.change = 'same'
       }
     }
     rows.push(row)

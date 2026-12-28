@@ -77,10 +77,12 @@ function ResultTable({ run, baseline }: { run: Run; baseline?: Run }) {
   const rows = useMemo(() => compareRuns(run, baseline), [run, baseline])
   const inspected = rows.find((row) => row.key === selected)
   const states = new Set(rows.map((row) => (row.current ?? row.prior)!.state))
+  const provisional = rows.some((row) => (row.current ?? row.prior)!.provisional)
   const needle = query.trim().toLowerCase()
   const visible = rows.filter(({ current, prior, change: difference }) => {
     const result = (current ?? prior)!
-    if (state && state !== result.state) return false
+    if (state && (state === 'provisional' ? !result.provisional : state !== result.state))
+      return false
     if (change && (change === 'changed' ? difference === 'same' : difference !== change))
       return false
     return (
@@ -133,12 +135,15 @@ function ResultTable({ run, baseline }: { run: Run; baseline?: Run }) {
         >
           <option value="">All results</option>
           {Array.from(new Set([...states, state]))
-            .filter(Boolean)
+            .filter((value) => value && value !== 'provisional')
             .map((value) => (
               <option key={value} value={value}>
                 {markerLabels[value as keyof typeof markerLabels]}
               </option>
             ))}
+          {(provisional || state === 'provisional') && (
+            <option value="provisional">With provisional grades</option>
+          )}
         </select>
         {baseline && (
           <select

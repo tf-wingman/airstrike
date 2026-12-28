@@ -22,6 +22,10 @@ export function Decision({ result }: { result?: Result }) {
   return (
     <span className="toolbar">
       <Status status={state} label={markerLabels[state]} />
+      {state === 'pass' && result.behavior?.expectation === 'refuse' && (
+        <span className="small-text">Verified refusal</span>
+      )}
+      {result.provisional && <Status status="warning" label="Provisional grade" />}
       {fact.result?.active && state !== 'running' && <Status status="running" />}
     </span>
   )

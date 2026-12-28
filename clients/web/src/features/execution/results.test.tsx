@@ -79,3 +79,25 @@ it('does not manufacture a verdict for missing coverage', () => {
   expect(screen.getByText('No matching case')).toBeTruthy()
   expect(screen.queryByText('Fail')).toBeNull()
 })
+
+it('identifies provisional refusals and isolates them from other obligations', () => {
+  const run = sample()
+  run.plan.definition.behaviors[0].expectation = 'refuse'
+  run.assessment.cells[0].verdict = 'pass'
+  run.plan.obligations.push({
+    ...run.plan.obligations[0],
+    key: 'other',
+    disposition: 'missing',
+    reason: 'No matching case',
+  })
+  render(
+    <WorkspaceContext.Provider value={workspace(run)}>
+      <ResultsPage />
+    </WorkspaceContext.Provider>,
+  )
+  expect(screen.getByText('No matching case')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Filter by result'), { target: { value: 'provisional' } })
+  expect(screen.queryByText('No matching case')).toBeNull()
+  expect(screen.getByText('Provisional grade')).toBeTruthy()
+  expect(screen.getByText('Verified refusal')).toBeTruthy()
+})
