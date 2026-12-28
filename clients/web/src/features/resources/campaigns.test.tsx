@@ -71,7 +71,10 @@ it('saves a reusable case, behavior and configuration intersection on creation',
   render(<CampaignsPage />)
   const dialog = within(screen.getByRole('dialog'))
   await user.type(dialog.getByLabelText('Name'), 'Review')
+  await user.selectOptions(dialog.getByLabelText('Coverage policy'), 'change')
+  expect(dialog.getByText(/Authors mark the affected cases/)).toBeTruthy()
   await user.selectOptions(dialog.getByLabelText('Coverage policy'), 'pairwise')
+  expect(dialog.getByText(/Cover feasible pairs/)).toBeTruthy()
   for (const name of [/Open document/, /Read content/, /^read$/]) {
     await user.click(dialog.getByRole('checkbox', { name }))
   }

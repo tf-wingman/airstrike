@@ -16,7 +16,7 @@ import {
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Editor, Selection } from './editor'
-import { duplicate, newCampaign, policyNames, withFilter } from './records'
+import { duplicate, newCampaign, policyHints, policyNames, withFilter } from './records'
 import { RunHistory, RunLink, count, search, useAccessReasons, usePage } from './shared'
 
 function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) {
@@ -42,7 +42,7 @@ function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) 
               onChange={(e) => patch({ description: e.target.value })}
             />
           </Field>
-          <Field label="Coverage policy">
+          <Field label="Coverage policy" hint={policyHints[item.policy]}>
             <select
               value={item.policy}
               onChange={(e) => patch({ policy: e.target.value as Campaign['policy'] })}
@@ -283,7 +283,10 @@ function CampaignDetail({ item }: { item: Campaign }) {
         {item.description && <p>{item.description}</p>}
         <dl className="inventory-facts">
           <dt>Coverage</dt>
-          <dd>{policyNames[item.policy]}</dd>
+          <dd>
+            {policyNames[item.policy]}
+            <span className="inventory-caption">{policyHints[item.policy]}</span>
+          </dd>
           <dt>Cases</dt>
           <dd>
             {item.cases.length

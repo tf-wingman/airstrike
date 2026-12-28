@@ -55,6 +55,15 @@ export const policyNames: Record<Coverage, string> = {
   change: 'Change',
 }
 
+export const policyHints: Record<Coverage, string> = {
+  exhaustive: 'Cover every applicable combination in scope.',
+  pairwise: 'Cover feasible pairs of dimension values for each behavior.',
+  boundary: 'Use the first and last declared values of each dimension.',
+  regression: 'Select cases tagged “regression”.',
+  risk: 'Select critical behaviors and cases tagged “risk”.',
+  change: 'Select cases tagged “change”. Authors mark the affected cases.',
+}
+
 export function slug(name: string) {
   return name
     .toLowerCase()
