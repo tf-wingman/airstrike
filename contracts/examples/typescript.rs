@@ -1,8 +1,18 @@
 //! Generate the browser contract from the Rust API types.
 //! Run from the repository root with
-//! cargo run -q -p airstrike-model --example typescript > clients/web/src/generated/index.ts
+//! cargo run --locked -p airstrike-model --example typescript -- --write
 use airstrike_model::*;
+use std::{
+    env, fs,
+    io::{self, Write},
+    path::Path,
+};
 use ts_rs::{Config, TS};
+
+const OUTPUT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../clients/web/src/generated/index.ts"
+);
 
 fn generate() -> String {
     let config = Config::default().with_large_int("number");
@@ -103,19 +113,42 @@ fn generate() -> String {
     output
 }
 
-fn main() {
-    print!("{}", generate());
+// Never leave the client with a partial or empty contract after a failed build.
+fn publish(path: &Path, contents: &str) -> io::Result<()> {
+    let parent = path.parent().expect("generated file location");
+    fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    if let Ok(current) = fs::metadata(path) {
+        file.as_file().set_permissions(current.permissions())?;
+    }
+    file.write_all(contents.as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [] => io::stdout().lock().write_all(generate().as_bytes()),
+        [flag] if flag == "--write" => publish(Path::new(OUTPUT), &generate()),
+        _ => Err(io::Error::other("Usage: typescript [--write]")),
+    }
+}
+
+#[test]
+fn publish_creates_or_replaces_the_whole_module() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("generated/index.ts");
+    publish(&output, "before").unwrap();
+    publish(&output, "new").unwrap();
+    assert_eq!(fs::read_to_string(output).unwrap(), "new");
 }
 
 #[test]
 fn tracked_typescript_matches_api() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../clients/web/src/generated/index.ts"
-    );
     assert_eq!(
         generate(),
-        std::fs::read_to_string(path).expect("read tracked client contract"),
+        fs::read_to_string(OUTPUT).expect("read tracked client contract"),
         "regenerate the browser contract after changing the Rust API"
     );
 }

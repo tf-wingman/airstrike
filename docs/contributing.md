@@ -41,8 +41,9 @@ or a database. Tests that require PostgreSQL return early by default. Add
 
 - Edit shared wire types in [contracts](../contracts/). Regenerate
   `clients/web/src/generated/index.ts` with the
-  [TypeScript generator](../contracts/examples/typescript.rs) and include
-  the resulting diff with the Rust change.
+  [TypeScript generator](../contracts/examples/typescript.rs) by running
+  `cargo run --locked -p airstrike-model --example typescript -- --write`.
+  Include the resulting diff with the Rust change.
 - For a schema change, update `backend/db/airstrike.sql` and add a numbered
   migration. Preserve released migrations. Keep local credentials, Target
   definitions, evidence and database files outside Git.
