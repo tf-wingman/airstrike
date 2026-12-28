@@ -67,8 +67,50 @@ At 2,048 cases, the first busy scan took 25.45 ms and the unchanged scan
 took 1.95 ms. The first scan records the waiting reasons and
 [recomputes the assessment](../backend/core/src/execution/lifecycle.rs).
 Peak resident memory across the entire benchmark process was 46.9 MiB.
-These measurements characterize this fixture and machine. A real throughput
-test must also run the workers and persist their evidence.
+
+## Measure a complete run
+
+Use the [Linux prerequisites](start.md#start-from-source) except Node.js and
+npm. Choose a short `TMPDIR` outside Git on the filesystem you want to measure.
+
+```sh
+scripts/benchmark.sh 256
+```
+
+The [script](../scripts/benchmark.sh) builds release binaries from the checkout,
+starts a private PostgreSQL cluster and loopback HTTP server, then removes
+both on exit. The argument selects the largest run in the sequence below
+and defaults to 128. Each CLI call has a 180-second timeout.
+
+One Target uses a single local Host with eight slots. Each distinct case has
+one trial, one Echo step with zero requested delay and one stdout check.
+Every row requires a passing run, one receipt per job and an identical
+assessment on replay. Build, setup, import, preview and replay are untimed.
+
+Baseline from server and CLI commit `bd12688` using script `3dce5f5`.
+One sample per size on Linux x86-64, AMD Ryzen 9 3950X, Rust 1.99.1,
+PostgreSQL 18.7 with default durability settings.
+
+| Cases | Run ms | CLI ms | Cases/s | Worker ms | Revisions | Snapshots MiB | WAL MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 637 | 1,039 | 12.56 | 8 | 17 | 0.07 | 0.44 |
+| 64 | 6,654 | 7,085 | 9.62 | 49 | 130 | 3.42 | 13.83 |
+| 128 | 14,181 | 15,140 | 9.03 | 125 | 258 | 13.13 | 50.17 |
+| 256 | 41,667 | 42,294 | 6.14 | 251 | 514 | 51.36 | 191.21 |
+
+- **Run** spans creation through finish and supplies the cases/s denominator.
+  **CLI** spans launch through result download, including one-second polling.
+  **Worker** sums reported step durations, which can overlap.
+- **Snapshots** sum `pg_column_size(snapshot)` across the run's revisions.
+  **WAL** measures the private cluster's write-ahead log growth during the CLI
+  interval, including background activity. Neither figure measures disk I/O.
+
+In this baseline each admission and receipt updates the
+[full run](../backend/storage/src/run.rs). The [revision trigger](../backend/db/migrations/0002_execution.sql)
+copies all jobs and the assessment each time. This makes short steps expensive
+as the run grows. Repeat the same sequence on each checkout with the same
+storage and load. PostgreSQL commits and [worker journal](../backend/workers/src/journal.rs)
+syncs are sensitive to filesystem latency.
 
 ## What would prove the concurrency goal?
 
