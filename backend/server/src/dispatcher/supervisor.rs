@@ -47,12 +47,7 @@ impl Runtime {
         while rx.has_changed().is_ok() {
             let scope = rx.borrow_and_update().clone();
             let result = match scope.acquire_lease(holder, LEASE_SECONDS).await {
-                Ok(Some(lease)) => {
-                    let leased = scope.with_lease(lease);
-                    let result = self.hold(&leased, &mut rx).await;
-                    let _ = leased.release_lease().await;
-                    result
-                }
+                Ok(Some(lease)) => self.hold(&scope.with_lease(lease), &mut rx).await,
                 Ok(None) => Ok(false),
                 Err(error) => Err(error),
             };
@@ -74,7 +69,11 @@ impl Runtime {
         }
     }
 
-    async fn hold(&self, scope: &Scope, rx: &mut watch::Receiver<Scope>) -> Result<bool> {
+    pub(super) async fn hold(
+        &self,
+        scope: &Scope,
+        rx: &mut watch::Receiver<Scope>,
+    ) -> Result<bool> {
         let cancelled = CancellationToken::new();
         let mut tasks = JoinSet::new();
         let result = tokio::select! {
@@ -85,6 +84,13 @@ impl Runtime {
         // to complete and the independent worker journals to retain receipts.
         cancelled.cancel();
         while tasks.join_next().await.is_some() {}
+        let _ = scope.release_lease().await;
+        // A membership change can wake the polling loop and revoke its
+        // principal in the same commit. That wake has already been consumed.
+        // Retry with the new principal immediately.
+        if result.is_err() && rx.borrow().actor_id() != scope.actor_id() {
+            return Ok(false);
+        }
         result.map(|()| true)
     }
 

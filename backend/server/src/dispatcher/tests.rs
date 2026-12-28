@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use crate::storage_test as common;
 
 struct Fixture {
+    store: airstrike_storage::Store,
     _root: tempfile::TempDir,
     dispatcher: Dispatcher,
     scope: Scope,
@@ -60,6 +61,7 @@ async fn launch(delay_ms: u32, count: usize) -> anyhow::Result<Option<Fixture>> 
     let command = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
     let run = scope.create_run(&command, run.plan.revision, &run).await?;
     Ok(Some(Fixture {
+        store,
         _root: root,
         dispatcher,
         scope,
@@ -359,5 +361,36 @@ async fn shutdown_drains_the_current_step_and_restart_runs_only_the_remainder() 
     assert_eq!(attempt.id, saved.id);
     assert_eq!(attempt.observations.len(), 2);
     assert!(attempt.observations.starts_with(&saved.observations));
+    Ok(())
+}
+
+#[tokio::test]
+async fn owner_wake_survives_revocation_of_the_current_scheduler_actor() -> anyhow::Result<()> {
+    let Some(f) = launch(20_000, 1).await? else {
+        return Ok(());
+    };
+    let operator = common::actor(&f.store).await?;
+    let change = |role| Command::new("members", Uuid::now_v7(), &(operator.id, role));
+    let role = Some(airstrike_model::Access::Operator);
+    f.scope
+        .change_membership(&change(role)?, operator.id, role)
+        .await?;
+    let assigned = f.store.scope(operator.id, f.scope.target_id());
+    let lease = assigned.acquire_lease(Uuid::now_v7(), 3).await?.unwrap();
+    let leased = assigned.with_lease(lease);
+    let (tx, mut rx) = tokio::sync::watch::channel(assigned);
+    let revoke = async {
+        f.wait_for(State::Running).await?;
+        f.scope
+            .change_membership(&change(None)?, operator.id, None)
+            .await?;
+        tx.send(f.scope.clone())
+            .map_err(|_| anyhow::anyhow!("lost scheduler"))?;
+        anyhow::Ok(())
+    };
+    let (result, changed) = tokio::join!(f.dispatcher.runtime.hold(&leased, &mut rx), revoke);
+    changed?;
+    assert!(!result?, "owner must retry the lease");
+    assert_eq!(rx.borrow().actor_id(), f.scope.actor_id());
     Ok(())
 }
