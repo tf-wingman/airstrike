@@ -10,7 +10,7 @@ endless AI fixes and retests. Define what the software must do. Freeze a plan,
 run it across dedicated hosts and trace every verdict back to its evidence.
 
 Our goal is **millions of test cases simultaneously per project**.
-[Current limits](backend/core/src/planner/limits.rs)
+[Current limits and benchmarks](docs/scale.md)
 
 ## 4 passes. 1 blind spot.
 
