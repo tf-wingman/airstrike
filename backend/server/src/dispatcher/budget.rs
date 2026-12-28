@@ -1,0 +1,107 @@
+//! Keep run documents readable by all clients, counting escaped JSON bytes.
+
+use airstrike_model::{Observation, ObservationState, Run};
+use airstrike_workers::WorkerFile;
+use std::collections::HashMap;
+use uuid::Uuid;
+
+pub(super) const MAX_INLINE: usize = 32 * 1024 * 1024;
+pub(super) const EXHAUSTED: &str =
+    "Run exceeded the inline evidence limit. Use a smaller launch scope";
+
+/// Attempt observations are append-only. Cache just their lengths so a large
+/// receipt is measured once per lease even when many jobs share a run.
+#[derive(Default)]
+pub(super) struct Budget {
+    attempts: HashMap<Uuid, (usize, usize)>,
+}
+
+impl Budget {
+    fn used(&mut self, run: &Run) -> usize {
+        let mut total = 0;
+        for attempt in run
+            .jobs
+            .iter()
+            .flat_map(|job| &job.trials)
+            .flat_map(|trial| &trial.attempts)
+        {
+            let (count, bytes) = self.attempts.entry(attempt.id).or_default();
+            for obs in &attempt.observations[*count..] {
+                *bytes += serde_json::to_vec(obs).expect("JSON observation").len();
+            }
+            *count = attempt.observations.len();
+            total += *bytes;
+        }
+        total
+    }
+
+    /// Called by the serial receipt writer immediately before registration.
+    /// Preserve overflow as an out-of-line attachment and fail closed.
+    pub fn spill(
+        &mut self,
+        run: &Run,
+        observation: &mut Observation,
+        limit: usize,
+    ) -> Option<WorkerFile> {
+        let data = serde_json::to_vec(observation).expect("JSON observation");
+        if self.used(run) + data.len() <= limit {
+            return None;
+        }
+        observation.stdout.clear();
+        observation.stderr.clear();
+        observation.data = serde_json::Value::Null;
+        observation.grades.clear();
+        observation.message = EXHAUSTED.into();
+        if !matches!(
+            observation.state,
+            ObservationState::Uncertain | ObservationState::Aborted
+        ) {
+            observation.state = ObservationState::Error;
+        }
+        Some(WorkerFile {
+            name: format!("{}-observation.json", observation.step),
+            media_type: "application/json".into(),
+            data,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_model::{Attempt, Job, Trial};
+
+    #[test]
+    fn spill_counts_previous_receipts_and_never_releases_an_uncertain_step() {
+        let mut run = Run::default();
+        let mut job = Job::default();
+        let mut trial = Trial::default();
+        trial.attempts.push(Attempt::default());
+        job.trials.push(trial);
+        run.jobs.push(job);
+        let mut obs = Observation {
+            step: "snapshot".into(),
+            stdout: "\n\t\"".repeat(32),
+            state: ObservationState::Uncertain,
+            ..Default::default()
+        };
+        let mut budget = Budget::default();
+        let size = serde_json::to_vec(&obs).unwrap().len();
+        assert!(budget.spill(&run, &mut obs, size).is_none());
+        run.jobs[0].trials[0].attempts[0]
+            .observations
+            .push(obs.clone());
+        assert!(budget.spill(&run, &mut obs, size * 2).is_none());
+        let original = obs.clone();
+        let file = budget.spill(&run, &mut obs, size * 2 - 1).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Observation>(&file.data).unwrap(),
+            original
+        );
+        assert_eq!(obs.state, ObservationState::Uncertain);
+        assert!(obs.stdout.is_empty());
+        let mut completed = Observation::default();
+        budget.spill(&run, &mut completed, size).unwrap();
+        assert_eq!(completed.state, ObservationState::Error);
+    }
+}

@@ -2,6 +2,7 @@
 
 mod alerts;
 mod bindings;
+mod budget;
 mod logs;
 mod receipt;
 mod wakeups;
