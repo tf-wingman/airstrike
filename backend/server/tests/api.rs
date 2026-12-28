@@ -20,9 +20,21 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+#[path = "api/targets.rs"]
+mod targets;
+
+const TARGETS: &str = "/api/v1/targets";
+
+fn write(builder: Builder, actor: &str, key: Uuid) -> Builder {
+    builder
+        .header(header::AUTHORIZATION, actor)
+        .header("Idempotency-Key", key.to_string())
+}
+
 struct App {
     router: Router,
     owner: String,
+    outsider: String,
     member: String,
     member_id: Uuid,
 }
@@ -41,11 +53,14 @@ async fn with_app(test: impl AsyncFnOnce(&App) -> Result<()>) -> Result<()> {
     let (principal, member) = Principal::issue("Project member".into(), false);
     let member_id = principal.id;
     config.principals.push(principal);
+    let (other, outsider) = Principal::issue("Other administrator".into(), true);
+    config.principals.push(other);
     let service = Service::connect(&config, &database).await?;
     let app = App {
         router: router(service.clone()),
         owner: format!("Bearer {}", std::fs::read_to_string(token)?.trim()),
         member: format!("Bearer {member}"),
+        outsider: format!("Bearer {outsider}"),
         member_id,
     };
     let result = test(&app).await;
