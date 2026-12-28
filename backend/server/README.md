@@ -106,7 +106,9 @@ new quarantine or exhausted infrastructure retry, set `auto_investigate = true`
 in that Target's `[[targets]]` table. Configure its provider and enable a Solver
 in the client. This grant allows a model to inspect scoped evidence. Ordinary
 failed product checks stay on the deterministic path. A Solver proposal does
-not itself authorize an external repair.
+not itself authorize an external repair. Follow the
+[incident recovery guide](../../docs/recovery.md) to inspect a quarantine,
+approve a specific action or review a recurring blocker.
 
 ## Serve the web client
 
