@@ -60,6 +60,7 @@ pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) 
 impl Session {
     pub(super) fn list_runs(&mut self, unfinished: bool) {
         self.net.cancel(Slot::Run);
+        self.clear_judge_review();
         self.work.execution = Execution {
             unfinished,
             ..Default::default()
@@ -102,6 +103,7 @@ impl Session {
                     }
                 });
             if selected != self.work.execution.selected {
+                self.clear_judge_review();
                 self.work.execution.selected = selected;
                 self.work.execution.job = None;
                 self.work.execution.run = None;
@@ -117,6 +119,9 @@ impl Session {
 
     pub(super) fn open_run(&mut self, id: Uuid, job: Option<Uuid>) {
         self.navigate(Page::Runs);
+        if self.work.execution.selected != Some(id) {
+            self.clear_judge_review();
+        }
         let view = &mut self.work.execution;
         if view.selected != Some(id) {
             view.run = None;
@@ -150,6 +155,7 @@ impl Session {
             return;
         }
         self.net.cancel(Slot::Run);
+        self.clear_judge_review();
         self.navigate(Page::Runs);
         let view = &mut self.work.execution;
         let id = run.id;

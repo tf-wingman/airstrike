@@ -1,8 +1,11 @@
 use super::{widgets::*, *};
 use airstrike_sdk::ReportFormat;
 
+mod calibration;
+
 #[derive(Default)]
 pub(super) struct Review {
+    human: calibration::HumanReview,
     report: Option<(Uuid, i32, ReportFormat, Arc<String>)>,
     replay: Option<(Uuid, i32, Assessment)>,
     filter: String,
@@ -145,6 +148,7 @@ impl Session {
                     ui.monospace(display_text(&text));
                 });
         }
+        let references = self.judge_review(ui, &run);
         section(ui, "Recorded checks");
         let state = &mut self.work.review;
         ui.horizontal_wrapped(|ui| {
@@ -199,6 +203,9 @@ impl Session {
                     check.verdict,
                     display_text(&check.reason)
                 ));
+            }
+            if let Some(references) = &references {
+                self.human_reference(ui, references, check);
             }
             ui.separator();
         }

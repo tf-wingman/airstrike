@@ -26,6 +26,8 @@ pub enum Slot {
     Logs,
     Report,
     Replay,
+    Calibration,
+    ReferenceHistory,
     Artifact,
     Export,
     Incidents,
