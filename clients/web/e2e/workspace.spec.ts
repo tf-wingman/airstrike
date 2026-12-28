@@ -1,6 +1,21 @@
 import { expect, test } from '@playwright/test'
 import { first, login, second, service } from './fixture'
 
+test('prepares a repeat-safe iteration on mobile without sending it', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  const { failures, requests } = await service(page)
+  await login(page)
+  await page.getByRole('button', { name: 'Open chat' }).click()
+  await page.getByRole('button', { name: /^\/iterate / }).click()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^\/iterate /)
+  await expect(page.getByText(/Use repeat-safe fixtures only/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send /iterate' })).toBeInViewport()
+  expect(requests.some((req) => req.method === 'POST')).toBeFalsy()
+  expect(failures).toEqual([])
+  if (process.env.AIRSTRIKE_QA_SCREENSHOTS)
+    await page.screenshot({ path: process.env.AIRSTRIKE_QA_SCREENSHOTS + '/360-iterate.png' })
+})
+
 test('navigates by keyboard, switches identity boundaries and preserves appearance', async ({
   page,
 }) => {
