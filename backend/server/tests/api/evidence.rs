@@ -123,3 +123,40 @@ async fn paged_logs_and_evidence_stay_with_their_target() -> Result<()> {
     })
     .await
 }
+
+#[tokio::test]
+async fn human_reports_are_rendered_with_the_requested_media_type_and_sandbox() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Reports").await?;
+        app.save(&path, 1, definitions::document_cases()).await?;
+        let detail = app.launch(&path).await?;
+        let run = app.wait_for(&detail, State::Finished).await?;
+        let report = format!("{detail}/report");
+        for (suffix, mime) in [
+            ("", "text/plain; charset=utf-8"),
+            ("?format=html", "text/html; charset=utf-8"),
+        ] {
+            let request = Request::get(format!("{report}{suffix}"))
+                .header(header::AUTHORIZATION, &app.owner)
+                .body(Body::empty())?;
+            let response = app.router.clone().oneshot(request).await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            let headers = response.headers();
+            assert_eq!(headers[header::CONTENT_TYPE], mime);
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            let policy = headers[header::CONTENT_SECURITY_POLICY].to_str()?;
+            assert!(policy.split(';').any(|rule| rule.trim() == "sandbox"));
+            let body = to_bytes(response.into_body(), 1024 * 1024).await?;
+            assert!(std::str::from_utf8(&body)?.contains(&run.id.to_string()));
+        }
+        app.get(
+            &format!("{report}?format=unsupported"),
+            &app.owner,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await?;
+        Ok(())
+    })
+    .await
+}
