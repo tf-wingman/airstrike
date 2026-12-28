@@ -87,6 +87,8 @@ airstrike replay "$target" "$run"
 - `runs TARGET` lists all summaries, newest first. For a page, add
   `--limit 50` (1 to 200). Use the last ID from that page as `--before RUN`
   to fetch older runs. With only `--before`, the page size defaults to 50.
+  Use `runs TARGET --open` without pagination to see open runs across all
+  pages.
 - `run TARGET RUN` returns the full snapshot.
   `--wait` polls that run's summary until a terminal state, then fetches
   the snapshot. `--check` also waits, writes the

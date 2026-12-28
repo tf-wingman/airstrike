@@ -38,6 +38,9 @@ pub enum Execution {
         /// Continue strictly before this Target's run ID from the previous page.
         #[arg(long)]
         before: Option<Uuid>,
+        /// List only open runs across all pages.
+        #[arg(long, conflicts_with_all=["limit", "before"])]
+        open: bool,
     },
     /// Fetch a frozen run with Jobs, observations and assessment.
     Run {
@@ -221,14 +224,16 @@ impl Execution {
                 target,
                 limit,
                 before,
+                open,
             } => {
-                let summaries = match (limit, before) {
-                    (None, None) => client.runs(target).await?,
-                    (limit, before) => {
-                        client
-                            .runs_page(target, limit.unwrap_or(50), before)
-                            .await?
-                    }
+                let summaries = if open {
+                    client.open_runs(target).await?
+                } else if limit.is_some() || before.is_some() {
+                    client
+                        .runs_page(target, limit.unwrap_or(50), before)
+                        .await?
+                } else {
+                    client.runs(target).await?
                 };
                 emit(&summaries)
             }

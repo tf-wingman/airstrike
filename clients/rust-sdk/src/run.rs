@@ -24,6 +24,14 @@ impl Client {
         self.json(self.request(Method::GET, &path)).await
     }
 
+    /// Read open runs across the Target, including runs older than the
+    /// current history page.
+    pub async fn open_runs(&self, target: Uuid) -> Result<Vec<RunSummary>, Error> {
+        let path = format!("targets/{target}/runs");
+        self.json(self.request(Method::GET, &path).query(&[("open", true)]))
+            .await
+    }
+
     /// Read 1 to 200 summaries, newest first. Pass the last run ID of the
     /// preceding page to continue strictly before that run in this Target.
     pub async fn runs_page(

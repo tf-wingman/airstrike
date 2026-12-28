@@ -15,6 +15,33 @@ fn cli(url: &str) -> Command {
 }
 
 #[tokio::test]
+async fn open_runs_excludes_history_pagination() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let (url, requests) = server([ok(&format!(r#"[{{"id":"{run}","status":"running"}}]"#))]).await;
+    for args in [["--limit", "1"], ["--before", &run]] {
+        let result = cli(&url)
+            .args(["runs", &target, "--open"])
+            .args(args)
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+    }
+    let output = cli(&url)
+        .args(["runs", &target, "--open"])
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json[0]["id"], run);
+    assert_eq!(
+        requests.await.unwrap()[0].line,
+        format!("GET /api/v1/targets/{target}/runs?open=true HTTP/1.1")
+    );
+}
+
+#[tokio::test]
 async fn runs_requests_a_page_only_when_given_a_limit_or_cursor() {
     let target = Uuid::new_v4().to_string();
     let run = Uuid::new_v4().to_string();
