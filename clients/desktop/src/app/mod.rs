@@ -77,7 +77,7 @@ struct Workspace {
     bindings: Vec<Binding>,
     providers: Vec<ProviderCatalog>,
     editor: Option<Editor>,
-    cursor: i64,
+    cursor: Option<i64>,
     page: Page,
 }
 
@@ -292,24 +292,35 @@ impl Session {
             && self.work.detail.is_some()
             && !self.stale
             && !self.net.busy(Slot::Events)
+            && let Some(after) = self.work.cursor
         {
             let query = EventQuery {
-                after: self.work.cursor,
+                after,
                 limit: 250,
                 wait_ms: 7000,
             };
             self.net.read(
                 Slot::Events,
                 move |api| async move { api.events(id, &query).await },
-                |session, page| {
-                    if page.next > session.work.cursor {
-                        session.work.cursor = page.next;
-                        session.refresh_at = session
-                            .refresh_at
-                            .min(Instant::now() + Duration::from_millis(500));
-                    }
-                },
+                Session::observe_events,
             );
+        }
+    }
+
+    fn observe_events(&mut self, page: EventPage) {
+        let Some(cursor) = self.work.cursor else {
+            return;
+        };
+        if page.more {
+            // Events invalidate the displayed snapshot. A new baseline and
+            // snapshot cover an entire backlog in a bounded number of reads.
+            self.work.cursor = None;
+            self.refresh_at = Instant::now();
+        } else if page.next > cursor {
+            self.work.cursor = Some(page.next);
+            self.refresh_at = self
+                .refresh_at
+                .min(Instant::now() + Duration::from_millis(500));
         }
     }
 
@@ -374,12 +385,30 @@ impl Session {
     fn refresh(&mut self) {
         self.refresh_at = Instant::now() + Duration::from_secs(15);
         if let Some(id) = self.selected {
+            let baseline = self.work.cursor.is_none() || self.stale;
+            if baseline {
+                self.net.cancel(Slot::Events);
+                self.work.cursor = None;
+            }
             self.net.read(
                 Slot::Snapshot,
-                move |api| async move { tokio::try_join!(api.target(id), api.runs(id)) },
-                |app, (detail, runs)| {
+                move |api| async move {
+                    // Capture the cursor before reading state so changes that
+                    // arrive during the snapshot still trigger a refresh.
+                    let cursor = if baseline {
+                        Some(api.event_cursor(id).await?)
+                    } else {
+                        None
+                    };
+                    let (detail, runs) = tokio::try_join!(api.target(id), api.runs(id))?;
+                    Ok((cursor, detail, runs))
+                },
+                |app, (cursor, detail, runs)| {
                     if Some(detail.target.id) != app.selected {
                         return;
+                    }
+                    if let Some(cursor) = cursor {
+                        app.work.cursor = Some(cursor);
                     }
                     app.stale = false;
                     app.set_detail(detail);
@@ -740,6 +769,26 @@ mod tests {
     }
 
     #[test]
+    fn event_cursor_accepts_new_changes_and_rebases_a_backlog_without_draining_it() {
+        let mut owner = session(&Context::default(), Access::Owner);
+        let notify = |next, more| EventPage {
+            next,
+            more,
+            ..Default::default()
+        };
+        assert_eq!(owner.work.cursor, None);
+        owner.work.cursor = Some(650_000);
+        owner.observe_events(notify(650_010, false));
+        owner.observe_events(notify(650_005, false));
+        assert_eq!(owner.work.cursor, Some(650_010));
+        owner.observe_events(notify(650_260, true));
+        assert!(owner.refresh_at <= Instant::now());
+        assert_eq!(owner.work.cursor, None);
+        owner.observe_events(notify(650_270, false));
+        assert_eq!(owner.work.cursor, None);
+    }
+
+    #[test]
     fn permissions_and_stale_state_disable_mutations() {
         let ctx = Context::default();
         let viewer = session(&ctx, Access::Viewer);
@@ -761,7 +810,7 @@ mod tests {
     async fn leaving_the_target_clears_cached_records_history_and_drafts() {
         let ctx = Context::default();
         let mut owner = session(&ctx, Access::Owner);
-        owner.work.cursor = 42;
+        owner.work.cursor = Some(42);
         Arc::make_mut(&mut owner.work.runs).push(RunSummary::default());
         owner.edit(Editor::create(
             owner.work.detail.as_ref().unwrap(),
@@ -773,7 +822,7 @@ mod tests {
         assert!(owner.work.runs.is_empty());
         assert!(owner.work.detail.is_none());
         assert!(owner.work.editor.is_none());
-        assert_eq!(owner.work.cursor, 0);
+        assert_eq!(owner.work.cursor, None);
         assert!(ctx.data(|data| data.get_temp::<String>(field)).is_none());
     }
 }
