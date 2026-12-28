@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod acceptance;
 mod assignments;
+mod capabilities;
 mod configurations;
 mod dependencies;
 mod flow;
@@ -19,6 +20,7 @@ mod steps;
 mod subset;
 
 use airstrike_model::{Definition, Disposition, LaunchScope, Plan, TargetDetail};
+pub use capabilities::check_binding;
 use configurations::Configurations;
 pub use flow::{
     MAX_STEP_INPUT_BYTES, MAX_STEP_OUTPUT_BYTES, expand, expand_step, step_inputs, validate_outputs,
