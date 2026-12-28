@@ -3,7 +3,7 @@
 //! Keep provider, worker and object-store operations outside these transactions.
 
 use airstrike_model::{Access, Target};
-use sqlx::{PgPool, Postgres, postgres::PgPoolOptions, types::Json};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
 
 mod command;
@@ -84,6 +84,18 @@ pub struct Scope {
 }
 
 impl Store {
+    /// Apply the embedded, checksummed SQL migrations with a separate login.
+    /// The migration connection is never put in the service pool.
+    pub async fn migrate(url: &str) -> Result<()> {
+        let mut connection = PgConnection::connect(url).await?;
+        sqlx::migrate!("../db/migrations")
+            .run(&mut connection)
+            .await
+            .map_err(anyhow::Error::from)?;
+        connection.close().await?;
+        Ok(())
+    }
+
     /// Use a restricted runtime login. Reject privileged connections even when a
     /// connection string for a schema installation was accidentally supplied.
     pub async fn connect(url: &str) -> Result<Self> {
