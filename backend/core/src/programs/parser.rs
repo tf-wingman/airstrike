@@ -1,10 +1,8 @@
 use super::decode;
 use crate::validation::valid_key;
-use airstrike_model::{Definition, Observation, ObservationState, ProgramKind, Step};
+use airstrike_model::{Definition, Observation, ObservationState, ProgramKind, Step, strict_json};
 use serde::Deserialize;
 use serde_json::Value;
-
-mod json;
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,7 +94,7 @@ pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(),
     let parser = resolve(def, step)?;
     let read = match parser.format {
         Format::Preserve => return Ok(()),
-        Format::Json => json::read,
+        Format::Json => read_json,
         Format::JsonLines => json_lines,
         Format::KeyValue => key_value,
     };
@@ -115,11 +113,22 @@ pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(),
     Ok(())
 }
 
+fn read_json(input: &str) -> Result<Value, String> {
+    // Payloads can contain credentials. Never forward a parser excerpt.
+    strict_json(input).map_err(|e| {
+        format!(
+            "Invalid or ambiguous JSON at line {}, column {}",
+            e.line(),
+            e.column()
+        )
+    })
+}
+
 fn json_lines(input: &str) -> Result<Value, String> {
     let mut records = Vec::new();
     for (i, line) in input.lines().enumerate() {
         let value =
-            json::read(line).map_err(|_| format!("Invalid JSON record on line {}", i + 1))?;
+            strict_json(line).map_err(|_| format!("Invalid JSON record on line {}", i + 1))?;
         records.push(value);
     }
     if records.is_empty() {
