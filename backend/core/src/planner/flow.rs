@@ -158,4 +158,48 @@ mod binding {
         assert_eq!(steps[0]["data_only"], true);
         assert!(steps[1].get("data_only").is_none());
     }
+
+    #[test]
+    fn agent_goals_bind_exactly_the_referenced_outputs_in_one_pass() {
+        let step = consumer(Task::Agent {
+            agent: "driver".into(),
+            goal: r"{{role}} \{{step:unused.stdout}} {{ step:ask.stdout }} {{step:ask.stdout}}"
+                .into(),
+            rationale: "Choose a follow-up based on the actual response".into(),
+        });
+        let config = Labels::from([("role".into(), "{{step:ask.stdout}}".into())]);
+        let mut outputs = Labels::from([("ask".into(), "{{role}}".into())]);
+        let expanded = expand_step(&step, &config, &outputs).unwrap();
+        let Task::Agent { goal, .. } = expanded.task else {
+            panic!()
+        };
+        assert_eq!(
+            goal,
+            "{{step:ask.stdout}} {{step:unused.stdout}} {{role}} {{role}}"
+        );
+        outputs.insert("unused".into(), "unexpected".into());
+        assert!(expand_step(&step, &config, &outputs).is_err());
+        outputs.remove("ask");
+        assert!(expand_step(&step, &config, &outputs).is_err());
+    }
+
+    #[test]
+    fn malformed_or_recursive_references_are_not_valid_step_inputs() {
+        for goal in [
+            "{{step:ask.stderr}}",
+            "{{step:ask.stdout",
+            "{{step:.stdout}}",
+            "{{step:ask stdout}}",
+            "{{step:ask/other.stdout}}",
+            "{{step:consumer.stdout}}",
+        ] {
+            let mut step = consumer(Task::Agent {
+                agent: "driver".into(),
+                goal: goal.into(),
+                rationale: "Adapt a question".into(),
+            });
+            step.requires.push("consumer".into());
+            assert!(step_inputs(&step).is_err(), "{goal}");
+        }
+    }
 }
