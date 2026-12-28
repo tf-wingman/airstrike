@@ -111,6 +111,9 @@ pub fn replay(run: &Run) -> Result<Assessment, String> {
     if !matches!(version, ORIGINAL | VERSION) {
         return Err("The evaluator version for this run is unavailable".into());
     }
+    if crate::planner::pinned_evaluator(&run.plan.compiler).is_some_and(|pin| pin != version) {
+        return Err("The recorded evaluator differs from the frozen plan".into());
+    }
     let result = evaluate(run, version);
     if result != run.assessment {
         return Err("Recorded decisions differ from the replay".into());
@@ -121,6 +124,15 @@ pub fn replay(run: &Run) -> Result<Assessment, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reject_a_legacy_digest_on_a_plan_that_requires_full_receipts() {
+        let mut run = Run::default();
+        run.plan.compiler = crate::planner::compiler();
+        run.plan.digest = crate::planner::plan_digest(&run.plan);
+        run.assessment = evaluate(&run, ORIGINAL);
+        assert!(replay(&run).unwrap_err().contains("frozen plan"));
+    }
 
     #[test]
     fn verify_the_plan_revision_and_saved_decision_before_returning_a_replay() {
