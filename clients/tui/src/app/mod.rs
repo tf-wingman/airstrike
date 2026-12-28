@@ -33,6 +33,7 @@ enum Purpose {
     Step(Arc<StepDraft>),
     Member,
     Scope,
+    FindRun,
     Chat(String),
     Incident(Box<Incident>, IncidentCommand),
     ExportReport(Uuid, ReportFormat),

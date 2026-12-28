@@ -27,6 +27,7 @@ pub enum Fetch {
     Activity(Uuid),
     Summary { opening: bool, active: Vec<Uuid> },
     MoreRuns(Uuid),
+    FindRun(Uuid),
     Revisions,
     Revision(i32),
     Bindings,
@@ -79,6 +80,7 @@ pub enum Reply {
     Activity(Uuid, usize, Option<(State, Counts)>),
     Summary(Snapshot),
     MoreRuns(Uuid, Vec<RunSummary>),
+    FoundRun(Box<RunSummary>),
     Revisions(Vec<Revision>),
     Revision(i32, Definition),
     Bindings(Vec<Binding>),
@@ -165,6 +167,7 @@ impl Fetch {
                     .runs_page(id(), RUN_PAGE_SIZE + 1, Some(*before))
                     .await?,
             ),
+            Self::FindRun(run) => Reply::FoundRun(Box::new(client.run_summary(id(), *run).await?)),
             Self::Revisions => Reply::Revisions(client.revisions(id()).await?),
             Self::Revision(rev) => Reply::Revision(*rev, client.revision(id(), *rev).await?),
             Self::Bindings => Reply::Bindings(client.bindings(id()).await?),

@@ -547,6 +547,7 @@ impl Context<'_> {
         );
         self.launch_actions(&mut sheet, LaunchScope::default());
         self.history_action(&mut sheet);
+        sheet.action('G', "Open by ID", Cmd::FindRun);
         for run in &self.store.history.rows {
             sheet.push(run_row(run));
         }

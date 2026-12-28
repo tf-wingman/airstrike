@@ -310,6 +310,17 @@ impl App {
                     .context("Entire run history loaded")?;
                 self.work.queue.read(Fetch::MoreRuns(before));
             }
+            Command::FindRun => self.edit(
+                Purpose::FindRun,
+                Form::new(
+                    "Open a run in this Target",
+                    json!(""),
+                    vec![Entry::new("", "Run UUID", Kind::Text).required().help(
+                        "Paste the full run ID, including any history outside the current page.",
+                    )],
+                )
+                .submit_label("Open"),
+            ),
             Command::Follow | Command::Older | Command::Newer => {
                 let feed = self.work.store.logs.as_mut().context("Open logs first")?;
                 if matches!(command, Command::Follow) {
@@ -481,6 +492,11 @@ impl App {
                 self.work
                     .queue
                     .read(Fetch::Plan(serde_json::from_value(value)?));
+                return Ok(());
+            }
+            Purpose::FindRun => {
+                let id = Uuid::parse_str(text()?.trim()).context("Enter the full run UUID")?;
+                self.work.queue.read(Fetch::FindRun(id));
                 return Ok(());
             }
             Purpose::Chat(agent) => {

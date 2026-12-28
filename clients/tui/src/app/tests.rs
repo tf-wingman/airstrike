@@ -219,6 +219,65 @@ fn paging_runs_keeps_filters_and_focus_across_refresh_and_counts_all_unfinished_
 }
 
 #[test]
+fn known_runs_and_parents_open_outside_loaded_history_and_only_changed_runs_repoll_evidence() {
+    use airstrike_model::{Run, RunSummary, State};
+    let mut app = ready(Access::Viewer);
+    let parent = Uuid::new_v4();
+    let run = Run {
+        id: Uuid::new_v4(),
+        parent_run_id: Some(parent),
+        target_id: app.work.queue.target().unwrap(),
+        status: State::Running,
+        revision: 4,
+        ..Default::default()
+    };
+    press(&mut app, '5');
+    press(&mut app, 'G');
+    app.paste(&run.id.to_string());
+    press(&mut app, '\n');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    assert!(matches!(request.operation,Operation::Read(Fetch::FindRun(id)) if id==run.id));
+    assert_eq!(app.work.route.page, Page::Runs);
+    let mut summary = RunSummary::from(&run);
+    response(
+        &mut app,
+        request,
+        Reply::FoundRun(Box::new(summary.clone())),
+    );
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    assert!(matches!(request.operation,Operation::Read(Fetch::Run(id)) if id==run.id));
+    response(&mut app, request, Reply::Run(Box::new(run.clone())));
+    assert_eq!(app.work.route.page, Page::Run(run.id));
+    app.tick(true);
+    assert!(
+        !app.work
+            .queue
+            .outgoing
+            .iter()
+            .any(|r| matches!(r.operation, Operation::Read(Fetch::Run(_))))
+    );
+    let requests = &mut app.work.queue.outgoing;
+    let index = requests
+        .iter()
+        .position(|r| matches!(r.operation, Operation::Read(Fetch::Summary { .. })))
+        .unwrap();
+    let request = requests.remove(index).unwrap();
+    summary.revision += 1;
+    let fresh = Snapshot {
+        detail: app.work.store.detail.clone().unwrap(),
+        extra: vec![summary],
+        ..Default::default()
+    };
+    response(&mut app, request, Reply::Summary(fresh));
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    assert!(matches!(request.operation,Operation::Read(Fetch::Run(id)) if id==run.id));
+    press(&mut app, 'P');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    assert!(matches!(request.operation,Operation::Read(Fetch::Run(id)) if id==parent));
+    assert_eq!(app.work.route.page, Page::Run(parent));
+}
+
+#[test]
 fn job_controls_pin_the_selected_scope_and_display_the_acknowledged_successor() {
     use airstrike_model::{CommandKind, Job, Run, State};
     let mut app = ready(Access::Operator);

@@ -195,6 +195,7 @@ impl Context<'_> {
             page.action('P', "Parent run", Cmd::Go(Page::Run(parent)));
         }
         self.controls(&mut page, run, None);
+        self.history_action(&mut page);
         // A live page is rebuilt on every event. Index once so a large
         // campaign doesn't scan the complete plan and assessment per job.
         let assignments = run

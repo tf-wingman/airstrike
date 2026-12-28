@@ -239,7 +239,15 @@ impl Workbench {
             return;
         };
         if let Some(id) = self.route.page.run_id()
-            && (force || self.store.run(id).is_none_or(|run| !run.status.terminal()))
+            && !matches!(self.route.page, Page::Logs(_) | Page::Report(..))
+            && (force
+                || self.store.run(id).is_none_or(|run| {
+                    self.store
+                        .history
+                        .rows
+                        .iter()
+                        .any(|s| s.id == id && s.revision > run.revision)
+                }))
         {
             self.queue.read(Fetch::Run(id));
         }
@@ -437,7 +445,9 @@ impl Workbench {
                 self.store.set_detail(detail);
                 if first || stale || changed {
                     self.fetch_page(true);
-                } else if matches!(self.route.page, Page::Detail(..)) {
+                } else if matches!(self.route.page, Page::Detail(..))
+                    || self.route.page.run_id().is_some()
+                {
                     self.fetch_page(false);
                 }
                 if access_changed {
@@ -460,6 +470,14 @@ impl Workbench {
                 if matches!(self.route.page, Page::Detail(..)) {
                     self.fetch_page(false);
                 }
+            }
+            Reply::FoundRun(summary) => {
+                if Some(summary.target_id) != self.queue.target() || self.route.page != Page::Runs {
+                    return Update::Ignored;
+                }
+                let id = summary.id;
+                self.store.history.merge(summary.target_id, [*summary]);
+                self.open(Page::Run(id));
             }
             Reply::Revisions(revisions) => self.store.revisions = revisions,
             Reply::Revision(version, def) => {

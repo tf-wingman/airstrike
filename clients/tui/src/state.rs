@@ -150,6 +150,7 @@ pub enum Command {
     ExportArtifact(Uuid, Uuid),
     Follow,
     MoreRuns,
+    FindRun,
     Older,
     Newer,
     Compose(String, String),
