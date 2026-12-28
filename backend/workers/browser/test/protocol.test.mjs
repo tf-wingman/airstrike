@@ -55,6 +55,15 @@ test("preserve step identity and support multiple locator types", () => {
   assert.equal(parsed.screenshot, false);
 });
 
+test("only fill accepts the literal data_only marker", () => {
+  const fill = { op: "fill", selector: "#draft", value: "Sample", data_only: true };
+  assert.deepEqual(parse([fill]).steps[1], fill);
+  for (const data_only of [false, null, "true", 1]) {
+    assert.throws(() => parse([{ ...fill, data_only }]), rejects("invalid_case"));
+  }
+  assert.throws(() => parse([{ ...fill, op: "text" }]), rejects("invalid_case"));
+});
+
 test("reject unsupported operations, invalid limits and duplicate IDs before running", () => {
   const click = { id: "save", op: "click", selector: "button" };
   for (const step of [

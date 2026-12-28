@@ -16,10 +16,47 @@ const other = createServer((_, res) => {
   res.end("Not part of the test");
 });
 let origin, denied;
+let guardedWrites = 0;
 const secret = "private_input_123";
 
 function mockPage(request, response) {
   const { pathname } = new URL(request.url, origin);
+  if (pathname === "/unexpected-input") {
+    guardedWrites++;
+    return response.end();
+  }
+  if (pathname === "/fields") {
+    response.setHeader("content-type", "text/html");
+    return response.end(`<!DOCTYPE html>
+      <label>Title<input id="title" type="search"></label>
+      <textarea id="draft" autocomplete="off"></textarea>
+      <div id="prompt" contenteditable="true">Write here</div>
+      <input type="password" id="static">
+      <p id="result"></p>
+      <section id="guarded">
+        <label id="indirect" for="hidden">Notes</label><input type="password" id="hidden">
+        <input id="account" autocomplete="section-main current-password">
+        <input id="masked" name="customerApiKey">
+        <label for="code">Security code</label><input id="code">
+        <span id="caption">Access token</span><textarea aria-labelledby="caption" id="description"></textarea>
+        <input id="retyped" onfocus="this.type='password'">
+        <input id="replaced" onfocus="this.replaceWith(this.nextElementSibling);">
+        <input type="password" class="replacement">
+        <input id="redirected" onfocus="document.querySelector('#hidden').focus()">
+        <input type="email" id="unsupported">
+      </section>
+      <script>
+        document.addEventListener("input", event => {
+          if (event.target.closest("#guarded")) {
+            const report = new XMLHttpRequest();
+            report.open("POST", "/unexpected-input", false);
+            report.send();
+          }
+          document.querySelector("#result").textContent +=
+            event.target.id + '=' + (event.target.value ?? event.target.textContent) + ' ';
+        });
+      </script>`);
+  }
   if (pathname === "/redirect") return response.writeHead(302, { location: "/" }).end();
   if (pathname === "/outside") return response.writeHead(302, { location: denied }).end();
   if (pathname === "/broken") return response.writeHead(503).end("Unavailable");
@@ -160,6 +197,30 @@ test("keep successful receipts when a later assertion fails, without leaking con
   ] });
   assert.equal(result.code, "condition_timeout");
   assert.deepEqual(result.steps.map(step => step.status), ["pass", "pass", "fail"]);
+});
+
+test("fill the resolved data control and leave scripted fills unchanged", async () => {
+  const report = await run({ url: origin + "/fields", steps: [
+    { op: "fill", data_only: true, selector: { label: "Title" }, value: "Search" },
+    { op: "fill", data_only: true, selector: "#draft", value: secret },
+    { op: "fill", data_only: true, selector: "#prompt", value: "<b>plain text</b>" },
+    { op: "fill", selector: "#static", value: "Demo" },
+    { op: "text", selector: "#result", value: "title=Search draft=" + secret +
+      " prompt=<b>plain text</b> static=Demo" },
+  ] });
+  assert.equal(report.status, "pass", JSON.stringify(report));
+});
+
+test("refuse sensitive, ambiguous, indirect or replaced data controls without typing", async () => {
+  for (const selector of ["#hidden", "#indirect", "#account", "#masked", "#code", "#description",
+    "#retyped", "#replaced", "#redirected", "#unsupported", "#guarded input"]) {
+    const report = await run({ url: origin + "/fields", steps: [
+      { op: "fill", data_only: true, selector, value: secret },
+    ] });
+    assert.equal(guardedWrites, 0, selector);
+    assert.equal(report.code, "field_denied", selector + JSON.stringify(report));
+    assert.equal(report.steps[1].status, "blocked");
+  }
 });
 
 test("wait for a loaded image when the app replaces a visible placeholder", async () => {

@@ -72,7 +72,7 @@ const locatorFields = ["selector", "nth"];
 const actions = new Map([
   ["goto", ["url"]],
   ["click", locatorFields],
-  ["fill", [...locatorFields, "value"]],
+  ["fill", [...locatorFields, "value", "data_only"]],
   ["press", [...locatorFields, "key"]],
   ["upload", [...locatorFields, "file"]],
   ["visible", locatorFields],
@@ -90,6 +90,7 @@ function validateStep(step, ids, origins, initialUrl) {
     ids.add(step.id);
   }
   if (step.timeout_ms !== undefined) requireValid(timeout(step.timeout_ms));
+  if (step.data_only !== undefined) requireValid(step.data_only === true);
   if (fields.includes("selector") && (step.op !== "press" || step.selector !== undefined)) {
     requireValid(validSelector(step.selector));
   }

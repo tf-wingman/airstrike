@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { chromium, errors } from "playwright-core";
 import { allowedUrl, BrowserIssue } from "./protocol.mjs";
 import { networkGuard, screenshot, stagedFile, watchPage } from "./grants.mjs";
+import { fillDataOnly } from "./data-fill.mjs";
 
 function locate(page, selector, nth) {
   let match;
@@ -54,6 +55,7 @@ async function act(page, step, config) {
     case "click":
       return match.click({ timeout });
     case "fill":
+      if (step.data_only) return fillDataOnly(match, step.value, timeout);
       return match.fill(step.value, { timeout });
     case "press":
       return match ? match.press(step.key, { timeout }) : page.keyboard.press(step.key);
