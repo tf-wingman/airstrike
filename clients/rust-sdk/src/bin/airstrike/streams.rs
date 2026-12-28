@@ -80,10 +80,7 @@ impl Streams {
                     }
                     // A final worker write can race the first empty page. Drain
                     // the log one more time after observing a terminal state.
-                    final_drain = match client.runs(target).await?.iter().find(|r| r.id == run) {
-                        Some(summary) => summary.status.terminal(),
-                        None => client.run(target, run).await?.status.terminal(),
-                    };
+                    final_drain = client.run_summary(target, run).await?.status.terminal();
                     if !final_drain {
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }

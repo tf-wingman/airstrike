@@ -88,7 +88,8 @@ airstrike replay "$target" "$run"
   `--limit 50` (1 to 200). Use the last ID from that page as `--before RUN`
   to fetch older runs. With only `--before`, the page size defaults to 50.
 - `run TARGET RUN` returns the full snapshot.
-  `--wait` polls until a terminal state. `--check` also waits, writes the
+  `--wait` polls that run's summary until a terminal state, then fetches
+  the snapshot. `--check` also waits, writes the
   snapshot and exits 5 unless the state is `finished`, the verdict is
   `pass` and no current check has a provisional Judge decision. Inspect
   `assessment.checks` where `provisional` is true. To accept those decisions

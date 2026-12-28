@@ -206,6 +206,34 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
     );
 }
 
+fn summary(run: &str, status: &str) -> String {
+    ok(&serde_json::json!({"id": run, "status": status}).to_string())
+}
+
+#[tokio::test]
+async fn wait_polls_only_the_selected_summary_until_the_run_finishes() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let (url, requests) = server([
+        summary(&run, "running"),
+        summary(&run, "finished"),
+        ok(r#"{"status":"finished","assessment":{"verdict":"pass"}}"#),
+    ])
+    .await;
+    let output = cli(&url)
+        .args(["run", &target, &run, "--wait"])
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["assessment"]["verdict"], "pass");
+    let requests = requests.await.unwrap();
+    let path = format!("GET /api/v1/targets/{target}/runs/{run}");
+    assert_eq!(requests[0].line, format!("{path}/summary HTTP/1.1"));
+    assert_eq!(requests[1].line, requests[0].line);
+    assert_eq!(requests[2].line, format!("{path} HTTP/1.1"));
+}
+
 #[tokio::test]
 async fn check_emits_frozen_results_and_fails_closed_for_ci() {
     let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
@@ -215,7 +243,7 @@ async fn check_emits_frozen_results_and_fails_closed_for_ci() {
         ("blocked", "pass", 5),
     ] {
         let result = serde_json::json!({"status":status,"assessment":{"verdict":verdict}});
-        let (url, _) = server([ok("[]"), ok(&result.to_string())]).await;
+        let (url, requests) = server([summary(&run, status), ok(&result.to_string())]).await;
         let output = cli(&url)
             .args(["run", &target, &run, "--check"])
             .output()
@@ -224,6 +252,10 @@ async fn check_emits_frozen_results_and_fails_closed_for_ci() {
         assert_eq!(output.status.code(), Some(code));
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(json["assessment"]["verdict"], verdict);
+        let requests = requests.await.unwrap();
+        let path = format!("GET /api/v1/targets/{target}/runs/{run}");
+        assert_eq!(requests[0].line, format!("{path}/summary HTTP/1.1"));
+        assert_eq!(requests[1].line, format!("{path} HTTP/1.1"));
     }
 }
 
@@ -277,7 +309,7 @@ async fn following_logs_deduplicates_pages_and_drains_the_tail_after_completion(
     let (url, requests) = server([
         ok(r#"{"entries":[{"sequence":4}],"next":4,"more":true}"#),
         ok(r#"{"entries":[{"sequence":4},{"sequence":7}],"next":7}"#),
-        ok(&format!(r#"[{{"id":"{run}","status":"finished"}}]"#)),
+        summary(&run, "finished"),
         ok(r#"{"entries":[{"sequence":9}],"next":9}"#),
     ])
     .await;
@@ -299,11 +331,12 @@ async fn following_logs_deduplicates_pages_and_drains_the_tail_after_completion(
         })
         .collect();
     assert_eq!(sequences, [4, 7, 9]);
-    assert!(
-        requests.await.unwrap()[3]
-            .line
-            .contains(&format!("job_id={job}&after=7"))
+    let requests = requests.await.unwrap();
+    assert_eq!(
+        requests[2].line,
+        format!("GET /api/v1/targets/{target}/runs/{run}/summary HTTP/1.1")
     );
+    assert!(requests[3].line.contains(&format!("job_id={job}&after=7")));
 }
 
 #[tokio::test]
@@ -434,7 +467,7 @@ async fn access_removal_is_explicit_and_typos_are_rejected() {
 async fn a_closed_output_pipe_cannot_mask_a_failed_ci_gate() {
     let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     let (url, _) = server([
-        ok("[]"),
+        summary(&run, "finished"),
         ok(r#"{"status":"finished","assessment":{"verdict":"fail"}}"#),
     ])
     .await;
@@ -527,7 +560,7 @@ async fn provisional_judge_decisions_require_explicit_ci_acceptance_without_chan
                 {"provisional":true,"verdict":"pass","reason":"private grading note"}
             ]}
         });
-        let (url, _) = server([ok("[]"), ok(&snapshot.to_string())]).await;
+        let (url, _) = server([summary(&run, status), ok(&snapshot.to_string())]).await;
         let mut command = cli(&url);
         command.args(["run", &target, &run, "--check"]);
         if allow {

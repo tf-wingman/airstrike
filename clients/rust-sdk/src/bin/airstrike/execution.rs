@@ -300,14 +300,8 @@ impl Execution {
 
 async fn read_run(client: &Client, target: Uuid, run: Uuid, wait: bool) -> Result<Run> {
     loop {
-        // Poll summaries while the run is active. Full evidence can be large.
-        let active = wait
-            && client
-                .runs(target)
-                .await?
-                .iter()
-                .any(|r| r.id == run && !r.status.terminal());
-        if !active {
+        // Avoid transferring evidence or unrelated runs while waiting.
+        if !wait || client.run_summary(target, run).await?.status.terminal() {
             let snapshot = client.run(target, run).await?;
             if !wait || snapshot.status.terminal() {
                 return Ok(snapshot);
