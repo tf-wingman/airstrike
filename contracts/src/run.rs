@@ -108,6 +108,9 @@ record!(RunSummary {
 record!(Job {
     id: Uuid, assignment_key: String, host: String, build_host: String,
     status: State, reason: String, trials: Vec<Trial>, held: bool, quarantined: bool,
+    // A permanent cutoff is different from a resumable operator pause.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cutoff: bool,
     started_at: Option<DateTime<Utc>>, finished_at: Option<DateTime<Utc>>
 });
 record!(Trial { id: Uuid, ordinal: u32, attempts: Vec<Attempt> });
@@ -223,6 +226,22 @@ impl From<&Run> for RunSummary {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn new_cutoffs_round_trip_without_changing_existing_job_digests() {
+        let prior = serde_json::json!({
+            "id":Uuid::nil(), "assignment_key":"check", "host":"local","build_host":"",
+            "status":"stopping", "reason":"paused", "trials":[], "held":false,
+            "quarantined":false, "started_at":null, "finished_at":null
+        });
+        let mut job: Job = serde_json::from_value(prior.clone()).unwrap();
+        assert!(!job.cutoff);
+        assert_eq!(digest(&prior), digest(&job));
+        job.cutoff = true;
+        let encoded = serde_json::to_value(&job).unwrap();
+        assert_eq!(encoded["cutoff"], true);
+        assert_eq!(serde_json::from_value::<Job>(encoded).unwrap(), job);
+    }
 
     #[test]
     fn summary_counts_finished_not_suspended_and_deduplicates_hosts() {
