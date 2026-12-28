@@ -67,8 +67,38 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::{Definition, SaveDefinition};
+    use crate::{Definition, SaveDefinition, Step, Task};
     use serde_json::{from_str, from_value, json};
+
+    #[test]
+    fn nested_arrays_cannot_outgrow_their_domains() {
+        for (group, field, max) in [
+            ("resources", "hosts", 1024),
+            ("dimensions", "values", 1024),
+            ("cases", "hosts", 1024),
+            ("cases", "requires", 4096),
+            ("cases", "steps", 1024),
+            ("campaigns", "cases", 4096),
+            ("campaigns", "behaviors", 16384),
+        ] {
+            let input = json!({group:[{field:vec![json!(null);max+1]}]});
+            let error = from_value::<Definition>(input).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("at most {max}")),
+                "{group}.{field} returned {error}"
+            );
+        }
+        let step = json!({"key":"a","action":"open","task":{"kind":"echo","text":""}});
+        for (field, max) in [("behaviors", 16384), ("requires", 1024)] {
+            let mut input = step.clone();
+            input[field] = json!(vec!["s"; max + 1]);
+            assert!(from_value::<Step>(input).is_err());
+        }
+        let browser =
+            |n| json!({"kind":"browser","url":"https://example.org","steps":vec![json!({});n]});
+        assert!(from_value::<Task>(browser(256)).is_ok());
+        assert!(from_value::<Task>(browser(257)).is_err());
+    }
 
     #[test]
     fn top_level_limits_apply_during_streaming_and_value_decoding() {

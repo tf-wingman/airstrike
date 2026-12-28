@@ -182,8 +182,15 @@ declaration!(Host {
     notes: String
 });
 declaration!(Resource {
-    key: String, name: String, kind: String, hosts: Vec<String>, capacity: u32,
-    unit: String, disabled: bool, notes: String
+    key: String,
+    name: String,
+    kind: String,
+    #[serde(deserialize_with = "decode::list::<_, _, HOSTS>")]
+    hosts: Vec<String>,
+    capacity: u32,
+    unit: String,
+    disabled: bool,
+    notes: String
 });
 record!(Binding {
     key: String, name: String, transport: Transport, platform: String, architecture: String,
@@ -194,7 +201,12 @@ record!(ProbeResult {
     host: String, available: bool, message: String, platform: String, architecture: String,
     observed_at: DateTime<Utc>
 });
-declaration!(Dimension { key: String, name: String, values: Vec<String> });
+declaration!(Dimension {
+    key: String,
+    name: String,
+    #[serde(deserialize_with = "decode::list::<_, _, DIMENSION_VALUES>")]
+    values: Vec<String>
+});
 declaration!(Exclusion {
     key: String,
     when: Filters,
@@ -230,10 +242,27 @@ declaration!(Matcher {
     rubric: String
 });
 declaration!(TestCase {
-    key: String, name: String, description: String, when: Filters, tags: Vec<String>,
-    labels: Labels, claims: Quantities, hosts: Vec<String>, requires: Vec<String>,
-    build: String, fixture: String, steps: Vec<Step>, trials: u32, min_pass: u32,
-    exclusive: bool, disabled: bool, origin: Origin, source: String
+    key: String,
+    name: String,
+    description: String,
+    when: Filters,
+    tags: Vec<String>,
+    labels: Labels,
+    claims: Quantities,
+    #[serde(deserialize_with = "decode::list::<_, _, HOSTS>")]
+    hosts: Vec<String>,
+    #[serde(deserialize_with = "decode::list::<_, _, CASES>")]
+    requires: Vec<String>,
+    build: String,
+    fixture: String,
+    #[serde(deserialize_with = "decode::list::<_, _, STEPS>")]
+    steps: Vec<Step>,
+    trials: u32,
+    min_pass: u32,
+    exclusive: bool,
+    disabled: bool,
+    origin: Origin,
+    source: String
 });
 // Missing task data must never turn an imported step into a successful echo.
 declaration!(required Step {
@@ -241,9 +270,9 @@ declaration!(required Step {
     #[serde(default)]
     name: String,
     action: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "decode::list::<_, _, BEHAVIORS>")]
     behaviors: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "decode::list::<_, _, STEPS>")]
     requires: Vec<String>,
     #[serde(default)]
     timeout_ms: u32,
@@ -281,6 +310,7 @@ pub enum Task {
     },
     Browser {
         url: String,
+        #[serde(deserialize_with = "decode::list::<_, _, BROWSER_OPERATIONS>")]
         steps: Vec<Value>,
         #[serde(default)]
         screenshot: bool,
@@ -305,8 +335,16 @@ impl Default for Task {
 }
 
 declaration!(Campaign {
-    key: String, name: String, description: String, cases: Vec<String>, behaviors: Vec<String>,
-    when: Filters, policy: Coverage, retired: bool
+    key: String,
+    name: String,
+    description: String,
+    #[serde(deserialize_with = "decode::list::<_, _, CASES>")]
+    cases: Vec<String>,
+    #[serde(deserialize_with = "decode::list::<_, _, BEHAVIORS>")]
+    behaviors: Vec<String>,
+    when: Filters,
+    policy: Coverage,
+    retired: bool
 });
 declaration!(Agent {
     key: String,
