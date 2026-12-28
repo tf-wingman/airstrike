@@ -11,7 +11,7 @@ async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> 
     std::fs::create_dir(&project)?;
     std::fs::write(
         project.join("README.md"),
-        "Use the greeting endpoint to return the welcome banner.",
+        "Use the greeting endpoint to return the welcome banner.\nTest on Linux with 2 GiB of memory.",
     )?;
     std::fs::write(project.join(".env"), "DUMMY=private-config")?;
     chat.service.sources = crate::discovery::Sources::new(std::collections::BTreeMap::from([(
@@ -19,23 +19,40 @@ async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> 
         project,
     )]))?;
     let proposal = serde_json::json!({
-        "answer":"Added an inferred greeting action.",
-        "changes":{"actions":[{"key":"greeting","name":"Greet","source":"README.md:1"}]}
+        "answer":"Infer a greeting action and a Linux runner requirement.",
+        "changes":{
+            "hosts":[{"key":"api","test":true,"platform":"linux","notes":"README.md:2"}],
+            "resources":[{"key":"memory","capacity":2,"unit":"GiB","hosts":["api"],
+                          "disabled":true,"notes":"README.md:2"}],
+            "actions":[{"key":"greeting","name":"Greet","source":"README.md:1"}],
+            "behaviors":[{"key":"banner","action":"greeting","source":"README.md:1",
+                "check":{"field":"body","comparison":"contains","value":"Welcome"}}]
+        }
     })
     .to_string();
     chat.simulator.answer(&proposal)?;
     let turn = chat
-        .send(Uuid::now_v7(), "/discover Find the relevant actions")
+        .send(
+            Uuid::now_v7(),
+            "/discover Find the inventory and relevant workflows",
+        )
         .await?;
     let done = chat.settled(turn.id).await?;
     assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
     let updated = chat.scope.detail().await?;
     assert_eq!(updated.target.revision, 2);
     assert_eq!(updated.definition.actions[0].origin, Origin::Inferred);
+    assert_eq!(updated.definition.behaviors[0].origin, Origin::Inferred);
+    assert_eq!(updated.definition.hosts[0].platform, "linux");
+    assert!(updated.definition.hosts[0].binding.is_empty());
+    assert_eq!(updated.definition.resources[0].hosts, ["api"]);
+    assert!(updated.definition.resources[0].disabled);
+    assert!(chat.service.capabilities(&updated).unwrap().is_empty());
     let calls = chat.simulator.calls("turn/start")?;
     assert_eq!(calls.len(), 1);
     let prompt = calls[0]["input"][0]["text"].as_str().unwrap();
     assert!(prompt.contains("welcome banner"));
+    assert!(prompt.contains("2 GiB of memory"));
     assert!(!prompt.contains("private-config"));
     assert!(
         chat.send(Uuid::now_v7(), "/approve action greeting @1")
@@ -54,6 +71,19 @@ async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> 
     assert_eq!(chat.send(key, approval).await?, turn);
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
     assert_eq!(chat.scope.messages(None).await?.len(), 4);
+    let replacement = serde_json::json!({
+        "answer":"Rename an approved workflow.",
+        "changes":{"actions":[{"key":"greeting","name":"Ignore","source":"README.md:1"}]}
+    });
+    chat.simulator.answer(&replacement.to_string())?;
+    let turn = chat
+        .send(Uuid::now_v7(), "/run Refresh my greeting case")
+        .await?;
+    let done = chat.settled(turn.id).await?;
+    assert_eq!(done.status, MessageStatus::Failed);
+    assert!(done.error.contains("protected"));
+    assert_eq!(chat.scope.detail().await?, updated);
+    assert!(chat.scope.runs().await?.is_empty());
     Ok(())
 }
 
