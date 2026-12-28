@@ -1,0 +1,354 @@
+//! Accepted plans and run controls share one commit with their execution records.
+
+use crate::{Command, Error, Result, Scope, Tx};
+use airstrike_model::{Job, Run, RunSummary};
+use serde_json::json;
+use sqlx::types::Json;
+use std::collections::HashSet;
+use uuid::Uuid;
+
+impl Scope {
+    pub async fn run(&self, run_id: Uuid) -> Result<Run> {
+        let mut tx = self.read().await?;
+        let Json(run) =
+            sqlx::query_scalar("SELECT data FROM execution.run WHERE target_id = $1 AND id = $2")
+                .bind(self.target)
+                .bind(run_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Error::NotFound)?;
+        tx.commit().await?;
+        Ok(run)
+    }
+
+    pub async fn runs(&self) -> Result<Vec<RunSummary>> {
+        let mut tx = self.read().await?;
+        let rows = sqlx::query_scalar::<_, Json<RunSummary>>(
+            "SELECT summary FROM execution.run
+             WHERE target_id = $1 ORDER BY created_at DESC, id DESC",
+        )
+        .bind(self.target)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(rows.into_iter().map(|Json(summary)| summary).collect())
+    }
+
+    pub async fn create_run(
+        &self,
+        cmd: &Command,
+        expected_definition_revision: i32,
+        run: &Run,
+    ) -> Result<Run> {
+        let mut tx = self.write().await?;
+        if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
+            return Ok(response);
+        }
+        if run.plan.revision != expected_definition_revision {
+            return Err(Error::Conflict(
+                "Plan revision changed. Refresh the preview.".into(),
+            ));
+        }
+        self.insert_run(&mut tx, run, None).await?;
+        self.finish(tx, Some(cmd), run.clone()).await
+    }
+
+    /// Apply a synchronous state transition to the locked run. The caller checks
+    /// the requested control revision inside `edit`. A returned successor starts a
+    /// linked rerun and leaves all rows of its predecessor intact.
+    pub async fn update_run(
+        &self,
+        run_id: Uuid,
+        cmd: Option<&Command>,
+        edit: impl FnOnce(&mut Run) -> Result<Option<Run>> + Send,
+    ) -> Result<Run> {
+        let mut tx = self.write().await?;
+        if let Some(response) = self.replay(&mut tx, cmd).await? {
+            return Ok(response);
+        }
+        let Json(before): Json<Run> = sqlx::query_scalar(
+            "SELECT data FROM execution.run
+             WHERE target_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::NotFound)?;
+        let mut run = before.clone();
+        if let Some(successor) = edit(&mut run)? {
+            self.insert_run(&mut tx, &successor, Some(run_id)).await?;
+            return self.finish(tx, cmd, successor).await;
+        }
+        if before == run {
+            return self.finish(tx, cmd, run).await;
+        }
+
+        check_change(&before, &mut run)?;
+        let result = sqlx::query(
+            "UPDATE execution.run
+             SET revision = $4, status = $5, started_at = $6, finished_at = $7,
+                 data = $8, summary = $9
+             WHERE target_id = $1 AND id = $2 AND revision = $3",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .bind(before.revision)
+        .bind(run.revision)
+        .bind(run.status.to_string())
+        .bind(run.started_at)
+        .bind(run.finished_at)
+        .bind(Json(&run))
+        .bind(Json(RunSummary::from(&run)))
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(Error::Conflict(
+                "The run changed. Refresh its state.".into(),
+            ));
+        }
+        self.record_run(&mut tx, &run, "run.updated").await?;
+        self.finish(tx, cmd, run).await
+    }
+
+    async fn insert_run(&self, tx: &mut Tx, run: &Run, parent: Option<Uuid>) -> Result<()> {
+        let plan = &run.plan;
+        if run.target_id != self.target || plan.target_id != self.target {
+            return Err(Error::NotFound);
+        }
+        if run.id.is_nil()
+            || run.revision != 1
+            || run.parent_run_id != parent
+            || Some(run.id) == parent
+        {
+            return Err(Error::Invalid(
+                "Invalid initial run identity or revision.".into(),
+            ));
+        }
+        let mut assignments: HashSet<_> = plan.assignments.iter().map(|a| a.key.as_str()).collect();
+        if assignments.len() != plan.assignments.len()
+            || run.jobs.len() != assignments.len()
+            || run
+                .jobs
+                .iter()
+                .any(|job| !assignments.remove(job.assignment_key.as_str()))
+        {
+            return Err(Error::Invalid(
+                "Expected one job per accepted assignment.".into(),
+            ));
+        }
+        let current: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT FROM access.target WHERE id = $1 AND revision = $2
+                 AND source = $3 AND coalesce(details ->> 'source_revision', '') = $4
+             )",
+        )
+        .bind(self.target)
+        .bind(plan.revision)
+        .bind(&plan.source)
+        .bind(&plan.source_revision)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !current {
+            return Err(Error::Conflict(
+                "Target changed. Refresh the preview.".into(),
+            ));
+        }
+        self.ensure_bindings(tx, &plan.definition).await?;
+
+        sqlx::query(
+            "INSERT INTO planning.plan (target_id, revision, digest, data)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (target_id, revision, digest) DO NOTHING",
+        )
+        .bind(self.target)
+        .bind(plan.revision)
+        .bind(&plan.digest)
+        .bind(Json(plan))
+        .execute(&mut **tx)
+        .await?;
+        let plan_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM planning.plan
+             WHERE target_id = $1 AND digest = $2 AND revision = $3 AND data = $4",
+        )
+        .bind(self.target)
+        .bind(&plan.digest)
+        .bind(plan.revision)
+        .bind(Json(plan))
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| {
+            Error::Conflict("Plan digest already identifies different inputs.".into())
+        })?;
+
+        sqlx::query(
+            "INSERT INTO execution.run
+                 (id, target_id, plan_id, parent_run_id, actor_id, revision, status,
+                  started_at, finished_at, data, summary)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(run.id)
+        .bind(self.target)
+        .bind(plan_id)
+        .bind(parent)
+        .bind(self.actor)
+        .bind(run.revision)
+        .bind(run.status.to_string())
+        .bind(run.started_at)
+        .bind(run.finished_at)
+        .bind(Json(run))
+        .bind(Json(RunSummary::from(run)))
+        .execute(&mut **tx)
+        .await?;
+        self.record_run(tx, run, "run.created").await
+    }
+
+    async fn record_run(&self, tx: &mut Tx, run: &Run, kind: &str) -> Result<()> {
+        // The persisted document is the single input. Each RETURNING passes
+        // only changed subtrees to the next projection, including new attempts.
+        sqlx::query(
+            "WITH jobs AS (
+                 INSERT INTO execution.job AS j
+                     (id, target_id, run_id, plan_id, assignment_key, host_key, status, data)
+                 SELECT (value ->> 'id')::uuid, r.target_id, r.id, r.plan_id, value ->> 'assignment_key',
+                        nullif(value ->> 'host', ''), value ->> 'status', value
+                 FROM execution.run r, jsonb_array_elements(r.data -> 'jobs')
+                 WHERE r.target_id = $1 AND r.id = $2
+                 ON CONFLICT (target_id, run_id, id) DO UPDATE
+                     SET host_key = excluded.host_key, status = excluded.status, data = excluded.data
+                     WHERE j.data IS DISTINCT FROM excluded.data
+                 RETURNING id, data
+             ), trials AS (
+                 INSERT INTO execution.trial AS t (id, target_id, run_id, job_id, ordinal, data)
+                 SELECT (value ->> 'id')::uuid, $1, $2, j.id, (value ->> 'ordinal')::int, value
+                 FROM jobs j, jsonb_array_elements(j.data -> 'trials')
+                 ON CONFLICT (target_id, run_id, id) DO UPDATE SET data = excluded.data
+                     WHERE t.data IS DISTINCT FROM excluded.data
+                 RETURNING id, job_id, data
+             )
+             INSERT INTO execution.attempt AS a
+                 (id, target_id, run_id, job_id, trial_id, ordinal, status, data)
+             SELECT (value ->> 'id')::uuid, $1, $2, t.job_id, t.id, (value ->> 'ordinal')::int,
+                    value ->> 'status', value
+             FROM trials t, jsonb_array_elements(t.data -> 'attempts')
+             ON CONFLICT (target_id, run_id, id) DO UPDATE
+                 SET status = excluded.status, data = excluded.data
+                 WHERE a.data IS DISTINCT FROM excluded.data",
+        )
+        .bind(self.target)
+        .bind(run.id)
+        .execute(&mut **tx)
+        .await?;
+        self.event(
+            tx,
+            kind,
+            Some(run.id),
+            json!({"id": run.id, "revision": run.revision, "status": run.status}),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+fn check_change(before: &Run, run: &mut Run) -> Result<()> {
+    if before.status.terminal() {
+        return Err(Error::Conflict(
+            "A terminal run requires a linked rerun.".into(),
+        ));
+    }
+    if before.id != run.id
+        || before.target_id != run.target_id
+        || before.plan != run.plan
+        || before.actor != run.actor
+        || before.parent_run_id != run.parent_run_id
+        || before.created_at != run.created_at
+        || before.jobs.len() != run.jobs.len()
+        || !before
+            .jobs
+            .iter()
+            .zip(&run.jobs)
+            .all(|(old, new)| preserves_history(old, new))
+    {
+        return Err(Error::Invalid(
+            "Cannot replace run inputs or execution history.".into(),
+        ));
+    }
+    let next = before
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| Error::Conflict("Run revision exhausted.".into()))?;
+    if run.revision != before.revision && run.revision != next {
+        return Err(Error::Conflict("Invalid run revision.".into()));
+    }
+    run.revision = next;
+    Ok(())
+}
+
+fn preserves_history(old: &Job, new: &Job) -> bool {
+    old.id == new.id
+        && old.assignment_key == new.assignment_key
+        && old.trials.len() <= new.trials.len()
+        && old.trials.iter().zip(&new.trials).all(|(old, new)| {
+            old.id == new.id
+                && old.ordinal == new.ordinal
+                && old.attempts.len() <= new.attempts.len()
+                && old.attempts.iter().zip(&new.attempts).all(|(old, new)| {
+                    old.id == new.id
+                        && old.ordinal == new.ordinal
+                        && old.started_at == new.started_at
+                        && (!old.status.terminal() || old == new)
+                        && new.observations.starts_with(&old.observations)
+                })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_model::{Attempt, Observation, State, Trial};
+
+    #[test]
+    fn each_edit_advances_one_revision_and_keeps_the_plan() {
+        let run = Run {
+            revision: 1,
+            ..Default::default()
+        };
+        let mut next = run.clone();
+        next.status = State::Running;
+        check_change(&run, &mut next).unwrap();
+        assert_eq!(next.revision, 2);
+        check_change(&run, &mut next).unwrap();
+        assert_eq!(next.revision, 2);
+        next.revision = 3;
+        assert!(matches!(
+            check_change(&run, &mut next),
+            Err(Error::Conflict(_))
+        ));
+        next.plan.scope.seed = 7;
+        assert!(matches!(
+            check_change(&run, &mut next),
+            Err(Error::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn an_attempt_can_grow_but_never_lose_an_observation() {
+        let job = Job {
+            trials: vec![Trial {
+                attempts: vec![Attempt {
+                    observations: vec![Observation::default()],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut next = job.clone();
+        next.trials[0].attempts[0]
+            .observations
+            .push(Observation::default());
+        assert!(preserves_history(&job, &next));
+        assert!(!preserves_history(&next, &job));
+        next.trials[0].attempts[0].id = Uuid::now_v7();
+        assert!(!preserves_history(&job, &next));
+    }
+}

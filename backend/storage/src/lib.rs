@@ -11,6 +11,7 @@ mod command;
 mod enrollment;
 mod history;
 mod lease;
+mod run;
 mod streams;
 pub use command::Command;
 pub use lease::Lease;
