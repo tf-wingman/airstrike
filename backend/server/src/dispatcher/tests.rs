@@ -499,8 +499,13 @@ impl Fixture {
     }
 
     async fn control(&self, command: CommandKind) -> Result<Run> {
-        let result = self
-            .scope
+        let result = self.apply_control(command).await?;
+        self.dispatcher.spawn(self.scope.clone());
+        Ok(result)
+    }
+
+    async fn apply_control(&self, command: CommandKind) -> Result<Run> {
+        self.scope
             .update_run(self.run.id, None, |current| {
                 let request = Control {
                     command,
@@ -509,9 +514,7 @@ impl Fixture {
                 };
                 execution::control(current, &request, "operator").map_err(Error::Invalid)
             })
-            .await?;
-        self.dispatcher.spawn(self.scope.clone());
-        Ok(result)
+            .await
     }
 }
 

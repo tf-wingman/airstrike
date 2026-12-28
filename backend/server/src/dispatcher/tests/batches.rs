@@ -25,6 +25,22 @@ async fn matrix(count: usize, slots: usize) -> anyhow::Result<Option<Fixture>> {
     launch_profiles(definition, [("local", WorkerProfile::default())]).await
 }
 
+async fn perform_batch<'a>(
+    runtime: &Runtime,
+    scope: &Scope,
+    plan: &Plan,
+    batch: &'a [Work],
+) -> Result<Vec<(&'a Work, Observation)>> {
+    let mut ready = Vec::new();
+    for work in batch {
+        let obs = runtime
+            .perform(scope, plan, work, CancellationToken::new())
+            .await?;
+        ready.push((work, obs));
+    }
+    Ok(ready)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn parallel_echoes_commit_each_identity_once() -> anyhow::Result<()> {
     let Some(f) = matrix(64, 8).await? else {
@@ -93,13 +109,7 @@ async fn recovered_receipts_share_one_commit_with_distinct_log_identities() -> a
     let scope = f.lease().await?;
     let mut jobs = roster::Roster::restore(&scope, runtime).await?;
     let (batch, plan) = jobs.admit_batch(&scope, 0, 3).await?.unwrap();
-    let mut ready = Vec::new();
-    for work in &batch {
-        let obs = runtime
-            .perform(&scope, &plan, work, CancellationToken::new())
-            .await?;
-        ready.push((work, obs));
-    }
+    let ready = perform_batch(runtime, &scope, &plan, &batch).await?;
     let admitted = scope.run(f.run.id).await?;
     scope.release_lease().await?;
     let next = f.lease().await?;
@@ -121,6 +131,51 @@ async fn recovered_receipts_share_one_commit_with_distinct_log_identities() -> a
         batch.iter().map(|w| w.attempt_id).collect::<Vec<_>>()
     );
     next.release_lease().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn controls_committed_while_receipts_are_pending_win_the_batch_race() -> anyhow::Result<()> {
+    for command in [CommandKind::Stop, CommandKind::Abort] {
+        let Some(f) = matrix(4, 2).await? else {
+            return Ok(());
+        };
+        let runtime = &f.dispatcher.runtime;
+        let scope = f.lease().await?;
+        let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+        let (batch, plan) = jobs.admit_batch(&scope, 0, 2).await?.unwrap();
+        let ready = perform_batch(runtime, &scope, &plan, &batch).await?;
+        let control = f.apply_control(command).await?;
+        jobs.record_ready(runtime, &scope, ready).await?;
+        let run = scope.run(f.run.id).await?;
+        assert_eq!(run.revision, control.revision + 1);
+        assert!(jobs.candidates().is_empty());
+        for (work, job) in batch.iter().zip(&run.jobs) {
+            let attempt = &job.trials[0].attempts[0];
+            assert_eq!(work.attempt_id, attempt.id);
+            assert_eq!(attempt.observations.len(), 1);
+            assert_eq!(attempt.observations[0].stdout, "ready");
+        }
+        assert!(
+            run.jobs[2..]
+                .iter()
+                .all(|j| j.trials[0].attempts.is_empty())
+        );
+        if command == CommandKind::Stop {
+            assert_eq!(run.status, State::Stopped);
+            f.apply_control(CommandKind::Resume).await?;
+            assert!(jobs.refresh(&scope, &Default::default()).await?);
+            let (resumed, _) = jobs.admit_batch(&scope, 0, 2).await?.unwrap();
+            assert_eq!(resumed.len(), 2);
+            for (work, job) in resumed.iter().zip(&run.jobs[2..]) {
+                assert_eq!(work.job_id, job.id);
+            }
+        } else {
+            assert_eq!(run.status, State::Aborted);
+            assert!(run.jobs.iter().all(|j| j.status == State::Aborted));
+        }
+        scope.release_lease().await?;
+    }
     Ok(())
 }
 
