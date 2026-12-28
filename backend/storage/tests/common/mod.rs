@@ -4,6 +4,10 @@ use airstrike_model::{CreateTarget, Definition, Target};
 use airstrike_storage::{Actor, Command, Store};
 use uuid::Uuid;
 
+mod run;
+#[allow(unused_imports)]
+pub use run::run;
+
 pub async fn actor(store: &Store) -> anyhow::Result<Actor> {
     let actor = Actor {
         id: Uuid::now_v7(),
