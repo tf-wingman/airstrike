@@ -2,7 +2,9 @@
 //! revision and all domain projections are created by the revision trigger.
 
 use crate::{Command, Error, Result, Scope, Store, Tx};
-use airstrike_model::{Access, CreateTarget, Definition, Revision, Target, TargetDetail, digest};
+use airstrike_model::{
+    Access, CreateTarget, Definition, Revision, SaveDefinition, Target, TargetDetail, digest,
+};
 use serde_json::{Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -55,7 +57,79 @@ impl Store {
     }
 }
 
+fn next_revision(current: &Target, expected: i32) -> Result<i32> {
+    if current.revision != expected {
+        return Err(Error::Conflict(
+            "Target changed. Reload before saving.".into(),
+        ));
+    }
+    expected
+        .checked_add(1)
+        .ok_or_else(|| Error::Conflict("Target revision exhausted".into()))
+}
+
 impl Scope {
+    pub async fn save_definition(
+        &self,
+        cmd: &Command,
+        req: &SaveDefinition,
+    ) -> Result<TargetDetail> {
+        let (mut tx, current) = self.write_as(Access::Operator, false).await?;
+        if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
+            return Ok(response);
+        }
+        let revision = next_revision(&current, req.revision)?;
+        let before = self.definition_in(&mut tx, current.revision).await?;
+        let next = &req.definition;
+        if before.hosts != next.hosts || before.resources != next.resources {
+            if current.access != Access::Owner {
+                return Err(Error::Forbidden);
+            }
+            self.require_idle(&mut tx).await?;
+            if before.hosts != next.hosts {
+                self.enroll(&mut tx, next).await?;
+            }
+        }
+        self.insert_revision(&mut tx, revision, &req.reason, next)
+            .await?;
+        self.advance(&mut tx, current.revision).await?;
+        let target = self.target_in(&mut tx, Access::Operator).await?;
+        self.event(
+            &mut tx,
+            "definition.saved",
+            None,
+            json!({"revision":revision}),
+        )
+        .await?;
+        self.finish(
+            tx,
+            Some(cmd),
+            TargetDetail {
+                target,
+                definition: next.clone(),
+            },
+        )
+        .await
+    }
+
+    async fn require_idle(&self, tx: &mut Tx) -> Result<()> {
+        let busy: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT FROM execution.run WHERE target_id = $1
+                  AND status IN ('queued','running','stopping','stopped','aborting')
+             ) OR EXISTS (SELECT FROM execution.pending_quarantine WHERE target_id = $1)",
+        )
+        .bind(self.target)
+        .fetch_one(&mut **tx)
+        .await?;
+        if busy {
+            return Err(Error::Conflict(
+                "Finish active runs and release quarantined resources first".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn detail(&self) -> Result<TargetDetail> {
         let (mut tx, target) = self.read_as(Access::Viewer).await?;
         let definition = self.definition_in(&mut tx, target.revision).await?;
