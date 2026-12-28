@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ClipboardList, MessageSquare, Play, Plus } from 'lucide-react'
 import type { Definition } from '../../generated'
+import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
   Empty,
@@ -47,7 +48,8 @@ function initial(definition: Definition, context?: string) {
 }
 
 function CaseList() {
-  const { snapshot, runs, navigate, canWrite, revision, launch, ask, stale } = useWorkspace()
+  const { snapshot, runs, hasOlderRuns, navigate, canWrite, revision, launch, ask, stale } =
+    useWorkspace()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(50)
@@ -140,6 +142,7 @@ function CaseList() {
             <span className="muted small-text">
               {rows.length} of {cases.length}
             </span>
+            <HistoryControl />
           </div>
           {!rows.length ? (
             <Empty
@@ -214,7 +217,9 @@ function CaseList() {
                               {timeAgo(last.created_at)}
                             </button>
                           ) : (
-                            <span className="muted">Never</span>
+                            <span className="muted">
+                              {hasOlderRuns ? 'No recent run' : 'Never'}
+                            </span>
                           )}
                         </td>
                         <td>

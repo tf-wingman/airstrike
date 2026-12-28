@@ -12,6 +12,9 @@ const workspace = {
   snapshot: { definition: run.plan.definition },
   latestRun: run,
   runs: [run],
+  hasOlderRuns: false,
+  openRuns: [],
+  loadOlderRuns: vi.fn(),
   canWrite: true,
   stale: false,
   route: {} as { id?: string; sub?: string },
@@ -21,6 +24,8 @@ const workspace = {
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 beforeEach(() => {
   workspace.route = {}
+  workspace.hasOlderRuns = false
+  workspace.runs = [run]
   workspace.canWrite = true
   workspace.snapshot.definition = run.plan.definition
   workspace.api.preview.mockReset().mockResolvedValue({ ...run.plan, revision: 2 })
@@ -28,6 +33,30 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+it('keeps a directly linked frozen run selected across history pages', async () => {
+  const user = userEvent.setup()
+  const old = { ...run, id: 'older' }
+  workspace.route = { id: old.id }
+  workspace.hasOlderRuns = true
+  workspace.api.run.mockResolvedValue(old)
+  const view = render(<MatrixPage />)
+  expect(await screen.findByRole('table', { name: 'Frozen results' })).toBeTruthy()
+  expect(workspace.api.run).toHaveBeenCalledWith(old.id, expect.any(AbortSignal))
+  const picker = screen.getByLabelText('Matrix revision') as HTMLSelectElement
+  expect(picker.value).toBe(old.id)
+  expect(workspace.api.preview).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Load older runs' }))
+  expect(workspace.loadOlderRuns).toHaveBeenCalledTimes(1)
+  workspace.runs = [run, old]
+  workspace.hasOlderRuns = false
+  view.rerender(<MatrixPage />)
+  expect(screen.queryByRole('button', { name: 'Load older runs' })).toBeNull()
+  expect(picker.value).toBe(old.id)
+  expect(screen.getAllByRole('option', { name: /Run older/ })).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'Open run' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('runs', old.id)
 })
 
 it('shows working coverage and switches to the selected frozen run without relabeling its outcomes', async () => {

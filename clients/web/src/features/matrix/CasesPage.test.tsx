@@ -6,10 +6,14 @@ import { preparedRun } from './__tests__/run'
 import { CasesPage } from './CasesPage'
 
 const run = preparedRun()
+const recent = { ...run, cases: ['private'], hosts: ['runner'], scope: run.plan.scope }
 const workspace = {
   snapshot: { definition: preparedRun().plan.definition },
   target: { id: 'target' },
-  runs: [{ ...run, cases: ['private'], hosts: ['runner'], scope: run.plan.scope }],
+  runs: [recent],
+  hasOlderRuns: false,
+  openRuns: [],
+  loadOlderRuns: vi.fn(),
   revision: 2,
   route: {} as { id?: string; sub?: string },
   canWrite: true,
@@ -25,6 +29,8 @@ const workspace = {
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 beforeEach(() => {
   workspace.route = {}
+  workspace.hasOlderRuns = false
+  workspace.runs = [recent]
   workspace.revision = 2
   workspace.saveDefinition.mockReset()
   workspace.latestRun = preparedRun()
@@ -51,6 +57,56 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+it('limits case absence to loaded history and reveals matches when older pages arrive', async () => {
+  const user = userEvent.setup()
+  workspace.runs = Array.from({ length: 200 }, (_, index) => ({
+    ...recent,
+    id: 'run-' + index,
+    cases: ['different-case'],
+  }))
+  workspace.hasOlderRuns = true
+  const view = render(<CasesPage />)
+  expect(screen.getByText('200 most recent runs loaded')).toBeTruthy()
+  expect(screen.getByText('No recent run')).toBeTruthy()
+  expect(screen.queryByText('Never')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Load older runs' }))
+  workspace.route = { id: 'private' }
+  view.rerender(<CasesPage />)
+  await user.click(screen.getByRole('button', { name: 'History 0 shown' }))
+  expect(screen.getByText('No recent run for this case')).toBeTruthy()
+  expect(screen.queryByText('No runs for this case')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Load older runs' }))
+  expect(workspace.loadOlderRuns).toHaveBeenCalledTimes(2)
+  workspace.runs = [...workspace.runs, { ...recent, id: 'older' }]
+  workspace.hasOlderRuns = false
+  view.rerender(<CasesPage />)
+  expect(screen.queryByRole('button', { name: 'Load older runs' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'History 1' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: /older/ }))
+  expect(workspace.navigate).toHaveBeenCalledWith('cases', 'private', 'older')
+})
+
+it('opens a frozen case outside loaded history and reconciles its row exactly once', async () => {
+  const user = userEvent.setup()
+  const old = { ...run, id: 'older' }
+  workspace.route = { id: 'private', sub: old.id }
+  workspace.hasOlderRuns = true
+  workspace.api.run.mockResolvedValue(old)
+  const view = render(<CasesPage />)
+  expect(await screen.findByText('Verified refusal')).toBeTruthy()
+  expect(workspace.api.run).toHaveBeenCalledWith(old.id, expect.any(AbortSignal))
+  await user.click(screen.getByRole('button', { name: 'History 2 shown' }))
+  expect(screen.getByText('Opened directly')).toBeTruthy()
+  workspace.runs = [recent, { ...recent, id: old.id }]
+  workspace.hasOlderRuns = false
+  view.rerender(<CasesPage />)
+  expect(screen.queryByText('Opened directly')).toBeNull()
+  expect(screen.getByRole('button', { name: 'History 2' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: /older/ }))
+  expect(screen.getByText('Verified refusal')).toBeTruthy()
+  expect(workspace.loadOlderRuns).not.toHaveBeenCalled()
 })
 
 it.each(['private', '~new'])('preserves a stale %s draft if its source is removed', async (id) => {

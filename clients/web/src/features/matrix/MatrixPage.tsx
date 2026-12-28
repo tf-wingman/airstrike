@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Grid2X2, MessageSquare, Plus } from 'lucide-react'
+import { HistoryControl } from '../../shell/HistoryControl'
 import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { useRun } from '../execution/run-data'
@@ -105,7 +106,10 @@ export function MatrixPage() {
               >
                 <option value="">Working revision {revision}</option>
                 {route.id && !runs.some((item) => item.id === route.id) && (
-                  <option value={route.id}>Run {shortId(route.id)}</option>
+                  <option value={route.id}>
+                    Run {shortId(route.id)}
+                    {run && ' · ' + timestamp(run.created_at)}
+                  </option>
                 )}
                 {runs.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -114,6 +118,7 @@ export function MatrixPage() {
                 ))}
               </select>
             )}
+            <HistoryControl />
             {frozen ? (
               <Button onClick={() => navigate('runs', route.id)}>Open run</Button>
             ) : (

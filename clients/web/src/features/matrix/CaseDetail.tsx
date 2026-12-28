@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeft, Copy, MessageSquare, Pencil, Play, ScrollText } from 'lucide-react'
-import type { Definition, Run, TestCase } from '../../generated'
+import type { Definition, Run, RunSummary, TestCase } from '../../generated'
+import { HistoryControl } from '../../shell/HistoryControl'
 import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Check, RunLogs } from '../execution/evidence'
@@ -343,10 +344,39 @@ export function CaseDetail({ test, run, assignment }: Partial<Detail>) {
   )
 }
 
+type HistoryRow = Pick<
+  RunSummary,
+  'id' | 'scope' | 'status' | 'created_at' | 'source_revision' | 'hosts'
+> & { direct?: boolean }
+
+function caseHistory(key: string, runs: RunSummary[], run?: Run) {
+  const history: HistoryRow[] = runs.filter((item) => item.cases.includes(key))
+  // A link can point further back than loaded history. Show the frozen
+  // assignment once, and let the chronological row replace it when loaded.
+  if (
+    run &&
+    !history.some((item) => item.id === run.id) &&
+    run.plan.assignments.some((assignment) => assignment.case === key)
+  ) {
+    const hosts = run.jobs.flatMap((job) => [job.host, job.build_host]).filter(Boolean)
+    history.push({
+      id: run.id,
+      created_at: run.created_at,
+      status: run.status,
+      scope: run.plan.scope,
+      source_revision: run.plan.source_revision,
+      hosts: [...new Set(hosts)].sort(),
+      direct: true,
+    })
+  }
+  return history
+}
+
 function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draft) => void }) {
-  const { runs, navigate, launch, canWrite, ask, revision, snapshot, stale } = useWorkspace()
+  const { runs, hasOlderRuns, navigate, launch, canWrite, ask, revision, snapshot, stale } =
+    useWorkspace()
   const [view, setView] = useState(run ? 'Execution' : 'Definition')
-  const history = runs.filter((item) => item.cases.includes(test.key))
+  const history = caseHistory(test.key, runs, run)
   const reason = stale
     ? 'Reconnect to make changes.'
     : !canWrite
@@ -436,7 +466,12 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
               onClick={() => setView(label)}
             >
               {label}{' '}
-              {label === 'History' && <span className="inventory-count">{history.length}</span>}
+              {label === 'History' && (
+                <span className="inventory-count">
+                  {history.length}
+                  {hasOlderRuns && ' shown'}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -449,11 +484,16 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
           />
         )}
         {view === 'Compare' && run && <Compare test={test} run={run} />}
+        {view === 'History' && <HistoryControl />}
         {view === 'History' &&
           (!history.length ? (
             <Empty
-              title="No runs for this case"
-              description="Start a run to freeze the case and collect its checks."
+              title={hasOlderRuns ? 'No recent run for this case' : 'No runs for this case'}
+              description={
+                hasOlderRuns
+                  ? 'Load older runs to look further back.'
+                  : 'Start a run to freeze the case and collect its checks.'
+              }
             />
           ) : (
             <div className="table-wrap">
@@ -481,6 +521,9 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
                         >
                           {shortId(item.id)}
                           <span className="inventory-caption">{timestamp(item.created_at)}</span>
+                          {item.direct && (
+                            <span className="inventory-caption">Opened directly</span>
+                          )}
                         </button>
                       </td>
                       <td>{scopeLabel(item.scope)}</td>
