@@ -109,6 +109,13 @@ async fn read_request() -> Result<Request> {
     ensure!(value.is_object());
     if let Some(invocation) = value.get("invocation") {
         ensure!(invocation["task"].is_object());
+        if let Some(inputs) = invocation.get("inputs") {
+            ensure!(
+                inputs
+                    .as_array()
+                    .is_some_and(|files| files.iter().all(serde_json::Value::is_object))
+            );
+        }
     }
     Ok(serde_json::from_value(value)?)
 }

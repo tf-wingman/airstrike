@@ -237,10 +237,15 @@ fn worker_requires_named_records_and_distinct_decoded_keys_before_dispatch() {
         r#""value":"fixture-private""#,
         r#""value":"fixture-private","valu\u0065":"ignored""#,
     );
+    let mut positional_file = host.request();
+    positional_file["invocation"]["task"] = json!({"kind":"command","command":"verify"});
+    positional_file["invocation"]["inputs"] =
+        json!([["build.bin", "application/octet-stream", "AA=="]]);
     for invalid in [
         r#"["probe"]"#.into(),
         positional_task,
         request.to_string(),
+        positional_file.to_string(),
         duplicate,
     ] {
         rejected(
