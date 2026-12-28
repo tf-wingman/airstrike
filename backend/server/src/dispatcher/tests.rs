@@ -301,3 +301,63 @@ async fn resume_retains_the_attempt_and_starts_at_the_next_step() -> anyhow::Res
     assert!(last.observations.starts_with(&first.observations));
     Ok(())
 }
+
+impl Fixture {
+    /// Separate registry and lease holder, as on a second server process.
+    fn peer(&self) -> Dispatcher {
+        Dispatcher {
+            wakeups: Arc::new(Wakeups::new()),
+            runtime: self.dispatcher.runtime.clone(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn competing_supervisors_take_over_an_expired_lease_only_once() -> anyhow::Result<()> {
+    let Some(f) = launch(100, 1).await? else {
+        return Ok(());
+    };
+    let peer = f.peer();
+    // Simulate another server exiting before it could reserve this job.
+    let old = f.scope.acquire_lease(Uuid::now_v7(), 1).await?.unwrap();
+    f.dispatcher.spawn(f.scope.clone());
+    peer.spawn(f.scope.clone());
+    let run = f.wait_for(State::Finished).await?;
+    tokio::join!(peer.shutdown(), f.dispatcher.shutdown());
+    let attempts = &run.jobs[0].trials[0].attempts;
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].observations.len(), 1);
+    assert!(
+        f.scope
+            .with_lease(old)
+            .renew_lease(LEASE_SECONDS)
+            .await
+            .is_err()
+    );
+    assert!(f.scope.incidents().await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_drains_the_current_step_and_restart_runs_only_the_remainder() -> anyhow::Result<()>
+{
+    let Some(f) = launch(600, 2).await? else {
+        return Ok(());
+    };
+    f.dispatcher.spawn(f.scope.clone());
+    f.wait_for(State::Running).await?;
+    f.dispatcher.shutdown().await;
+    let snapshot = f.scope.run(f.run.id).await?;
+    let saved = &snapshot.jobs[0].trials[0].attempts[0];
+    assert_eq!(saved.observations.len(), 1);
+    assert_eq!(saved.observations[0].state, ObservationState::Completed);
+    let peer = f.peer();
+    peer.spawn(f.scope.clone());
+    let completed = f.wait_for(State::Finished).await?;
+    peer.shutdown().await;
+    let attempt = &completed.jobs[0].trials[0].attempts[0];
+    assert_eq!(attempt.id, saved.id);
+    assert_eq!(attempt.observations.len(), 2);
+    assert!(attempt.observations.starts_with(&saved.observations));
+    Ok(())
+}
