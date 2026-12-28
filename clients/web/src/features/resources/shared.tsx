@@ -1,8 +1,17 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
-import type { Run, RunSummary } from '../../generated'
+import type { Origin, Run, RunSummary } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
-import { IconButton, Notice, Status, errorMessage, shortId, timeAgo, timestamp } from '../../ui'
+import {
+  IconButton,
+  Notice,
+  Status,
+  errorMessage,
+  humanize,
+  shortId,
+  timeAgo,
+  timestamp,
+} from '../../ui'
 import { useWorkspace } from '../../workspace'
 import './inventory.css'
 
@@ -23,6 +32,17 @@ export function useAccessReasons() {
 
 export function count(n: number, singular: string, plural = singular + 's') {
   return n.toLocaleString() + ' ' + (n === 1 ? singular : plural)
+}
+
+export function OriginLabel({ origin }: { origin?: Origin }) {
+  if (!origin || origin === 'manual') return null
+  return (
+    <span className="inventory-count">
+      <span aria-hidden> · </span>
+      <span className="sr-only">Origin </span>
+      {humanize(origin)}
+    </span>
+  )
 }
 
 export function search(query: string, ...values: string[]) {

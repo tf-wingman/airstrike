@@ -1,7 +1,17 @@
 import { useState } from 'react'
 import { MessageSquare, Pencil, Play, Plus, Radio, Trash2 } from 'lucide-react'
 import type { Binding, Host, ProbeResult, Resource } from '../../generated'
-import { Button, Dialog, Drawer, Notice, Status, errorMessage, shortId, timestamp } from '../../ui'
+import {
+  Button,
+  Dialog,
+  Drawer,
+  Notice,
+  Status,
+  errorMessage,
+  humanize,
+  shortId,
+  timestamp,
+} from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { capacity, claiming, onHost, type Activity, type Placement } from './activity'
 import { HostEditor, ResourceEditor } from './inventory-editors'
@@ -235,6 +245,8 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
         <dd>
           <Health host={host} probes={probes} activity={activity} />
         </dd>
+        <dt>Origin</dt>
+        <dd>{humanize(host.origin ?? 'manual')}</dd>
         <dt>Platform</dt>
         <dd>{[host.platform, host.architecture].filter(Boolean).join(' · ') || 'Unspecified'}</dd>
         <dt>Roles</dt>
@@ -345,6 +357,8 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
         <dd>
           <Status status={item.disabled ? 'disabled' : 'enabled'} />
         </dd>
+        <dt>Origin</dt>
+        <dd>{humanize(item.origin ?? 'manual')}</dd>
         <dt>Kind</dt>
         <dd>{item.kind || 'Unspecified'}</dd>
         <dt>Total capacity</dt>

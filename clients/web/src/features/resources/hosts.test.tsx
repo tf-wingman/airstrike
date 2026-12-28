@@ -105,6 +105,45 @@ it('surfaces local capacity and scopes the host row action to a test host', asyn
   expect(state.launch).toHaveBeenCalledWith({ host_id: 'reader' })
 })
 
+it('shows and filters host and shared resource origins without altering record links', async () => {
+  const user = userEvent.setup()
+  const original = state.snapshot
+  state.snapshot = {
+    definition: {
+      ...definition,
+      hosts: [{ ...hosts[0], origin: 'inferred' }, hosts[1]],
+      resources: [{ ...volume, origin: 'approved' }],
+    },
+  }
+  try {
+    const view = render(<HostsPage />)
+    const search = screen.getByLabelText('Search inventory')
+    await user.type(search, 'inferred')
+    expect(screen.getByText('Inferred')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Builder' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Test VM' }))
+    expect(state.navigate).toHaveBeenCalledWith('hosts', 'reader')
+    state.route.id = 'reader'
+    view.rerender(<HostsPage />)
+    expect(within(screen.getByRole('dialog')).getByText('Inferred')).toBeTruthy()
+
+    state.route.id = ''
+    view.rerender(<HostsPage />)
+    await user.click(screen.getByRole('button', { name: 'Resources' }))
+    await user.clear(search)
+    await user.type(search, 'approved')
+    expect(screen.getByText('Approved')).toBeTruthy()
+    state.route = { id: '~resource', sub: volume.key }
+    view.rerender(<HostsPage />)
+    const drawer = within(screen.getByRole('dialog'))
+    expect(drawer.getByText('Approved')).toBeTruthy()
+    await user.click(drawer.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByText(/approved resource sets its origin to Manual/)).toBeTruthy()
+  } finally {
+    state.snapshot = original
+  }
+})
+
 it('clears a draft when the target changes at an identical revision', async () => {
   const user = userEvent.setup()
   state.route.id = '~new'
@@ -134,6 +173,7 @@ it('offers inspection but forbids changes on archived targets even to an owner',
   state.route.id = 'reader'
   render(<HostsPage />)
   const drawer = within(screen.getByRole('dialog'))
+  expect(drawer.getByText('Manual')).toBeTruthy()
   for (const name of ['Edit', 'Remove', 'Probe host', 'Start run', 'Add resource']) {
     const control = drawer.getByRole('button', { name }) as HTMLButtonElement
     expect(control.disabled).toBe(true)

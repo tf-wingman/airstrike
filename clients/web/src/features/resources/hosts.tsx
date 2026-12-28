@@ -17,7 +17,7 @@ import { useActivity, type Activity } from './activity'
 import { Capacity, Details, Health, launchReason, roles, useProbes } from './details'
 import { HostEditor, ResourceEditor } from './inventory-editors'
 import { attached, toggle } from './records'
-import { count, search, useAccessReasons, usePage } from './shared'
+import { count, OriginLabel, search, useAccessReasons, usePage } from './shared'
 import './hosts.css'
 
 type Probes = ReturnType<typeof useProbes>
@@ -29,6 +29,7 @@ function ResourceLink({ item }: { item: Resource }) {
       <button className="inventory-link" onClick={() => navigate('hosts', '~resource', item.key)}>
         {item.name || item.key}
       </button>
+      <OriginLabel origin={item.origin} />
       {item.name && <code className="inventory-caption">{item.key}</code>}
       <span className="inventory-compact inventory-caption">
         {item.kind || 'Resource'} · {item.disabled ? 'Disabled' : 'Enabled'}
@@ -56,7 +57,9 @@ function HostTree({
   const { operatorReason } = useAccessReasons()
   const [expanded, setExpanded] = useState<string[]>([])
   const shared = new Set(resources.map((r) => r.key))
-  const matching = query ? resources.filter((r) => search(query, r.name, r.key, r.kind)) : []
+  const matching = query
+    ? resources.filter((r) => search(query, r.name, r.key, r.kind, r.origin ?? 'manual'))
+    : []
   const globalMatch = matching.some((r) => r.hosts.length === 0)
   const localMatches = new Set(matching.flatMap((r) => r.hosts))
   const matches = hosts
@@ -65,6 +68,7 @@ function HostTree({
         query,
         host.name,
         host.key,
+        host.origin ?? 'manual',
         host.transport,
         host.platform,
         host.architecture,
@@ -141,6 +145,7 @@ function HostTree({
                           >
                             {host.name || host.key}
                           </button>
+                          <OriginLabel origin={host.origin} />
                           <span className="inventory-caption inventory-secondary">
                             {label || (host.name && host.key)}
                           </span>
@@ -252,7 +257,7 @@ function ResourceTable({
     : []
   const found = resources.filter(
     (r) =>
-      search(query, r.key, r.name, r.kind, r.unit) ||
+      search(query, r.key, r.name, r.kind, r.unit, r.origin ?? 'manual') ||
       (r.hosts.length ? r.hosts.some((k) => matchedHosts.has(k)) : matchedHosts.size > 0),
   )
   const page = usePage([...found, ...local], 'Resources', 40, query)
