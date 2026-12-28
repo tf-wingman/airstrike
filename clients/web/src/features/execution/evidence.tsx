@@ -124,9 +124,25 @@ export function RunLogs({
 }) {
   const { api, target } = useWorkspace()
   const read = useCallback(
-    (after: number, limit: number, signal: AbortSignal) =>
-      api.logs(run.id, { job_id: job?.id, attempt_id: attemptId, after, limit }, signal),
-    [api, run.id, job?.id, attemptId],
+    async (after: number, limit: number, signal: AbortSignal) => {
+      if (run.target_id !== target.id) throw new Error('This run belongs to another Target.')
+      const page = await api.logs(
+        run.id,
+        { job_id: job?.id, attempt_id: attemptId, after, limit },
+        signal,
+      )
+      if (
+        page.entries.some(
+          (entry) =>
+            entry.run_id !== run.id ||
+            (job?.id && entry.job_id !== job.id) ||
+            (attemptId && entry.attempt_id !== attemptId),
+        )
+      )
+        throw new Error('Log entries did not match the requested run, job or attempt.')
+      return page
+    },
+    [api, target.id, run.target_id, run.id, job?.id, attemptId],
   )
   const attempt = job?.trials
     .flatMap((trial) => trial.attempts)

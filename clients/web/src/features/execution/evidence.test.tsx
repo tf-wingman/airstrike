@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WorkspaceContext } from '../../workspace'
-import { Check, Evidence } from './evidence'
+import { Check, Evidence, RunLogs } from './evidence'
 import { sample, workspace } from './tests/sample'
 
 afterEach(() => {
@@ -76,3 +76,32 @@ it('distinguishes empty observations from absent evidence and pending checks', (
   rerender(<Check result={{ ...check, verdict: 'pass', actual: '\t' }} run={run} />)
   expect(screen.getByText('"\\t"')).toBeTruthy()
 })
+
+it.each(['run_id', 'job_id', 'attempt_id'])(
+  'discards log pages with a mismatched %s',
+  async (field) => {
+    const run = sample()
+    const context = workspace(run)
+    context.api.logs = vi.fn().mockResolvedValue({
+      entries: [
+        {
+          sequence: 1,
+          run_id: run.id,
+          job_id: run.jobs[0].id,
+          attempt_id: 'attempt',
+          [field]: 'different',
+          message: 'Another scope',
+        },
+      ],
+      next: 1,
+      more: false,
+    })
+    render(
+      <WorkspaceContext.Provider value={context}>
+        <RunLogs run={run} job={run.jobs[0]} attemptId="attempt" />
+      </WorkspaceContext.Provider>,
+    )
+    await screen.findByText(/Log entries did not match/)
+    expect(screen.queryByText('Another scope')).toBeNull()
+  },
+)
