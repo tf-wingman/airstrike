@@ -1,6 +1,7 @@
 //! Validate and scope proposed changes to a Target's working definition.
 
 mod merge;
+mod prompt;
 mod scope;
 
 use super::Mode;
@@ -9,6 +10,8 @@ use airstrike_model::{AgentRole, Definition, LaunchScope, Origin, ProgramKind};
 use merge::merge;
 use scope::Scope;
 use serde::Deserialize;
+
+pub(super) use prompt::instructions;
 
 pub(super) struct Outcome {
     pub answer: String,
