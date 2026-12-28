@@ -2,9 +2,51 @@
 
 mod compare;
 mod grade;
+mod history;
 mod outcome;
 
 use airstrike_model::*;
+
+/// Can this job supply required state to a dependent case? A statistical
+/// threshold can settle an obligation even if a particular output is absent.
+/// A prerequisite needs a verified output from every requested trial.
+pub fn job_passed(run: &Run, job: &Job) -> bool {
+    if job.status != State::Finished || job.quarantined {
+        return false;
+    }
+    let plan = &run.plan;
+    let Some(assignment) = plan
+        .assignments
+        .iter()
+        .find(|a| a.key == job.assignment_key)
+    else {
+        return false;
+    };
+    let Some(case) = plan
+        .definition
+        .cases
+        .iter()
+        .find(|c| c.key == assignment.case)
+    else {
+        return false;
+    };
+    let trials = history::trials(job);
+    !case.steps.is_empty()
+        && (1..=assignment.trials.max(1)).all(|ordinal| {
+            let Some(Ok(trial)) = trials.get(&ordinal) else {
+                return false;
+            };
+            let Ok(Some(attempt)) = history::attempt(trial) else {
+                return false;
+            };
+            attempt.status == State::Finished
+                && case.steps.iter().all(|step| {
+                    history::receipt(attempt, &step.key).is_ok_and(|obs| {
+                        obs.is_some_and(|obs| step_passed(plan, assignment, step, obs))
+                    })
+                })
+        })
+}
 
 /// Whether this observation can supply a required output. A verified
 /// refusal satisfies its check but does not create the requested state.
@@ -40,6 +82,45 @@ pub fn step_passed(plan: &Plan, assignment: &Assignment, step: &Step, obs: &Obse
 #[cfg(test)]
 mod prerequisites {
     use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn an_unavailable_trial_output_blocks_a_dependent_job() {
+        let mut run = Run::default();
+        run.plan.assignments.push(Assignment {
+            trials: 2,
+            min_pass: 1,
+            ..Default::default()
+        });
+        run.plan.definition.cases.push(TestCase {
+            steps: vec![Step::default()],
+            ..Default::default()
+        });
+        let mut job = Job {
+            status: State::Finished,
+            ..Default::default()
+        };
+        for ordinal in 1..=2 {
+            let attempt = Attempt {
+                id: Uuid::now_v7(),
+                ordinal: 1,
+                status: State::Finished,
+                observations: vec![Observation {
+                    exit_code: Some(0),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            job.trials.push(Trial {
+                id: Uuid::now_v7(),
+                ordinal,
+                attempts: vec![attempt],
+            });
+        }
+        assert!(job_passed(&run, &job));
+        job.trials[0].attempts[0].observations.clear();
+        assert!(!job_passed(&run, &job));
+    }
 
     #[test]
     fn an_unchecked_step_needs_a_successful_completion_receipt() {
