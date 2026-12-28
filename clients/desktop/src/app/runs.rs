@@ -1,0 +1,389 @@
+use super::{
+    plan::{configuration, plan_details},
+    widgets::*,
+    *,
+};
+use chrono::{DateTime, Utc};
+
+#[derive(Default)]
+pub(super) struct Execution {
+    pub selected: Option<Uuid>,
+    pub run: Option<Arc<Run>>,
+    pub job: Option<Uuid>,
+    pub confirm: Option<(Uuid, Control)>,
+    search: String,
+}
+
+pub(super) fn command_denial(
+    run: State,
+    job: Option<State>,
+    command: CommandKind,
+    stale_plan: bool,
+) -> Option<&'static str> {
+    use CommandKind::*;
+    let state = job.unwrap_or(run);
+    let ready = matches!(run, State::Running | State::Queued);
+    match command {
+        Start if job.is_none() => Some("Use Start run to launch a new plan."),
+        Start | Resume if state != State::Stopped => Some("Only stopped work can resume."),
+        Start | Resume if job.is_some() && !ready => Some("Resume the whole run first."),
+        Stop if !ready || !matches!(state, State::Running | State::Queued) => {
+            Some("Only queued or running work can stop.")
+        }
+        Abort if state.terminal() || state == State::Aborting => {
+            Some("Work has ended or is already aborting.")
+        }
+        Retry | Rerun if !state.terminal() => Some("Wait for the selected work to finish."),
+        Retry | Rerun if !ready && !run.terminal() => Some("Resume or finish the run first."),
+        Retry | Rerun if stale_plan => Some("The Target changed. Preview a new run."),
+        _ => None,
+    }
+}
+
+pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> String {
+    let Some(start) = start else {
+        return "Waiting".to_owned();
+    };
+    let ms = (end.unwrap_or_else(Utc::now) - start)
+        .num_milliseconds()
+        .max(0);
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else {
+        format!("{}m {}s", ms / 60_000, (ms / 1_000) % 60)
+    }
+}
+
+impl Session {
+    pub(super) fn navigate(&mut self, page: Page) {
+        self.work.page = page;
+        self.work.execution.confirm = None;
+    }
+
+    pub(super) fn open_run(&mut self, id: Uuid, job: Option<Uuid>) {
+        self.navigate(Page::Runs);
+        let view = &mut self.work.execution;
+        if view.selected != Some(id) {
+            view.run = None;
+        }
+        view.selected = Some(id);
+        view.job = job;
+        self.load_run();
+    }
+
+    pub(super) fn load_run(&mut self) {
+        let (Some(target), Some(id)) = (self.selected, self.work.execution.selected) else {
+            return;
+        };
+        self.net.read(
+            Slot::Run,
+            move |api| async move { api.run(target, id).await },
+            |app, result| {
+                let view = &mut app.work.execution;
+                if app.selected == Some(result.target_id) && view.selected == Some(result.id) {
+                    view.run = Some(Arc::new(result));
+                }
+            },
+        );
+    }
+
+    pub(super) fn accept_run(&mut self, run: Run, job: Option<Uuid>) {
+        if self.selected != Some(run.target_id) {
+            return;
+        }
+        self.net.cancel(Slot::Run);
+        self.navigate(Page::Runs);
+        let view = &mut self.work.execution;
+        let id = run.id;
+        view.job = job.filter(|id| run.jobs.iter().any(|j| j.id == *id));
+        view.selected = Some(id);
+        view.run = Some(Arc::new(run));
+        self.notice = Some(format!("Run {} acknowledged.", short(id)));
+        self.refresh();
+    }
+
+    pub(super) fn run_list(&mut self, ui: &mut Ui, records: &[&RunSummary]) {
+        if records.is_empty() {
+            ui.weak("No matching runs.");
+        }
+        for run in records {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .link(RichText::new(short(run.id)).monospace())
+                    .on_hover_text(run.id.to_string())
+                    .clicked()
+                {
+                    self.open_run(run.id, None);
+                }
+                ui.label(run.status.to_string());
+                let signal = airstrike_sdk::light(&run.counts, run.status == State::Running);
+                light(ui, self.theme, signal, signal.label());
+                ui.label(counts(&run.counts));
+                ui.weak(format!("{} / {} jobs", run.finished_jobs, run.job_count));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(run.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
+                ui.label(&run.source_revision);
+                if !run.scope.campaign.is_empty() {
+                    ui.weak(format!("Campaign    {}", run.scope.campaign));
+                }
+                if !run.hosts.is_empty() {
+                    ui.weak(format!("Hosts    {}", run.hosts.join(", ")));
+                }
+            });
+            ui.separator();
+        }
+    }
+
+    pub(super) fn runs(&mut self, ui: &mut Ui, current: &TargetDetail) {
+        ui.horizontal_wrapped(|ui| {
+            title(ui, Page::Runs.title());
+            if action(ui, "Start run", self.denial(false)) {
+                self.plan(LaunchScope::default());
+            }
+            if self.work.execution.selected.is_some() && ui.button("All runs").clicked() {
+                self.net.cancel(Slot::Run);
+                self.work.execution = Execution::default();
+            }
+        });
+        if self.work.execution.selected.is_none() {
+            ui.add(
+                TextEdit::singleline(&mut self.work.execution.search)
+                    .hint_text("Filter by run, Host, case, campaign or revision")
+                    .desired_width(380.),
+            );
+            let q = self.work.execution.search.to_lowercase();
+            let runs = self.work.runs.clone();
+            let shown: Vec<_> = runs
+                .iter()
+                .filter(|r| {
+                    q.is_empty()
+                        || format!(
+                            "{} {} {} {} {} {}",
+                            r.id,
+                            r.status,
+                            r.hosts.join(" "),
+                            r.cases.join(" "),
+                            r.scope.campaign,
+                            r.source_revision
+                        )
+                        .to_lowercase()
+                        .contains(&q)
+                })
+                .collect();
+            self.run_list(ui, &shown);
+            return;
+        }
+        let Some(run) = self.work.execution.run.clone() else {
+            if self.net.busy(Slot::Run) {
+                ui.spinner();
+            } else if ui.button("Retry loading run").clicked() {
+                self.load_run()
+            }
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.monospace(run.id.to_string());
+            ui.strong(run.status.to_string());
+            ui.weak(format!(
+                "{}   ·   {}   ·   {}",
+                run.actor,
+                run.plan.source_revision,
+                elapsed(run.started_at, run.finished_at)
+            ));
+            if let Some(parent) = run.parent_run_id
+                && ui.link(format!("Parent {}", short(parent))).clicked()
+            {
+                self.open_run(parent, None);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let signal = airstrike_sdk::verdict_light(run.assessment.verdict);
+            light(
+                ui,
+                self.theme,
+                signal,
+                &run.assessment.verdict.to_string().replace('_', " "),
+            );
+            ui.label(counts(&run.assessment.counts));
+        });
+        self.controls(ui, current, &run, None);
+        ui.collapsing(
+            format!("Frozen plan   ·   Revision {}", run.plan.revision),
+            |ui| plan_details(ui, &run.plan),
+        );
+        section(ui, format!("Jobs   {}", run.jobs.len()));
+        for job in &run.jobs {
+            let assignment = run
+                .plan
+                .assignments
+                .iter()
+                .find(|a| a.key == job.assignment_key);
+            ui.push_id(job.id, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let active = self.work.execution.job == Some(job.id);
+                    let name = assignment.map_or(job.assignment_key.as_str(), |a| a.case.as_str());
+                    if ui
+                        .selectable_label(active, format!("{}   {}", short(job.id), name))
+                        .clicked()
+                    {
+                        self.work.execution.job = (!active).then_some(job.id);
+                        self.work.execution.confirm = None;
+                    }
+                    ui.label(job.status.to_string());
+                    if let Some(a) = assignment {
+                        ui.weak(configuration(&a.config));
+                    }
+                    ui.label(if job.host.is_empty() {
+                        "Awaiting placement".to_string()
+                    } else {
+                        format!("Host  {}", job.host)
+                    });
+                    if !job.build_host.is_empty() {
+                        ui.weak(format!("Build  {}", job.build_host));
+                    }
+                    ui.weak(elapsed(job.started_at, job.finished_at));
+                });
+                if !job.reason.is_empty() {
+                    ui.label(display_text(&job.reason));
+                }
+                if job.quarantined {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "Quarantined. Review the linked incident before releasing resources.",
+                    );
+                }
+                if self.work.execution.job == Some(job.id) {
+                    self.controls(ui, current, &run, Some(job));
+                    if let Some(a) = assignment {
+                        if let Some(case) =
+                            run.plan.definition.cases.iter().find(|c| c.key == a.case)
+                        {
+                            ui.collapsing("Frozen case definition", |ui| json(ui, case));
+                        }
+                        if let Some(latest) = job.trials.last().and_then(|t| t.attempts.last()) {
+                            let last = latest
+                                .observations
+                                .last()
+                                .map_or("No recorded step", |o| o.step.as_str());
+                            ui.weak(format!(
+                                "Attempt {}   •   Last observation   {last}",
+                                latest.ordinal
+                            ));
+                        }
+                    }
+                    ui.collapsing("Execution record", |ui| json(ui, job));
+                }
+                ui.separator();
+            });
+        }
+    }
+
+    fn controls(&mut self, ui: &mut Ui, current: &TargetDetail, run: &Run, job: Option<&Job>) {
+        let id = run.id;
+        let target = run.target_id;
+        let job_id = job.map(|j| j.id);
+        let subject = job.map_or_else(
+            || "Whole run".to_owned(),
+            |j| format!("Job {}", short(j.id)),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(&subject);
+            for &command in CommandKind::ALL {
+                if command == CommandKind::Start && job.is_none() {
+                    continue;
+                }
+                let disabled = self.denial(false).or_else(|| {
+                    command_denial(
+                        run.status,
+                        job.map(|j| j.status),
+                        command,
+                        run.plan.revision != current.target.revision,
+                    )
+                });
+                let label = match command {
+                    CommandKind::Start => "Start",
+                    CommandKind::Stop => "Stop",
+                    CommandKind::Resume => "Resume",
+                    CommandKind::Abort => "Abort",
+                    CommandKind::Retry => "Retry",
+                    CommandKind::Rerun => "Rerun",
+                };
+                if action(ui, label, disabled) {
+                    let body = Control {
+                        revision: run.revision,
+                        job_id,
+                        command,
+                    };
+                    if matches!(
+                        command,
+                        CommandKind::Abort | CommandKind::Retry | CommandKind::Rerun
+                    ) {
+                        self.work.execution.confirm = Some((id, body));
+                    } else {
+                        self.control(target, id, body);
+                    }
+                }
+            }
+        });
+        if let Some((source, control)) = self.work.execution.confirm.clone()
+            && source == id
+            && control.job_id == job_id
+        {
+            let explanation = match control.command {
+                CommandKind::Abort => {
+                    "Ends the selected work and starts cleanup. It cannot resume."
+                }
+                _ => "Starts a linked run. The original evidence and outcome remain available.",
+            };
+            ui.label(format!(
+                "{}   /   {}   ·   {explanation}",
+                subject, control.command
+            ));
+            let changed = control.revision != run.revision;
+            ui.horizontal(|ui| {
+                let denial = self
+                    .denial(false)
+                    .or(changed.then_some("The run changed. Review the command again."));
+                if call(ui, &format!("Confirm {}", control.command), denial) {
+                    self.control(target, id, control);
+                }
+                if ui.button("Cancel").clicked() {
+                    self.work.execution.confirm = None;
+                }
+                if changed {
+                    ui.weak("The run changed. Select the command again.");
+                }
+            });
+        }
+    }
+
+    fn control(&mut self, target: Uuid, id: Uuid, control: Control) {
+        self.work.execution.confirm = None;
+        let selected = control.job_id;
+        self.net.submit(
+            move |api| async move { api.control(target, id, &control).await },
+            move |app, run| app.accept_run(run, selected),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controls_preserve_whole_run_and_job_boundaries() {
+        use CommandKind::*;
+        assert!(command_denial(State::Stopped, None, Start, false).is_some());
+        assert!(command_denial(State::Stopped, None, Resume, false).is_none());
+        assert!(command_denial(State::Stopped, Some(State::Stopped), Start, false).is_some());
+        assert!(command_denial(State::Running, Some(State::Stopped), Start, false).is_none());
+        assert!(command_denial(State::Running, Some(State::Stopped), Abort, false).is_none());
+        assert!(command_denial(State::Aborted, None, Resume, false).is_some());
+        assert!(command_denial(State::Aborted, None, Retry, true).is_some());
+        assert!(command_denial(State::Error, None, Retry, false).is_none());
+        assert!(command_denial(State::Stopping, None, Stop, false).is_some());
+        assert!(command_denial(State::Running, Some(State::Finished), Rerun, false).is_none());
+    }
+}

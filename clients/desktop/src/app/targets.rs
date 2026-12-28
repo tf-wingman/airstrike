@@ -125,7 +125,15 @@ impl Session {
 
     pub(super) fn overview(&mut self, ui: &mut Ui, current: &TargetDetail) {
         let d = &current.definition;
-        title(ui, "Overview");
+        ui.horizontal_wrapped(|ui| {
+            title(ui, "Overview");
+            if call(ui, "Start run", self.denial(false)) {
+                self.plan(LaunchScope::default());
+            }
+            if ui.button("Runs & jobs").clicked() {
+                self.navigate(Page::Runs);
+            }
+        });
         if !current.target.description.is_empty() {
             ui.label(&current.target.description);
         }
@@ -137,15 +145,9 @@ impl Session {
         if self.work.runs.is_empty() {
             ui.weak("No runs yet. Define a Host, an action and a case to plan the first run.");
         }
-        for run in self.work.runs.iter().take(5) {
-            ui.horizontal_wrapped(|ui| {
-                ui.monospace(short(run.id));
-                ui.label(run.status.to_string());
-                let signal = airstrike_sdk::light(&run.counts, run.status == State::Running);
-                light(ui, self.theme, signal, signal.label());
-                ui.label(counts(&run.counts));
-                ui.weak(run.created_at.format("%d %b %H:%M UTC").to_string());
-            });
+        let runs = self.work.runs.clone();
+        if !runs.is_empty() {
+            self.run_list(ui, &runs.iter().take(5).collect::<Vec<_>>());
         }
         section(ui, "Working definition");
         ui.horizontal_wrapped(|ui| {

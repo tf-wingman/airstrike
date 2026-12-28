@@ -1,0 +1,327 @@
+use super::{widgets::*, *};
+use crate::inputs::{filters, multiple, number, select};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct Launch {
+    pub scope: LaunchScope,
+    pub plan: Option<Arc<Plan>>,
+}
+
+impl Session {
+    pub(super) fn plan(&mut self, scope: LaunchScope) {
+        self.net.cancel(Slot::Preview);
+        self.work.launch = Launch { scope, plan: None };
+        self.work.page = Page::Plan;
+        self.preview();
+    }
+
+    fn preview(&mut self) {
+        let Some(id) = self.selected else { return };
+        let input = self.work.launch.scope.clone();
+        self.work.launch.plan = None;
+        self.error = None;
+        self.net.read(
+            Slot::Preview,
+            move |api| async move { api.preview(id, &input).await },
+            |app, plan| {
+                if Some(plan.target_id) == app.selected {
+                    app.work.launch.plan = Some(Arc::new(plan));
+                }
+            },
+        );
+    }
+
+    pub(super) fn launch_page(&mut self, ui: &mut Ui, current: &TargetDetail) {
+        ui.horizontal_wrapped(|ui| {
+            title(ui, Page::Plan.title());
+            ui.weak(format!(
+                "{}  /  {}",
+                current.target.name, current.target.source_revision
+            ));
+        });
+        ui.weak("Preview the intersection of your selections before accepting a frozen plan.");
+        let d = &current.definition;
+        let scope = &mut self.work.launch.scope;
+        let prior = scope.clone();
+        ui.horizontal_wrapped(|ui| {
+            select(
+                ui,
+                "Campaign",
+                &mut scope.campaign,
+                d.campaigns
+                    .iter()
+                    .filter(|c| !c.retired)
+                    .map(|c| c.key.as_str()),
+                "All campaigns and cases",
+            );
+            select(
+                ui,
+                "Test Host",
+                &mut scope.host,
+                d.hosts
+                    .iter()
+                    .filter(|h| !h.disabled && h.test)
+                    .map(|h| h.key.as_str()),
+                "Any eligible Host",
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            let policy = scope
+                .policy
+                .map_or("Inherit policy".to_owned(), |p| p.to_string());
+            egui::ComboBox::from_label("Coverage")
+                .selected_text(policy)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut scope.policy, None, "Inherit policy");
+                    for &p in Coverage::ALL {
+                        ui.selectable_value(&mut scope.policy, Some(p), p.to_string());
+                    }
+                });
+            number(ui, "Selection seed", &mut scope.seed, 0);
+        });
+        if !scope.cases.is_empty() {
+            ui.label(format!("Cases    {}", scope.cases.join(", ")));
+        }
+        if !scope.behaviors.is_empty() {
+            ui.label(format!("Behaviors    {}", scope.behaviors.join(", ")));
+        }
+        ui.collapsing("Restrict cases, behaviors or configurations", |ui| {
+            multiple(
+                ui,
+                "Cases",
+                &mut scope.cases,
+                d.cases.iter().map(|c| c.key.as_str()),
+            );
+            multiple(
+                ui,
+                "Behaviors",
+                &mut scope.behaviors,
+                d.behaviors.iter().map(|b| b.key.as_str()),
+            );
+            filters(ui, &mut scope.when, &d.dimensions);
+        });
+        if *scope != prior {
+            self.net.cancel(Slot::Preview);
+            self.work.launch.plan = None;
+        }
+        let plan = self.work.launch.plan.clone();
+        let busy = self.net.busy(Slot::Preview);
+        ui.horizontal_wrapped(|ui| {
+            if action(
+                ui,
+                "Preview plan",
+                busy.then_some("Computing the selected work."),
+            ) {
+                self.preview();
+            }
+            if busy {
+                ui.spinner();
+            }
+            if ui.button("Clear selections").clicked() {
+                self.plan(LaunchScope::default());
+            }
+            if let Some(plan) = &plan {
+                let reason = self.denial(false).or_else(|| launch_blocker(plan, current));
+                if call(ui, "Start run", reason) {
+                    let id = current.target.id;
+                    let body = StartRun {
+                        scope: self.work.launch.scope.clone(),
+                        digest: plan.digest.clone(),
+                    };
+                    self.net.submit(
+                        move |client| async move { client.start_run(id, &body).await },
+                        |app, run| {
+                            app.work.launch.plan = None;
+                            app.accept_run(run, None);
+                        },
+                    );
+                }
+            }
+        });
+        if let Some(plan) = plan {
+            if let Some(reason) = launch_blocker(&plan, current) {
+                ui.colored_label(ui.visuals().warn_fg_color, reason);
+            }
+            plan_details(ui, &plan);
+        }
+    }
+}
+
+fn launch_blocker(plan: &Plan, current: &TargetDetail) -> Option<&'static str> {
+    if plan.target_id != current.target.id || plan.revision != current.target.revision {
+        return Some("The Target changed. Preview the current revision to continue.");
+    }
+    if plan.truncated {
+        return Some("The plan is truncated. Narrow the selection before launching.");
+    }
+    if plan.assignments.is_empty() {
+        return Some("No jobs match. Check case coverage, filters and campaign restrictions.");
+    }
+    None
+}
+
+pub(super) fn configuration(labels: &Labels) -> String {
+    if labels.is_empty() {
+        return "Default".to_owned();
+    }
+    labels
+        .iter()
+        .map(|(key, val)| format!("{key}={val}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
+    section(ui, "Resolved plan");
+    ui.label(format!(
+        "Revision {}  •  {}  •  {}",
+        plan.revision, plan.source, plan.source_revision
+    ));
+    ui.monospace(format!("{}   {}", plan.compiler, plan.digest));
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(format!("{} jobs", plan.assignments.len()));
+        let mut counts = BTreeMap::new();
+        for o in &plan.obligations {
+            *counts.entry(o.disposition).or_insert(0) += 1;
+        }
+        for (status, count) in counts {
+            ui.label(format!("{count} {}", status.to_string().replace('_', " ")));
+        }
+    });
+    for message in &plan.warnings {
+        ui.colored_label(ui.visuals().warn_fg_color, display_text(message));
+    }
+    if plan.truncated {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            "Partial plan. Counts cover the returned selections.",
+        );
+    }
+    if !plan.scope.host.is_empty() {
+        ui.strong(format!("Pinned test Host   {}", plan.scope.host));
+    }
+    let omissions = plan
+        .obligations
+        .iter()
+        .filter(|o| o.disposition != Disposition::Selected)
+        .collect::<Vec<_>>();
+    if !omissions.is_empty() {
+        ui.collapsing(
+            format!("{} exclusions and other omissions", omissions.len()),
+            |ui| {
+                for obligation in omissions {
+                    ui.label(format!(
+                        "{}  /  {}  ·  {}  ·  {}  {}",
+                        obligation.action,
+                        obligation.behavior,
+                        configuration(&obligation.config),
+                        obligation.disposition,
+                        display_text(&obligation.reason)
+                    ));
+                }
+            },
+        );
+    }
+    for (i, job) in plan.assignments.iter().enumerate() {
+        ui.push_id(&job.key, |ui| {
+            let case = plan.definition.cases.iter().find(|c| c.key == job.case);
+            let hosts = if job.hosts.is_empty() {
+                "No eligible Host".into()
+            } else {
+                job.hosts.join(", ")
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(format!("{}. {}", i + 1, job.case));
+                ui.weak(configuration(&job.config));
+                ui.label(format!("Test   {hosts}"));
+                if !job.build_hosts.is_empty() {
+                    ui.label(format!("Build   {}", job.build_hosts.join(", ")));
+                }
+            });
+            if !job.blocked.is_empty() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("Blocked   {}", job.blocked),
+                );
+            }
+            if let Some(case) = case {
+                for step in &case.steps {
+                    if let Task::Agent {
+                        agent, rationale, ..
+                    } = &step.task
+                    {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!("Agent driver   {agent}   ·   {rationale}"),
+                        );
+                    }
+                }
+                for check in &job.checks {
+                    if let Some(b) = plan
+                        .definition
+                        .behaviors
+                        .iter()
+                        .find(|b| b.key == check.behavior && !b.check.judge.is_empty())
+                    {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!("Judge   {}   ·   {}", b.check.judge, b.name),
+                        );
+                    }
+                }
+            }
+            ui.collapsing(
+                format!(
+                    "{} checks   ·   {} trials   ·   Requirements and placement",
+                    job.checks.len(),
+                    job.trials
+                ),
+                |ui| {
+                    if !job.requires.is_empty() {
+                        ui.label(format!("Prerequisites    {}", job.requires.join(", ")));
+                    }
+                    for reason in &job.reasons {
+                        ui.label(display_text(reason));
+                    }
+                    if let Some(case) = case {
+                        ui.label(format!("Minimum passes    {}", job.min_pass));
+                        if !case.claims.is_empty() {
+                            ui.label(format!("Resource demand    {:?}", case.claims));
+                        }
+                        for step in &case.steps {
+                            ui.label(format!("{}    timeout {} ms", step.key, step.timeout_ms));
+                            if let Task::Command { command } = &step.task {
+                                ui.label(format!("Command grant    {command}"));
+                            }
+                            if matches!(step.task, Task::Script { .. }) {
+                                ui.label("Sandbox required");
+                            }
+                        }
+                    }
+                    json(ui, job);
+                },
+            );
+            ui.separator();
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_nonempty_current_plans_can_be_submitted() {
+        let current = TargetDetail::default();
+        let mut plan = Plan::default();
+        assert!(launch_blocker(&plan, &current).is_some());
+        plan.assignments.push(Assignment::default());
+        assert_eq!(launch_blocker(&plan, &current), None);
+        plan.truncated = true;
+        assert!(launch_blocker(&plan, &current).is_some());
+        plan.truncated = false;
+        plan.revision += 1;
+        assert!(launch_blocker(&plan, &current).is_some());
+    }
+}

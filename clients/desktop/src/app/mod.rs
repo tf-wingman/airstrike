@@ -18,6 +18,8 @@ use std::{
 };
 use uuid::Uuid;
 
+mod plan;
+mod runs;
 mod targets;
 mod widgets;
 
@@ -50,7 +52,9 @@ struct Session {
 #[derive(Default)]
 struct Workspace {
     detail: Option<Arc<TargetDetail>>,
-    runs: Vec<RunSummary>,
+    runs: Arc<Vec<RunSummary>>,
+    launch: plan::Launch,
+    execution: runs::Execution,
     bindings: Vec<Binding>,
     providers: Vec<ProviderCatalog>,
     editor: Option<Editor>,
@@ -336,7 +340,10 @@ impl Session {
                         .as_ref()
                         .is_none_or(|prior| prior.target.revision != detail.target.revision);
                     app.work.detail = Some(Arc::new(detail));
-                    app.work.runs = runs;
+                    app.work.runs = Arc::new(runs);
+                    if app.work.execution.selected.is_some() && !app.net.busy(Slot::Run) {
+                        app.load_run();
+                    }
                     if changed {
                         app.load_bindings();
                     }
@@ -543,7 +550,16 @@ impl Session {
                         match self.selected {
                             Some(_) => {
                                 if let Some(current) = self.work.detail.clone() {
-                                    self.overview(ui, &current);
+                                    if self.work.page != Page::Overview
+                                        && ui.link("Return to overview").clicked()
+                                    {
+                                        self.navigate(Page::Overview);
+                                    }
+                                    match self.work.page {
+                                        Page::Plan => self.launch_page(ui, &current),
+                                        Page::Runs => self.runs(ui, &current),
+                                        _ => self.overview(ui, &current),
+                                    }
                                 } else if self.net.busy(Slot::Snapshot) {
                                     ui.spinner();
                                     ui.weak("Opening Target…");
@@ -598,7 +614,7 @@ mod tests {
         let ctx = Context::default();
         let mut owner = session(&ctx, Access::Owner);
         owner.work.cursor = 42;
-        owner.work.runs.push(RunSummary::default());
+        Arc::make_mut(&mut owner.work.runs).push(RunSummary::default());
         owner.edit(Editor::create(
             owner.work.detail.as_ref().unwrap(),
             Kind::Action,
