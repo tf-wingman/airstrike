@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowLeft, FileCode2, ListOrdered, Logs } from 'lucide-react'
-import type { Attempt, Job, Run, TestCase, Trial } from '../../generated'
+import type { Assignment, Attempt, Job, Run, TestCase, Trial } from '../../generated'
 import { pathFor } from '../../routes'
 import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -8,17 +8,9 @@ import { configLabel } from '../matrix/projection'
 import { Controls, terminal } from './controls'
 import { Check, Evidence, RunLogs } from './evidence'
 import { Output } from './output'
+import { steps } from './steps'
 import { Elapsed } from './summary'
 import './job.css'
-
-export function steps(test?: TestCase) {
-  const plan = []
-  if (test?.build) plan.push({ key: '_build', name: 'Build', kind: 'setup' })
-  if (test?.fixture) plan.push({ key: '_fixture', name: 'Prepare fixture', kind: 'setup' })
-  for (const step of test?.steps ?? [])
-    plan.push({ key: step.key, name: step.name || step.key, kind: step.task.kind })
-  return plan
-}
 
 type Selection = { trial: Trial; attempt?: Attempt }
 
@@ -26,11 +18,13 @@ function Execution({
   run,
   job,
   test,
+  assignment,
   selected,
 }: {
   run: Run
   job: Job
   test?: TestCase
+  assignment?: Assignment
   selected: Selection
 }) {
   const { attempt, trial } = selected
@@ -47,7 +41,7 @@ function Execution({
       check.trial_id === trial.id &&
       check.attempt_id,
   )?.attempt_id
-  const plan = steps(test)
+  const plan = steps(test, assignment)
   const running = attempt && ['running', 'stopping', 'aborting'].includes(attempt.status)
   const current = running ? plan[observations.length] : undefined
   for (const { step } of observations) {
@@ -310,6 +304,7 @@ export function JobDetail({
             run={run}
             job={job}
             test={test}
+            assignment={assignment}
             selected={selected}
           />
         ) : (

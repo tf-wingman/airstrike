@@ -27,7 +27,8 @@ import { useWorkspace } from '../../workspace'
 import { configLabel } from '../matrix/projection'
 import { terminal, Controls } from './controls'
 import { RunLogs } from './evidence'
-import { JobDetail, steps } from './job'
+import { JobDetail } from './job'
+import { steps } from './steps'
 import { Output } from './output'
 import { useRun } from './run-data'
 import { Breakdown, Elapsed, scopeLabel } from './summary'
@@ -430,7 +431,7 @@ function Jobs({
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, filter.limit).map(({ job, test, name, config }) => {
+              {filtered.slice(0, filter.limit).map(({ job, assignment, test, name, config }) => {
                 const attempts = job.trials.flatMap((trial) => trial.attempts)
                 const current = attempts.find((item) =>
                   ['running', 'stopping', 'aborting'].includes(item.status),
@@ -458,7 +459,9 @@ function Jobs({
                     <td>
                       <JobState
                         job={job}
-                        current={current && steps(test)[current.observations.length]?.name}
+                        current={
+                          current && steps(test, assignment)[current.observations.length]?.name
+                        }
                       />
                     </td>
                     <td>{checks ? <Breakdown counts={checks} compact /> : '—'}</td>

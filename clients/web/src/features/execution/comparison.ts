@@ -8,6 +8,7 @@ import type {
   TestCase,
 } from '../../generated'
 import { attachResults, configLabel, stateOf, type Fact } from '../matrix/projection'
+import { activeSteps } from './steps'
 
 export interface Contribution {
   assignment: Assignment
@@ -127,9 +128,12 @@ function compareInputs(run: Run, baseline: Run) {
       if (assignment.case !== old.assignment.case || cases.has(assignment.case)) changed.add('Case')
       if (test?.fixture !== old.test?.fixture) changed.add('Fixture')
       if (test?.build !== old.test?.build) changed.add('Build')
-      if (test?.steps.some((step) => step.task.kind === 'agent' && agents.has(step.task.agent)))
-        changed.add('Driver')
-      if (test?.steps.some((step) => programs.has(step.parser))) changed.add('Parser')
+      if (test && (agents.size || programs.size)) {
+        const active = activeSteps(test, assignment)
+        if (active.some((step) => step.task.kind === 'agent' && agents.has(step.task.agent)))
+          changed.add('Driver')
+        if (active.some((step) => programs.has(step.parser))) changed.add('Parser')
+      }
       if (
         assignment.trials !== old.assignment.trials ||
         assignment.min_pass !== old.assignment.min_pass
