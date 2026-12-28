@@ -165,6 +165,22 @@ to preserve JSONB numeric precision at
 https://www.postgresql.org/docs/18/sql-createview.html and
 https://www.postgresql.org/docs/18/functions-comparisons.html
 
+## Human references for Judge decisions
+
+After a run reaches a terminal state, an owner or operator can record a
+reference for a provisional Judge decision in `evidence.judge_reference`.
+The Judge and reviewer can each select `pass`, `fail` or `inconclusive`.
+The reviewer supplies a trimmed reason of 1 to 1,024 UTF-8 bytes. The original
+grade, assessment and replay stay unchanged. Members can read the history
+after archival. Archiving blocks new reviews.
+
+The combination of Target, run, assessment digest, check key, trial and attempt
+identifies one history. The first reference has a null `previous_id`.
+Corrections name the current reference and preserve it. Find the current
+row by looking for the one with no successor. If two reviewers submit against
+the same predecessor, one write succeeds. Reload the latest review before
+deciding whether a further correction is needed.
+
 ## Schema development
 
 `airstrike.sql` is the complete current schema for an empty database.
