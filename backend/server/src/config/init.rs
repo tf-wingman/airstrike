@@ -115,6 +115,20 @@ mod tests {
     use axum::http::{HeaderMap, header::AUTHORIZATION};
 
     #[test]
+    fn first_target_can_be_appended_to_a_fresh_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config/server.toml");
+        initialize(&path, &dir.path().join("data"), None).unwrap();
+        let initial = fs::read_to_string(&path).unwrap();
+        let id = uuid::Uuid::new_v4();
+        fs::write(&path, format!("{initial}\n[[targets]]\nid = '{id}'\n")).unwrap();
+        let config = Config::read(&path).unwrap();
+        assert_eq!(config.targets.len(), 1);
+        assert_eq!(config.targets[0].id, id);
+        assert!(!config.targets[0].auto_investigate);
+    }
+
+    #[test]
     fn additional_login_needs_explicit_installation_and_preserves_first_token() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config/server.toml");

@@ -29,7 +29,7 @@ pub struct Config {
     pub principals: Vec<Principal>,
     #[serde(default)]
     pub workers: Vec<WorkerConfig>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<TargetConfig>,
 }
 

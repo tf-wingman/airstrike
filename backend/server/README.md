@@ -95,8 +95,8 @@ and clear its binding on the active, idle Target first.
 | [Source discovery](src/discovery/README.md) | Set `source_root` to a sanitized, read-only snapshot. The source label in a client grants no file access. |
 | [Codex or OpenCode](../providers/README.md) | Set `codex_binary` or a dedicated loopback `opencode_endpoint` for the Target and provision separate provider credentials. A local provider can forward data to a remote model. |
 
-For source and provider access, remove the generated top-level `targets = []`
-and append **one** `[[targets]]` table per Target. Put the Target UUID in
+For source and provider access, append **one** `[[targets]]` table per Target.
+If an older file has a top-level `targets = []`, remove it first. Put the Target UUID in
 `id` and combine its grants in that table. Keep snapshots separate from
 private state. Check and restart after edits, then refresh the model list
 in [Agents](../../docs/agents.md). Deterministic cases need no provider.
