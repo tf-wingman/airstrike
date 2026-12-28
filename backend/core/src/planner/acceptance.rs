@@ -112,3 +112,32 @@ fn a_pinned_host_never_moves_even_when_an_equivalent_is_available() {
     assert_eq!(count(&unavailable, Disposition::Selected), 2);
     assert_eq!(count(&unavailable, Disposition::Unselected), 6);
 }
+
+#[test]
+fn large_products_require_an_exact_slice_and_never_dispatch_a_prefix() {
+    let mut detail = documents();
+    let mut scope = LaunchScope::default();
+    for index in 0..62 {
+        let key = format!("feature{index}");
+        detail
+            .definition
+            .dimensions
+            .push(airstrike_model::Dimension {
+                key: key.clone(),
+                values: vec!["off".into(), "on".into()],
+                ..Default::default()
+            });
+        scope.when.insert(key, vec!["off".into()]);
+    }
+    let broad = compile(&detail, &LaunchScope::default()).unwrap();
+    assert!(broad.truncated);
+    assert!(broad.assignments.is_empty());
+    assert!(broad.obligations.iter().all(|o| o.checks.is_empty()));
+    assert!(crate::execution::create(broad, "tester").is_err());
+
+    let narrow = compile(&detail, &scope).unwrap();
+    assert!(!narrow.truncated);
+    assert!(!narrow.warnings.is_empty());
+    assert_eq!(narrow.assignments.len(), 4);
+    assert_eq!(count(&narrow, Disposition::Selected), 8);
+}

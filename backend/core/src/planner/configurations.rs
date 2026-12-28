@@ -1,6 +1,10 @@
 use super::MAX_OBLIGATIONS;
 use airstrike_model::{Dimension, Filters, Labels};
 
+// A known-incomplete preview needs enough examples to narrow its scope.
+// Avoid filling the full manifest budget with rows that cannot be accepted.
+const SAMPLE_ROWS: usize = 128;
+
 /// Mixed-radix iteration over a validated matrix, without first materializing
 /// its cross product. Unselected rows are kept whenever the full grid fits.
 /// For a larger grid the caller must disclose a narrowed denominator.
@@ -36,7 +40,11 @@ impl<'a> Configurations<'a> {
         Self {
             axes,
             next: 0,
-            limit: rows.min(ceiling),
+            limit: if rows > ceiling {
+                ceiling.min(SAMPLE_ROWS)
+            } else {
+                rows
+            },
             narrowed,
             truncated: rows > ceiling,
         }
