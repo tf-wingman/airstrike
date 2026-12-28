@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use airstrike_model::{
-    AgentRole, Assignment, Behavior, Expectation, Field, Grade, Observation, ObservationState,
-    Plan, Step, Verdict,
+    Access, AgentRole, Assignment, Behavior, Expectation, Field, Grade, Observation,
+    ObservationState, Plan, Step, Verdict,
 };
+use airstrike_storage::{Error, Result, Scope};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -11,8 +12,40 @@ use uuid::Uuid;
 
 use super::{deadline, grading, permitted};
 use crate::agents::Agents;
+use crate::dispatcher::{LEASE_SECONDS, agent_allowed};
 
 impl Agents {
+    /// Recheck authority for each turn. An earlier judge may have been
+    /// running when the operator disabled a later one.
+    pub(crate) async fn judge_leased<'a>(
+        &self,
+        plan: &'a Plan,
+        assignment: &Assignment,
+        step: &Step,
+        obs: &Observation,
+        (scope, attempt): (&Scope, Uuid),
+        cancel: CancellationToken,
+    ) -> Result<Vec<Grade>> {
+        if scope.target_id() != plan.target_id {
+            return Err(Error::Forbidden);
+        }
+        let authorize = |key: &'a str| async move {
+            scope.renew_lease(LEASE_SECONDS).await?;
+            let current = scope.detail().await?;
+            if current.target.archived || current.target.access < Access::Operator {
+                return Err(Error::Forbidden);
+            }
+            Ok(agent_allowed(
+                &plan.definition,
+                &current.definition,
+                key,
+                AgentRole::Judge,
+            ))
+        };
+        self.judge_if(plan, assignment, step, obs, (attempt, authorize), cancel)
+            .await
+    }
+
     /// Only checks selected by the planner can request a model. An outage or
     /// invalid grade leaves independent deterministic checks intact.
     pub async fn judge(
@@ -24,8 +57,29 @@ impl Agents {
         attempt_id: Uuid,
         cancel: CancellationToken,
     ) -> Vec<Grade> {
+        self.judge_if(
+            plan,
+            assignment,
+            step,
+            obs,
+            (attempt_id, |_| std::future::ready(Ok(true))),
+            cancel,
+        )
+        .await
+        .expect("Static authorization cannot fail")
+    }
+
+    async fn judge_if<'a, F: Future<Output = Result<bool>>>(
+        &self,
+        plan: &'a Plan,
+        assignment: &Assignment,
+        step: &Step,
+        obs: &Observation,
+        (attempt_id, mut authorize): (Uuid, impl FnMut(&'a str) -> F),
+        cancel: CancellationToken,
+    ) -> Result<Vec<Grade>> {
         if obs.state != ObservationState::Completed || obs.step != step.key {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let deadline = deadline::remaining(step.timeout_ms, obs.duration_ms);
         let selected: BTreeSet<_> = assignment
@@ -43,7 +97,7 @@ impl Agents {
         });
         let mut checks = checks.peekable();
         if checks.peek().is_none() || !permitted(plan, assignment, step, attempt_id) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let sample = grading::sample(obs);
         let mut grades = Vec::new();
@@ -57,13 +111,21 @@ impl Agents {
             if existing.peek().is_some() {
                 grades.extend(existing.cloned());
             } else {
+                let authorized = authorize(&behavior.check.judge).await?;
                 grades.push(
-                    self.grade(plan, behavior, sample.as_ref(), deadline, &cancel)
-                        .await,
+                    self.grade(
+                        plan,
+                        behavior,
+                        sample.as_ref(),
+                        authorized,
+                        deadline,
+                        &cancel,
+                    )
+                    .await,
                 );
             }
         }
-        grades
+        Ok(grades)
     }
 
     async fn grade(
@@ -71,6 +133,7 @@ impl Agents {
         plan: &Plan,
         behavior: &Behavior,
         sample: Option<&Value>,
+        authorized: bool,
         deadline: Instant,
         cancel: &CancellationToken,
     ) -> Grade {
@@ -93,8 +156,8 @@ impl Agents {
         };
         grade.model = judge.model.clone();
         grade.effort = judge.effort.clone();
-        if judge.disabled {
-            grade.reason = "The planned Judge is disabled".into();
+        if judge.disabled || !authorized {
+            grade.reason = "The planned Judge is disabled or its provider changed".into();
             return grade;
         }
         let Some(evidence) = sample else {
@@ -140,6 +203,59 @@ impl Agents {
 mod tests {
     use super::*;
     use airstrike_model::{Agent, Matcher, PlannedCheck, TestCase};
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_revocation_between_checks_blocks_the_second_turn() -> anyhow::Result<()> {
+        use crate::agents::{defaults, integration::Simulator};
+        let simulator = Simulator::new()?;
+        simulator.answer(r#"{"verdict":"pass","reason":"Clear","citations":["/stdout"]}"#)?;
+        let target = Uuid::now_v7();
+        let agents = simulator.service(target);
+        let plan: Plan = serde_json::from_value(json!({
+            "target_id":target,
+            "definition":{
+                "agents":defaults(),
+                "cases":[{"key":"chat","steps":[{
+                    "key":"reply","action":"answer","behaviors":["clarity","tone"],
+                    "task":{"kind":"echo","text":"Thank you"}
+                }]}],
+                "behaviors":[
+                    {"key":"clarity","action":"answer","check":{"field":"grade","judge":"judge","rubric":"Clear?"}},
+                    {"key":"tone","action":"answer","check":{"field":"grade","judge":"judge","rubric":"Polite?"}}
+                ]
+            },
+            "assignments":[{"case":"chat","checks":[
+                {"step":"reply","behavior":"clarity"},{"step":"reply","behavior":"tone"}
+            ]}]
+        }))?;
+        let obs = Observation {
+            step: "reply".into(),
+            stdout: "Thank you".into(),
+            ..Default::default()
+        };
+        let mut calls = 0;
+        let authorize = |key: &str| {
+            assert_eq!(key, "judge");
+            calls += 1;
+            std::future::ready(Ok(calls == 1))
+        };
+        let grades = agents
+            .judge_if(
+                &plan,
+                &plan.assignments[0],
+                &plan.definition.cases[0].steps[0],
+                &obs,
+                (Uuid::now_v7(), authorize),
+                CancellationToken::new(),
+            )
+            .await?;
+        assert_eq!(calls, 2);
+        assert_eq!(grades[0].verdict, Verdict::Pass);
+        assert_eq!(grades[1].verdict, Verdict::Blocked);
+        assert_eq!(simulator.calls("turn/start")?.len(), 1);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn only_grade_selected_responses_and_never_replace_a_receipt() {
