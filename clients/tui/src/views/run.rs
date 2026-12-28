@@ -19,7 +19,7 @@ fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> String {
     }
 }
 
-fn logs(run: Uuid, job: Option<Uuid>, attempt: Option<Uuid>) -> Cmd {
+pub(super) fn logs(run: Uuid, job: Option<Uuid>, attempt: Option<Uuid>) -> Cmd {
     Cmd::Go(Page::Logs(LogScope { run, job, attempt }))
 }
 
@@ -30,7 +30,7 @@ fn assignment<'a>(run: &'a Run, job: &Job) -> Option<&'a Assignment> {
         .find(|a| a.key == job.assignment_key)
 }
 
-fn state_tone(state: State) -> Tone {
+pub(super) fn state_tone(state: State) -> Tone {
     match state {
         State::Running | State::Stopping | State::Aborting => Tone::Live,
         State::Error | State::Blocked => Tone::Warn,

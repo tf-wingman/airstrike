@@ -551,15 +551,80 @@ impl Context<'_> {
             }
             _ => {}
         }
-        for run in &self.store.summaries {
-            let related = match section {
-                Section::Hosts => run.scope.host == key || run.hosts.iter().any(|h| h == key),
-                Section::Cases => run.cases.iter().any(|c| c == key),
-                Section::Campaigns => run.scope.campaign == key,
-                _ => false,
+        for (index, summary) in self.store.related(section, key).into_iter().enumerate() {
+            let mut row = run_row(summary);
+            if section == Section::Hosts {
+                // Lowercase v verifies the Host. Keep the report available.
+                for action in row.actions.iter_mut().filter(|a| a.key == 'v') {
+                    action.key = 'V';
+                }
+            }
+            page.push(row);
+            if index >= 3 {
+                continue;
+            }
+            let Some(run) = self.store.run(summary.id) else {
+                continue;
             };
-            if related {
-                page.push(run_row(run));
+            let assignments = run
+                .plan
+                .assignments
+                .iter()
+                .map(|item| (item.key.as_str(), item))
+                .collect::<std::collections::HashMap<_, _>>();
+            for job in &run.jobs {
+                let Some(assignment) = assignments.get(job.assignment_key.as_str()) else {
+                    continue;
+                };
+                if section == Section::Cases && assignment.case != key {
+                    continue;
+                }
+                let pinned = run.plan.scope.host == key && job.host.is_empty();
+                if section == Section::Hosts && job.host != key && job.build_host != key && !pinned
+                {
+                    continue;
+                }
+                let host = if job.host.is_empty() {
+                    "Waiting for placement"
+                } else {
+                    &job.host
+                };
+                let claims = run
+                    .plan
+                    .definition
+                    .cases
+                    .iter()
+                    .find(|case| case.key == assignment.case)
+                    .map(|case| json(&case.claims))
+                    .unwrap_or_default();
+                let info = format!(
+                    "Run  {}\nJob  {}\nTest Host  {host}\nBuild Host  {}\n{}\n\n{}\n\nFrozen resource claims\n{claims}",
+                    run.id,
+                    job.id,
+                    job.build_host,
+                    labels(&assignment.config),
+                    job.reason
+                );
+                let (tone, status) = if job.quarantined {
+                    (Tone::Warn, "! Quarantine recorded".to_owned())
+                } else {
+                    (super::run::state_tone(job.status), job.status.to_string())
+                };
+                page.push(
+                    Row::new(
+                        job.id,
+                        format!("  ↳ {}", assignment.case),
+                        format!("{host} · {}", labels(&assignment.config)),
+                    )
+                    .badge(tone, status)
+                    .detail(info)
+                    .open("Job", Cmd::Go(Page::Job(run.id, job.id)))
+                    .action(
+                        'l',
+                        "Job logs",
+                        super::run::logs(run.id, Some(job.id), None),
+                    ),
+                );
             }
         }
         page
@@ -613,5 +678,55 @@ mod tests {
         assert!(
             matches!(history.rows.last().unwrap().actions[0].action, Cmd::Go(Page::Run(run)) if run == id)
         );
+    }
+
+    #[test]
+    fn a_host_history_links_only_its_own_jobs_with_frozen_placement() {
+        let session = Session::default();
+        let mut detail = TargetDetail::default();
+        detail.definition.hosts.push(Host {
+            key: "primary".into(),
+            ..Default::default()
+        });
+        let mut store = Store::default();
+        store.set_detail(Box::new(detail.clone()));
+        let run_id = Uuid::new_v4();
+        let job_id = Uuid::new_v4();
+        let mut run = Run {
+            id: run_id,
+            ..Default::default()
+        };
+        run.plan.assignments.push(Assignment {
+            key: "assignment".into(),
+            case: "read".into(),
+            ..Default::default()
+        });
+        for (id, host) in [(job_id, "primary"), (Uuid::new_v4(), "other")] {
+            run.jobs.push(Job {
+                id,
+                host: host.into(),
+                assignment_key: "assignment".into(),
+                ..Default::default()
+            });
+        }
+        store.summaries.push(RunSummary::from(&run));
+        store.put_run(Box::new(run));
+        let context = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        };
+        let sheet = context.detail(Section::Hosts, "primary");
+        let jobs = sheet
+            .rows
+            .iter()
+            .flat_map(|row| &row.actions)
+            .filter_map(|action| match action.action {
+                Cmd::Go(Page::Job(run, job)) => Some((run, job)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(jobs, [(run_id, job_id)]);
+        assert!(sheet.rows[1].actions.iter().all(|a| a.key != 'v'));
     }
 }

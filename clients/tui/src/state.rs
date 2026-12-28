@@ -286,6 +286,23 @@ pub struct Store {
 }
 
 impl Store {
+    /// Keep open work ahead of history while retaining the server's order
+    /// within both groups. Details prefetch only the first three runs.
+    pub fn related(&self, section: Section, key: &str) -> Vec<&RunSummary> {
+        let mut runs = self
+            .summaries
+            .iter()
+            .filter(|run| match section {
+                Section::Hosts => run.scope.host == key || run.hosts.iter().any(|h| h == key),
+                Section::Cases => run.cases.iter().any(|c| c == key),
+                Section::Campaigns => run.scope.campaign == key,
+                _ => false,
+            })
+            .collect::<Vec<_>>();
+        runs.sort_by_key(|run| run.status.terminal());
+        runs
+    }
+
     pub fn run(&self, id: Uuid) -> Option<&Run> {
         self.runs.iter().find(|r| r.id == id).map(Box::as_ref)
     }

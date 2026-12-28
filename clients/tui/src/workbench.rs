@@ -234,6 +234,17 @@ impl Workbench {
                 self.queue.read(Fetch::Members)
             }
             Page::Bindings => self.queue.read(Fetch::Bindings),
+            Page::Detail(section, key) => {
+                for summary in self.store.related(*section, key).into_iter().take(3) {
+                    if self
+                        .store
+                        .run(summary.id)
+                        .is_none_or(|run| run.revision < summary.revision)
+                    {
+                        self.queue.read(Fetch::Run(summary.id));
+                    }
+                }
+            }
             Page::Models(_) | Page::Collection(Section::Agents) if force => {
                 self.queue.read(Fetch::Models)
             }
@@ -390,6 +401,8 @@ impl Workbench {
                 self.store.summaries = summaries;
                 if first || stale || changed {
                     self.fetch_page(true);
+                } else if matches!(self.route.page, Page::Detail(..)) {
+                    self.fetch_page(false);
                 }
                 if access_changed {
                     self.notify(
