@@ -9,7 +9,7 @@ unset AIRSTRIKE_DBO_PASSWORD
 work=$(mktemp -d "${TMPDIR:-/tmp}/airstrike.XXXXXXXX")
 export AIRSTRIKE_PG_DIR
 cleanup() {
-    for dir in "$work"/{canonical,migrated}; do
+    for dir in "$work"/{canonical,migrated,unmanaged}; do
         if [[ -f "$dir/airstrike-local-v1" ]]; then
             AIRSTRIKE_PG_DIR="$dir" ./local.sh stop || return
         fi
@@ -32,13 +32,40 @@ private_pg() {
     )
 }
 
+# An existing directory must never be repurposed as a cluster.
+mkdir "$work/unmanaged"
+touch "$work/unmanaged/sentinel"
+if AIRSTRIKE_PG_DIR="$work/unmanaged" ./local.sh start >/dev/null 2>&1; then
+    printf 'Unexpectedly initialized an unmanaged directory.\n' >&2
+    exit 1
+fi
+[[ -f "$work/unmanaged/sentinel" && ! -d "$work/unmanaged/data" ]]
+
 for mode in canonical migrated; do
     AIRSTRIKE_PG_DIR="$work/$mode"
-    ./local.sh start
+    if [[ $mode == canonical ]]; then
+        supplied=$(openssl rand -hex 32)
+        AIRSTRIKE_DBO_PASSWORD="$supplied" ./local.sh start
+    else
+        ./local.sh start
+    fi
     # shellcheck disable=SC1091
     source "$AIRSTRIKE_PG_DIR/migration.env"
     # shellcheck disable=SC1091
     source "$AIRSTRIKE_PG_DIR/runtime.env"
+    if [[ $mode == canonical ]]; then
+        [[ "$AIRSTRIKE_MIGRATION_URL" == *":$supplied@"* && "$DATABASE_URL" != *":$supplied@"* ]]
+        unset supplied
+        for file in runtime.env migration.env; do
+            [[ $(stat -c '%a' "$AIRSTRIKE_PG_DIR/$file") == 600 ]]
+        done
+        # Repeated starts and a full restart must preserve the original credentials.
+        ./local.sh start >/dev/null
+        ./local.sh stop >/dev/null
+        ./local.sh start >/dev/null
+        ./local.sh status >/dev/null
+        private_pg airstrike_service "$DATABASE_URL" psql -qXw -v ON_ERROR_STOP=1 -f tests/bootstrap.sql >/dev/null
+    fi
     files=(airstrike.sql)
     if [[ $mode == migrated ]]; then files=(migrations/*.sql); fi
     for file in "${files[@]}"; do

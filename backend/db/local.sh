@@ -21,7 +21,9 @@ socket="$root/socket"
 cluster="$root/data"
 marker="$root/airstrike-local-v1"
 [[ ${#socket} -le 88 ]] || fail 'Set AIRSTRIKE_PG_DIR to a shorter path for Unix sockets.'
-[[ $(initdb --version | awk '{print int($NF)}') -ge 18 ]] || fail 'PostgreSQL 18 or newer is required.'
+for tool in flock pg_ctl; do
+    command -v "$tool" >/dev/null || fail "Missing $tool in PATH."
+done
 
 if [[ ! -d "$root" ]]; then
     [[ $action == start ]] || fail 'No local cluster here.'
@@ -75,6 +77,13 @@ else
         fail 'Refusing to operate on an unrecognized installation. Choose an empty AIRSTRIKE_PG_DIR.'
     [[ $(id -un) != dbo && $(id -un) != airstrike_service ]] ||
         fail 'The local OS account must differ from the database roles.'
+    for tool in initdb psql openssl; do
+        command -v "$tool" >/dev/null || fail "Missing $tool in PATH."
+    done
+    # Distribution builds may include a packaging suffix after the version.
+    major=$(initdb --version | awk '{print int($3)}')
+    [[ "$major" -ge 18 && "$major" == "$(pg_ctl --version | awk '{print int($3)}')" ]] ||
+        fail 'Use matching initdb and pg_ctl binaries from PostgreSQL 18 or newer.'
     mkdir -- "$socket"
     pg_local initdb -D "$cluster" --auth-local=peer --auth-host=reject --encoding=UTF8 --no-locale >/dev/null
     cat >> "$cluster/postgresql.conf" <<CONFIG
