@@ -2,6 +2,7 @@
 
 mod compare;
 mod grade;
+mod outcome;
 
 use airstrike_model::*;
 
@@ -29,16 +30,9 @@ pub fn step_passed(plan: &Plan, assignment: &Assignment, step: &Step, obs: &Obse
             .iter()
             .find(|b| b.key == check.behavior)
             .is_some_and(|b| {
-                if b.expectation != Expectation::Allow {
-                    return false;
-                }
-                if b.check.field == Field::Grade {
-                    return grade::recorded(&plan.definition, b, obs)
-                        .is_ok_and(|grade| grade.verdict == Verdict::Pass);
-                }
-                compare::resolve(&b.check, &assignment.config)
-                    .and_then(|matcher| compare::matches(&matcher, obs))
-                    .is_ok_and(|(passed, _)| passed)
+                b.expectation == Expectation::Allow
+                    && outcome::observed(&plan.definition, &assignment.config, b, obs).verdict
+                        == Verdict::Pass
             })
     })
 }
