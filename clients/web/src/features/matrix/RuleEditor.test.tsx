@@ -32,6 +32,19 @@ const open = (request: RuleEdit) => (
 )
 
 describe('matrix editor', () => {
+  it('explains the limits of completion checks and the critical threshold', async () => {
+    const user = userEvent.setup()
+    render(open({ section: 'behaviors', value: newBehavior('read'), creating: true }))
+    await user.selectOptions(screen.getByLabelText('Observe'), 'status')
+    expect(
+      screen.getByText(/Completed observations can include failed browser assertions/),
+    ).toBeTruthy()
+    await user.click(screen.getByLabelText('Critical behavior'))
+    expect(screen.getByText(/Every trial must pass/)).toBeTruthy()
+    await user.selectOptions(screen.getByLabelText('Observe'), 'exit_code')
+    expect(screen.queryByText(/Completed observations/)).toBeNull()
+    expect((screen.getByLabelText('Expected value') as HTMLTextAreaElement).value).toBe('0')
+  })
   it('saves a scoped observable expectation against its captured definition', async () => {
     const user = userEvent.setup()
     render(open({ section: 'behaviors', value: newBehavior('read'), creating: true }))

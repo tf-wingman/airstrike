@@ -89,6 +89,9 @@ describe('editing a working declaration', () => {
       task: { kind: 'http' },
     })
     expect(newStep([newStep(web.steps)]).key).toBe('step-3')
+    expect(newStep([], { ...read, check: { ...read.check, field: 'status' } }).task.kind).toBe(
+      'command',
+    )
     expect(newStep([], { ...read, expectation: 'not_applicable' }).behaviors).toEqual([])
   })
 })

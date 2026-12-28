@@ -40,7 +40,7 @@ function DefinitionView({
         <dt>Hosts</dt>
         <dd>
           {test.hosts.join(', ') || 'Any eligible host'}
-          {test.exclusive && ' · Exclusive'}
+          {test.exclusive && ' · Exclusive host and claimed resources'}
         </dd>
         {!!Object.keys(test.labels).length && (
           <>
@@ -93,6 +93,10 @@ function DefinitionView({
         <dt>Pass threshold</dt>
         <dd>
           {test.min_pass || trials} of {count(trials, 'trial')}
+          {test.min_pass > 0 &&
+            test.min_pass < trials &&
+            test.steps.some((step) => step.behaviors.some((key) => behaviors.get(key)?.critical)) &&
+            ' · Critical behaviors require every trial'}
         </dd>
         {!!test.tags.length && (
           <>
@@ -135,6 +139,7 @@ function DefinitionView({
                   {item && (
                     <span className="muted">
                       {humanize(item.expectation)} · {expected(item)}
+                      {item.critical && ' · Critical'}
                     </span>
                   )}
                 </div>

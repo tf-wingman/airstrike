@@ -168,7 +168,7 @@ function Steps({
               label="Checks"
               items={options.map((b) => ({
                 key: b.key,
-                name: (b.name || b.key) + ' · ' + expected(b),
+                name: (b.name || b.key) + ' · ' + expected(b) + (b.critical ? ' · Critical' : ''),
               }))}
               selected={step.behaviors}
               onChange={(behaviors) => patch({ behaviors })}
@@ -309,7 +309,7 @@ export function CaseEditor({
                   checked={draft.exclusive}
                   onChange={(e) => patch({ exclusive: e.target.checked })}
                 />
-                Require exclusive use of the host
+                Require exclusive use of the host and claimed resources
               </label>
               <Attributes
                 title="Required labels"
@@ -343,7 +343,10 @@ export function CaseEditor({
                 onChange={(e) => patch({ trials: Number(e.target.value) })}
               />
             </Field>
-            <Field label="Minimum passes" hint="Use 0 to require every trial.">
+            <Field
+              label="Minimum passes"
+              hint="Use 0 for all trials. Critical behaviors always need all trials."
+            >
               <input
                 type="number"
                 required

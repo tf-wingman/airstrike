@@ -120,12 +120,7 @@ export function newStep(steps: Step[], behavior?: Behavior): Step {
   let index = steps.length + 1
   while (steps.some((step) => step.key === `step-${index}`)) index++
   const field = behavior?.check.field
-  const kind =
-    field === 'status'
-      ? 'browser'
-      : field === 'http_status' || field === 'body'
-        ? 'http'
-        : 'command'
+  const kind = field === 'http_status' || field === 'body' ? 'http' : 'command'
   return {
     key: `step-${index}`,
     name: '',

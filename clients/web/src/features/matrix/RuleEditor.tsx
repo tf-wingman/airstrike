@@ -116,6 +116,12 @@ function CheckFields({
           </Field>
         )}
       </div>
+      {value.field === 'status' && (
+        <Notice tone="warning">
+          Completed observations can include failed browser assertions or HTTP errors. Check exit
+          code 0 for browser success or the expected HTTP status for a request.
+        </Notice>
+      )}
       {value.field === 'json' && (
         <Field label="JSON pointer" hint="Leave empty for the whole value.">
           <input
@@ -279,6 +285,11 @@ export function RuleEditor({ request, ...actions }: EditActions & { request: Rul
                 />
                 Critical behavior
               </label>
+              {draft.critical && (
+                <span className="muted small-text">
+                  Every trial must pass this behavior, even if the case permits fewer passes.
+                </span>
+              )}
               <Filters
                 definition={definition}
                 value={draft.when}

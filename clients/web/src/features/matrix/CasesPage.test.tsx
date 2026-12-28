@@ -100,3 +100,14 @@ it('preselects a behavior with the exact configuration or explains stale links',
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByText(/selection is no longer available/)).toBeTruthy()
 })
+
+it('distinguishes critical expectations from the case threshold and explains exclusive claims', () => {
+  workspace.route = { id: 'private' }
+  const definition = workspace.snapshot.definition
+  definition.behaviors[0].critical = true
+  Object.assign(definition.cases[0], { trials: 5, min_pass: 3, exclusive: true })
+  render(<CasesPage />)
+  expect(screen.getByText('3 of 5 trials · Critical behaviors require every trial')).toBeTruthy()
+  expect(screen.getByText(/Exclusive host and claimed resources/)).toBeTruthy()
+  expect(screen.getByText(/Refuse · Exit code equals "1" · Critical/)).toBeTruthy()
+})
