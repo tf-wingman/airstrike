@@ -110,7 +110,10 @@ impl Runtime {
             // interval. Check local wakes between admissions and yield to
             // persisted controls from other servers when the poll is due.
             let poll = Instant::now() + CONTROL_POLL;
-            if scan {
+            // More workers can finish during the previous receipt commit.
+            // Account for their slots before scanning for new admissions.
+            let ready = tasks.try_join_next();
+            if scan && ready.is_none() {
                 scan = false;
                 for index in jobs.candidates() {
                     if tasks.len() >= MAX_ACTIVE
@@ -137,29 +140,30 @@ impl Runtime {
                     }
                 }
             }
-            if tasks.is_empty() {
-                return Ok(());
-            }
-            tokio::select! {
-                Some(done) = tasks.join_next() => {
-                    // Take only already-complete receipts. A slow job must not
-                    // hold up publication or delay controls on other jobs.
-                    let mut ready = Some(done);
-                    let mut works = Vec::new();
-                    let mut observations = Vec::new();
-                    while let Some(joined) = ready {
-                        let (work, result) = joined.map_err(|e| Error::Internal(e.into()))?;
-                        active.remove(&work.job_id);
-                        works.push(work);
-                        observations.push(result?);
-                        ready = tasks.try_join_next();
-                    }
-                    let receipts = works.iter().zip(observations).collect();
-                    jobs.record_ready(self, scope, receipts).await?;
-                    scan = true;
+            let completed = match ready {
+                Some(done) => Some(done),
+                None if tasks.is_empty() => return Ok(()),
+                None => tokio::select! {
+                    done = tasks.join_next() => done,
+                    _ = rx.changed(), if rx.has_changed().is_ok() => None,
+                    _ = sleep_until(poll) => None,
+                },
+            };
+            if let Some(done) = completed {
+                // Take only already-complete receipts. A slow job must not
+                // hold up publication or delay controls on other jobs.
+                let mut works = Vec::new();
+                let mut observations = Vec::new();
+                let more = std::iter::from_fn(|| tasks.try_join_next());
+                for joined in std::iter::once(done).chain(more) {
+                    let (work, result) = joined.map_err(|e| Error::Internal(e.into()))?;
+                    active.remove(&work.job_id);
+                    works.push(work);
+                    observations.push(result?);
                 }
-                _ = rx.changed(), if rx.has_changed().is_ok() => (),
-                _ = sleep_until(poll) => (),
+                let receipts = works.iter().zip(observations).collect();
+                jobs.record_ready(self, scope, receipts).await?;
+                scan = true;
             }
             scan |= jobs.refresh(scope, &active).await?;
         }
