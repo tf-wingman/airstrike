@@ -9,8 +9,7 @@ use airstrike_workers::WorkerProfile;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-#[path = "../../../storage/tests/common/mod.rs"]
-mod common;
+use crate::storage_test as common;
 
 struct Fixture {
     _root: tempfile::TempDir,
