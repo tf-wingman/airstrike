@@ -182,10 +182,31 @@ record!(TestCase {
     build: String, fixture: String, steps: Vec<Step>, trials: u32, min_pass: u32,
     exclusive: bool, disabled: bool, origin: Origin, source: String
 });
-record!(Step {
-    key: String, name: String, action: String, behaviors: Vec<String>,
-    requires: Vec<String>, timeout_ms: u32, task: Task, parser: String
-});
+/// Missing task data must never turn an imported step into a successful echo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    pub action: String,
+    #[serde(default)]
+    pub behaviors: Vec<String>,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub timeout_ms: u32,
+    pub task: Task,
+    #[serde(default)]
+    pub parser: String,
+}
+
+#[test]
+fn imports_require_a_real_task() {
+    let parse = serde_json::from_str::<Step>;
+    assert!(parse(r#"{"key":"a","action":"act"}"#).is_err());
+    assert!(parse(r#"{"key":"a","action":"act","task":{"kind":"echo","text":""}}"#).is_ok());
+}
 
 /// Operator-owned command bindings are the only way to invoke preinstalled
 /// host executables. Untrusted scripts always require a separate sandbox.
