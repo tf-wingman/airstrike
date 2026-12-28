@@ -1,0 +1,152 @@
+use super::{CoverageSelection, Inventory, MAX_TRIAL_CHECKS, Matrix, limits::Budget};
+use airstrike_model::{Assignment, Coverage, Definition, Disposition, PlannedCheck, digest};
+use std::collections::BTreeMap;
+
+impl Matrix {
+    /// Bind all matching step occurrences before any observations exist.
+    /// Keep every selected comparison in both directions of the manifest.
+    pub fn bind(
+        &mut self,
+        def: &Definition,
+        requested: &CoverageSelection,
+        pin: &str,
+        policy: Coverage,
+    ) -> Result<Vec<Assignment>, String> {
+        let inventory = Inventory::new(def, pin);
+        let columns: BTreeMap<_, _> = def
+            .behaviors
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (&b.key, i))
+            .collect();
+        let revisions: Vec<_> = def.cases.iter().map(digest).collect();
+        let mut budget = Budget::new();
+        let mut checks = 0usize;
+        let mut jobs = Vec::new();
+
+        for (&(row, case), selected) in &requested.cases {
+            let test = &def.cases[case];
+            let start = row * self.width;
+            let config = self.obligations[start].config.clone();
+            let context = digest(&config);
+            let key = |name: &str| digest(&("assignment", name, &context));
+            let prerequisite = requested.prerequisites.contains(&(row, case));
+            let trials = test.trials.max(1);
+            let mut job = Assignment {
+                key: key(&test.key),
+                case: test.key.clone(),
+                requires: test.requires.iter().map(|name| key(name)).collect(),
+                config,
+                trials,
+                min_pass: if test.min_pass == 0 {
+                    trials
+                } else {
+                    test.min_pass
+                },
+                ..Assignment::default()
+            };
+            if !selected.is_empty() {
+                job.reasons.push(format!("Selected by {policy} coverage"));
+            }
+            if prerequisite {
+                job.reasons.push("Required by another case".into());
+            }
+            inventory.place(test, &mut job);
+
+            for step in &test.steps {
+                for name in &step.behaviors {
+                    let &column = columns.get(name).ok_or("Unknown behavior in case")?;
+                    let cell = &mut self.obligations[start + column];
+                    if !(selected.contains(&column) || prerequisite)
+                        || !matches!(
+                            cell.disposition,
+                            Disposition::Missing | Disposition::Unselected | Disposition::Selected
+                        )
+                    {
+                        continue;
+                    }
+                    checks = checks.saturating_add(trials as usize);
+                    if checks > MAX_TRIAL_CHECKS {
+                        self.truncated = true;
+                        return Ok(Vec::new());
+                    }
+                    let key = digest(&("check", &job.key, &step.key, name));
+                    job.checks.push(PlannedCheck {
+                        digest: digest(&(&key, &cell.digest, &revisions[case])),
+                        step: step.key.clone(),
+                        behavior: name.clone(),
+                        obligation: cell.key.clone(),
+                        key: key.clone(),
+                    });
+                    cell.disposition = Disposition::Selected;
+                    cell.reason.clear();
+                    cell.checks.push(key);
+                }
+            }
+            if job.checks.is_empty() && test.steps.iter().any(|step| !step.behaviors.is_empty()) {
+                return Err(format!(
+                    "No applicable prerequisite check for case '{}'",
+                    test.key
+                ));
+            }
+            if budget.account(&job).is_err() {
+                self.truncated = true;
+                return Ok(Vec::new());
+            }
+            jobs.push(job);
+        }
+        Ok(jobs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::resolve_scope;
+    use super::*;
+    use airstrike_model::{Action, Behavior, Step, TestCase};
+
+    #[test]
+    fn repeated_observations_have_distinct_keys_on_one_obligation() {
+        let def = Definition {
+            actions: vec![Action {
+                key: "read".into(),
+                ..Default::default()
+            }],
+            behaviors: vec![Behavior {
+                key: "bytes".into(),
+                action: "read".into(),
+                ..Default::default()
+            }],
+            cases: vec![TestCase {
+                key: "persistence".into(),
+                trials: 3,
+                steps: ["before", "after"]
+                    .map(|key| Step {
+                        key: key.into(),
+                        behaviors: vec!["bytes".into()],
+                        ..Default::default()
+                    })
+                    .into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let scope = Default::default();
+        let selection = resolve_scope(&def, &scope).unwrap();
+        let mut matrix = Matrix::declarations(&def, &selection).unwrap();
+        let work = matrix.select(&def, &scope, &selection);
+        let jobs = matrix.bind(&def, &work, "", selection.policy).unwrap();
+        assert_eq!(jobs.len(), 1);
+        let job = &jobs[0];
+        assert_eq!(job.min_pass, 3);
+        assert!(!job.blocked.is_empty());
+        assert_ne!(job.checks[0].key, job.checks[1].key);
+        let cell = &matrix.obligations[0];
+        assert_eq!(cell.disposition, Disposition::Selected);
+        assert_eq!(cell.checks.len(), 2);
+        for check in &job.checks {
+            assert!(cell.checks.contains(&check.key));
+            assert_eq!(check.obligation, cell.key);
+        }
+    }
+}

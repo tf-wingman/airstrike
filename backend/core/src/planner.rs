@@ -1,5 +1,6 @@
 //! Compile versioned definitions into reproducible, scoped launch plans.
 
+mod assignments;
 mod configurations;
 mod dependencies;
 mod hosts;
