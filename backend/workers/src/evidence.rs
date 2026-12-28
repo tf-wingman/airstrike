@@ -1,0 +1,194 @@
+//! One redaction policy for live logs, durable receipts and remote results.
+//! Screenshots are opaque sensitive attachments, never written into log text.
+
+use std::{borrow::Cow, sync::LazyLock};
+
+use anyhow::{Result, ensure};
+use regex::Regex;
+use serde_json::Value;
+use tokio::sync::mpsc::Sender;
+
+use crate::{Outcome, OutcomeState, WorkerLog};
+
+pub(crate) const MAX_TEXT: usize = 64 * 1024;
+const MASK: &str = "[redacted]";
+
+static SENSITIVE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(authorization|cookie|password|passwd|secret|token|signature|api[-_]?key|access[-_]?key|private[-_]?key|credential|^sig$)").unwrap()
+});
+
+static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+    // Discard the rest of a line containing an assignment. Quoted cookie
+    // values and signatures can themselves contain separators and spaces.
+    Regex::new(r#"(?ix)
+        \b(?:authorization|cookie|password|passwd|[\w-]*(?:secret|token|signature|credential)|sig|api[-_]?key|access[-_]?key|private[-_]?key)["']?\s*[:=].*
+        |\b(?:basic|bearer)\s+\S+
+        |https?://[^/\s@]+@
+        |\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_\-]{12,}
+    "#).unwrap()
+});
+
+#[derive(Clone)]
+pub(crate) struct Evidence {
+    literals: Option<Regex>,
+    channel: Option<Sender<WorkerLog>>,
+}
+
+impl Evidence {
+    pub(crate) fn new<'a>(
+        secrets: impl Iterator<Item = &'a String>,
+        channel: Option<Sender<WorkerLog>>,
+    ) -> Result<Self> {
+        let mut parts: Vec<_> = secrets
+            .flat_map(|s| s.lines())
+            .filter(|line| !line.is_empty())
+            .collect();
+        ensure!(
+            parts.len() <= 1024 && parts.iter().map(|p| p.len()).sum::<usize>() <= MAX_TEXT,
+            "Too many worker redaction values"
+        );
+        parts.sort_unstable_by_key(|s| std::cmp::Reverse(s.len()));
+        let literals = if parts.is_empty() {
+            None
+        } else {
+            let pattern = parts
+                .into_iter()
+                .map(regex::escape)
+                .collect::<Vec<_>>()
+                .join("|");
+            // Regex diagnostics include the pattern. Never expose it.
+            Some(
+                Regex::new(&pattern)
+                    .map_err(|_| anyhow::anyhow!("Invalid worker redaction policy"))?,
+            )
+        };
+        Ok(Self { literals, channel })
+    }
+
+    fn plain(&self, input: &str) -> String {
+        let masked = match &self.literals {
+            Some(literals) => literals.replace_all(input, MASK),
+            None => Cow::Borrowed(input),
+        };
+        CREDENTIAL
+            .replace_all(&masked, MASK)
+            .chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\r'))
+            .collect()
+    }
+
+    fn structured(&self, value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                for (key, mut child) in std::mem::take(map) {
+                    if SENSITIVE_KEY.is_match(&key) {
+                        child = Value::String(MASK.into());
+                    } else {
+                        self.structured(&mut child);
+                    }
+                    map.insert(self.plain(&key), child);
+                }
+            }
+            Value::Array(array) => array.iter_mut().for_each(|v| self.structured(v)),
+            Value::String(text) => *text = self.plain(text),
+            _ => {}
+        }
+    }
+
+    fn text(&self, input: &str) -> String {
+        if input.trim_start().starts_with(['{', '['])
+            && let Ok(mut value) = serde_json::from_str::<Value>(input)
+        {
+            let original = value.clone();
+            self.structured(&mut value);
+            if original != value {
+                return value.to_string();
+            }
+            // Keep exact whitespace for tests asserting the wire response.
+            return input.into();
+        }
+        self.plain(input)
+    }
+
+    pub(crate) fn sanitize(&self, outcome: &mut Outcome) {
+        outcome.stdout = self.text(&outcome.stdout);
+        outcome.stderr = self.text(&outcome.stderr);
+        outcome.message = self.plain(&outcome.message);
+        self.structured(&mut outcome.data);
+        if outcome.stdout.len() > MAX_TEXT || outcome.stderr.len() > MAX_TEXT {
+            if outcome.state == OutcomeState::Completed {
+                outcome.state = OutcomeState::Error;
+                outcome.message = "Evidence exceeds 64 KiB after redaction".into();
+            }
+            for stream in [&mut outcome.stdout, &mut outcome.stderr] {
+                stream.truncate(stream.floor_char_boundary(MAX_TEXT));
+            }
+        }
+    }
+
+    /// Call with complete lines. Never release a prefix of an unfinished secret.
+    pub(crate) fn log(&self, stream: &str, text: &str) {
+        let Some(channel) = &self.channel else { return };
+        if !matches!(stream, "stdout" | "stderr" | "status") {
+            return;
+        }
+        let masked = self.text(text);
+        let mut rest = &masked[..masked.floor_char_boundary(MAX_TEXT)];
+        while !rest.is_empty() {
+            let (chunk, tail) = rest.split_at(rest.floor_char_boundary(4096));
+            // Output pipes must drain even if no client is listening. A full
+            // live feed drops frames. The final receipt retains the evidence.
+            if channel
+                .try_send(WorkerLog {
+                    stream: stream.into(),
+                    text: chunk.into(),
+                })
+                .is_err()
+            {
+                break;
+            }
+            rest = tail;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn removes_signatures_nested_credentials_and_declared_literals() {
+        let secrets = ["private".into(), "private-long".into()];
+        let evidence = Evidence::new(secrets.iter(), None).unwrap();
+        let mut outcome = Outcome::completed();
+        outcome.data = json!({"rows":[{"secret":"hidden","label":"private-long","ok":true}], "password":["hidden"]});
+        outcome.stdout = outcome.data.to_string();
+        outcome.stderr = "Authorization: Bearer hidden\n?X-Amz-Signature=hidden&x=1\npassword = hidden\nused private-long\n".into();
+        evidence.sanitize(&mut outcome);
+        let json = serde_json::to_string(&outcome).unwrap();
+        for fragment in ["hidden", "private", "-long"] {
+            assert!(!json.contains(fragment), "{json}");
+        }
+        assert_eq!(outcome.data["rows"][0]["ok"], true);
+        assert_eq!(
+            serde_json::from_str::<Value>(&outcome.stdout).unwrap(),
+            outcome.data
+        );
+        assert_eq!(evidence.text(r#"{ "id": 1 }"#), r#"{ "id": 1 }"#);
+    }
+
+    #[test]
+    fn live_log_chunks_are_utf8_bounded_and_never_wait_on_a_full_queue() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let evidence = Evidence::new(std::iter::empty(), Some(sender)).unwrap();
+        evidence.log("stdout", &"🟡".repeat(3000));
+        evidence.log("stderr", "hidden");
+        let first = receiver.try_recv().unwrap();
+        assert_eq!(first.text.len(), 4096);
+        assert_eq!(first.stream, "stdout");
+        assert!(receiver.try_recv().is_err());
+        evidence.log("status", "Bearer hidden");
+        assert_eq!(receiver.try_recv().unwrap().text, MASK);
+    }
+}
