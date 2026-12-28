@@ -7,5 +7,6 @@ mod logs;
 mod receipt;
 mod request;
 mod wakeups;
+mod worker;
 
 pub(crate) use bindings::check_host;

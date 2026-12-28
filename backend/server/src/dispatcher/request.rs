@@ -88,6 +88,7 @@ mod tests {
     use super::*;
     use airstrike_model::digest;
     use airstrike_workers::WorkerProfile;
+    use tokio_util::sync::CancellationToken;
 
     #[tokio::test]
     async fn delivery_and_lookup_agree_without_mutating_frozen_inputs() {
@@ -148,5 +149,12 @@ mod tests {
         assert_eq!(invocation.attempt_id, work.attempt_id);
         assert_eq!(digest(&invocation), digest(&prepare().invocation()));
         assert_eq!(frozen, digest(&work.step));
+        assert!(prepare().lookup().await.is_none());
+        let outcome = delivery
+            .worker
+            .invoke(invocation, CancellationToken::new(), None)
+            .await;
+        assert_eq!(outcome.stdout, "fr");
+        assert_eq!(prepare().lookup().await, Some(outcome));
     }
 }
