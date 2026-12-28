@@ -160,17 +160,41 @@ mod tests {
     use airstrike_model::{Action, Behavior, Campaign, Exclusion};
 
     #[test]
-    fn published_definitions_are_valid_imports() {
+    fn published_definitions_compile_to_the_documented_plans() {
+        use airstrike_model::{LaunchScope, TargetDetail};
+
         let guide = include_str!("../../../docs/definitions.md");
-        let mut count = 0;
+        let mut previews = Vec::new();
+        let mut selected_roles = Vec::new();
         for block in guide.split("```json\n").skip(1) {
             let (json, _) = block.split_once("\n```").expect("closed JSON example");
             let d: Definition = serde_json::from_str(json).unwrap();
             validate(&d).unwrap();
             crate::programs::validate_programs(&d).unwrap();
-            count += 1;
+            let detail = TargetDetail {
+                definition: d,
+                ..Default::default()
+            };
+            let plan = crate::planner::compile(&detail, &LaunchScope::default()).unwrap();
+            assert!(!plan.truncated && plan.assignments.iter().all(|a| a.blocked.is_empty()));
+            previews.push((plan.assignments.len(), plan.obligations.len()));
+            if detail
+                .definition
+                .campaigns
+                .iter()
+                .any(|c| c.key == "viewer")
+            {
+                let scope = LaunchScope {
+                    campaign: "viewer".into(),
+                    ..Default::default()
+                };
+                let narrowed = crate::planner::compile(&detail, &scope).unwrap();
+                assert_eq!(narrowed.assignments.len(), 1);
+                selected_roles.push(narrowed.assignments[0].config["role"].clone());
+            }
         }
-        assert!(count > 0);
+        assert_eq!(previews, [(2, 2), (1, 2)]);
+        assert_eq!(selected_roles, ["viewer"]);
     }
 
     #[test]
