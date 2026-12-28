@@ -5,6 +5,23 @@ use crate::validation::valid_key;
 use airstrike_model::{Definition, Program, ProgramKind, Run};
 use std::collections::{BTreeMap, HashSet};
 
+/// A new implementation of an existing clone retains its identity and
+/// provenance. Changing roles or deriving from a new source needs a new key.
+pub fn validate_lineage(previous: &Definition, next: &Definition) -> Result<(), String> {
+    let originals: BTreeMap<_, _> = previous.programs.iter().map(|p| (&p.key, p)).collect();
+    for p in &next.programs {
+        if let Some(old) = originals.get(&p.key)
+            && (old.kind != p.kind || old.parent != p.parent)
+        {
+            return Err(format!(
+                "Clone '{}' under a new key to change its source or role",
+                p.key
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Check all drafts and bindings before committing a Target revision.
 /// Core roles and shipped defaults are never valid Target program keys.
 pub fn validate_programs(def: &Definition) -> Result<(), String> {
@@ -104,6 +121,22 @@ mod tests {
             content: "{}".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn edits_retain_the_original_clone_identity() {
+        let previous = Definition {
+            programs: vec![parser("first", "result_parser"), parser("second", "first")],
+            ..Default::default()
+        };
+        let mut next = previous.clone();
+        next.programs[1].content = r#"{"format":"json"}"#.into();
+        validate_lineage(&previous, &next).unwrap();
+        next.programs[1].parent = "result_parser".into();
+        validate_programs(&next).unwrap();
+        assert!(validate_lineage(&previous, &next).is_err());
+        next.programs[1].key = "third".into();
+        validate_lineage(&previous, &next).unwrap();
     }
 
     #[test]
