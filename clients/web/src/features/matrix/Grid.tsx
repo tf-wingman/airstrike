@@ -29,10 +29,7 @@ export function Light({ state, label }: { state: Marker; label?: string }) {
           {text}
         </span>
       ) : (
-        <Status
-          status={state === 'missing' || state === 'unspecified' ? 'warning' : state}
-          label={text}
-        />
+        <Status status={state === 'missing' ? 'warning' : state} label={text} />
       )}
     </span>
   )
