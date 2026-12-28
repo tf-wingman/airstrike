@@ -51,6 +51,41 @@ async fn calibration_defaults_to_the_frozen_view_and_scopes_history_to_one_trial
 }
 
 #[tokio::test]
+async fn calibration_appends_a_correction_only_from_the_supplied_review() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let key = Uuid::new_v4().to_string();
+    let input = serde_json::json!({
+        "assessment_digest":"frozen", "key":"clarity",
+        "trial_id":Uuid::new_v4(), "attempt_id":Uuid::new_v4(),
+        "verdict":"fail", "reason":"Missing the ending",
+        "previous_id":Uuid::new_v4()
+    });
+    let (url, requests) = server([ok(&input.to_string())]).await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), input.to_string()).unwrap();
+    let result = cli(&url)
+        .args(["calibration", &target, &run, "record"])
+        .arg(file.path())
+        .args(["--request-key", &key])
+        .output()
+        .await
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let saved: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(saved["previous_id"], input["previous_id"]);
+    let requests = requests.await.unwrap();
+    assert_eq!(requests[0].headers["idempotency-key"], key);
+    assert_eq!(
+        requests[0].line,
+        format!("POST /api/v1/targets/{target}/runs/{run}/calibration HTTP/1.1")
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[0].body).unwrap(),
+        input
+    );
+}
+
+#[tokio::test]
 async fn open_runs_excludes_history_pagination() {
     let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     let (url, requests) = server([ok(&format!(r#"[{{"id":"{run}","status":"running"}}]"#))]).await;
@@ -658,10 +693,21 @@ async fn provisional_judge_decisions_require_explicit_ci_acceptance_without_chan
 #[tokio::test]
 async fn all_json_inputs_reject_duplicate_decoded_keys_before_contacting_the_server() {
     let target = Uuid::new_v4().to_string();
+    let run = Uuid::new_v4().to_string();
     let (url, _) = server([]).await;
     let file = tempfile::NamedTempFile::new().unwrap();
     let path = file.path().to_str().unwrap();
     for (args, input, message) in [
+        (
+            vec!["calibration", &target, &run, "record", path],
+            r#"{"reason":"private","r\u0065ason":"changed"}"#,
+            "duplicate JSON object key",
+        ),
+        (
+            vec!["calibration", &target, &run, "record", path],
+            r#"{"key":"private","verdict":"pass"}"#,
+            "missing field 'assessment_digest'",
+        ),
         (
             vec![
                 "import",

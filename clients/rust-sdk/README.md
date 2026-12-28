@@ -127,6 +127,30 @@ Use `airstrike calibration TARGET RUN history KEY TRIAL_ID` for the latest
 `assessment.checks` entry in `airstrike run TARGET RUN`. Trials can share
 a check key.
 
+Operators and owners of an active Target can append a human reference.
+Review the evidence for one provisional `pass`, `fail` or `inconclusive`
+check with an attempt ID. This command prints a separate blank JSON form
+for each eligible decision.
+
+```sh
+airstrike run "$target" "$run" | jq '
+  .assessment | .digest as $digest | .checks[]
+  | select(.provisional and .attempt_id)
+  | select(.verdict == "pass" or .verdict == "fail" or .verdict == "inconclusive")
+  | {assessment_digest: $digest, key, trial_id, attempt_id,
+     verdict: null, reason: "", previous_id: null}'
+```
+
+Save one form outside Git. Set `verdict` to your own `pass`, `fail` or
+`inconclusive` decision and give a nonempty `reason` of up to 1024 UTF-8
+bytes. For a correction, set `previous_id` to the latest reference ID you
+reviewed. Keep it null on the first submission.
+
+Submit with `airstrike calibration TARGET RUN record FILE` or use `-` for
+stdin. A conflict means you should review the current evidence and history
+before submitting again. Use `--request-key` to replay the same request
+only if delivery was uncertain.
+
 ## Agents, access and incidents
 
 `models TARGET` reports provider capabilities. `messages TARGET --agent KEY`
