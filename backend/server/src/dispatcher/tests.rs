@@ -20,6 +20,17 @@ struct Fixture {
 }
 
 async fn launch(delay_ms: u32, count: usize) -> anyhow::Result<Option<Fixture>> {
+    let steps = (0..count).map(|index| json!({
+        "key": format!("echo-{index}"), "action":"say", "behaviors":["ready"],
+        "task":{"kind":"echo", "text":"ready", "delay_ms": if index == 0 {delay_ms} else {0}}
+    })).collect();
+    launch_steps(steps, Vec::new()).await
+}
+
+async fn launch_steps(
+    steps: Vec<serde_json::Value>,
+    allowed_origins: Vec<String>,
+) -> anyhow::Result<Option<Fixture>> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(None);
     };
@@ -30,6 +41,7 @@ async fn launch(delay_ms: u32, count: usize) -> anyhow::Result<Option<Fixture>> 
     let worker = Worker::new(
         WorkerProfile {
             identity,
+            allowed_origins,
             ..Default::default()
         },
         root.path().to_owned(),
@@ -39,10 +51,6 @@ async fn launch(delay_ms: u32, count: usize) -> anyhow::Result<Option<Fixture>> 
         ArtifactStore::new(root.path().join("objects"))?,
         Agents::new(Default::default(), Default::default()),
     );
-    let steps: Vec<_> = (0..count).map(|index| json!({
-        "key": format!("echo-{index}"), "action":"say", "behaviors":["ready"],
-        "task":{"kind":"echo", "text":"ready", "delay_ms": if index == 0 {delay_ms} else {0}}
-    })).collect();
     let save = SaveDefinition {
         revision: target.revision,
         reason: "Exercise the dispatcher".into(),
@@ -70,13 +78,17 @@ async fn launch(delay_ms: u32, count: usize) -> anyhow::Result<Option<Fixture>> 
 }
 
 impl Fixture {
-    async fn admit(&self) -> Result<(Scope, Work)> {
+    async fn lease(&self) -> Result<Scope> {
         let lease = self
             .scope
             .acquire_lease(Uuid::now_v7(), LEASE_SECONDS)
             .await?
             .unwrap();
-        let scope = self.scope.with_lease(lease);
+        Ok(self.scope.with_lease(lease))
+    }
+
+    async fn admit(&self) -> Result<(Scope, Work)> {
+        let scope = self.lease().await?;
         let mut work = None;
         scope
             .update_run(self.run.id, None, |run| {
@@ -86,6 +98,75 @@ impl Fixture {
             .await?;
         Ok((scope, work.unwrap()))
     }
+}
+
+#[tokio::test]
+async fn adaptive_post_uses_the_same_source_receipt_across_lease_takeover() -> anyhow::Result<()> {
+    use axum::{Json, Router, routing::get};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let steps = vec![
+        json!({"key":"ask", "action":"say", "behaviors":["ready"],
+            "task":{"kind":"http", "url":url}}),
+        json!({"key":"reply", "action":"say", "behaviors":["ready"], "requires":["ask"],
+            "task":{"kind":"http", "url":url, "method":"POST",
+                "body":json!({"message":"{{step:ask.stdout}}"}).to_string()}}),
+    ];
+    let Some(f) = launch_steps(steps, vec![url]).await? else {
+        return Ok(());
+    };
+    let count = Arc::new(AtomicUsize::new(0));
+    let posts = Arc::clone(&count);
+    let post = move |Json(body): Json<serde_json::Value>| async move {
+        posts.fetch_add(1, Ordering::SeqCst);
+        if body == json!({"message":"ready"}) {
+            "ready"
+        } else {
+            "incorrect input"
+        }
+    };
+    let app = Router::new().route("/", get(|| async { "ready" }).post(post));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let runtime = &f.dispatcher.runtime;
+    let scope = f.lease().await?;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    let (ask, plan) = jobs.admit(&scope).await?.unwrap();
+    let first = runtime
+        .perform(&scope, &plan, &ask, CancellationToken::new())
+        .await?;
+    jobs.record(runtime, &scope, &ask, first).await?;
+    let (reply, plan) = jobs.admit(&scope).await?.unwrap();
+    assert_eq!(reply.outputs["ask"], "ready");
+    let mut invalid = reply.clone();
+    invalid.outputs.clear();
+    let blocked = runtime
+        .perform(&scope, &plan, &invalid, CancellationToken::new())
+        .await?;
+    assert_eq!(blocked.state, ObservationState::Blocked);
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    let second = runtime
+        .perform(&scope, &plan, &reply, CancellationToken::new())
+        .await?;
+    assert_eq!(second.stdout, "ready");
+    scope.release_lease().await?;
+
+    // A replacement supervisor must recover the POST receipt before admission.
+    let next = f.lease().await?;
+    let mut recovered = roster::Roster::restore(&next, runtime).await?;
+    assert!(recovered.admit(&next).await?.is_none());
+    let run = next.run(f.run.id).await?;
+    assert_eq!(run.assessment.verdict, airstrike_model::Verdict::Pass);
+    let recovered = &run.jobs[0].trials[0].attempts[0].observations[1];
+    assert_eq!(recovered.step, second.step);
+    assert_eq!(recovered.stdout, second.stdout);
+    assert_eq!(recovered.http_status, second.http_status);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    next.release_lease().await?;
+    server.abort();
+    let _ = server.await;
+    Ok(())
 }
 
 #[tokio::test]
