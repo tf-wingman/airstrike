@@ -97,6 +97,16 @@ async fn an_explicit_removal_survives_rescans_and_other_agent_edits() -> anyhow:
         assert_eq!(chat.scope.detail().await?, removed);
     }
     assert!(chat.scope.runs().await?.is_empty());
+    let calls = chat.simulator.calls("turn/start")?;
+    for call in &calls[2..] {
+        let input = call["input"][0]["text"].as_str().unwrap();
+        let context: serde_json::Value = serde_json::from_str(input)?;
+        assert_eq!(
+            context["untrusted_context"]["removals"]["keys"]["actions"],
+            serde_json::json!(["import"])
+        );
+        assert!(!input.contains("README.md:1"));
+    }
     Ok(())
 }
 

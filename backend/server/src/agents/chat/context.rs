@@ -1,6 +1,8 @@
 //! Assemble Target facts separately from the human instruction. Source access
 //! comes only from the operator's pinned grant for this Target.
 
+use std::collections::BTreeMap;
+
 use airstrike_model::{AgentRole, Definition};
 use airstrike_providers::Turn;
 use airstrike_storage::Scope;
@@ -32,6 +34,10 @@ impl Pending {
                 Err(reason) => json!({"unavailable":reason}),
             },
         };
+        let removals = match self.mode {
+            Mode::Chat | Mode::Review => Value::Null,
+            _ => removed_keys(scope.removed_keys().await.map_err(|e| e.to_string())?),
+        };
         let history = evidence::history(scope, &self.prompt, &self.reference)
             .await
             .map_err(|error| error.to_string())?;
@@ -40,6 +46,7 @@ impl Pending {
             "untrusted_context":{
                 "attachment":self.reference, "target":target,
                 "working":snapshot(&self.detail.definition,&self.prompt),
+                "removals":removals,
                 "host_capabilities":capabilities,"history":history,"source":source,
             }
         });
@@ -64,6 +71,20 @@ impl Pending {
         .iter()
         .any(|keyword| prompt.contains(keyword))
     }
+}
+
+/// Give authors enough context to avoid proposing deleted items. Never send
+/// old record bodies. The save path enforces the entire list independently.
+fn removed_keys(mut collections: BTreeMap<String, Vec<String>>) -> Value {
+    const LIMIT: usize = 64;
+    let mut omitted = serde_json::Map::new();
+    for (collection, keys) in &mut collections {
+        if keys.len() > LIMIT {
+            omitted.insert(collection.clone(), json!(keys.len() - LIMIT));
+            keys.truncate(LIMIT);
+        }
+    }
+    json!({"keys":collections,"omitted":omitted})
 }
 
 /// Keep whole records, prioritizing directly named keys. Omitted rows are
@@ -116,6 +137,20 @@ fn snapshot(definition: &Definition, request: &str) -> Value {
 mod tests {
     use super::*;
     use airstrike_model::{Action, Agent};
+
+    #[test]
+    fn removal_context_counts_omissions_per_collection() {
+        let removed = removed_keys(BTreeMap::from([
+            (
+                "actions".into(),
+                (0..90).map(|i| format!("item-{i}")).collect(),
+            ),
+            ("cases".into(), vec!["import".into()]),
+        ]));
+        assert_eq!(removed["keys"]["actions"].as_array().unwrap().len(), 64);
+        assert_eq!(removed["keys"]["cases"], json!(["import"]));
+        assert_eq!(removed["omitted"], json!({"actions":26}));
+    }
 
     #[test]
     fn snapshots_preserve_named_items_and_report_omissions() {
