@@ -6,4 +6,6 @@ pub mod auth;
 pub mod config;
 pub mod discovery;
 pub mod dispatcher;
+mod edit;
+pub use edit::validate_edit;
 pub mod incidents;
