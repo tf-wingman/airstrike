@@ -11,6 +11,7 @@ mod command;
 mod enrollment;
 mod history;
 mod lease;
+mod membership;
 mod run;
 mod streams;
 mod target;
@@ -196,6 +197,10 @@ const TARGETS: &str = "
     ORDER BY t.name, t.id";
 
 impl Scope {
+    pub fn actor_id(&self) -> Uuid {
+        self.actor
+    }
+
     pub fn target_id(&self) -> Uuid {
         self.target
     }
