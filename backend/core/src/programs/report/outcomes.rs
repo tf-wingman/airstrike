@@ -1,5 +1,5 @@
 use super::document::{Encoder, Field, table, text};
-use airstrike_model::{Disposition, Labels, Run};
+use airstrike_model::{Counts, Disposition, Labels, Run};
 use std::collections::BTreeMap;
 
 pub(super) fn configuration(labels: &Labels) -> Field {
@@ -13,6 +13,30 @@ pub(super) fn configuration(labels: &Labels) -> Field {
             .collect::<Vec<_>>()
             .join(", "),
     )
+}
+
+// One obligation can pass its trial threshold despite failed or missing
+// checks. Display the recorded distribution alongside the official outcome.
+fn check_counts(counts: &Counts) -> Field {
+    let rows = [
+        (counts.pass, "passed"),
+        (counts.fail, "failed"),
+        (counts.error, "errored"),
+        (counts.blocked, "blocked"),
+        (counts.inconclusive, "inconclusive"),
+        (counts.running, "running"),
+        (counts.not_run, "not run"),
+    ];
+    let outcomes: Vec<_> = rows
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, label)| format!("{n} {label}"))
+        .collect();
+    if outcomes.is_empty() {
+        text("Unavailable")
+    } else {
+        text(outcomes.join(" · "))
+    }
 }
 
 pub(super) fn write(out: &mut impl Encoder, run: &Run) {
@@ -44,12 +68,14 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             "Rule",
             "Verdict",
             "Reason",
+            "Check outcomes",
         ],
         selected.into_iter().map(|o| {
             let cell = cells.get(&o.key);
-            let rule = rules
-                .get(&o.behavior)
-                .map(|b| format!("{} · {}", b.expectation, b.origin));
+            let rule = rules.get(&o.behavior).map(|b| {
+                let hard = if b.critical { " · critical" } else { "" };
+                format!("{} · {}{hard}", b.expectation, b.origin)
+            });
             let reason = match cell {
                 Some(c) if c.active => format!("Still running. {}", c.reason),
                 Some(c) => c.reason.clone(),
@@ -62,6 +88,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 text(rule.as_deref().unwrap_or("Unknown")),
                 cell.map_or_else(|| text("Unavailable"), |c| Field::Decision(c.verdict)),
                 text(reason),
+                cell.map_or_else(|| text("Unavailable"), |c| check_counts(&c.counts)),
             ]
         }),
     );
@@ -124,11 +151,36 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
 mod tests {
     use super::*;
     use crate::programs::render;
-    use airstrike_model::{Cell, CheckResult, Obligation, Verdict};
+    use airstrike_model::{Behavior, Cell, CheckResult, Obligation, Verdict};
+
+    #[test]
+    fn a_passing_threshold_keeps_the_distribution_of_checks_visible() {
+        let mut run = Run::default();
+        run.plan.obligations.push(Obligation::default());
+        run.assessment.cells.push(Cell {
+            verdict: Verdict::Pass,
+            counts: Counts {
+                pass: 18,
+                fail: 1,
+                inconclusive: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        for format in ["text", "html"] {
+            let body = render(&run, format).unwrap();
+            assert!(body.contains("Check outcomes"));
+            assert!(body.contains("18 passed · 1 failed · 1 inconclusive"));
+        }
+    }
 
     #[test]
     fn show_omissions_separately_and_keep_failures_with_ongoing_work() {
         let mut run = Run::default();
+        run.plan.definition.behaviors.push(Behavior {
+            critical: true,
+            ..Default::default()
+        });
         run.plan.obligations.push(Obligation {
             key: "selected".into(),
             ..Default::default()
@@ -152,7 +204,7 @@ mod tests {
             ..Default::default()
         });
         let report = render(&run, "text").unwrap();
-        assert!(report.contains("FAIL  |  Still running"));
+        assert!(report.contains("critical  |  FAIL  |  Still running"));
         assert!(report.contains("FAIL  |  refuse  |  accepted  |  Provisional"));
         assert!(report.contains("missing  |  No fixture"));
     }
