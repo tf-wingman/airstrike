@@ -4,7 +4,7 @@ import type { Catalog, CreateTarget, Definition, LaunchScope, Run, Target } from
 
 export const first = '0194403d-3000-729d-8bc8-943947110798'
 export const second = '0194403d-3000-729d-8bc8-943947110ae3'
-const principal = '0194403d-3000-729d-8bc8-943947110abc'
+export const principal = '0194403d-3000-729d-8bc8-943947110abc'
 const instant = new Date().toISOString()
 
 function target(id: string, name: string): Target {
