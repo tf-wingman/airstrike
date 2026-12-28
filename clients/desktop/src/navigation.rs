@@ -23,7 +23,7 @@ pub enum Page {
     Settings,
 }
 
-const GROUPS: &[(&str, &[Page])] = &[
+pub(crate) const GROUPS: &[(&str, &[Page])] = &[
     (
         "Workspace",
         &[Page::Overview, Page::Chat, Page::Hosts, Page::Matrix],

@@ -672,6 +672,50 @@ mod tests {
     }
 
     #[test]
+    fn all_target_pages_render_with_local_data_across_themes_and_window_sizes() {
+        let ctx = Context::default();
+        let mut appearance = Appearance::read(None, &ctx);
+        let mut owner = session(&ctx, Access::Owner);
+        let detail = Arc::make_mut(owner.work.detail.as_mut().unwrap());
+        detail.definition =
+            serde_json::from_str(include_str!("../../../../examples/document-checks.json"))
+                .unwrap();
+        detail.target.name = "Long multiword Target name ".repeat(5);
+        let run = Run::default();
+        owner.work.execution.selected = Some(run.id);
+        owner.work.execution.run = Some(Arc::new(run));
+        owner.work.launch.plan = Some(Arc::new(Plan::default()));
+        for theme in Theme::ALL {
+            appearance.theme = theme;
+            appearance.apply(&ctx);
+            for size in [egui::vec2(850., 580.), egui::vec2(1220., 826.)] {
+                for &(_, pages) in navigation::GROUPS {
+                    for &page in pages {
+                        owner.work.page = page;
+                        let input = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        };
+                        let mut frame = ctx.run_ui(input, |ui| {
+                            owner.render(ui, &mut appearance, airstrike_sdk::DEFAULT_URL);
+                        });
+                        assert!(
+                            frame.shapes.iter().any(|s| {
+                                matches!(&s.shape, egui::Shape::Text(t)
+                                if t.pos.x > 212. && t.galley.text().ends_with(page.title()))
+                            }),
+                            "{page:?} in {theme:?} at {size:?}"
+                        );
+                        assert_eq!(owner.work.page, page);
+                        assert_eq!(owner.theme, theme);
+                        frame.textures_delta.clear();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn permissions_and_stale_state_disable_mutations() {
         let ctx = Context::default();
         let viewer = session(&ctx, Access::Viewer);

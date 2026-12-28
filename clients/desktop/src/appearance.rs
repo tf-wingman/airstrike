@@ -93,7 +93,7 @@ impl Appearance {
         Self::read(path, context)
     }
 
-    fn read(path: Option<PathBuf>, context: &Context) -> Self {
+    pub(crate) fn read(path: Option<PathBuf>, context: &Context) -> Self {
         let theme = path
             .as_ref()
             .and_then(|file| fs::read(file).ok())
@@ -108,7 +108,7 @@ impl Appearance {
         appearance
     }
 
-    fn apply(&self, context: &Context) {
+    pub(crate) fn apply(&self, context: &Context) {
         let mode = if self.theme.is_dark() {
             egui::Theme::Dark
         } else {

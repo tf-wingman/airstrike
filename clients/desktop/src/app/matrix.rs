@@ -523,6 +523,53 @@ fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_status_light_itself_opens_the_matrix_cell() {
+        let ctx = Context::default();
+        let cell = MatrixCell {
+            light: Light::Red,
+            action: "save".into(),
+            ..Default::default()
+        };
+        let mut initial = ctx.run_ui(egui::RawInput::default(), |ui| {
+            assert!(!cell_button(ui, Theme::MaterialLight, &cell, false));
+        });
+        let point = initial
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Circle(c) => Some(c.center),
+                _ => None,
+            })
+            .expect("status circle");
+        initial.textures_delta.clear();
+        let mut opened = false;
+        for pressed in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(point),
+                egui::Event::PointerButton {
+                    pos: point,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    opened |= cell_button(ui, Theme::MaterialLight, &cell, false);
+                },
+            )
+            .textures_delta
+            .clear();
+        }
+        assert!(opened);
+    }
+
     #[test]
     fn transpose_and_filter_preserve_cell_identity() {
         let first = MatrixCell {
