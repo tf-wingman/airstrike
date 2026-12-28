@@ -6,7 +6,7 @@ import { useWorkspace } from '../../workspace'
 import { capacity, claiming, onHost, type Activity, type Placement } from './activity'
 import { HostEditor, ResourceEditor } from './inventory-editors'
 import { attached, noun, references, remove } from './records'
-import { count, RunHistory } from './shared'
+import { count, RunHistory, usePage } from './shared'
 
 type Probe = { revision: number; pending?: boolean; result?: ProbeResult; error?: string }
 
@@ -170,6 +170,7 @@ function Connection({ host, binding, probes }: { host: Host; binding?: Binding; 
 
 function Jobs({ entries, activity }: { entries: Placement[]; activity: Activity }) {
   const { navigate } = useWorkspace()
+  const page = usePage(entries, 'Jobs', 15)
   return (
     <section>
       <h3>Current jobs</h3>
@@ -180,7 +181,7 @@ function Jobs({ entries, activity }: { entries: Placement[]; activity: Activity 
       ) : (
         !entries.length && <p className="muted">No active jobs or quarantines.</p>
       )}
-      {entries.map(({ run, job, scenario, quarantine }) => (
+      {page.visible.map(({ run, job, scenario, quarantine }) => (
         <div className="inventory-line" key={job.id}>
           <div>
             <button className="inventory-link" onClick={() => navigate('runs', run, job.id)}>
@@ -200,6 +201,7 @@ function Jobs({ entries, activity }: { entries: Placement[]; activity: Activity 
           )}
         </div>
       ))}
+      {page.controls}
     </section>
   )
 }
@@ -214,6 +216,7 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
   } = useWorkspace()
   const entries = onHost(activity.entries, host.key)
   const resources = definition.resources.filter((item) => attached(item, host))
+  const page = usePage(resources, 'Resources', 20)
   const history = runs.filter((run) => run.hosts.includes(host.key) || run.scope.host === host.key)
   return (
     <>
@@ -284,7 +287,7 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
             </div>
           )
         })}
-        {resources.map((item) => (
+        {page.visible.map((item) => (
           <div className="inventory-line" key={item.key}>
             <button
               className="inventory-link"
@@ -296,6 +299,7 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
             <Capacity item={item} activity={activity} />
           </div>
         ))}
+        {page.controls}
       </section>
       <RunHistory runs={history} />
     </>
@@ -309,6 +313,8 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
   } = useWorkspace()
   const hosts = definition.hosts.filter((h) => attached(item, h))
   const cases = definition.cases.filter((c) => Object.hasOwn(c.claims, item.key))
+  const hostPage = usePage(hosts, 'Hosts', 20)
+  const casePage = usePage(cases, 'Cases', 20)
   return (
     <>
       <dl className="inventory-facts">
@@ -329,7 +335,7 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
         {!item.hosts.length && (
           <p className="muted">All current and future hosts share this capacity.</p>
         )}
-        {hosts.map((h) => (
+        {hostPage.visible.map((h) => (
           <div key={h.key} className="inventory-line">
             <button className="inventory-link" onClick={() => navigate('hosts', h.key)}>
               {h.name}
@@ -337,11 +343,12 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
             <span className="muted">{roles(h)}</span>
           </div>
         ))}
+        {hostPage.controls}
       </section>
       <section>
         <h3>Case requirements</h3>
         {!cases.length && <p className="muted">No cases request this resource.</p>}
-        {cases.map((c) => (
+        {casePage.visible.map((c) => (
           <div key={c.key} className="inventory-line">
             <button className="inventory-link" onClick={() => navigate('cases', c.key)}>
               {c.name}
@@ -351,6 +358,7 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
             </span>
           </div>
         ))}
+        {casePage.controls}
       </section>
     </>
   )

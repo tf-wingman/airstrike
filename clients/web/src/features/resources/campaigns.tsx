@@ -16,7 +16,7 @@ import {
 import { useWorkspace } from '../../workspace'
 import { Editor, Selection } from './editor'
 import { duplicate, newCampaign, policyNames, withFilter } from './records'
-import { RunHistory, RunLink, count, search } from './shared'
+import { RunHistory, RunLink, count, search, usePage } from './shared'
 
 function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) {
   const {
@@ -126,6 +126,7 @@ function Summary({ plan }: { plan: Plan }) {
   }
   const blockers = new Set(plan.assignments.map((a) => a.blocked).filter(Boolean))
   const names = new Map(plan.definition.cases.map((c) => [c.key, c.name]))
+  const page = usePage([...assignments], 'Cases', 20)
   return (
     <>
       {plan.truncated && (
@@ -144,7 +145,7 @@ function Summary({ plan }: { plan: Plan }) {
       {!assignments.size && (
         <p>No jobs match this selection. Check the host, filters and case mappings.</p>
       )}
-      {[...assignments].map(([key, jobs]) => (
+      {page.visible.map(([key, jobs]) => (
         <div className="inventory-line" key={key}>
           <button className="inventory-link" onClick={() => navigate('cases', key)}>
             {names.get(key) || key}
@@ -152,6 +153,7 @@ function Summary({ plan }: { plan: Plan }) {
           <span className="muted">{count(jobs, 'job')}</span>
         </div>
       ))}
+      {page.controls}
     </>
   )
 }
@@ -342,6 +344,7 @@ export function CampaignsPage() {
   const selected = campaigns.find((c) => c.key === route.id)
   const creating = route.id === '~new'
   const editing = route.sub === '~edit' || route.sub === '~copy'
+  const page = usePage(shown, 'Campaigns', 40, state + '/' + query)
 
   return (
     <div className="inventory-view">
@@ -387,6 +390,7 @@ export function CampaignsPage() {
               <option value="retired">Retired</option>
             </select>
           </div>
+          {page.controls}
           {!shown.length ? (
             <Empty
               title="No matching campaigns"
@@ -416,7 +420,7 @@ export function CampaignsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((item) => {
+                  {page.visible.map((item) => {
                     const latest = runs.find((r) => r.scope.campaign === item.key)
                     const reason = runReason(item, canWrite)
                     return (

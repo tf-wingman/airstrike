@@ -2,6 +2,15 @@
   min-width: 0;
 }
 
+.inventory-pager {
+  justify-content: end;
+  gap: 4px;
+}
+
+.inventory-view .inventory-pager {
+  margin-top: 10px;
+}
+
 .inventory-view .table-wrap {
   margin-top: 14px;
 }

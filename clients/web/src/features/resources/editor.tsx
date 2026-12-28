@@ -4,6 +4,7 @@ import type { Definition } from '../../generated'
 import { Button, Dialog, Field, JsonEditor, Notice, Search, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { noun, parseDraft, save, slug, toggle, type Entry } from './records'
+import { usePage } from './shared'
 import './editor.css'
 
 interface EditorProps<T extends Entry> {
@@ -189,6 +190,7 @@ export function Selection({
   const [query, setQuery] = useState('')
   const search = query.trim().toLowerCase()
   const found = items.filter((item) => (item.name + ' ' + item.key).toLowerCase().includes(search))
+  const page = usePage(found, label, 60, search)
   return (
     <fieldset className="inventory-selection">
       <legend>{label}</legend>
@@ -214,20 +216,23 @@ export function Selection({
               onChange={setQuery}
             />
           )}
-          <div className="inventory-options">
-            {found.map((item) => (
+          <div key={page.start} className="inventory-options">
+            {page.visible.map((item) => (
               <label key={item.key} className="inventory-check">
                 <input
                   type="checkbox"
                   checked={selected.includes(item.key)}
                   onChange={() => onChange(toggle(selected, item.key))}
                 />
-                <span>{item.name}</span>
-                {item.name !== item.key && <code className="small-text muted">{item.key}</code>}
+                <span>{item.name || item.key}</span>
+                {item.name && item.name !== item.key && (
+                  <code className="small-text muted">{item.key}</code>
+                )}
               </label>
             ))}
             {!found.length && <span className="muted">No matches</span>}
           </div>
+          {page.controls}
         </>
       )}
     </fieldset>

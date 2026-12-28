@@ -172,3 +172,36 @@ it('preserves claims and warns about placement when removing a resource', async 
     7,
   )
 })
+
+it('pages both matrix axes and keeps the full counts visible', async () => {
+  const user = userEvent.setup()
+  const original = state.snapshot
+  state.snapshot = {
+    definition: {
+      ...definition,
+      hosts: Array.from({ length: 17 }, (_, i) => ({
+        ...hosts[1],
+        key: 'h-' + i,
+        name: 'Host ' + i,
+      })),
+      resources: Array.from({ length: 50 }, (_, i) => ({
+        ...volume,
+        key: 'v-' + i,
+        name: 'Disk ' + i,
+        hosts: [],
+      })),
+    },
+  }
+  try {
+    render(<HostsPage />)
+    await user.click(screen.getByRole('button', { name: 'Matrix' }))
+    expect(screen.getByText('Resources 1–40 of 50')).toBeTruthy()
+    expect(screen.getByText('Hosts 1–12 of 17')).toBeTruthy()
+    await user.click(screen.getByLabelText('Next resources'))
+    await user.click(screen.getByLabelText('Next hosts'))
+    expect(screen.getByLabelText('Disk 49 on Host 16, attached')).toBeTruthy()
+    expect(screen.queryByLabelText('Disk 0 on Host 0, attached')).toBeNull()
+  } finally {
+    state.snapshot = original
+  }
+})

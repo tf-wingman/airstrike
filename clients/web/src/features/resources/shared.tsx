@@ -1,5 +1,7 @@
+import { useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { RunSummary } from '../../generated'
-import { Status, shortId, timeAgo, timestamp } from '../../ui'
+import { IconButton, Status, shortId, timeAgo, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import './inventory.css'
 
@@ -8,7 +10,37 @@ export function count(n: number, singular: string, plural = singular + 's') {
 }
 
 export function search(query: string, ...values: string[]) {
-  return values.some((s) => s.toLowerCase().includes(query.trim().toLowerCase()))
+  const lower = query.trim().toLowerCase()
+  return !lower || values.some((s) => s.toLowerCase().includes(lower))
+}
+
+export function usePage<T>(rows: T[], label: string, size: number, filter = '') {
+  const [cursor, setCursor] = useState({ start: 0, filter })
+  const last = Math.max(0, Math.ceil(rows.length / size) - 1) * size
+  const start = cursor.filter === filter ? Math.min(cursor.start, last) : 0
+  const visible = rows.slice(start, start + size)
+  const controls = rows.length > size && (
+    <div className="row inventory-pager">
+      <span className="small-text muted" aria-live="polite">
+        {label} {start + 1}–{start + visible.length} of {rows.length}
+      </span>
+      <IconButton
+        small
+        icon={ChevronLeft}
+        label={'Previous ' + label.toLowerCase()}
+        disabled={!start}
+        onClick={() => setCursor({ start: start - size, filter })}
+      />
+      <IconButton
+        small
+        icon={ChevronRight}
+        label={'Next ' + label.toLowerCase()}
+        disabled={start === last}
+        onClick={() => setCursor({ start: start + size, filter })}
+      />
+    </div>
+  )
+  return { visible, controls, start }
 }
 
 export function RunLink({ run }: { run: RunSummary }) {
@@ -25,13 +57,14 @@ export function RunLink({ run }: { run: RunSummary }) {
 }
 
 export function RunHistory({ runs }: { runs: RunSummary[] }) {
+  const page = usePage(runs, 'Runs', 12)
   return (
     <section>
       <h3>
         Run history <span className="inventory-count">{runs.length}</span>
       </h3>
       {!runs.length && <p className="muted">No runs in this scope yet.</p>}
-      {runs.map((run) => (
+      {page.visible.map((run) => (
         <div className="inventory-line" key={run.id}>
           <RunLink run={run} />
           <span className="small-text muted">
@@ -40,6 +73,7 @@ export function RunHistory({ runs }: { runs: RunSummary[] }) {
           <Status status={run.status} />
         </div>
       ))}
+      {page.controls}
     </section>
   )
 }

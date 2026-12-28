@@ -17,7 +17,7 @@ import { useActivity, type Activity } from './activity'
 import { Capacity, Details, Health, launchReason, roles, useProbes } from './details'
 import { HostEditor, ResourceEditor } from './inventory-editors'
 import { attached, toggle } from './records'
-import { count, search } from './shared'
+import { count, search, usePage } from './shared'
 import './hosts.css'
 
 type Probes = ReturnType<typeof useProbes>
@@ -52,9 +52,11 @@ function HostTree({
     canWrite,
   } = useWorkspace()
   const [expanded, setExpanded] = useState<string[]>([])
+  const matching = query ? resources.filter((r) => search(query, r.name, r.key, r.kind)) : []
+  const globalMatch = matching.some((r) => r.hosts.length === 0)
+  const localMatches = new Set(matching.flatMap((r) => r.hosts))
   const matches = hosts
     .map((host) => {
-      const items = resources.filter((r) => attached(r, host))
       const found = search(
         query,
         host.name,
@@ -67,118 +69,135 @@ function HostTree({
         ...Object.keys(host.labels),
         ...Object.values(host.labels),
       )
-      const shown = found ? items : items.filter((r) => search(query, r.name, r.key, r.kind))
-      return { host, items, shown, found }
+      return { host, found }
     })
-    .filter((row) => row.found || row.shown.length)
+    .filter(({ host, found }) => found || globalMatch || localMatches.has(host.key))
+  const page = usePage(matches, 'Hosts', 40, query)
   if (!matches.length)
     return (
       <Empty title="No matching hosts" description="Try a different host, platform or resource." />
     )
   return (
-    <div className="table-wrap">
-      <table aria-label="Host tree">
-        <thead>
-          <tr>
-            <th>Host</th>
-            <th>Connection</th>
-            <th>Platform</th>
-            <th>Roles</th>
-            <th>Capacity</th>
-            <th>State</th>
-            <th>
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {matches.map(({ host, items, shown, found }) => {
-            const open = expanded.includes(host.key) || !found
-            const reason = launchReason(host, canWrite)
-            return (
-              <Fragment key={host.key}>
-                <tr>
-                  <th scope="row">
-                    <div className="row">
-                      {shown.length && found ? (
-                        <IconButton
-                          small
-                          icon={ChevronRight}
-                          className="inventory-toggle"
-                          label={(open ? 'Collapse ' : 'Expand ') + host.name + ' resources'}
-                          aria-expanded={open}
-                          onClick={() => setExpanded(toggle(expanded, host.key))}
-                        />
-                      ) : (
-                        <Server aria-hidden size={16} className="inventory-server muted" />
-                      )}
-                      <div className="inventory-name">
-                        <button
-                          className="inventory-link"
-                          onClick={() => navigate('hosts', host.key)}
-                        >
-                          {host.name}
-                        </button>
-                        <span className="inventory-caption">{count(items.length, 'resource')}</span>
-                      </div>
-                    </div>
-                  </th>
-                  <td>
-                    {host.transport === 'ssh' ? 'SSH' : 'Local'}
-                    <code className="inventory-caption">{host.binding || 'No profile'}</code>
-                  </td>
-                  <td>
-                    {host.platform || '—'}
-                    <span className="inventory-caption mono">{host.architecture}</span>
-                  </td>
-                  <td>{roles(host)}</td>
-                  <td>
-                    <Capacity item={host} activity={activity} />
-                  </td>
-                  <td>
-                    <Health host={host} probes={probes} activity={activity} />
-                  </td>
-                  <td>
-                    <div className="row inventory-row-actions">
-                      <Button
-                        small
-                        icon={Play}
-                        disabled={!!reason}
-                        title={reason || undefined}
-                        onClick={() => launch({ host_id: host.key })}
-                      >
-                        Start run
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-                {open &&
-                  shown.map((item) => (
-                    <tr key={item.key} className="inventory-child">
-                      <th scope="row">
-                        <div className="row">
-                          <CornerDownRight aria-hidden size={15} className="muted" />
-                          <ResourceLink item={item} />
+    <>
+      {page.controls}
+      <div className="table-wrap">
+        <table aria-label="Host tree">
+          <thead>
+            <tr>
+              <th>Host</th>
+              <th>Connection</th>
+              <th>Platform</th>
+              <th>Roles</th>
+              <th>Capacity</th>
+              <th>State</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.visible.map(({ host, found }) => {
+              const items = resources.filter((r) => attached(r, host))
+              const shown = found ? items : matching.filter((r) => attached(r, host))
+              const open = expanded.includes(host.key) || !found
+              const reason = launchReason(host, canWrite)
+              return (
+                <Fragment key={host.key}>
+                  <tr>
+                    <th scope="row">
+                      <div className="row">
+                        {shown.length && found ? (
+                          <IconButton
+                            small
+                            icon={ChevronRight}
+                            className="inventory-toggle"
+                            label={(open ? 'Collapse ' : 'Expand ') + host.name + ' resources'}
+                            aria-expanded={open}
+                            onClick={() => setExpanded(toggle(expanded, host.key))}
+                          />
+                        ) : (
+                          <Server aria-hidden size={16} className="inventory-server muted" />
+                        )}
+                        <div className="inventory-name">
+                          <button
+                            className="inventory-link"
+                            onClick={() => navigate('hosts', host.key)}
+                          >
+                            {host.name}
+                          </button>
+                          <span className="inventory-caption">
+                            {count(items.length, 'resource')}
+                          </span>
                         </div>
-                      </th>
-                      <td colSpan={3}>
-                        {item.kind} ·{' '}
-                        {item.hosts.length ? count(item.hosts.length, 'host') : 'All hosts'}
-                      </td>
-                      <td>
-                        <Capacity item={item} activity={activity} />
-                      </td>
-                      <td colSpan={2}>
-                        <Status status={item.disabled ? 'disabled' : 'enabled'} />
+                      </div>
+                    </th>
+                    <td>
+                      {host.transport === 'ssh' ? 'SSH' : 'Local'}
+                      <code className="inventory-caption">{host.binding || 'No profile'}</code>
+                    </td>
+                    <td>
+                      {host.platform || '—'}
+                      <span className="inventory-caption mono">{host.architecture}</span>
+                    </td>
+                    <td>{roles(host)}</td>
+                    <td>
+                      <Capacity item={host} activity={activity} />
+                    </td>
+                    <td>
+                      <Health host={host} probes={probes} activity={activity} />
+                    </td>
+                    <td>
+                      <div className="row inventory-row-actions">
+                        <Button
+                          small
+                          icon={Play}
+                          disabled={!!reason}
+                          title={reason || undefined}
+                          onClick={() => launch({ host_id: host.key })}
+                        >
+                          Start run
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                  {open &&
+                    shown.slice(0, 12).map((item) => (
+                      <tr key={item.key} className="inventory-child">
+                        <th scope="row">
+                          <div className="row">
+                            <CornerDownRight aria-hidden size={15} className="muted" />
+                            <ResourceLink item={item} />
+                          </div>
+                        </th>
+                        <td colSpan={3}>
+                          {item.kind} ·{' '}
+                          {item.hosts.length ? count(item.hosts.length, 'host') : 'All hosts'}
+                        </td>
+                        <td>
+                          <Capacity item={item} activity={activity} />
+                        </td>
+                        <td colSpan={2}>
+                          <Status status={item.disabled ? 'disabled' : 'enabled'} />
+                        </td>
+                      </tr>
+                    ))}
+                  {open && shown.length > 12 && (
+                    <tr className="inventory-child">
+                      <td colSpan={7}>
+                        <Button variant="quiet" small onClick={() => navigate('hosts', host.key)}>
+                          Showing 12 of {shown.length} · View all resources for{' '}
+                          {host.name || host.key}
+                        </Button>
                       </td>
                     </tr>
-                  ))}
-              </Fragment>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+                  )}
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
@@ -200,11 +219,16 @@ function ResourceTable({
   const local = matrix
     ? [...new Set(hosts.flatMap((h) => Object.keys(h.capacity)))].filter((k) => search(query, k))
     : []
+  const matchedHosts = new Set(hosts.filter((h) => search(query, h.name, h.key)).map((h) => h.key))
   const found = resources.filter(
     (r) =>
-      search(query, r.key, r.name, r.kind, r.unit, ...r.hosts) ||
-      hosts.some((h) => attached(r, h) && search(query, h.name, h.key)),
+      search(query, r.key, r.name, r.kind, r.unit) ||
+      (r.hosts.length ? r.hosts.some((k) => matchedHosts.has(k)) : matchedHosts.size > 0),
   )
+  const page = usePage([...found, ...local], 'Resources', 40, query)
+  const columns = usePage(hosts, 'Hosts', 12, query)
+  const visibleResources = page.visible.filter((r) => typeof r !== 'string')
+  const visibleLocal = page.visible.filter((r) => typeof r === 'string')
   if (!local.length && !found.length)
     return (
       <Empty
@@ -218,6 +242,12 @@ function ResourceTable({
     )
   return (
     <>
+      {(page.controls || (matrix && columns.controls)) && (
+        <div className="toolbar spread">
+          {page.controls}
+          {matrix && columns.controls}
+        </div>
+      )}
       <div className={'table-wrap' + (matrix ? ' inventory-matrix' : '')}>
         <table aria-label={matrix ? 'Resource matrix' : 'Resources'}>
           <thead>
@@ -226,7 +256,7 @@ function ResourceTable({
               <th>Kind</th>
               <th>Total capacity</th>
               {matrix ? (
-                hosts.map((h) => (
+                columns.visible.map((h) => (
                   <th key={h.key}>
                     <button className="inventory-link" onClick={() => navigate('hosts', h.key)}>
                       {h.name}
@@ -242,7 +272,7 @@ function ResourceTable({
             </tr>
           </thead>
           <tbody>
-            {found.map((item) => (
+            {visibleResources.map((item) => (
               <tr key={item.key}>
                 <th scope="row">
                   <ResourceLink item={item} />
@@ -252,7 +282,7 @@ function ResourceTable({
                   <Capacity item={item} activity={activity} />
                 </td>
                 {matrix ? (
-                  hosts.map((h) => {
+                  columns.visible.map((h) => {
                     const linked = attached(item, h)
                     return (
                       <td key={h.key}>
@@ -273,7 +303,7 @@ function ResourceTable({
                   <>
                     <td>
                       {item.hosts.length
-                        ? item.hosts.map((key, i) => (
+                        ? item.hosts.slice(0, 3).map((key, i) => (
                             <Fragment key={key}>
                               {i > 0 && ', '}
                               <button
@@ -285,6 +315,15 @@ function ResourceTable({
                             </Fragment>
                           ))
                         : 'All hosts'}
+                      {item.hosts.length > 3 && (
+                        <button
+                          className="inventory-link"
+                          onClick={() => navigate('hosts', '~resource', item.key)}
+                        >
+                          {' · '}
+                          {item.hosts.length - 3} more
+                        </button>
+                      )}
                     </td>
                     <td>
                       <Status status={item.disabled ? 'disabled' : 'enabled'} />
@@ -293,14 +332,14 @@ function ResourceTable({
                 )}
               </tr>
             ))}
-            {local.map((key) => (
+            {visibleLocal.map((key) => (
               <tr key={'local/' + key}>
                 <th scope="row">
                   <code>{key}</code>
                 </th>
                 <td>Local capacity</td>
                 <td>Per host</td>
-                {hosts.map((host) => (
+                {columns.visible.map((host) => (
                   <td key={host.key}>
                     {Object.hasOwn(host.capacity, key) ? (
                       <button
