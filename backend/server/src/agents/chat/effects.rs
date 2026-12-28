@@ -2,11 +2,13 @@
 //! changes. Storage rechecks membership and revision under its write lock.
 
 use airstrike_model::{AgentRole, Message, Run, SaveDefinition, TargetDetail};
-use airstrike_storage::{Error, Result};
+use airstrike_storage::{Command, Error, Result, Scope};
+use tokio_util::sync::CancellationToken;
 
-use super::{Pending, outcome::Completion};
+use super::{Pending, outcome::Completion, provider::Failure};
 use crate::{
     agents::{Agents, Mode},
+    dispatcher::Dispatcher,
     prepare_run, validate_edit,
 };
 
@@ -23,8 +25,9 @@ impl Pending {
             changes,
             launch,
         } = completion;
-        let mut candidate = self.detail.clone();
+        let mut candidate = std::borrow::Cow::Borrowed(&self.detail);
         let save = if let Some(definition) = changes {
+            let candidate = candidate.to_mut();
             validate_edit(candidate.target.access, &candidate.definition, &definition)?;
             let revision = candidate.target.revision;
             candidate.target.revision = revision
@@ -70,6 +73,81 @@ impl Pending {
     }
 }
 
+impl Staged {
+    /// Bind both effects to the originating user message. A launch is a
+    /// separate commit so the saved revision remains useful on contention.
+    pub(super) async fn apply(
+        mut self,
+        request: &Pending,
+        scope: &Scope,
+        dispatcher: &Dispatcher,
+        cancel: &CancellationToken,
+    ) -> std::result::Result<Message, Failure> {
+        request.authorized(scope).await?;
+        check_stop(cancel)?;
+        let id = request.message.id;
+        let mut saved = None;
+        if let Some(change) = self.save {
+            let command = Command::new("chat.definition", id, &change)?;
+            let accepted = scope
+                .save_definition(&command, &change)
+                .await
+                .map_err(settle)?;
+            let revision = accepted.target.revision;
+            saved = Some(revision);
+            self.reply
+                .content
+                .push_str(&format!("\n\nSaved Target revision {revision}."));
+        }
+        if let Some(run) = self.run {
+            let launch = async {
+                scope.check_bindings(&run.plan.definition).await?;
+                check_stop(cancel)?;
+                let command = Command::new("chat.launch", id, &run.plan.digest)?;
+                let accepted = scope
+                    .create_run(&command, run.plan.revision, &run)
+                    .await
+                    .map_err(settle)?;
+                dispatcher.spawn(scope.clone());
+                Ok::<_, Failure>(accepted.id)
+            }
+            .await;
+            match launch {
+                Ok(run_id) => self
+                    .reply
+                    .content
+                    .push_str(&format!("\n\nStarted run {run_id}.")),
+                Err(mut error) => {
+                    if let Some(revision) = saved {
+                        error.1 = format!("Saved Target revision {revision}. {}", error.1);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(self.reply)
+    }
+}
+
+fn check_stop(cancel: &CancellationToken) -> std::result::Result<(), Failure> {
+    if cancel.is_cancelled() {
+        Err(airstrike_providers::Error::Interrupted.into())
+    } else {
+        Ok(())
+    }
+}
+
+fn settle(error: Error) -> Failure {
+    if matches!(error, Error::Internal(_)) {
+        Failure(
+            airstrike_model::MessageStatus::Uncertain,
+            "Could not confirm the request. Check Target history before retrying.".into(),
+        )
+    } else {
+        error.into()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, sync::Arc};
@@ -77,6 +155,20 @@ mod tests {
     use super::*;
     use airstrike_model::{Access, Binding, LaunchScope, SendMessage};
     use uuid::Uuid;
+
+    #[test]
+    fn a_lost_database_reply_cannot_be_reported_as_a_safe_retry() {
+        use airstrike_model::MessageStatus;
+        let failure = settle(Error::Internal(anyhow::anyhow!("private error")));
+        assert_eq!(failure.0, MessageStatus::Uncertain);
+        assert!(!failure.1.contains("private error"));
+        let token = CancellationToken::new();
+        token.cancel();
+        assert_eq!(
+            check_stop(&token).unwrap_err().0,
+            MessageStatus::Interrupted
+        );
+    }
 
     #[test]
     fn launch_is_compiled_against_the_proposed_revision_and_current_grants() {
