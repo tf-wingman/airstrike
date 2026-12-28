@@ -132,6 +132,7 @@ mod tests {
         check(&initial, &steps).unwrap();
         for step in [
             json!({"op":"fill","selector":"input"}),
+            json!({"op":"fill","selector":"input","value":"sample","data_only":true}),
             json!({"op":"click","selector":"button","value":"x"}),
             json!({"op":"visible","selector":{"text":"x","label":"y"}}),
             json!({"op":"press","nth":0,"key":"Enter"}),
