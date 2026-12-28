@@ -161,7 +161,7 @@ export function ReportTools({ run, stale }: { run: Run; stale: boolean }) {
                   </Notice>
                 )}
                 <div className="toolbar">
-                  <Status status={receipt.verdict} />
+                  {receipt.coverage.selected > 0 && <Status status={receipt.verdict} />}
                   {receipt.evaluator}
                 </div>
                 <Breakdown counts={receipt.counts} />

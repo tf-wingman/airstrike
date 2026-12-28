@@ -53,3 +53,20 @@ it('saves the requested format without inserting the HTML into the workspace', a
   expect(createObjectURL.mock.calls[0][0].type).toBe('text/html;charset=utf-8')
   expect(document.querySelector('script')).toBeNull()
 })
+
+it('does not assign a product verdict to replayed empty selections', async () => {
+  const run = sample()
+  run.assessment.coverage.selected = 0
+  run.assessment.counts.fail = 0
+  run.assessment.verdict = 'not_run'
+  const ctx = workspace(run)
+  ctx.api.replay = vi.fn().mockResolvedValue(run.assessment)
+  render(
+    <WorkspaceContext.Provider value={ctx}>
+      <ReportTools run={run} stale={false} />
+    </WorkspaceContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Replay' }))
+  await screen.findByText('No selection')
+  expect(screen.queryByText('Not run')).toBeNull()
+})
