@@ -1,5 +1,6 @@
 use airstrike_model::{Labels, Task};
 use serde_json::Value;
+use url::{Url, form_urlencoded::byte_serialize};
 
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 
@@ -11,12 +12,14 @@ pub fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
         Task::Echo { text, .. } | Task::Agent { goal: text, .. } => {
             *text = expand_text(text, config)?;
         }
-        Task::Http { body, .. } => {
+        Task::Http { url, body, .. } => {
+            expand_url(url, config)?;
             if body.contains("{{") {
                 *body = expand_body(body, config)?;
             }
         }
-        Task::Browser { steps, .. } => {
+        Task::Browser { url, steps, .. } => {
+            expand_url(url, config)?;
             let mut budget = MAX_TEXT_BYTES;
             for step in steps {
                 if matches!(
@@ -31,6 +34,43 @@ pub fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
         Task::Command { .. } | Task::Script { .. } => {}
     }
     Ok(task)
+}
+
+/// Encode replacements as individual data components. Keep the operator's
+/// origin intact even when a dimension value contains URL delimiters.
+fn expand_url(url: &mut String, config: &Labels) -> Result<(), String> {
+    if !url.contains("{{") {
+        return Ok(());
+    }
+    let error = "URL placeholders need a fixed HTTP(S) origin";
+    let (scheme, rest) = url.split_once("://").ok_or(error)?;
+    let authority = rest.split(['/', '?', '#']).next().ok_or(error)?;
+    if authority.is_empty() || authority.contains("{{") || authority.contains(['@', '\\']) {
+        return Err(error.into());
+    }
+    let original = Url::parse(&format!("{scheme}://{authority}")).map_err(|_| error)?;
+    if !matches!(original.scheme(), "http" | "https") {
+        return Err(error.into());
+    }
+    let encoded = config
+        .iter()
+        .map(|(key, value)| {
+            let value = byte_serialize(value.as_bytes())
+                .collect::<String>()
+                .replace('+', "%20");
+            (key.clone(), value)
+        })
+        .collect();
+    let expanded = expand_text(url, &encoded)?;
+    if expanded.len() > 8192 {
+        return Err("Expanded URL exceeds 8 KiB".into());
+    }
+    let parsed = Url::parse(&expanded).map_err(|_| error)?;
+    if parsed.origin() != original.origin() {
+        return Err(error.into());
+    }
+    *url = expanded;
+    Ok(())
 }
 
 fn expand_body(body: &str, config: &Labels) -> Result<String, String> {
@@ -116,6 +156,27 @@ fn append(output: &mut String, fragment: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn url_parameters_cannot_select_an_origin_or_add_query_keys() {
+        let config = Labels::from([("input".into(), "a + b&extra=/".into())]);
+        let mut url = "https://example.org/{{input}}?s={{input}}".to_owned();
+        expand_url(&mut url, &config).unwrap();
+        assert_eq!(
+            url,
+            "https://example.org/a%20%2B%20b%26extra%3D%2F?s=a%20%2B%20b%26extra%3D%2F"
+        );
+        for url in [
+            "{{input}}://example.org",
+            "https://{{input}}",
+            "https:///{{input}}",
+            "https://example.org:{{input}}",
+            "https://{{input}}@example.org",
+            "file:///{{input}}",
+        ] {
+            assert!(expand_url(&mut url.to_owned(), &config).is_err());
+        }
+    }
 
     #[test]
     fn http_substitution_preserves_json_values_and_shape() {
