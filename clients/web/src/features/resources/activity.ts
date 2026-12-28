@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Incident, Job, Run, State, TestCase } from '../../generated'
 import { errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 
 export type Placement = {
   run: string
-  job: Job
-  scenario: TestCase
+  job: Pick<Job, 'id' | 'host' | 'build_host' | 'status' | 'reason'>
+  scenario: Pick<TestCase, 'key' | 'name' | 'claims' | 'exclusive'>
   shared: Set<string>
   reserved: boolean
   quarantine?: string
@@ -45,10 +45,12 @@ export function placements(run: Run, incidents: Incident[]) {
     if (finished(job.status) && !quarantine) continue
     const scenario = cases.get(assignments.get(job.assignment_key) ?? '')
     if (!scenario) throw new Error('The run is missing a case for an assigned job.')
+    const { id, host, build_host, status, reason } = job
+    const { key, name, claims, exclusive } = scenario
     entries.push({
       run: run.id,
-      job,
-      scenario,
+      job: { id, host, build_host, status, reason },
+      scenario: { key, name, claims, exclusive },
       shared,
       reserved: quarantine || reserved(job),
       quarantine: quarantine ? (incident?.id ?? '') : undefined,
@@ -82,31 +84,58 @@ export function capacity(entries: Placement[], total: number, key?: string) {
 export function useActivity(): Activity {
   const { api, target, runs, latestRun, eventTick, stale } = useWorkspace()
   const [activity, setActivity] = useState<Activity>({ entries: [], loading: true })
+  // Retain only the placement projection. Updates to other runs should not
+  // download an unchanged run's logs and evidence again.
+  const cache = useRef(
+    new Map<string, { revision: number; tickets: string; entries: Placement[] }>(),
+  )
   useEffect(() => {
-    if (stale || !runs.length) return
+    if (stale || !runs.length) {
+      cache.current.clear()
+      return
+    }
     const controller = new AbortController()
     const { signal } = controller
     async function refresh() {
       const incidents = await api.incidents(signal)
+      if (signal.aborted) return
       if (incidents.some((i) => i.target_id !== target.id))
         throw new Error('Incident data belongs to another target.')
       // Terminal runs can still own a quarantine. Load only those with open
       // incidents and current work, never the entire run history.
       const ids = new Set(runs.filter((r) => !finished(r.status)).map((r) => r.id))
+      const revisions = new Map(runs.map((r) => [r.id, r.revision]))
+      const grouped = new Map<string, Incident[]>()
       if (latestRun?.jobs.some((job) => job.quarantined)) ids.add(latestRun.id)
       for (const i of incidents) {
+        if (!grouped.has(i.run_id)) grouped.set(i.run_id, [])
+        grouped.get(i.run_id)?.push(i)
         if (i.status !== 'resolved' && i.job_id) ids.add(i.run_id)
+      }
+      for (const id of cache.current.keys()) {
+        if (!ids.has(id)) cache.current.delete(id)
       }
       const entries: Placement[] = []
       for (const id of ids) {
         if (signal.aborted) return
+        const related = grouped.get(id) ?? []
+        const tickets = related.map((i) => i.id + '/' + i.revision).join(',')
+        const revision = revisions.get(id)
+        const cached = cache.current.get(id)
+        if (cached && cached.revision === revision && cached.tickets === tickets) {
+          entries.push(...cached.entries)
+          continue
+        }
         const current =
-          latestRun?.id === id && runs.find((r) => r.id === id)?.revision === latestRun.revision
+          latestRun?.id === id && revision === latestRun.revision
             ? latestRun
             : await api.run(id, signal)
+        if (signal.aborted) return
         if (current.id !== id || current.target_id !== target.id)
           throw new Error('The returned run does not match this target.')
-        entries.push(...placements(current, incidents))
+        const visible = placements(current, related)
+        cache.current.set(id, { revision: current.revision, tickets, entries: visible })
+        entries.push(...visible)
       }
       if (!signal.aborted) setActivity({ entries })
     }

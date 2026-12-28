@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HostsPage } from './hosts'
@@ -236,6 +236,39 @@ it('loads historical jobs on demand and filters to primary or supporting host as
   expect(drawer.queryByText('other')).toBeNull()
   await user.click(link)
   expect(state.navigate).toHaveBeenCalledWith('runs', 'build', 'job-1')
+})
+
+it('refreshes occupied jobs only when a run or incident revision changes', async () => {
+  state.route.id = 'reader'
+  state.runs = [summary]
+  state.api.run.mockResolvedValue(latestRun)
+  const view = render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(await drawer.findByText(/12 reserved/)).toBeTruthy()
+  expect(state.api.run).toHaveBeenCalledOnce()
+  state.runs = [{ ...summary }]
+  view.rerender(<HostsPage />)
+  await waitFor(() => expect(state.api.incidents).toHaveBeenCalledTimes(2))
+  expect(state.api.run).toHaveBeenCalledOnce()
+
+  state.api.incidents.mockResolvedValueOnce([
+    {
+      id: 'issue',
+      revision: 1,
+      target_id: 'alpha',
+      run_id: 'build',
+      job_id: 'job-1',
+      status: 'open',
+    },
+  ])
+  state.runs = [{ ...summary }]
+  view.rerender(<HostsPage />)
+  await waitFor(() => expect(state.api.run).toHaveBeenCalledTimes(2))
+  state.runs = [{ ...summary, revision: 5 }]
+  state.api.run.mockResolvedValueOnce({ ...latestRun, revision: 5, jobs: [] })
+  view.rerender(<HostsPage />)
+  expect(await drawer.findByText(/No active jobs/)).toBeTruthy()
+  expect(state.api.run).toHaveBeenCalledTimes(3)
 })
 
 it('preserves claims and warns about placement when removing a resource', async () => {
