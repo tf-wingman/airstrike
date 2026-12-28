@@ -153,6 +153,22 @@ async fn creates_and_resumes_a_thread_rejecting_tools_and_filtering_visible_outp
 }
 
 #[tokio::test]
+async fn a_fast_terminal_notification_can_beat_the_turn_receipt() {
+    let early = r#"
+echo '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"previous","status":"failed"}}}'
+echo '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","text":"fast reply"}}}'
+echo '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}'
+"#;
+    let (_directory, connection) = setup(&[SERVER, early, START].concat());
+    let result = connection
+        .turn(request(), CancellationToken::new(), None)
+        .await
+        .unwrap();
+    assert_eq!(result.text, "fast reply");
+    assert_eq!(result.turn_id, "turn-1");
+}
+
+#[tokio::test]
 async fn closes_stdio_and_waits_for_the_server_to_flush_thread_history() {
     let script = [
         SERVER,

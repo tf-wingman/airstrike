@@ -5,7 +5,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -419,8 +419,11 @@ impl Client {
         let mut final_text = None;
         let mut interrupt = false;
         let mut deadline = Some(Instant::now() + REQUEST_TIMEOUT);
+        let mut early = VecDeque::new();
+        let mut early_bytes = 0;
         loop {
-            if cancel.is_cancelled() && !interrupt && !result.turn_id.is_empty() {
+            if cancel.is_cancelled() && !interrupt && !result.turn_id.is_empty() && early.is_empty()
+            {
                 interrupt = true;
                 deadline = Some(Instant::now() + INTERRUPT_TIMEOUT);
                 self.send(
@@ -432,7 +435,11 @@ impl Client {
                 .await
                 .map_err(|_| Error::Uncertain)?;
             }
-            let message = if let Some(by) = deadline {
+            let message = if !result.turn_id.is_empty()
+                && let Some(message) = early.pop_front()
+            {
+                Ok(message)
+            } else if let Some(by) = deadline {
                 timeout_at(by, self.read())
                     .await
                     .map_err(|_| Error::Uncertain)?
@@ -447,7 +454,10 @@ impl Client {
             if !message["id"].is_null() {
                 if message["method"].is_string() {
                     self.deny(&message).await.map_err(|_| Error::Uncertain)?;
-                    if message["params"]["threadId"] == result.thread.id {
+                    if message["params"]["threadId"] == result.thread.id
+                        && (message["params"]["turnId"].is_null()
+                            || message["params"]["turnId"] == result.turn_id)
+                    {
                         events.send(Event::PermissionDenied);
                     }
                 } else if message["id"] == submission {
@@ -469,7 +479,22 @@ impl Client {
                 continue;
             }
             let params = &message["params"];
-            if params["threadId"] != result.thread.id || result.turn_id.is_empty() {
+            if params["threadId"] != result.thread.id {
+                continue;
+            }
+            // A notification can arrive before the turn/start response.
+            // Retain only relevant items until we know the exact turn ID.
+            if result.turn_id.is_empty() {
+                if message["method"] == "turn/completed"
+                    || (message["method"] == "item/completed"
+                        && params["item"]["type"] == "agentMessage")
+                {
+                    early_bytes += message.to_string().len();
+                    if early_bytes > MAX_FRAME || early.len() >= 128 {
+                        return Err(Error::Uncertain);
+                    }
+                    early.push_back(message);
+                }
                 continue;
             }
             match message["method"].as_str() {
@@ -489,7 +514,9 @@ impl Client {
                             record_answer(item, &mut final_text);
                         }
                     }
-                    result.text = final_text.ok_or(Error::Failed)?;
+                    result.text = final_text
+                        .filter(|text| !text.is_empty())
+                        .ok_or(Error::Failed)?;
                     events.send(Event::Delta(result.text.clone()));
                     return Ok(result);
                 }
