@@ -868,6 +868,11 @@ async fn metadata_updates_and_saved_plans_cannot_supply_implicit_mutation_fields
         ),
         (
             vec!["start", &target, "--plan", path],
+            serde_json::json!({"target_id":target,"digest":"reviewed","scope":{"slice":[1,2]}}),
+            "scope.slice to be a JSON object",
+        ),
+        (
+            vec!["start", &target, "--plan", path],
             serde_json::json!({"target_id":target,"digest":"reviewed","scope":{"slice":{"number":1}}}),
             "configuration slices start at 1",
         ),

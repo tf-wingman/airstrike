@@ -220,6 +220,12 @@ fn input_json<T: DeserializeOwned>(path: &Path, required: &[&str]) -> Result<T> 
     }
     if let Some(scope) = document.get("scope") {
         ensure!(scope.is_object(), "expected scope to be a JSON object");
+        if let Some(slice) = scope.get("slice") {
+            ensure!(
+                slice.is_null() || slice.is_object(),
+                "expected scope.slice to be a JSON object or null"
+            );
+        }
     }
     // Decode the original text for precise schema error locations. Keep
     // input contents out of diagnostics.
