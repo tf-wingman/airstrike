@@ -196,7 +196,7 @@ impl Staged {
     }
 }
 
-fn check_stop(cancel: &CancellationToken) -> std::result::Result<(), Failure> {
+pub(super) fn check_stop(cancel: &CancellationToken) -> std::result::Result<(), Failure> {
     if cancel.is_cancelled() {
         Err(airstrike_providers::Error::Interrupted.into())
     } else {

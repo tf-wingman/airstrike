@@ -7,7 +7,12 @@ use tokio::time::{self, Duration};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Pending, effects::Staged, outcome::Completion, provider::Failure};
+use super::{
+    Pending,
+    effects::{Staged, check_stop},
+    outcome::Completion,
+    provider::Failure,
+};
 use crate::{
     agents::{Agents, Mode},
     dispatcher::Dispatcher,
@@ -19,6 +24,13 @@ mod grants;
 mod recovery;
 
 type Result<T> = std::result::Result<T, Failure>;
+
+/// Interrupt cancels the local ticket and invalidates the durable wait.
+/// Either write may win a race with reading or claiming that wait.
+fn live_checkpoint(checkpoint: Option<Iteration>, cancel: &CancellationToken) -> Result<Iteration> {
+    check_stop(cancel)?;
+    checkpoint.ok_or_else(|| Failure::failed("The iteration is no longer waiting."))
+}
 
 impl Agents {
     /// Both live and restored turns start from the committed run checkpoint.
@@ -36,10 +48,11 @@ impl Agents {
         {
             return Err(airstrike_storage::Error::Forbidden.into());
         }
-        let checkpoint = scope
-            .waiting_iteration(message.id)
-            .await?
-            .ok_or_else(|| Failure::failed("This iteration is no longer waiting."))?;
+        let waiting = scope.waiting_iteration(message.id).await?;
+        if self.active.stopping() {
+            return Ok(());
+        }
+        let checkpoint = live_checkpoint(waiting, cancel)?;
         let input = SendMessage {
             agent: message.agent.clone(),
             content: message.content.clone(),
@@ -63,6 +76,7 @@ impl Agents {
         };
         let id = checkpoint.run_id;
         if state != State::Finished {
+            check_stop(cancel)?;
             return request.end_iteration(scope, id, None).await;
         }
         let run = scope.run(id).await?;
@@ -73,18 +87,18 @@ impl Agents {
         .await
         .map_err(|_| Failure::failed("Could not verify the first run."))?;
         if !reviewable {
+            check_stop(cancel)?;
             return request.end_iteration(scope, id, None).await;
         }
         scope.check_bindings(&request.detail.definition).await?;
         if self.active.stopping() {
             return Ok(());
         }
-        if cancel.is_cancelled() {
-            return Err(airstrike_providers::Error::Interrupted.into());
-        }
+        check_stop(cancel)?;
         // From this claim onward, an interrupted service may have submitted
         // the review. Restart reconciliation must preserve that uncertainty.
-        if scope.claim_iteration(request.message.id).await?.as_ref() != Some(&checkpoint) {
+        let claimed = scope.claim_iteration(request.message.id).await?;
+        if live_checkpoint(claimed, cancel)? != checkpoint {
             return Err(Failure::failed("The iteration changed before review."));
         }
         let completion = request.propose(self, scope, cancel, Some(&run)).await?;
@@ -96,6 +110,7 @@ impl Agents {
         })
         .await
         .map_err(|_| Failure::failed("Could not validate the follow-up plan."))?;
+        check_stop(cancel)?;
         let next = if let Some((effects, next)) = review? {
             effects.apply(&request, scope, dispatcher, cancel).await?;
             Some(next)
@@ -168,5 +183,32 @@ impl Pending {
             self.message.effort.clone(),
         );
         self.finish(scope, &reply).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupt_takes_precedence_over_a_concurrently_canceled_checkpoint() {
+        let cancel = CancellationToken::new();
+        assert_eq!(
+            live_checkpoint(None, &cancel).unwrap_err().0,
+            MessageStatus::Failed
+        );
+        cancel.cancel();
+        let checkpoint = Iteration {
+            message_id: Uuid::now_v7(),
+            run_id: Uuid::now_v7(),
+            grant_digest: "grant".into(),
+            target_revision: 2,
+        };
+        for value in [None, Some(checkpoint)] {
+            assert_eq!(
+                live_checkpoint(value, &cancel).unwrap_err().0,
+                MessageStatus::Interrupted
+            );
+        }
     }
 }
