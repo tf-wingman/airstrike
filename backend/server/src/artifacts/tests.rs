@@ -3,8 +3,7 @@
 use super::*;
 use airstrike_storage::Command;
 
-#[path = "../../../storage/tests/common/mod.rs"]
-mod common;
+use crate::storage_test as common;
 
 #[tokio::test]
 async fn downloads_follow_the_original_run_and_current_membership() -> anyhow::Result<()> {
