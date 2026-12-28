@@ -14,6 +14,7 @@ mod effects;
 mod evidence;
 mod outcome;
 mod provider;
+mod queue;
 
 struct Pending {
     detail: TargetDetail,
