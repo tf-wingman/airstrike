@@ -7,6 +7,7 @@ import { useWorkspace } from '../../workspace'
 import { RunLogs } from '../execution/evidence'
 import { displayOutput } from '../execution/output'
 import { count } from '../resources/shared'
+import { caseLink } from './case-link'
 import { newBehavior, requiresCheck } from './declarations'
 import { Light } from './Grid'
 import { expected, type RuleEdit } from './RuleEditor'
@@ -58,7 +59,7 @@ function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; ca
       <div className="inventory-line">
         <button
           className="inventory-link"
-          onClick={() => navigate('cases', assignment.case, run?.id)}
+          onClick={() => navigate('cases', assignment.case, run && caseLink(run, assignment))}
         >
           {caseName}
         </button>

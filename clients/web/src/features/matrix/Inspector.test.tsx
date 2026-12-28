@@ -52,6 +52,12 @@ it('loads only the selected attempt on demand and filters the log to this step',
   const user = userEvent.setup()
   const run = preparedRun()
   const { plan, assessment } = run
+  plan.assignments.unshift({
+    ...plan.assignments[0],
+    key: 'other',
+    config: { mode: 'fast' },
+    checks: [],
+  })
   assessment.checks[0].attempt_id = 'attempt-2'
   const entry = {
     observed_at: run.created_at,
@@ -90,6 +96,12 @@ it('loads only the selected attempt on demand and filters the log to this step',
   )
   await user.click(screen.getByRole('button', { name: 'Hide step logs' }))
   expect(screen.queryByText('Access denied')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Private resource' }))
+  expect(workspace.navigate).toHaveBeenCalledWith(
+    'cases',
+    'private',
+    JSON.stringify({ run: 'record', assignment: 'assignment' }),
+  )
 })
 
 it('starts a case for the exact missing obligation without selecting other configurations', async () => {

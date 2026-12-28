@@ -7,6 +7,7 @@ import { Check, RunLogs } from '../execution/evidence'
 import { Output } from '../execution/output'
 import { scopeLabel } from '../execution/summary'
 import { count } from '../resources/shared'
+import { caseLink } from './case-link'
 import { CaseEditor } from './CaseEditor'
 import { configLabel } from './projection'
 import { filterText } from './Rules'
@@ -210,14 +211,22 @@ function Compare({ test, run }: { test: TestCase; run: Run }) {
   )
 }
 
-function Execution({ test, run }: { test: TestCase; run: Run }) {
+function Execution({ test, run, selected }: { test: TestCase; run: Run; selected?: string }) {
   const { navigate } = useWorkspace()
-  const [key, setKey] = useState('')
   const [logs, setLogs] = useState(false)
   const [limit, setLimit] = useState(12)
   const jobs = new Map(run.jobs.map((job) => [job.assignment_key, job]))
   const assignments = run.plan.assignments.filter((item) => item.case === test.key)
-  const assignment = assignments.find((item) => item.key === key) ?? assignments[0]
+  const assignment = selected ? assignments.find((item) => item.key === selected) : assignments[0]
+  if (!assignment && selected)
+    return (
+      <Notice tone="warning">
+        This assignment is unavailable for this case.{' '}
+        <Button small onClick={() => navigate('cases', test.key, run.id)}>
+          Show configurations
+        </Button>
+      </Notice>
+    )
   if (!assignment)
     return (
       <Notice>This case was present in the frozen definition and outside the run selection.</Notice>
@@ -231,8 +240,8 @@ function Execution({ test, run }: { test: TestCase; run: Run }) {
           aria-label="Case configuration and host"
           value={assignment.key}
           onChange={(e) => {
-            setKey(e.target.value)
-            setLimit(12)
+            const next = assignments.find((item) => item.key === e.target.value)
+            if (next) navigate('cases', test.key, caseLink(run, next))
           }}
         >
           {assignments.map((item) => (
@@ -279,7 +288,15 @@ function Execution({ test, run }: { test: TestCase; run: Run }) {
   )
 }
 
-export function CaseDetail({ test, run }: { test: TestCase; run?: Run }) {
+export function CaseDetail({
+  test,
+  run,
+  assignment,
+}: {
+  test: TestCase
+  run?: Run
+  assignment?: string
+}) {
   const { runs, navigate, launch, canWrite, ask, revision, snapshot, notice, stale } =
     useWorkspace()
   const [view, setView] = useState(run ? 'Execution' : 'Definition')
@@ -374,7 +391,7 @@ export function CaseDetail({ test, run }: { test: TestCase; run?: Run }) {
             </button>
           ))}
         </nav>
-        {view === 'Execution' && run && <Execution test={test} run={run} />}
+        {view === 'Execution' && run && <Execution test={test} run={run} selected={assignment} />}
         {view === 'Definition' && (
           <DefinitionView
             test={test}

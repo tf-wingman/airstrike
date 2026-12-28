@@ -15,6 +15,7 @@ import {
 import { useWorkspace } from '../../workspace'
 import { useRun } from '../execution/run-data'
 import { count, search } from '../resources/shared'
+import { readCaseLink } from './case-link'
 import { CaseDetail } from './CaseDetail'
 import { CaseEditor } from './CaseEditor'
 import { newCase, requiresCheck } from './declarations'
@@ -246,8 +247,16 @@ function CaseList() {
 export function CasesPage() {
   const { route, snapshot, navigate, notice } = useWorkspace()
   const creating = route.id === '~new'
-  const frozen = creating ? undefined : route.sub
+  const link = readCaseLink(!route.id || creating ? undefined : route.sub)
+  const frozen = link?.run
   const { run, error, stale, reload } = useRun(frozen)
+  if (!link)
+    return (
+      <Empty
+        title="Invalid case link"
+        action={<Button onClick={() => navigate('cases')}>All test cases</Button>}
+      />
+    )
   if (!route.id || creating) {
     const draft = creating ? initial(snapshot.definition, route.sub) : null
     return (
@@ -290,7 +299,12 @@ export function CasesPage() {
       )}
       {run && stale && <Notice tone="warning">Showing the last available run data.</Notice>}
       {test ? (
-        <CaseDetail key={JSON.stringify([test.key, run?.id])} test={test} run={run} />
+        <CaseDetail
+          key={JSON.stringify([test.key, run?.id, link.assignment])}
+          test={test}
+          run={run}
+          assignment={link.assignment}
+        />
       ) : frozen && !run && !error ? (
         <p role="status">Loading the frozen case…</p>
       ) : (

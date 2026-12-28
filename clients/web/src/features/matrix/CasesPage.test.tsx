@@ -23,6 +23,7 @@ const workspace = {
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 beforeEach(() => {
   workspace.route = {}
+  workspace.latestRun = preparedRun()
   workspace.snapshot.definition = preparedRun().plan.definition
   workspace.canWrite = true
   workspace.api.logs.mockResolvedValue({
@@ -111,4 +112,38 @@ it('distinguishes critical expectations from the case threshold and explains exc
   expect(screen.getByText('3 of 5 trials · Critical behaviors require every trial')).toBeTruthy()
   expect(screen.getByText(/Exclusive host and claimed resources/)).toBeTruthy()
   expect(screen.getByText(/Refuse · Exit code equals "1" · Critical/)).toBeTruthy()
+})
+
+it('follows the exact frozen assignment across configuration changes and rejects broken links', async () => {
+  const user = userEvent.setup()
+  const { plan, jobs } = workspace.latestRun
+  plan.assignments.unshift({
+    ...plan.assignments[0],
+    key: 'other',
+    config: { mode: 'fast' },
+    checks: [],
+  })
+  jobs.unshift({ ...jobs[0], id: 'other-job', assignment_key: 'other', host: 'runner-2' })
+  workspace.route = {
+    id: 'private',
+    sub: JSON.stringify({ run: 'record', assignment: 'assignment' }),
+  }
+  const view = render(<CasesPage />)
+  const picker = screen.getByLabelText('Case configuration and host') as HTMLSelectElement
+  expect(picker.value).toBe('assignment')
+  await user.click(screen.getByRole('button', { name: 'Open job' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('runs', 'record', 'job')
+  await user.selectOptions(picker, 'other')
+  expect(workspace.navigate).toHaveBeenLastCalledWith(
+    'cases',
+    'private',
+    JSON.stringify({ run: 'record', assignment: 'other' }),
+  )
+  workspace.route.sub = JSON.stringify({ run: 'record', assignment: 'wrong-case' })
+  view.rerender(<CasesPage />)
+  expect(screen.getByText(/assignment is unavailable/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Open job' })).toBeNull()
+  workspace.route.sub = '{"run":"record","assignment":2}'
+  view.rerender(<CasesPage />)
+  expect(screen.getByText('Invalid case link')).toBeTruthy()
 })
