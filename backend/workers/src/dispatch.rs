@@ -175,6 +175,9 @@ impl Worker {
             Task::Script { .. } if !profile.allow_scripts => {
                 Err("Scripts are disabled on this host")
             }
+            Task::Script { script } if script.trim().is_empty() || script.contains('\0') => {
+                Err("Scripts require nonblank text without NUL bytes")
+            }
             Task::Command { command } if !profile.commands.contains_key(command) => {
                 Err("Command is not enrolled on this host")
             }
@@ -521,5 +524,28 @@ mod tests {
         let worker = Worker::new(profile, dir.path().into()).unwrap();
         let probe = worker.probe().await.unwrap();
         assert!(probe.commands.is_empty() && !probe.browser);
+    }
+
+    #[tokio::test]
+    async fn malformed_shell_input_cannot_become_a_successful_noop() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(
+            WorkerProfile {
+                allow_scripts: true,
+                ..profile()
+            },
+            dir.path().into(),
+        )
+        .unwrap();
+        for script in [" \n", "exit 0\0exit 1"] {
+            let mut req = request();
+            req.task = Task::Script {
+                script: script.into(),
+            };
+            let result = worker.invoke(req, CancellationToken::new(), None).await;
+            assert_eq!(result.state, OutcomeState::Blocked);
+            assert!(result.message.contains("nonblank"));
+            assert!(result.exit_code.is_none());
+        }
     }
 }
