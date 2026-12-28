@@ -106,3 +106,33 @@ async fn repeated_sends_create_one_reply_then_resume_the_saved_thread() -> anyho
     assert!(chat.scope.runs().await?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn only_native_confirmation_finishes_a_cancelled_turn() -> anyhow::Result<()> {
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+
+    chat.simulator.hold()?;
+    let first = chat.send(Uuid::now_v7(), "Inspect trial").await?;
+    chat.simulator.wait_for_start().await?;
+    assert!(matches!(
+        chat.send(Uuid::now_v7(), "Competing turn").await,
+        Err(Error::Conflict(_))
+    ));
+    chat.service.interrupt(&chat.scope, "coordinator").await?;
+    let stopped = chat.settled(first.id).await?;
+    assert_eq!(
+        stopped.status,
+        MessageStatus::Interrupted,
+        "{}",
+        stopped.error
+    );
+    assert_eq!(chat.scope.messages(None).await?.len(), 1);
+    let interrupts = chat.simulator.calls("turn/interrupt")?;
+    assert_eq!(interrupts.len(), 1);
+    assert_eq!(interrupts[0]["threadId"], "fixture-thread");
+    assert_eq!(interrupts[0]["turnId"], "fixture-turn");
+    assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
+    Ok(())
+}
