@@ -30,6 +30,12 @@ export const modes = [
     example: 'Refine the existing cases to cover the most important happy path.',
   },
   {
+    command: '/approve',
+    title: 'Approve',
+    effect: 'Approve one testing detail without a model call. This grants no permissions.',
+    example: 'behavior ',
+  },
+  {
     command: '/run',
     title: 'Run',
     effect: 'The Coordinator can revise the suite and start tests on this Target.',
@@ -42,7 +48,7 @@ export type Mode = (typeof modes)[number]
 export function availableModes(role: AgentRole) {
   if (!chatRole(role)) return []
   return modes.filter(({ command }) => {
-    if (command === '/run') return role === 'coordinator'
+    if (command === '/run' || command === '/approve') return role === 'coordinator'
     if (command === '/discover') return role === 'coordinator' || role === 'discovery'
     if (command === '/edit') return role !== 'analyst'
     return true

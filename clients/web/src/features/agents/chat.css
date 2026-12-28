@@ -155,3 +155,11 @@
     height: max(560px, calc(100dvh - 220px));
   }
 }
+
+.agents-approval {
+  padding-bottom: 10px;
+  font-size: 13px;
+}
+.agents-approval pre {
+  max-height: 150px;
+}

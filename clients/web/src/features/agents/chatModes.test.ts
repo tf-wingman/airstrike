@@ -18,7 +18,7 @@ it('separates attached references from user instructions', () => {
 })
 
 it('restricts modes to each role without allowing a Judge to chat', () => {
-  expect(availableModes('coordinator')).toHaveLength(5)
+  expect(availableModes('coordinator')).toHaveLength(6)
   expect(availableModes('discovery')).toHaveLength(4)
   expect(availableModes('program_author').map((m) => m.command)).toEqual(['', '/review', '/edit'])
   expect(availableModes('analyst')).toHaveLength(2)

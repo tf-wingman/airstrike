@@ -51,8 +51,12 @@ vi.mock('../../workspace', () => ({
     route,
     chatContext: context,
     clearChatContext,
+    revision: tick,
     snapshot: {
       definition: {
+        actions: [],
+        cases: [],
+        behaviors: [{ key: 'save', name: 'Save a note' }],
         agents: [agent, { ...agent, key: 'analyst', name: 'Analyst', role: 'analyst' }],
       },
     },
@@ -172,4 +176,23 @@ it('disables incompatible role commands and stale effort selections', async () =
   )
   expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
   expect(api.sendMessage).not.toHaveBeenCalled()
+})
+
+it('pins a single explicit approval to the reviewed revision without a model', async () => {
+  const user = userEvent.setup()
+  api.models.mockResolvedValue([])
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  await user.selectOptions(screen.getByLabelText('Request mode'), '/approve')
+  await user.selectOptions(screen.getByLabelText('Detail to approve'), 'behavior save')
+  expect(screen.getByText(/Review Save a note in Target revision 1/)).toBeTruthy()
+  tick++
+  rerender(<ChatPage />)
+  expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
+  await user.selectOptions(screen.getByLabelText('Detail to approve'), 'behavior save')
+  await user.click(screen.getByRole('button', { name: 'Send /approve' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: 'coordinator', content: '/approve behavior save @2' },
+    expect.any(AbortSignal),
+  )
 })

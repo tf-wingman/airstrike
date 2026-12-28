@@ -100,6 +100,8 @@ function Entry({ message, agent }: { message: Message; agent: Agent }) {
 function Thread({ agent }: { agent: Agent }) {
   const {
     target,
+    snapshot: { definition },
+    revision,
     api,
     eventTick,
     canWrite,
@@ -119,10 +121,15 @@ function Thread({ agent }: { agent: Agent }) {
   const messages =
     thread.data?.filter((m) => m.target_id === target.id && m.agent === agent.key) ?? []
   const modes = availableModes(agent.role)
-  const [draft, setDraft] = useState(() => {
+  const [draftRevision, setDraftRevision] = useState(revision)
+  const [draft, updateDraft] = useState(() => {
     const discover = modes.find((m) => m.command === '/discover')
     return route.sub === '~discover' && discover ? draftFor(discover, discover.example) : ''
   })
+  function setDraft(value: string) {
+    updateDraft(value)
+    setDraftRevision(revision)
+  }
   const [request, setRequest] = useState<'send' | 'interrupt'>()
   const [receipt, setReceipt] = useState<Message>()
   const [stopRequested, setStopRequested] = useState<string>()
@@ -139,10 +146,24 @@ function Thread({ agent }: { agent: Agent }) {
   const mode = modeFor(draft)
   const supported = modes.includes(mode)
   const changes = !!mode.command && mode.command !== '/review'
+  const approving = mode.command === '/approve' && supported
+  const choices = approving
+    ? [
+        ...definition.actions.map((entry) => ({ kind: 'action', entry })),
+        ...definition.behaviors.map((entry) => ({ kind: 'behavior', entry })),
+        ...definition.cases.map((entry) => ({ kind: 'case', entry })),
+      ]
+    : []
+  const [kind, key, suppliedRevision, extra] = bodyOf(draft).split(/\p{White_Space}+/u)
+  const choice = choices.find((item) => item.kind === kind && item.entry.key === key)
+  const drifted =
+    draftRevision !== revision || (!!suppliedRevision && suppliedRevision !== '@' + revision)
   const restriction =
-    editRestriction(canWrite, stale) ?? (agent.disabled ? 'This Agent is suspended.' : problem)
+    editRestriction(canWrite, stale) ??
+    (agent.disabled ? 'This Agent is suspended.' : approving ? undefined : problem)
   const blocked =
     !!restriction ||
+    (approving && (!choice || drifted || !!extra)) ||
     !!thread.error ||
     !thread.data ||
     !!request ||
@@ -170,7 +191,8 @@ function Thread({ agent }: { agent: Agent }) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (controller.current || blocked) return
-    const content = withContext(draft, chatContext)
+    const prompt = approving ? '/approve ' + kind + ' ' + key + ' @' + revision : draft
+    const content = withContext(prompt, chatContext)
     if (content.includes('\0') || new TextEncoder().encode(content).length > 65536) {
       return setError('Use plain text up to 64 KiB, including attached context.')
     }
@@ -350,6 +372,41 @@ function Thread({ agent }: { agent: Agent }) {
                 disabled={!!request}
                 onClick={clearChatContext}
               />
+            </div>
+          )}
+          {approving && (
+            <div className="agents-compact agents-approval">
+              <select
+                aria-label="Detail to approve"
+                value={choice && !drifted && !extra ? kind + ' ' + key : ''}
+                disabled={!canWrite || !!request}
+                onChange={(e) => {
+                  setDraft('/approve ' + e.target.value)
+                  setError('')
+                }}
+              >
+                <option value="">Choose an action, behavior or case</option>
+                {choices.map(({ kind, entry }) => (
+                  <option key={kind + entry.key} value={kind + ' ' + entry.key}>
+                    {kind} · {entry.name} · {entry.key}
+                  </option>
+                ))}
+              </select>
+              {drifted && (
+                <Notice tone="warning">
+                  Revision changed. Select the detail again to review its current definition.
+                </Notice>
+              )}
+              {!drifted && choice && !extra && (
+                <details>
+                  <summary>
+                    Review {choice.entry.name} in Target revision {revision}
+                  </summary>
+                  <pre className="agents-code">
+                    <Output text={JSON.stringify(choice.entry, null, 2)} />
+                  </pre>
+                </details>
+              )}
             </div>
           )}
           <textarea
