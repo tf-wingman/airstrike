@@ -89,6 +89,16 @@ async fn a_reviewed_slice_can_launch_and_replay_without_scheduling_adjacent_rows
         let summaries = app.get(&runs, &app.owner, StatusCode::OK).await?;
         assert_eq!(summaries.as_array().unwrap().len(), 1);
         assert_eq!(summaries[0]["scope"], plan["scope"]);
+        let report = app
+            .get(
+                &format!("{detail}/report?format=json"),
+                &app.owner,
+                StatusCode::OK,
+            )
+            .await?;
+        assert_eq!(report["run"]["scope"], plan["scope"]);
+        assert_eq!(report["configuration_range"], plan["configuration_range"]);
+        assert_eq!(report["warnings"], plan["warnings"]);
         assert_eq!(
             app.json(
                 Request::post(format!("{detail}/replay")).header(header::AUTHORIZATION, &app.owner),

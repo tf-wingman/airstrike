@@ -16,6 +16,8 @@ struct Report<'a> {
     extensions: Vec<Extension<'a>>,
     definition_revision: i32,
     compiler: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configuration_range: Option<&'a ConfigurationRange>,
     warnings: &'a [String],
     truncated: bool,
     assignments: &'a [Assignment],
@@ -128,6 +130,7 @@ pub(super) fn render(run: &Run) -> Result<String, String> {
         extensions: extensions(&run.plan),
         definition_revision: run.plan.revision,
         compiler: &run.plan.compiler,
+        configuration_range: run.plan.configuration_range.as_ref(),
         warnings: &run.plan.warnings,
         truncated: run.plan.truncated,
         assignments: &run.plan.assignments,
@@ -177,6 +180,7 @@ mod tests {
         let body = render(&run).unwrap();
         assert!(!body.contains("PRIVATE"));
         let value: Value = serde_json::from_str(&body).unwrap();
+        assert!(value.get("configuration_range").is_none());
         assert_eq!(value["assessment"], json!(run.assessment));
         let path = "/jobs/0/trials/0/attempts/0/observations/0/files/0/id";
         assert_eq!(value.pointer(path), Some(&json!(id)));

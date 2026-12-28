@@ -52,7 +52,10 @@ to row 1,048,513. The returned `configuration_range` includes `first`,
 `last`, `total` and `slices`. The final row is 1,048,576. Only this slice
 can start with the previewed digest. An [HTTP integration test](../backend/server/tests/api/runs.rs)
 selects the last row alone, rejects the same digest with a different
-slice and replays the resulting single job.
+slice and replays the resulting single job. The JSON report preserves
+`run.scope.slice` and the top-level `configuration_range` so downstream
+tools can distinguish a partial result from a whole-grid run. Text and
+HTML reports show the selected rows in the plan warnings.
 
 - Campaign, Host and dimension filters apply first. Dimensions are ordered
   by key. Values retain their declared order. The last dimension changes
