@@ -9,6 +9,8 @@ use anyhow::{Result, ensure};
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
+mod excerpt;
+#[cfg(target_os = "linux")]
 mod filesystem;
 #[cfg(target_os = "linux")]
 mod inventory;
