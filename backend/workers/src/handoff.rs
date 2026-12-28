@@ -233,3 +233,67 @@ pub(crate) fn review(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn coordinator_rechecks_remote_files_before_saving_a_result() {
+        let mut profile = WorkerProfile::default();
+        profile.commands.insert(
+            "make".into(),
+            CommandSpec {
+                publish: true,
+                ..Default::default()
+            },
+        );
+        let mut req = Invocation {
+            target_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
+            step_id: "_build".into(),
+            task: Task::Command {
+                command: "make".into(),
+            },
+            timeout_ms: 1000,
+            inputs: vec![],
+        };
+        let literals = ["coordinator-only".into()];
+        let policy = Evidence::new(literals.iter(), None).unwrap();
+        let mut ok = Outcome::completed();
+        ok.exit_code = Some(0);
+        ok.files.push(WorkerFile {
+            name: BUILD.into(),
+            media_type: TYPE.into(),
+            data: vec![1],
+        });
+        let mut valid = ok.clone();
+        review(&profile, &req, &policy, &mut valid);
+        assert_eq!(valid, ok);
+        let invalid: [fn(&mut Outcome); 6] = [
+            |o| o.files.clear(),
+            |o| o.files[0].name = FIXTURE.into(),
+            |o| o.files[0].data = b"\xffcoordinator-only".to_vec(),
+            |o| o.files[0].media_type = "text/plain".into(),
+            |o| o.files.push(o.files[0].clone()),
+            |o| o.exit_code = Some(1),
+        ];
+        for change in invalid {
+            let mut reply = ok.clone();
+            change(&mut reply);
+            reply.note_log_gap();
+            review(&profile, &req, &policy, &mut reply);
+            assert!(reply.files.is_empty() && reply.has_log_gap());
+            assert_eq!(reply.state, OutcomeState::Error);
+        }
+        let mut uncertain = Outcome::uncertain("Connection interrupted");
+        uncertain.files.clone_from(&ok.files);
+        review(&profile, &req, &policy, &mut uncertain);
+        assert_eq!(uncertain, Outcome::uncertain("Connection interrupted"));
+        req.task = Task::default();
+        review(&profile, &req, &policy, &mut ok);
+        assert_eq!(ok.state, OutcomeState::Error);
+        assert!(ok.files.is_empty());
+    }
+}
