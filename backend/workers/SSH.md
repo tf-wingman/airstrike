@@ -160,3 +160,20 @@ network connection.
 cargo test -p airstrike-workers --lib ssh::
 cargo test -p airstrike-workers --test serve
 ```
+
+### Verify against installed OpenSSH on Linux
+
+Run this opt-in test from the repository root as an unprivileged user.
+It requires enabled user namespaces, bubblewrap, `ssh`, `ssh-keygen` and
+`/usr/sbin/sshd` on a merged `/usr` system.
+
+```sh
+cargo test --locked -p airstrike-workers --test installed -- --ignored --nocapture
+```
+
+Bubblewrap creates a private network with only loopback and disposable
+account files, home, configuration and keys. The test starts its own
+unprivileged daemon inside that namespace. It rejects a wrong host pin,
+probes the forced worker, runs Echo and reads its redacted receipt over
+a fresh connection with an empty coordinator journal. The host SSH
+service and account configuration stay outside the fixture.
