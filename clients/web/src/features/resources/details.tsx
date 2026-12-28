@@ -377,10 +377,11 @@ function Removal({
     activity.loading ||
     activity.error ||
     entries.length ||
-    links.length ||
+    ('transport' in item && links.length) ||
     base.revision !== revision
   async function confirm() {
     if (blocked || busy) return
+    const origin = location.hash
     setBusy(true)
     try {
       await saveDefinition(
@@ -388,7 +389,8 @@ function Removal({
         'Remove ' + noun(item) + ' ' + item.key,
         base.revision,
       )
-      navigate('hosts')
+      // Refreshing a removed record can unmount this dialog before the ACK.
+      if (location.hash === origin) navigate('hosts')
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -413,13 +415,21 @@ function Removal({
     >
       <div className="stack inventory-detail">
         <p>Removal changes future plans. Historical runs retain their own records.</p>
+        {'transport' in item && item.binding && (
+          <Notice tone="warning">
+            Removing this host releases its profile. Disable it to retain its dedication.
+          </Notice>
+        )}
         {!isOwner && <Notice tone="warning">Owner access required.</Notice>}
         {base.revision !== revision && (
           <Notice tone="warning">The target changed. Reopen the latest revision.</Notice>
         )}
         {links.length > 0 && (
           <Notice tone="warning">
-            Update these references first or disable this {noun(item)}. {links.join(', ')}
+            {'transport' in item
+              ? 'Update these references first or disable this host.'
+              : 'These cases keep their claims. They may use matching local capacity or become blocked.'}{' '}
+            {links.join(', ')}
           </Notice>
         )}
         {entries.length > 0 && (

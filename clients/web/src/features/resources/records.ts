@@ -111,7 +111,10 @@ export function save(base: Definition, value: Entry, original?: Entry): Definiti
       'Use 1–64 letters, digits, periods, hyphens or underscores. Start with a letter or digit.',
     )
   if ('transport' in value) {
-    if (!value.build && !value.test) throw new Error('Select a build or test role.')
+    if (!value.disabled && !value.build && !value.test)
+      throw new Error('Select a build or test role.')
+    if (value.binding && base.hosts.some((h) => h.key !== value.key && h.binding === value.binding))
+      throw new Error('This profile already belongs to another host. Choose a different profile.')
     return { ...base, hosts: replace(base.hosts, value, original) }
   }
   if ('policy' in value) return { ...base, campaigns: replace(base.campaigns, value, original) }
@@ -123,16 +126,20 @@ export function references(base: Definition, value: Host | Resource) {
     return [
       ...base.resources
         .filter((r) => r.hosts.includes(value.key))
-        .map((r) => 'Resource · ' + r.name),
-      ...base.cases.filter((c) => c.hosts.includes(value.key)).map((c) => 'Case · ' + c.name),
+        .map((r) => 'Resource · ' + (r.name || r.key)),
+      ...base.cases
+        .filter((c) => c.hosts.includes(value.key))
+        .map((c) => 'Case · ' + (c.name || c.key)),
     ]
   }
-  return base.cases.filter((c) => Object.hasOwn(c.claims, value.key)).map((c) => 'Case · ' + c.name)
+  return base.cases
+    .filter((c) => Object.hasOwn(c.claims, value.key))
+    .map((c) => 'Case · ' + (c.name || c.key))
 }
 
 export function remove(base: Definition, value: Host | Resource): Definition {
   // Deleting the last host from a selector would silently widen it to every host.
-  if (references(base, value).length)
+  if ('transport' in value && references(base, value).length)
     throw new Error('Update the linked records first, or disable this ' + noun(value) + '.')
   if ('transport' in value) return { ...base, hosts: base.hosts.filter((h) => h.key !== value.key) }
   return { ...base, resources: base.resources.filter((r) => r.key !== value.key) }

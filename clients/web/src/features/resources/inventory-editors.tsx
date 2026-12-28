@@ -19,12 +19,14 @@ export function Attributes({
   addLabel,
   values,
   numeric,
+  minimum = 1,
   onChange,
 }: {
   title: string
   addLabel?: string
   values: Host['labels'] | Host['capacity']
   numeric?: boolean
+  minimum?: number
   onChange: (rows: Row[]) => void
 }) {
   const [rows, setRows] = useState<Row[]>(() =>
@@ -63,7 +65,7 @@ export function Attributes({
             placeholder={numeric ? 'Quantity' : 'Value'}
             value={value}
             required
-            min={numeric ? 1 : undefined}
+            min={numeric ? minimum : undefined}
             onChange={(e) => edit(i, [key, e.target.value])}
           />
           <IconButton
@@ -108,8 +110,9 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
   const { bindings } = useWorkspace()
   return (
     <Editor initial={value ?? newHost()} creating={!value} onClose={onClose} onSaved={onSaved}>
-      {(host, patch) => {
+      {(host, patch, base) => {
         const profile = bindings.find((binding) => binding.key === host.binding)
+        const used = new Set(base.hosts.filter((h) => h.key !== value?.key).map((h) => h.binding))
         return (
           <>
             <div className="inventory-fields">
@@ -140,9 +143,10 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
                     </option>
                   )}
                   {bindings.map((b) => (
-                    <option key={b.key} value={b.key} disabled={!b.enabled}>
-                      {b.name || b.key} · {b.transport === 'ssh' ? 'SSH' : 'Local'}
-                      {!b.enabled && ' · Disabled'}
+                    <option key={b.key} value={b.key} disabled={!b.enabled || used.has(b.key)}>
+                      {b.name && b.name !== b.key ? b.name + ' · ' : ''}
+                      {b.key} · {b.transport === 'ssh' ? 'SSH' : 'Local'}
+                      {used.has(b.key) ? ' · In use' : !b.enabled && ' · Disabled'}
                     </option>
                   ))}
                 </select>
@@ -165,6 +169,12 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
                 </select>
               </Field>
             </div>
+            {value?.binding && value.binding !== host.binding && (
+              <Notice tone="warning">
+                This change releases the original profile. Disabling the host without changing its
+                profile retains its dedication.
+              </Notice>
+            )}
             {!profile?.enabled && (
               <Notice tone="warning">
                 You can declare this host now. Probing and execution need an enabled profile
@@ -226,6 +236,7 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
               title="Capacity"
               values={host.capacity}
               numeric
+              minimum={0}
               onChange={(rows) =>
                 patch({ capacity: Object.fromEntries(rows.map(([k, v]) => [k, Number(v)])) })
               }
@@ -255,18 +266,20 @@ export function ResourceEditor({
         <>
           <Field label="Kind">
             <input
-              required
               value={item.kind}
               placeholder="Disk, account, service…"
               onChange={(e) => patch({ kind: e.target.value })}
             />
           </Field>
           <div className="inventory-fields">
-            <Field label="Total capacity">
+            <Field
+              label="Total capacity"
+              hint="Zero keeps the requirement visible until provisioned."
+            >
               <input
-                required
                 type="number"
-                min={1}
+                min={0}
+                placeholder="0"
                 value={item.capacity || ''}
                 onChange={(e) => patch({ capacity: Number(e.target.value) })}
               />

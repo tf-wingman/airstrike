@@ -75,6 +75,15 @@ describe('target inventory revisions', () => {
     expect(toggle(both.hosts, host.key)).toEqual([second.key])
     expect(resource.hosts).toEqual([host.key])
   })
+
+  it('retains the dedication of a disabled host without an active role', () => {
+    const paused = { ...host, binding: 'profile', disabled: true, test: false }
+    const next = save(base, paused, host)
+    expect(() => save(next, { ...second, binding: 'profile' }, second)).toThrow(
+      'profile already belongs',
+    )
+    expect(next.hosts[0]).toEqual(paused)
+  })
 })
 
 describe('campaign scope', () => {

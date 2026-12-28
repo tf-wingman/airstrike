@@ -158,3 +158,17 @@ it('confirms removal of an unreferenced host against the displayed revision', as
     state.snapshot = original
   }
 })
+
+it('preserves claims and warns about placement when removing a resource', async () => {
+  const user = userEvent.setup()
+  state.route = { id: '~resource', sub: volume.key }
+  render(<HostsPage />)
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(screen.getByText(/keep their claims/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Remove resource' }))
+  expect(state.saveDefinition).toHaveBeenCalledWith(
+    { ...definition, resources: [] },
+    'Remove resource scratch',
+    7,
+  )
+})
