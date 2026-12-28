@@ -104,12 +104,20 @@ impl Evidence {
             }
             Value::Array(array) => array.iter_mut().for_each(|v| self.structured(v)),
             Value::String(text) => *text = self.plain(text),
+            Value::Number(_) | Value::Bool(_)
+                if self
+                    .literals
+                    .as_ref()
+                    .is_some_and(|literals| literals.is_match(&value.to_string())) =>
+            {
+                *value = Value::String(MASK.into());
+            }
             _ => {}
         }
     }
 
     fn text(&self, input: &str) -> String {
-        if input.trim_start().starts_with(['{', '['])
+        if input.trim_start().starts_with(['{', '[', '"'])
             && let Ok(mut value) = serde_json::from_str::<Value>(input)
         {
             let original = value.clone();

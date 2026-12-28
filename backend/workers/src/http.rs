@@ -466,6 +466,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn typed_response_secrets_are_masked_in_live_and_recovered_evidence() {
+        use crate::{Invocation, Worker};
+        use tokio_util::sync::CancellationToken;
+        use uuid::Uuid;
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(
+            WorkerProfile {
+                identity: "api".into(),
+                redact: vec!["867540".into(), "private".into()],
+                ..profile(&origin)
+            },
+            dir.path().into(),
+        )
+        .unwrap();
+        let req = Invocation {
+            target_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
+            step_id: "check".into(),
+            task: task(&origin, "GET", ""),
+            timeout_ms: 3000,
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let server = async move {
+            let (mut io, _) = accept_request(listener).await;
+            let body = r#"{"rows":[867540,"priv\u0061te"],"token":"hidden","ok":true}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            io.get_mut().write_all(reply.as_bytes()).await.unwrap();
+        };
+        let (result, ()) = timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                worker.invoke(req.clone(), CancellationToken::new(), Some(tx)),
+                server
+            )
+        })
+        .await
+        .unwrap();
+        let expected =
+            serde_json::json!({"rows":["[redacted]","[redacted]"],"token":"[redacted]","ok":true});
+        assert_eq!(result.data, expected);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result.stdout).unwrap(),
+            expected
+        );
+        assert_eq!(rx.recv().await.unwrap().text, result.stdout);
+        assert_eq!(worker.receipt(&req).await.unwrap(), Some(result));
+    }
+
+    #[tokio::test]
     async fn returns_product_refusal_and_json_without_request_or_header_secrets() {
         let reply = b"HTTP/1.1 409 Conflict\r\nContent-Length: 12\r\nSet-Cookie: session=hidden\r\n\r\n{\"ok\":false}";
         let (result, headers) = exchange("post", r#"{"private":"fixture"}"#, reply).await;
