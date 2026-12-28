@@ -81,6 +81,24 @@ Use `nth` on the operation to choose a zero-based match when several qualify.
 End journeys with an observable assertion. A click by itself only confirms that
 the interaction completed.
 
+### Filling a field with a previous step's output
+
+For a browser Step that declares `"requires":["reply"]`, a fill can use
+`{"op":"fill","selector":"#draft","value":"{{step:reply.stdout}}"}`.
+See [using step output](../../../docs/definitions.md#using-step-output) for
+eligible sources and limits. The planner marks this operation with
+`"data_only":true` when calling the worker. Omit the marker from authored Cases.
+Ordinary scripted fills keep Playwright's normal behavior.
+
+Use synthetic, nonsecret text. The worker checks one visible, editable text
+or search input, textarea or plain contenteditable div, span or paragraph.
+It checks the same element again after focus and writes plain text directly
+to it. Ambiguous matches, label elements, password fields, specific autofill
+purposes, sensitive field names or labels, and changes of focus or control
+identity return `blocked` with `field_denied`. A label locator is fine when it
+resolves to a permitted control. Field metadata cannot establish what a site
+will do with the text. Only send data the destination may receive.
+
 ## Permissions and evidence
 
 - `AIRSTRIKE_BROWSER_ORIGINS` is a required JSON array of 1–128 exact origins.
