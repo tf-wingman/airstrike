@@ -2,8 +2,15 @@
   max-width: min(290px, 100%);
 }
 
+.agents-chat {
+  display: flex;
+  flex-direction: column;
+  height: max(420px, calc(100dvh - 166px));
+}
+
 .agents-conversation {
-  height: max(530px, calc(100dvh - 220px));
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -27,9 +34,8 @@
 .agents-transcript {
   padding: 16px;
   flex: 1;
-  min-height: 190px;
+  min-height: 144px;
   overflow-y: auto;
-  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
 }
@@ -137,7 +143,27 @@
 .agents-attached .agents-code {
   max-height: 100px;
 }
+@media (max-width: 960px) {
+  .agents-chat {
+    height: max(420px, calc(100dvh - 130px));
+  }
+}
+
 @media (max-width: 640px) {
+  .agents-chat .page-header > .toolbar {
+    flex: 1 1 200px;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+  .agents-chat .agents-chat-selector {
+    flex: 1;
+  }
+  .agents-chat-button span {
+    display: none;
+  }
+  .agents-chat-button {
+    flex: none;
+  }
   .agents-transcript {
     padding-inline: 2px;
   }
@@ -150,9 +176,6 @@
   }
   .agents-compose-tools {
     justify-content: space-between;
-  }
-  .agents-conversation {
-    height: max(560px, calc(100dvh - 220px));
   }
 }
 

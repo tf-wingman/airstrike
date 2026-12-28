@@ -187,7 +187,8 @@ function Thread({ agent }: { agent: Agent }) {
   }, [needsRefresh, stale, thread.reload])
 
   useLayoutEffect(() => {
-    if (following && log.current) log.current.scrollTop = log.current.scrollHeight
+    if (messages.length && following && log.current)
+      log.current.scrollTop = log.current.scrollHeight
   }, [following, latest?.id, latest?.updated_at, latest?.content, messages.length])
 
   function insertExample(example: Mode) {
@@ -282,7 +283,7 @@ function Thread({ agent }: { agent: Agent }) {
         tabIndex={0}
         onScroll={(event) => {
           const el = event.currentTarget
-          setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 48)
+          setFollowing(!messages.length || el.scrollHeight - el.scrollTop - el.clientHeight < 48)
         }}
       >
         {!thread.data && thread.loading && <p className="muted">Loading conversation…</p>}
@@ -500,14 +501,20 @@ function Chat() {
     : choices.find((a) => a.role === 'coordinator' && !a.disabled)
   const [hasOrigin] = useState(!!chatContext)
   return (
-    <>
+    <section className="agents-chat">
       <PageHeader
         title="Chat"
         actions={
           <>
             {hasOrigin && (
-              <Button icon={ArrowLeft} onClick={() => window.history.back()}>
-                Back
+              <Button
+                className="agents-chat-button"
+                aria-label="Back"
+                title="Back"
+                icon={ArrowLeft}
+                onClick={() => window.history.back()}
+              >
+                <span>Back</span>
               </Button>
             )}
             {!!choices.length && (
@@ -529,8 +536,14 @@ function Chat() {
                 ))}
               </select>
             )}
-            <Button icon={Bot} onClick={() => navigate('agents')}>
-              Manage Agents
+            <Button
+              className="agents-chat-button"
+              aria-label="Manage Agents"
+              title="Manage Agents"
+              icon={Bot}
+              onClick={() => navigate('agents')}
+            >
+              <span>Manage Agents</span>
             </Button>
           </>
         }
@@ -545,6 +558,6 @@ function Chat() {
           action={<Button onClick={() => navigate('agents')}>View Agents</Button>}
         />
       )}
-    </>
+    </section>
   )
 }
