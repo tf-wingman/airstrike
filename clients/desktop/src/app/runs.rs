@@ -42,7 +42,7 @@ pub(super) fn command_denial(
 
 pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> String {
     let Some(start) = start else {
-        return "Waiting".to_owned();
+        return "No start recorded".to_owned();
     };
     let ms = (end.unwrap_or_else(Utc::now) - start)
         .num_milliseconds()
@@ -250,15 +250,17 @@ impl Session {
             ui.label(counts(&run.assessment.counts));
         });
         self.controls(ui, current, &run, None);
-        if ui.button("Results").clicked() {
-            self.navigate(Page::Results);
-        }
-        if ui.button("Action matrix").clicked() {
-            self.frozen_matrix();
-        }
-        if ui.button("Run logs").clicked() {
-            self.follow(run.id, None, None, String::new());
-        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Results").clicked() {
+                self.navigate(Page::Results);
+            }
+            if ui.button("Action matrix").clicked() {
+                self.frozen_matrix();
+            }
+            if ui.button("Run logs").clicked() {
+                self.follow(run.id, None, None, String::new());
+            }
+        });
         self.logs(ui, &run);
         ui.collapsing(
             format!("Frozen plan   ·   Revision {}", run.plan.revision),

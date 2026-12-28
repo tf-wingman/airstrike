@@ -5,10 +5,16 @@ use std::{collections::BTreeMap, fmt::Display};
 
 pub fn field(ui: &mut Ui, title: &str, text: &mut String) {
     ui.horizontal(|ui| {
-        let name = ui.add_sized(
-            [137., 28.],
-            egui::Label::new(title).halign(egui::Align::Min),
-        );
+        let name = ui
+            .allocate_ui_with_layout(
+                egui::vec2(137., 28.),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(137.);
+                    ui.label(title)
+                },
+            )
+            .inner;
         ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY))
             .labelled_by(name.id);
     });
@@ -64,6 +70,7 @@ pub fn select<'a>(
         let label = ui.label(title);
         ComboBox::from_id_salt(title)
             .selected_text(if value.is_empty() { empty } else { &*value })
+            .truncate()
             .width(ui.available_width().clamp(124., 330.))
             .show_ui(ui, |ui| {
                 ui.selectable_value(value, String::new(), empty);

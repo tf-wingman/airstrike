@@ -514,8 +514,17 @@ impl Session {
                         }
                         if let Some(current) = detail.as_deref() {
                             let t = &current.target;
-                            ui.add(egui::Label::new(RichText::new(&t.name).strong()).truncate())
-                                .on_hover_text(&t.name);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2((ui.available_width() - 342.).max(60.), 28.),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(RichText::new(&t.name).strong())
+                                            .truncate(),
+                                    )
+                                    .on_hover_text(&t.name);
+                                },
+                            );
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

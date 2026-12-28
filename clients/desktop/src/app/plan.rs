@@ -44,19 +44,19 @@ impl Session {
         let d = &current.definition;
         let scope = &mut self.work.launch.scope;
         let prior = scope.clone();
-        ui.horizontal_wrapped(|ui| {
+        ui.columns(2, |columns| {
             select(
-                ui,
+                &mut columns[0],
                 "Campaign",
                 &mut scope.campaign,
                 d.campaigns
                     .iter()
                     .filter(|c| !c.retired)
                     .map(|c| c.key.as_str()),
-                "All campaigns and cases",
+                "Entire Target",
             );
             select(
-                ui,
+                &mut columns[1],
                 "Test Host",
                 &mut scope.host,
                 d.hosts
@@ -70,7 +70,8 @@ impl Session {
             let policy = scope
                 .policy
                 .map_or("Inherit policy".to_owned(), |p| p.to_string());
-            egui::ComboBox::from_label("Coverage")
+            ui.label("Coverage");
+            egui::ComboBox::from_id_salt("coverage")
                 .selected_text(policy)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut scope.policy, None, "Inherit policy");

@@ -158,11 +158,13 @@ impl Session {
         }
         let draft = self.work.chat.drafts.entry(agent.key.clone()).or_default();
         let mut back = None;
-        if !draft.context.is_empty() {
+        if draft.back.is_some() || !draft.context.is_empty() {
             ui.horizontal_wrapped(|ui| {
-                ui.weak(format!("Attached    {}", draft.context));
-                if ui.button("Detach").clicked() {
-                    draft.context.clear();
+                if !draft.context.is_empty() {
+                    ui.weak(format!("Attached    {}", draft.context));
+                    if ui.button("Detach").clicked() {
+                        draft.context.clear();
+                    }
                 }
                 if let Some(page) = draft.back
                     && ui.button(format!("Return to {}", page.title())).clicked()
@@ -174,7 +176,8 @@ impl Session {
         ui.separator();
         ScrollArea::vertical()
             .id_salt(("thread", &selected))
-            .max_height((ui.available_height() - 232.).clamp(180., 620.))
+            .max_height((ui.ctx().content_rect().height() - 410.).max(125.))
+            .auto_shrink([false, false])
             .stick_to_bottom(true)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());

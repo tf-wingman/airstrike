@@ -34,11 +34,14 @@ pub(super) fn call(ui: &mut Ui, caption: &str, denial: Option<&str>) -> bool {
 
 pub(super) fn clip(ui: &mut Ui, text: impl Into<String>, width: f32) {
     let text = display_text(&text.into());
-    ui.add_sized(
-        [width, 28.],
-        Label::new(&text).truncate().halign(Align::Min),
-    )
-    .on_hover_text(text);
+    ui.allocate_ui_with_layout(
+        vec2(width, 24.),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.add(Label::new(RichText::new(&text).weak()).truncate())
+                .on_hover_text(text);
+        },
+    );
 }
 
 pub(super) fn light(ui: &mut Ui, theme: Theme, light: Light, label: &str) {

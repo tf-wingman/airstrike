@@ -489,7 +489,15 @@ fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bo
         let p = theme.palette();
         let fill = rgb(cell.light.color(p));
         if cell.light != Light::Dash {
-            let (area, _) = ui.allocate_exact_size(egui::vec2(12., 12.), egui::Sense::hover());
+            let (area, hit) = ui.allocate_exact_size(egui::vec2(14., 26.), egui::Sense::click());
+            let hit = hit
+                .on_hover_text(&detail)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &detail));
+            clicked |= hit.clicked();
+            if hit.has_focus() {
+                hit.show_tooltip_text(&detail);
+            }
             ui.painter().circle_filled(area.center(), 5., fill);
             if cell.light == Light::White {
                 ui.painter()
@@ -500,7 +508,7 @@ fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bo
         if response.has_focus() {
             response.show_tooltip_text(&detail);
         }
-        clicked = response.clicked();
+        clicked |= response.clicked();
         if cell.light == Light::Red && cell.active {
             ui.colored_label(rgb(p.blue), "▶");
         }

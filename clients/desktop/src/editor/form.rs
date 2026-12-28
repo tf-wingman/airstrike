@@ -26,7 +26,8 @@ impl Editor {
     pub fn show(&mut self, ctx: &Context, data: &FormData<'_>) -> Option<EditorAction> {
         let mut result = None;
         let area = ctx.content_rect();
-        Modal::new(Id::unique(self.window_id)).show(ctx, |ui| {
+        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(18);
+        Modal::new(Id::unique(self.window_id)).frame(frame).show(ctx, |ui| {
             ui.set_width((area.width() - 100.).clamp(350., 730.));
             ui.add_space(6.);
             ui.horizontal(|ui| {

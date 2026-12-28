@@ -240,18 +240,32 @@ impl Session {
                 });
             }
         });
+        let role = match (host.build, host.test) {
+            (true, true) => "Build and test",
+            (true, false) => "Build",
+            (false, true) => "Test",
+            (false, false) => "No execution role",
+        };
+        let platform = [
+            host.transport.to_string(),
+            host.platform.clone(),
+            host.architecture.clone(),
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("   •   ");
+        let binding = if host.binding.is_empty() {
+            "Unbound"
+        } else {
+            &host.binding
+        };
         ui.label(format!(
-            "{}   •   {}   •   {}   •   {}",
-            host.transport,
-            host.platform,
-            host.architecture,
+            "{platform}   •   {role}   •   {}",
             if host.disabled { "Disabled" } else { "Enabled" }
         ));
         ui.label(format!(
-            "Binding    {}      Build    {}      Test    {}      Parallel jobs    {}",
-            host.binding,
-            host.build,
-            host.test,
+            "Binding   {binding}    •    Parallel jobs    {}",
             host.parallelism.max(1)
         ));
         if let Some(probe) = self.work.inventory.probe.get(key) {
