@@ -4,6 +4,7 @@ mod configurations;
 mod hosts;
 mod identity;
 mod limits;
+mod obligations;
 mod parameters;
 mod scope;
 mod subset;
@@ -15,6 +16,7 @@ pub use limits::{
     MAX_ASSIGNMENTS, MAX_OBLIGATIONS, MAX_TRIAL_CHECKS, MAX_TRIALS, MAX_TRIALS_PER_ASSIGNMENT,
     check_limits,
 };
+pub use obligations::Matrix;
 pub use parameters::{expand, expand_text};
 pub use scope::{Selection, resolve_scope};
 pub use subset::subset;
