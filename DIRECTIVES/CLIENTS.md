@@ -28,7 +28,7 @@ evidence. Keep those paths distinct.
 | Chat | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
 | Hosts and Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
 | Action Matrix | Edit actions, behaviors, profiles, dimensions, exceptions and fixtures. Pivot by subject, state and environment. Resolve gaps or defer explicitly |
-| Cases | Follow an obligation to reusable cases, ask an authoring Agent for coverage, compare revisions, inspect evidence requirements and review unmapped behavior |
+| Cases | Inspect case definitions, revisions, execution history, step results, live and archived logs and evidence. Ask a Case Author for missing coverage |
 | Campaigns | Create, edit, duplicate, retire and run saved selections. Inspect included cases, conditions, coverage and prior runs |
 | Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
 | Runs and Jobs | Start, stop, resume, abort and retry jobs. Inspect placement, execution, cleanup and evidence transfer. Reconnect, collect and rerun |
@@ -102,6 +102,28 @@ Display disabled actions with reasons. Wait for server acknowledgment
 before showing a new state. After a disconnect reconcile pending commands
 by request ID. Stopping one job leaves unrelated jobs running.
 
+## Inspect a test case and its logs
+
+Open a case directly or follow a matrix cell to its contributing cases.
+When several jobs contributed, list them by configuration, Host and result.
+Keep the originating run, matrix filters and selection when navigating back.
+
+| Case view | What the user can inspect |
+| --- | --- |
+| Definition | Purpose, mapped actions and behaviors, inputs, fixtures, requirements, ordered steps, assertions, driver or script, judge if used and pinned revisions |
+| History | Runs by Campaign, build, configuration and Host. Compare the current definition with the one that actually ran |
+| Execution | Job, trial and attempt timeline with step durations, expected and observed values, blocking causes, cleanup and retry links |
+| Logs | Follow live output or open an earlier attempt. Search text, filter by phase, step, source, severity or time, and jump from a failed check to its log context |
+| Evidence | Open authorized artifacts, structured observations, tool receipts and sanitized reproduction inputs |
+
+Keep setup, case output, standard error, worker events and cleanup
+distinguishable. Preserve timestamps, source and sequence. Pause following
+the live log without stopping the job. Resume from the last cursor after a
+disconnect and page through older output. Mark missing, truncated, redacted
+or expired portions explicitly. Render untrusted output as inert text in
+every client, including terminal escape sequences. Apply the Target's
+access and redaction rules to viewing, copying and exporting logs.
+
 ## Review when the user asks
 
 No round ends with a mandatory handoff. Results and incidents accumulate in
@@ -167,6 +189,7 @@ provider credentials or an arbitrary shell command to a general executor.
 | Control work | Target, run, job or explicit whole-run scope, command, expected revision and request key. Return operation ID, state, available commands and any successor attempt or run ID |
 | Answer an approval | Target, request ID, exact effect digest, decision and authority. Expired or changed requests cannot be reused |
 | Subscribe | Authorized Target stream plus last sequence. Deduplicate events, detect gaps and refresh a consistent snapshot when history is unavailable |
+| Read or follow logs | Target, run, job, trial, attempt, filters and cursor. Return ordered, redacted entries with source, step references, gap markers and continuation cursor |
 | Read evidence | Target, authorized object version and intended use. Return a scoped read or redacted derivative with integrity metadata |
 
 Include a stable error code, safe explanation, correlation ID and available

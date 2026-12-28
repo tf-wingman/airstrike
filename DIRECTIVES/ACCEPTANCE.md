@@ -66,6 +66,15 @@ rejects the stale command and accounts for cleanup. Retry after reconciliation.
 The original aborted job remains inspectable beside the linked rerun. Repeat
 a retry request with the same key and verify only one successor exists.
 
+## Inspect evidence from a matrix cell
+
+Open the failed viewer decision from the Action Matrix. Find the case
+revision, exact attempt and unexpected response. Follow its log, pause
+scrolling and verify the job keeps running. Reconnect and verify no
+duplicate lines or silent gaps. After a retry, switch between both logs,
+including setup and cleanup. A missing segment must be labeled. A secret
+in the fixture log remains redacted in all three clients and exported text.
+
 ## Review on demand
 
 Run two rounds without asking the user to review the suite. Include a
