@@ -14,7 +14,7 @@ pub fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
         }
         Task::Http { url, body, .. } => {
             expand_url(url, config)?;
-            if body.contains("{{") {
+            if body.contains("{{") || body.contains("\\u007b") || body.contains("\\u007B") {
                 *body = expand_body(body, config)?;
             }
         }

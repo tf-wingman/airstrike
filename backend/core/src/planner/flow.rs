@@ -1,5 +1,5 @@
 //! Explicit, single-attempt data flow from completed step observations.
-use airstrike_model::Labels;
+use airstrike_model::{Labels, Step, Task};
 mod routes;
 pub use routes::step_inputs;
 
@@ -7,6 +7,38 @@ pub use routes::step_inputs;
 pub const MAX_STEP_OUTPUT_BYTES: usize = 8 * 1024;
 /// Aggregate bound on all earlier outputs captured for one operation.
 pub const MAX_STEP_INPUT_BYTES: usize = 32 * 1024;
+
+/// Expand dimensions and required observation bytes together, exactly once.
+/// The executor must supply only verified outputs of this same attempt.
+pub fn expand_step(step: &Step, config: &Labels, outputs: &Labels) -> Result<Step, String> {
+    let routes = routes::Routes::step(step)?;
+    if outputs.keys().ne(routes.inputs.iter()) {
+        return Err("The available outputs differ from the step's declared inputs".into());
+    }
+    validate_outputs(outputs)?;
+    let mut bindings = config.clone();
+    for (key, value) in outputs {
+        bindings.insert(format!("step:{key}.stdout"), value.clone());
+    }
+    let mut result = step.clone();
+    result.task = super::parameters::expand(&step.task, &bindings)?;
+    crate::validation::validate_task(&result.task)?;
+    if let Task::Browser { steps, .. } = &mut result.task {
+        // This marker is forbidden in submitted definitions. Only an actual
+        // dynamic fill asks the browser worker to check the destination DOM.
+        for i in routes.fills {
+            steps[i]["data_only"] = serde_json::Value::Bool(true);
+        }
+        if serde_json::to_vec(&result.task)
+            .map_err(|_| "Invalid browser task")?
+            .len()
+            > (1 << 20) - 256
+        {
+            return Err("Expanded task exceeds the browser request size limit".into());
+        }
+    }
+    Ok(result)
+}
 
 /// Preserve accepted bytes exactly. Never forward incomplete or masked data as
 /// if it were the requested response. Error messages contain no payload text.
@@ -52,5 +84,59 @@ mod tests {
         assert!(validate_outputs(&data).is_err());
         let safe = Labels::from([("prior".into(), "one\n\ttwo\r\n".into())]);
         assert!(validate_outputs(&safe).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod binding {
+    use super::*;
+    use serde_json::json;
+
+    fn consumer(task: Task) -> Step {
+        Step {
+            key: "consumer".into(),
+            requires: vec!["ask".into()],
+            task,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn observation_bytes_cannot_change_json_shape_or_trigger_reexpansion() {
+        let step = consumer(Task::Http {
+            url: "https://example.org".into(),
+            method: "POST".into(),
+            body: json!({"value":"{{role}} {{step:ask.stdout}}"}).to_string(),
+        });
+        let config = Labels::from([("role".into(), "viewer".into())]);
+        assert!(expand_step(&step, &config, &Labels::new()).is_err());
+        let raw = r#"{{role}}","extra":"{{step:ask.stdout}}"#;
+        let inputs = Labels::from([("ask".into(), raw.into())]);
+        let Task::Http { body, .. } = expand_step(&step, &config, &inputs).unwrap().task else {
+            panic!()
+        };
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"value":format!("viewer {raw}")})
+        );
+    }
+
+    #[test]
+    fn mark_only_fills_receiving_dynamic_bytes() {
+        let step = consumer(Task::Browser {
+            url: "https://example.org".into(),
+            steps: vec![
+                json!({"op":"fill","selector":"textarea","value":"{{step:ask.stdout}}"}),
+                json!({"op":"fill","selector":"textarea","value":"static"}),
+            ],
+            screenshot: false,
+        });
+        let data = Labels::from([("ask".into(), "message".into())]);
+        let Task::Browser { steps, .. } = expand_step(&step, &Labels::new(), &data).unwrap().task
+        else {
+            panic!()
+        };
+        assert_eq!(steps[0]["data_only"], true);
+        assert!(steps[1].get("data_only").is_none());
     }
 }
