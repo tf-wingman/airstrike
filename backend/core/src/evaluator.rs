@@ -9,6 +9,8 @@ mod excerpts;
 mod grade;
 mod history;
 mod outcome;
+#[cfg(test)]
+mod scenarios;
 
 use airstrike_model::*;
 pub use assessment::{VERSION, assess, replay};
