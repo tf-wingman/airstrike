@@ -36,7 +36,9 @@ impl Context {
                 ),
             ),
         };
-        advice.note = format!("{}\n{}", self.summary, advice.note);
+        if self.ticket.role == AgentRole::Solver {
+            advice.note = format!("{}\n{}", self.summary, advice.note);
+        }
         let ticket = self.ticket;
         let command = Command::new(
             format!("incident/{}/receipt", incident.id),

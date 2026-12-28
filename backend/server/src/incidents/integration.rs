@@ -283,8 +283,14 @@ async fn reviewer_receives_recurrence_and_remains_advisory() -> anyhow::Result<(
     .await?;
     f.simulator
         .answer("Compare a new receipt collector against healthy controls.")?;
-    f.act(IncidentCommand::Review, "").await?;
+    let accepted = f.act(IncidentCommand::Review, "").await?;
+    let facts = accepted.actions.last().unwrap();
+    assert_eq!(facts.actor, "AirStrike");
+    assert!(facts.note.contains("1 of 1 terminal runs"));
+    assert!(consultation::pending(&accepted.actions).is_some());
     let result = f.settled().await?;
+    assert!(result.actions.starts_with(&accepted.actions));
+    assert!(consultation::pending(&result.actions).is_none());
     assert_eq!(result.status, IncidentStatus::Resolved);
     assert!(result.proposal.is_empty());
     assert!(

@@ -166,6 +166,19 @@ impl Incidents {
                 decision::record(current, &user, &input, target.access, now, target.revision)?;
                 if let Some(context) = &context {
                     context.ticket.reserve(current, now)?;
+                    if input.command == IncidentCommand::Review {
+                        // Keep measured impact distinct from a model's interpretation.
+                        let record = decision::append(
+                            current,
+                            "AirStrike",
+                            IncidentCommand::Note,
+                            &context.summary,
+                            now,
+                        );
+                        record.target_revision = target.revision;
+                        record.request_id = Some(context.ticket.id);
+                        record.digest = airstrike_model::digest(&context.summary);
+                    }
                 }
                 if let Some(note) = &verification {
                     decision::append(current, "AirStrike", IncidentCommand::Note, note, now)
