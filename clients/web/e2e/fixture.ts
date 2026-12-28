@@ -1,0 +1,229 @@
+import { expect, type Page } from '@playwright/test'
+import { sample, summary } from '../src/features/execution/tests/run'
+import type { Catalog, CreateTarget, Definition, LaunchScope, Target } from '../src/generated'
+
+export const first = '0194403d-3000-729d-8bc8-943947110798'
+export const second = '0194403d-3000-729d-8bc8-943947110ae3'
+const principal = '0194403d-3000-729d-8bc8-943947110abc'
+const instant = new Date().toISOString()
+
+function target(id: string, name: string): Target {
+  return {
+    id,
+    name,
+    access: id === first ? 'owner' : 'viewer',
+    description: id === first ? 'Document storage and request checks' : 'Reader access checks',
+    source: 'workspace',
+    source_revision: 'c283ab2',
+    revision: 1,
+    created_at: instant,
+    updated_at: instant,
+    archived: false,
+  }
+}
+
+function definition(): Definition {
+  const items = sample().plan.definition
+  items.hosts.push({
+    key: 'lab',
+    name: 'Local runner',
+    test: true,
+    build: false,
+    disabled: false,
+    binding: 'local',
+    transport: 'local',
+    platform: 'linux',
+    architecture: 'x86_64',
+    labels: {},
+    capacity: { cpu: 4 },
+    parallelism: 2,
+    notes: '',
+  })
+  items.campaigns.push({
+    key: 'smoke',
+    name: 'Reader workflow',
+    description: 'Core requests',
+    retired: false,
+    cases: ['request'],
+    behaviors: [],
+    when: {},
+    policy: 'exhaustive',
+  })
+  items.dimensions.push({ key: 'os', name: 'Operating system', values: ['test'] })
+  items.agents.push({
+    key: 'coordinator',
+    name: 'Coordinator',
+    role: 'coordinator',
+    model: 'fixture',
+    provider: 'codex',
+    effort: 'high',
+    disabled: false,
+    instructions: '',
+  })
+  return items
+}
+
+const catalog: Catalog = {
+  roles: [
+    {
+      key: 'executor',
+      name: 'Test Executor',
+      kind: 'core',
+      description: 'Schedule work',
+      ownership: 'core',
+      caller: '',
+      content: '',
+      digest: 'executor-v1',
+    },
+    {
+      key: 'coordinator',
+      name: 'Coordinator',
+      kind: 'agent',
+      description: 'Review Target changes',
+      ownership: 'agent',
+      caller: '',
+      content: '',
+      digest: 'agent-v1',
+    },
+    {
+      key: 'text',
+      name: 'Text renderer',
+      kind: 'renderer',
+      description: 'Render summaries',
+      ownership: 'default',
+      caller: 'executor',
+      content: '{}',
+      digest: 'text-v1',
+    },
+  ],
+}
+
+export async function service(page: Page) {
+  const targets = [target(first, 'Document service'), target(second, 'Reader')]
+  const current = definition()
+  const latest = sample('first-run')
+  latest.target_id = latest.plan.target_id = first
+  latest.plan.definition = current
+  latest.plan.source_revision = targets[0].source_revision
+  const runs = [latest]
+  const requests: Array<{ method: string; path: string; data: unknown }> = []
+  const failures: string[] = []
+  page.on('pageerror', (error) => failures.push(error.message))
+  await page.route('**/api/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname.replace('/api/v1', '')
+    const method = request.method()
+    const data = request.postDataJSON()
+    requests.push({ path, method, data })
+    const json = (value: unknown) => route.fulfill({ json: value })
+    if (request.headers().authorization !== 'Bearer browser-fixture') {
+      failures.push('Missing bearer header')
+      return route.fulfill({ status: 401 })
+    }
+    if (method !== 'GET' && !request.headers()['idempotency-key'])
+      failures.push('Missing request key')
+    if (path === '/me') return json({ id: principal, name: 'Test operator', admin: true })
+    if (path === '/catalog') return json(catalog)
+    if (path === '/targets' && method === 'POST') {
+      const item = {
+        ...target('0194403d-3000-729d-8bc8-943947110abc', ''),
+        ...(data as CreateTarget),
+        access: 'owner' as const,
+      }
+      targets.push(item)
+      return json(item)
+    }
+    if (path === '/targets') return json(targets)
+    const project = targets.find((t) => path.startsWith('/targets/' + t.id))
+    if (!project) return route.fulfill({ status: 404 })
+    const endpoint = path.slice(('/targets/' + project.id).length)
+    const items =
+      project.id === first ? current : { ...definition(), cases: [], campaigns: [], hosts: [] }
+    const projectRuns = project.id === first ? runs : []
+    if (!endpoint) return json({ target: project, definition: items })
+    if (endpoint === '/events') return json({ entries: [], next: 0, more: false })
+    if (endpoint === '/bindings')
+      return json([
+        {
+          key: 'local',
+          name: 'Local',
+          transport: 'local',
+          enabled: true,
+          commands: [],
+          browser: false,
+          sandbox: false,
+          origins: [],
+          platform: 'linux',
+          architecture: 'x86_64',
+        },
+      ])
+    if (endpoint === '/preview')
+      return json({
+        ...latest.plan,
+        target_id: project.id,
+        definition: items,
+        scope: data,
+        digest: 'reviewed-plan',
+      })
+    if (endpoint === '/runs' && method === 'POST') {
+      const accepted = {
+        ...latest,
+        id: 'new-run',
+        plan: { ...latest.plan, scope: data.scope as LaunchScope, digest: data.digest },
+      }
+      runs.unshift(accepted)
+      return json(accepted)
+    }
+    if (endpoint === '/runs') return json(projectRuns.map(summary))
+    if (endpoint.endsWith('/logs'))
+      return json({
+        entries: [
+          {
+            sequence: 1,
+            run_id: 'first-run',
+            job_id: 'job',
+            attempt_id: 'attempt',
+            level: 'info',
+            source: 'stdout',
+            step_key: 'invoke',
+            message: '<script>inert()</script>',
+            observed_at: instant,
+          },
+        ],
+        next: 1,
+        more: false,
+      })
+    if (endpoint.startsWith('/runs/'))
+      return json(projectRuns.find((run) => endpoint === '/runs/' + run.id))
+    if (endpoint === '/members')
+      return json([{ id: principal, name: 'Test operator', access: 'owner' }])
+    if (endpoint === '/models')
+      return json([
+        { provider: 'codex', available: false, models: [], version: '', message: 'Offline' },
+      ])
+    if (endpoint === '/revisions/1') return json(items)
+    if (endpoint === '/revisions')
+      return json([
+        {
+          revision: 1,
+          reason: 'Create Target',
+          actor: 'Test operator',
+          created_at: instant,
+          digest: 'revision-one',
+        },
+      ])
+    if (['/messages', '/incidents'].includes(endpoint)) return json([])
+    failures.push('Unexpected request ' + method + ' ' + path)
+    return route.fulfill({ status: 400 })
+  })
+  return { failures, requests }
+}
+
+export async function login(page: Page) {
+  await page.goto('/')
+  await page.getByLabel('Access token').fill('browser-fixture')
+  await page.getByRole('button', { name: 'Open workspace' }).click()
+  await page.getByRole('link', { name: /Document service/ }).click()
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+}
