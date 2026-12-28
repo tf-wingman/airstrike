@@ -1,5 +1,6 @@
 use airstrike_model::{Definition, Job, Plan, Run, TestCase};
 use std::collections::HashMap;
+use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
@@ -48,12 +49,12 @@ impl Pool {
     }
 }
 
-fn pool<'a>(def: &Definition, host: &'a str, key: &'a str) -> (&'a str, &'a str) {
+fn pool(def: &Definition, host: &str, key: &str) -> (String, String) {
     // Inventory resources are Target-wide, including those visible on several hosts.
     if def.resources.iter().any(|r| r.key == key) {
-        ("", key)
+        (String::new(), key.to_owned())
     } else {
-        (host, key)
+        (host.to_owned(), key.to_owned())
     }
 }
 
@@ -71,34 +72,36 @@ fn case_for<'a>(plan: &'a Plan, job: &Job) -> Result<&'a TestCase, String> {
 }
 
 #[derive(Default)]
-struct Reservations<'a> {
-    slots: HashMap<&'a str, Pool>,
-    claims: HashMap<(&'a str, &'a str), Pool>,
+pub(super) struct Reservations {
+    slots: HashMap<String, Pool>,
+    claims: HashMap<(String, String), Pool>,
 }
 
-impl<'a> Reservations<'a> {
-    fn for_job(run: &'a Run, job: &Job, others: &'a [Run]) -> Result<Self, String> {
+fn reserved(job: &Job) -> bool {
+    job.quarantined
+        || super::work::active(job.status)
+        || job.trials.iter().any(|trial| {
+            trial
+                .attempts
+                .last()
+                .is_some_and(|attempt| !attempt.status.terminal())
+        })
+}
+
+impl Reservations {
+    pub(super) fn snapshot(run: &Run, skip: Option<Uuid>, others: &[Run]) -> Result<Self, String> {
+        if others.iter().any(|other| other.target_id != run.target_id) {
+            return Err("Expected reservations from one Target".into());
+        }
         let mut result = Self::default();
         for other in std::iter::once(run).chain(others.iter().filter(|other| other.id != run.id)) {
-            if other.target_id != run.target_id {
-                return Err("Expected reservations from one Target".into());
-            }
             for occupied in &other.jobs {
-                if other.id == run.id && occupied.id == job.id {
-                    continue;
-                }
-                let reserved = occupied.trials.iter().any(|trial| {
-                    trial
-                        .attempts
-                        .last()
-                        .is_some_and(|attempt| !attempt.status.terminal())
-                });
-                if !occupied.quarantined && !reserved && !super::work::active(occupied.status) {
+                if !reserved(occupied) || (other.id == run.id && Some(occupied.id) == skip) {
                     continue;
                 }
                 let owner = case_for(&other.plan, occupied)?;
-                let mut reserve = |host| {
-                    result.slots.entry(host).or_default().add(
+                let mut reserve = |host: &str| {
+                    result.slots.entry(host.to_owned()).or_default().add(
                         1,
                         owner.exclusive,
                         occupied.quarantined,
@@ -182,6 +185,26 @@ impl<'a> Reservations<'a> {
 /// Calculate one complete placement from a single Target snapshot. The caller
 /// serializes admission under its scheduler lease and reserves both roles at once.
 pub fn placement(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
+    let usage = Reservations::snapshot(run, Some(job.id), others)?;
+    select(run, job, &usage)
+}
+
+// Evaluate waiting jobs against one snapshot. A job resuming its own
+// reservation must see only other holders when checking spare capacity.
+pub(super) fn candidate(
+    run: &Run,
+    job: &Job,
+    others: &[Run],
+    usage: &Reservations,
+) -> Result<Placement, String> {
+    if reserved(job) {
+        placement(run, job, others)
+    } else {
+        select(run, job, usage)
+    }
+}
+
+fn select(run: &Run, job: &Job, usage: &Reservations) -> Result<Placement, String> {
     let assignment = run
         .plan
         .assignments
@@ -197,7 +220,6 @@ pub fn placement(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, Stri
     if job.quarantined {
         return Ok(Placement::Blocked("The assignment is quarantined".into()));
     }
-    let usage = Reservations::for_job(run, job, others)?;
     let (test, host) = usage.choose(def, case, &assignment.hosts, &job.host, false);
     let (build, build_host) = if case.build.is_empty() {
         (Availability::Ready, String::new())
@@ -312,6 +334,7 @@ mod tests {
             placement(&run, &run.jobs[0], &[other.clone()]).unwrap(),
             Placement::Wait
         );
+        other.id = run.id; // A duplicate run ID must not mask a foreign snapshot.
         other.target_id = Uuid::now_v7();
         assert!(placement(&run, &run.jobs[0], &[other]).is_err());
     }

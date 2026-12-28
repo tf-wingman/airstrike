@@ -1,6 +1,7 @@
 use super::lifecycle::{settle, transition};
+use super::placement::{Reservations, candidate};
 use super::work::intent;
-use super::{Placement, Work, placement};
+use super::{Placement, Work};
 use crate::{evaluator, planner};
 use airstrike_model::{Attempt, Job, Run, State};
 use chrono::Utc;
@@ -15,6 +16,7 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
     }
 
     let current = run.plan.compiler == planner::compiler();
+    let reservations = Reservations::snapshot(run, None, others)?;
     let mut changed = false;
     for index in 0..run.jobs.len() {
         let job = &run.jobs[index];
@@ -22,7 +24,7 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
             continue;
         }
         let decision = if current {
-            eligible(run, job, others)?
+            eligible(run, job, others, &reservations)?
         } else {
             Placement::Blocked("The frozen Program versions are no longer available".into())
         };
@@ -86,7 +88,12 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
     Ok(None)
 }
 
-fn eligible(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
+fn eligible(
+    run: &Run,
+    job: &Job,
+    others: &[Run],
+    reservations: &Reservations,
+) -> Result<Placement, String> {
     let assignment = run
         .plan
         .assignments
@@ -112,7 +119,7 @@ fn eligible(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
     if waiting {
         Ok(Placement::Wait)
     } else {
-        placement(run, job, others)
+        candidate(run, job, others, reservations)
     }
 }
 
