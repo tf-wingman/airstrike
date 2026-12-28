@@ -42,9 +42,12 @@ a capability is missing, check the reply or turn error before retrying.
 A run completes in the run view. AirStrike does not send a second chat
 message with results. Ask `Summarize the latest run and cite any failures`
 when you want an interpretation. Include a run UUID to select older evidence.
-The Agent receives canonical counts and a sample of up to 24 checks, with
-priority given to failures, gaps and provisional judgments. Inspect the
-recorded evidence for the complete result.
+The Agent receives totals, up to eight recent run summaries and eight
+recent revision records. For the selected run it also receives counts and
+a sample of up to 24 checks, prioritizing failures, gaps and provisional
+judgments. You can select a run older than the recent eight. If none of
+the supplied IDs belongs to this Target, no report is attached. Inspect
+the recorded evidence for the complete result.
 
 ## Discover, correct and approve
 
