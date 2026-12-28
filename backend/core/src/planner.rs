@@ -7,6 +7,7 @@ mod limits;
 mod obligations;
 mod pairwise;
 mod parameters;
+mod policy;
 mod scope;
 mod subset;
 
@@ -20,6 +21,7 @@ pub use limits::{
 pub use obligations::Matrix;
 pub use pairwise::pairwise;
 pub use parameters::{expand, expand_text};
+pub use policy::CoverageSelection;
 pub use scope::{Selection, resolve_scope};
 pub use subset::subset;
 
