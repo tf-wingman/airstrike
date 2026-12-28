@@ -12,6 +12,7 @@ pub(super) struct Execution {
     pub job: Option<Uuid>,
     pub confirm: Option<(Uuid, Control)>,
     search: String,
+    unfinished: bool,
 }
 
 pub(super) fn command_denial(
@@ -57,6 +58,15 @@ pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) 
 }
 
 impl Session {
+    pub(super) fn list_runs(&mut self, unfinished: bool) {
+        self.net.cancel(Slot::Run);
+        self.work.execution = Execution {
+            unfinished,
+            ..Default::default()
+        };
+        self.navigate(Page::Runs);
+    }
+
     pub(super) fn ensure_run(&mut self) {
         if self.work.execution.selected.is_none() {
             self.work.execution.selected = self.work.history.rows.first().map(|r| r.id);
@@ -200,27 +210,47 @@ impl Session {
                 self.plan(LaunchScope::default());
             }
             if self.work.execution.selected.is_some() && ui.button("All runs").clicked() {
-                self.net.cancel(Slot::Run);
-                self.work.execution = Execution::default();
+                self.list_runs(false);
             }
         });
         if self.work.execution.selected.is_none() {
             self.history_controls(ui);
-            ui.add(
-                TextEdit::singleline(&mut self.work.execution.search)
-                    .hint_text("Filter by run, Host, case, campaign or revision")
-                    .desired_width(380.),
-            );
-            let q = self.work.execution.search.to_lowercase();
+            ui.horizontal_wrapped(|ui| {
+                let input = ui
+                    .add(
+                        TextEdit::singleline(&mut self.work.execution.search)
+                            .hint_text("Filter loaded runs or paste a full run UUID")
+                            .desired_width(340.),
+                    )
+                    .on_hover_text("Filter by run, Host, case, campaign or revision.");
+                let id = self.work.execution.search.trim().parse::<Uuid>().ok();
+                let launch = action(
+                    ui,
+                    "Open by ID",
+                    id.is_none().then_some("Enter a run UUID from this Target."),
+                );
+                if let Some(id) = id
+                    && (launch
+                        || input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                {
+                    self.open_run(id, None);
+                }
+                ui.checkbox(
+                    &mut self.work.execution.unfinished,
+                    format!("Unfinished ({})", self.work.history.open_count()),
+                );
+            });
+            let q = self.work.execution.search.trim().to_lowercase();
             let runs = self.work.history.rows.clone();
             let shown: Vec<_> = runs
                 .iter()
+                .filter(|r| !self.work.execution.unfinished || self.work.history.open(r.id))
                 .filter(|r| {
                     q.is_empty()
                         || format!(
                             "{} {} {} {} {} {}",
                             r.id,
-                            r.status,
+                            self.work.history.status(r),
                             r.hosts.join(" "),
                             r.cases.join(" "),
                             r.scope.campaign,
@@ -435,6 +465,57 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_known_uuid_can_be_opened_outside_all_loaded_pages() {
+        let context = Context::default();
+        let detail = TargetDetail::default();
+        let api = Client::new("http://127.0.0.1:0", "test-only-token").unwrap();
+        let mut session = Session::new(Network::new(&context, api), Theme::MaterialLight);
+        session.selected = Some(detail.target.id);
+        let known = Uuid::new_v4();
+        session.work.execution.search = known.to_string();
+        let mut frame = context.run_ui(Default::default(), |ui| session.runs(ui, &detail));
+        let position = frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Open by ID" => {
+                    Some(t.pos + t.galley.size() / 2.)
+                }
+                _ => None,
+            })
+            .expect("open by ID button");
+        frame.textures_delta.clear();
+        assert!(session.work.execution.selected.is_none());
+        for pressed in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            context
+                .run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| session.runs(ui, &detail),
+                )
+                .textures_delta
+                .clear();
+        }
+        assert_eq!(session.work.execution.selected, Some(known));
+        assert!(session.net.busy(Slot::Run));
+        assert!(!session.net.busy(Slot::OlderRuns));
+        session.list_runs(true);
+        assert!(!session.net.busy(Slot::Run));
+        assert!(session.work.execution.unfinished);
+    }
 
     #[test]
     fn controls_preserve_whole_run_and_job_boundaries() {

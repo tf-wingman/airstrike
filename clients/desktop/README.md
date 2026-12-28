@@ -96,6 +96,11 @@ session. Ctrl+Q or Command+Q closes the window.
 
 ## Limits and recovery
 
+- Opening a Target loads its latest 50 run summaries and all unfinished
+  runs. **Load older runs** extends the shared history used by Hosts, cases,
+  Campaigns and reports. Search and comparisons use the loaded records.
+  In **Runs & jobs**, paste a full run UUID and select **Open by ID** to
+  open it directly within this Target.
 - Refresh after a disconnect. A stale view keeps inspection available and
   blocks new changes. If delivery is uncertain, use **Reconcile request**.
   This resubmits the original body with the same request key. Keep the session

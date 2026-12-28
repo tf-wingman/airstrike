@@ -131,6 +131,10 @@ impl History {
         self.unfinished.contains(&id)
     }
 
+    pub fn open_count(&self) -> usize {
+        self.unfinished.len()
+    }
+
     pub fn status(&self, row: &RunSummary) -> String {
         if !row.status.terminal() && !self.open(row.id) {
             "Refreshing status…".into()

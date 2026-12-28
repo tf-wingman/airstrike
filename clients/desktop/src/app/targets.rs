@@ -162,6 +162,15 @@ impl Session {
         }
         let runs = self.work.history.rows.clone();
         if !runs.is_empty() {
+            let count = self.work.history.open_count();
+            ui.horizontal_wrapped(|ui| {
+                if ui.link("Browse history").clicked() {
+                    self.list_runs(false);
+                }
+                if count != 0 && ui.link(format!("View {count} unfinished")).clicked() {
+                    self.list_runs(true);
+                }
+            });
             if let Some(previous) = results::previous(&runs, &runs[0]) {
                 results::comparison(ui, &runs[0], previous);
             }
