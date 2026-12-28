@@ -110,6 +110,13 @@ resources for this job alone.
   maximum is one day. Operator grants may be shorter. Step `parser` names
   an active parser clone. Omit it to keep the default worker data.
 
+**Which steps run?** Within a selected case, AirStrike keeps the steps
+needed for selected checks, deterministic steps with empty `behaviors` and
+all their prerequisites. It skips unrelated Agent steps. A case with no
+checks can run as an explicit prerequisite, in which case all its steps run.
+For example, if a read depends on an Agent-generated prompt, include the
+prompt step's key in the read step's `requires`.
+
 ## Task kinds and inputs
 
 Set `task.kind` explicitly. The worker checks its current grants before
