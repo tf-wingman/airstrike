@@ -25,28 +25,55 @@ that destination. Scripted testing does not require a provider.
 - An advertised model can still fail when the provider checks the account's
   entitlement on first use. Discovery makes no inference request.
 
+## Register a provider in the server configuration
+
+Create the Target first and copy its UUID. Edit the operator TOML file the
+server reads. Use one `[[targets]]` entry per Target. If the file contains
+`targets = []`, remove that empty setting and append the new table at the
+end. If a table already exists for this UUID, add the provider fields there
+and preserve its other settings.
+
+This example enables both providers. Replace the UUID and absolute paths
+with your own. Omit the fields for any provider you do not want to enable.
+
+```toml
+[[targets]]
+id = "01925f38-9124-7062-9338-1b14eecf575b"
+codex_binary = "/usr/bin/codex"
+opencode_endpoint = "http://127.0.0.1:48739"
+opencode_password_file = "/run/secrets/airstrike/example-target-opencode"
+```
+
+Keep the OpenCode password in a private file readable by the server account.
+The endpoint must use `127.0.0.1`, a dedicated port and no trailing slash.
+After preparing the chosen providers, finish active work and restart the
+server to load the grants. Open this Target's Agents screen and refresh the
+catalog before assigning a model.
+
 ## Codex app-server
 
-Tested with Codex 0.180.0 on Linux. Configure `Connection::Codex` with an
-absolute executable path and a unique, absolute `state_dir` per Target. The
-literal executable name `codex` also works when installed on the adapter's
-restricted search path.
+Tested with Codex 0.180.0 on Linux. The server derives the provider state
+directory from `<data_dir>/providers/<target_uuid>/codex`. Use the absolute
+`data_dir` from the server configuration. The default is
+`~/.local/state/airstrike` under the service user's home.
 
-Set `STATE_DIR` to that Target's provider directory and `CODEX_BIN` to the
-absolute executable path. Run the following as the account that will launch
-the provider. This example uses device login for a headless service.
+Run the following as the account that will launch the provider. Adjust the
+first three variables to match the server configuration. This example uses
+device login for a headless service.
 
 ```sh
 (
   set -eu
   umask 077
-  test -n "$STATE_DIR"
-  test -n "$CODEX_BIN"
-  export HOME="$STATE_DIR/home"
-  export CODEX_HOME="$HOME/.codex"
+  DATA_DIR="$HOME/.local/state/airstrike"
+  TARGET_ID="01925f38-9124-7062-9338-1b14eecf575b"
+  CODEX_BIN="/usr/bin/codex"
+  STATE_DIR="$DATA_DIR/providers/$TARGET_ID/codex"
+  CODEX_HOME="$STATE_DIR/home/.codex"
   mkdir -p "$CODEX_HOME" "$STATE_DIR/work"
   cd "$STATE_DIR/work"
-  "$CODEX_BIN" login --device-auth -c 'cli_auth_credentials_store="file"'
+  env -i HOME="$STATE_DIR/home" CODEX_HOME="$CODEX_HOME" PATH=/usr/local/bin:/usr/bin:/bin \
+    "$CODEX_BIN" login --device-auth -c 'cli_auth_credentials_store="file"'
 )
 ```
 
