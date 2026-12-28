@@ -41,6 +41,19 @@ it('knows when an exact final page has been reached', async () => {
   expect((await olderHistory(api, 'project', state)).hasOlderRuns).toBe(false)
 })
 
+it('bounds a busy live window to the requested pages and keeps the cursor contiguous', async () => {
+  const { api, rows } = fixture(100)
+  let state = await recentHistory(api, 'project')
+  state = await olderHistory(api, 'project', state)
+  for (let n = 0; n < 130; n++) {
+    rows.unshift({ ...rows[0], id: 'new-' + n })
+    state = await recentHistory(api, 'project', state)
+  }
+  expect(state.runs).toEqual(rows.slice(0, 100))
+  expect(state.hasOlderRuns).toBe(true)
+  expect((await olderHistory(api, 'project', state)).runs).toEqual(rows.slice(0, 150))
+})
+
 it('refreshes older open and newly closed jobs without rereading completed history', async () => {
   const { api, rows, runSummary } = fixture()
   rows[211] = { ...rows[211], status: 'stopped', finished_at: null }

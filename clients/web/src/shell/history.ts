@@ -50,9 +50,13 @@ async function head(api: TargetApi, target: string, previous?: History) {
   // disconnect a gap must not masquerade as a complete history.
   const overlap = previous.runs.findIndex((item) => item.id === next.runs.at(-1)?.id)
   if (overlap < 0 || !next.hasOlderRuns) return next
+  // A tab left open on a busy Target should retain only the pages the user
+  // requested. Direct links keep working when a run moves beyond this window.
+  const capacity = Math.ceil(previous.runs.length / pageSize) * pageSize
+  const merged = [...next.runs, ...previous.runs.slice(overlap + 1)]
   return {
-    runs: validate([...next.runs, ...previous.runs.slice(overlap + 1)], target),
-    hasOlderRuns: previous.hasOlderRuns,
+    runs: validate(merged.slice(0, capacity), target),
+    hasOlderRuns: previous.hasOlderRuns || merged.length > capacity,
   }
 }
 
