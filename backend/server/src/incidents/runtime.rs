@@ -3,7 +3,7 @@
 
 use super::{
     advice::{self, Advice},
-    consultation::DEADLINE,
+    consultation::{DEADLINE, pending},
     context::Context,
     resources::{Resources, affected},
 };
@@ -130,7 +130,13 @@ impl Context {
             &payload,
             cancel.clone(),
         );
-        let deadline = sleep(DEADLINE.to_std().expect("positive consultation deadline"));
+        let remaining = pending(&incident.actions)
+            .filter(|request| request.request_id == Some(self.ticket.id))
+            .and_then(|request| (request.created_at + DEADLINE - Utc::now()).to_std().ok());
+        let Some(remaining) = remaining else {
+            return Advice::note("The consultation exceeded its deadline.");
+        };
+        let deadline = sleep(remaining);
         tokio::pin!(turn, deadline);
         let reason = loop {
             tokio::select! {

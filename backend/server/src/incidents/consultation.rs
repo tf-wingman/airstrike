@@ -1,5 +1,5 @@
-//! A consultation starts with a durable human request. A correlated note
-//! settles that request, even if no model was available or the Target changed.
+//! A consultation starts with a durable request. Only a receipt matching its
+//! evidence digest settles the turn. Interim observations have their own digest.
 
 use super::{advice::Advice, decision};
 use airstrike_model::{
@@ -17,10 +17,11 @@ pub(super) fn pending(history: &[IncidentEntry]) -> Option<&IncidentEntry> {
     let request = history.iter().rev().find(|e| {
         e.request_id.is_some() && matches!(e.command, Action::Investigate | Action::Review)
     })?;
-    let settled = history
-        .iter()
-        .rev()
-        .any(|e| e.command == Action::Note && e.request_id == request.request_id);
+    let settled = history.iter().rev().any(|e| {
+        e.command == Action::Note
+            && e.request_id == request.request_id
+            && e.digest == request.digest
+    });
     (!settled).then_some(request)
 }
 
@@ -120,8 +121,8 @@ impl Ticket {
             .actions
             .iter()
             .rev()
-            .find(|e| e.request_id == Some(self.id))
-            .filter(|e| e.digest == self.evidence && e.target_revision == self.revision)
+            .find(|e| e.request_id == Some(self.id) && e.digest == self.evidence)
+            .filter(|e| e.target_revision == self.revision)
             .ok_or_else(|| Error::Conflict("The consultation request changed.".into()))?;
         if request.command == Action::Note {
             return Ok(());
@@ -185,6 +186,36 @@ mod tests {
         decision::record(&mut issue, "User", &req, Access::Operator, now, 1).unwrap();
         assert!(ticket.reserve(&mut issue, now).is_err());
         changed.reserve(&mut issue, now).unwrap();
+    }
+
+    #[test]
+    fn an_intermediate_observation_neither_settles_nor_extends_a_request() {
+        let (mut issue, ticket, _) = start();
+        let now = issue.actions[0].created_at;
+        let receipt = decision::append(
+            &mut issue,
+            "AirStrike",
+            Action::Note,
+            "Checked attempt.",
+            now,
+        );
+        receipt.request_id = Some(ticket.id);
+        receipt.digest = digest(&"checked attempt");
+        receipt.target_revision = ticket.revision;
+        issue.revision += 1;
+        assert_eq!(pending(&issue.actions).unwrap().created_at, now);
+        ticket
+            .finish(
+                &mut issue,
+                2,
+                "solver",
+                &Advice::note("too late"),
+                now + DEADLINE,
+            )
+            .unwrap();
+        assert!(pending(&issue.actions).is_none());
+        assert_eq!(issue.status, Status::Open);
+        assert!(!issue.actions.last().unwrap().note.contains("too late"));
     }
 
     #[test]
