@@ -4,9 +4,12 @@ mod alerts;
 mod bindings;
 mod budget;
 mod logs;
+mod perform;
 mod permissions;
 mod receipt;
 mod request;
+#[cfg(all(test, unix))]
+mod tests;
 mod wakeups;
 mod worker;
 
