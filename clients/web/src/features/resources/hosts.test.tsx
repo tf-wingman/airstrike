@@ -161,6 +161,7 @@ it('exposes the same shared resource through the tree, list and matrix', async (
   expect(screen.getAllByText('64 GiB')).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'Matrix' }))
   expect(screen.getAllByRole('button', { name: /Volume on .+, attached/ })).toHaveLength(2)
+  await user.type(screen.getByLabelText('Search inventory'), 'reader')
   await user.click(screen.getByRole('button', { name: 'Test VM cores 4' }))
   expect(state.navigate).toHaveBeenLastCalledWith('hosts', 'reader')
 })

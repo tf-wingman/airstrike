@@ -66,6 +66,7 @@ function HostTree({
         host.architecture,
         host.binding,
         roles(host),
+        ...Object.keys(host.capacity),
         ...Object.keys(host.labels),
         ...Object.values(host.labels),
       )
@@ -220,17 +221,27 @@ function ResourceTable({
     },
     navigate,
   } = useWorkspace()
+  const matches = hosts.filter((h) => search(query, h.name, h.key))
+  const matchedHosts = new Set(matches.map((h) => h.key))
   const local = matrix
-    ? [...new Set(hosts.flatMap((h) => Object.keys(h.capacity)))].filter((k) => search(query, k))
+    ? [
+        ...new Set(
+          hosts.flatMap((h) =>
+            Object.keys(h.capacity).filter((k) => matchedHosts.has(h.key) || search(query, k)),
+          ),
+        ),
+      ]
     : []
-  const matchedHosts = new Set(hosts.filter((h) => search(query, h.name, h.key)).map((h) => h.key))
   const found = resources.filter(
     (r) =>
       search(query, r.key, r.name, r.kind, r.unit) ||
       (r.hosts.length ? r.hosts.some((k) => matchedHosts.has(k)) : matchedHosts.size > 0),
   )
   const page = usePage([...found, ...local], 'Resources', 40, query)
-  const columns = usePage(hosts, 'Hosts', 12, query)
+  // Keep all attachments visible, placing matching hosts on the first page.
+  const ordered =
+    query && matches.length ? [...matches, ...hosts.filter((h) => !matchedHosts.has(h.key))] : hosts
+  const columns = usePage(ordered, 'Hosts', 12, query)
   const visibleResources = page.visible.filter((r) => typeof r !== 'string')
   const visibleLocal = page.visible.filter((r) => typeof r === 'string')
   if (!local.length && !found.length)
