@@ -437,3 +437,33 @@ async fn each_control_keeps_the_reviewed_revision_and_the_explicit_job_scope() {
         );
     }
 }
+
+#[tokio::test]
+async fn cli_reads_private_token_files_without_exposing_secrets_in_diagnostics() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "file-credential\r\n").unwrap();
+    let (url, requests) = server([ok("{}")]).await;
+    let ambiguous = cli(&url)
+        .env("AIRSTRIKE_TOKEN_FILE", file.path())
+        .arg("me")
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(ambiguous.status.code(), Some(1));
+    let stderr = String::from_utf8(ambiguous.stderr).unwrap();
+    assert!(stderr.contains("exactly one"));
+    assert!(!stderr.contains("file-credential"));
+    assert!(!stderr.contains("private-token"));
+    let operator = cli(&url)
+        .env_remove("AIRSTRIKE_TOKEN")
+        .env("AIRSTRIKE_TOKEN_FILE", file.path())
+        .arg("me")
+        .output()
+        .await
+        .unwrap();
+    assert!(operator.status.success());
+    assert_eq!(
+        requests.await.unwrap()[0].headers["authorization"],
+        "Bearer file-credential"
+    );
+}
