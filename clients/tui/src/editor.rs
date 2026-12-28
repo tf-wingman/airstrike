@@ -72,7 +72,7 @@ impl Kind {
                 .parse::<u32>()
                 .map(Value::from)
                 .map_err(|_| "Expected a nonnegative whole number".into()),
-            Self::Json => serde_json::from_str(trimmed).map_err(|err| err.to_string()),
+            Self::Json => airstrike_model::strict_json(trimmed).map_err(|err| err.to_string()),
             Self::List => Ok(Value::Array(
                 trimmed
                     .split(',')
@@ -520,6 +520,20 @@ mod tests {
         assert_eq!(form.values(), Some(json!({"timeout":25,"code":[true]})));
         assert_eq!(form.key(key(KeyCode::Esc)), Edit::Continue);
         assert_eq!(form.key(key(KeyCode::Esc)), Edit::Cancel);
+    }
+
+    #[test]
+    fn duplicate_json_keys_cannot_silently_replace_nested_settings() {
+        let mut form = Form::new(
+            "Target definition",
+            json!({}),
+            vec![Entry::new("", "Definition", Kind::Json)],
+        );
+        replace(&mut form, r#"{"hosts":[{"test":false,"\u0074est":true}]}"#);
+        assert!(form.values().is_none());
+        assert!(form.warning.contains("repeated object key"));
+        replace(&mut form, r#"{"hosts":[{"test":false}]}"#);
+        assert_eq!(form.values().unwrap()["hosts"][0]["test"], false);
     }
 
     #[test]
