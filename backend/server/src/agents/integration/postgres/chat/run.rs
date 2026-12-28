@@ -1,3 +1,5 @@
+mod hybrid;
+
 use super::*;
 use airstrike_model::{Host, Run, SaveDefinition, State, Verdict};
 use airstrike_workers::{Worker, WorkerProfile};
