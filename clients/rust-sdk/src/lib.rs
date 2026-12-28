@@ -21,3 +21,5 @@ mod target;
 pub use inspection::{EventQuery, LogQuery, ReportFormat};
 mod light;
 pub use light::{Light, light, verdict_light};
+mod matrix;
+pub use matrix::{MatrixCell, matrix_cells, preview_cells};
