@@ -7,6 +7,12 @@ mod browser;
 
 const MAX_TEXT: usize = 64 * 1024;
 
+/// Eligible sources for an explicit step output reference. A prior successful
+/// observation from this attempt and safe content are still required.
+pub fn step_output_allowed(task: &Task) -> bool {
+    matches!(task, Task::Agent { .. } | Task::Http { .. })
+}
+
 /// Validate syntax after parameter expansion. The worker must still enforce
 /// current operator grants, origin policy and its own resource limits.
 pub fn validate_task(task: &Task) -> Result<(), String> {
@@ -115,6 +121,36 @@ mod tests {
             "http://example.org:0",
         ] {
             assert!(!endpoint(url).unwrap_err().contains("secret"));
+        }
+    }
+
+    #[test]
+    fn allow_only_driver_and_http_output_as_adaptive_input() {
+        for (task, allowed) in [
+            (
+                serde_json::json!({"kind":"agent","agent":"driver","goal":"x","rationale":"y"}),
+                true,
+            ),
+            (
+                serde_json::json!({"kind":"http","url":"https://example.org"}),
+                true,
+            ),
+            (serde_json::json!({"kind":"echo","text":"hello"}), false),
+            (
+                serde_json::json!({"kind":"browser","url":"https://example.org","steps":[]}),
+                false,
+            ),
+            (
+                serde_json::json!({"kind":"script","script":"echo hi"}),
+                false,
+            ),
+            (
+                serde_json::json!({"kind":"command","command":"test"}),
+                false,
+            ),
+        ] {
+            let task: Task = serde_json::from_value(task).unwrap();
+            assert_eq!(step_output_allowed(&task), allowed);
         }
     }
 

@@ -9,7 +9,7 @@ mod matchers;
 mod tasks;
 pub use filters::validate_filters;
 pub use matchers::validate_matcher;
-pub use tasks::validate_task;
+pub use tasks::{step_output_allowed, validate_task};
 
 use std::collections::{BTreeMap, BTreeSet};
 
