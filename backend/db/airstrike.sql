@@ -139,11 +139,16 @@ AS $$
 DECLARE
     requested uuid := access.target_id();
 BEGIN
-    -- The row lock also protects the last owner check when two owners revoke each other.
+    -- Serialize all membership changes, including concurrent admissions.
     PERFORM FROM access.target WHERE id = requested AND deleted_at IS NULL FOR UPDATE;
     IF NOT FOUND OR access.membership(requested) IS DISTINCT FROM 'owner' THEN
         RAISE insufficient_privilege;
     END IF;
+    -- A repeatable-read writer can still hold a snapshot from before this
+    -- lock. Lock each owner row to force a retry if that snapshot is stale.
+    PERFORM FROM access.principal_in_target
+    WHERE target_id = requested AND role = 'owner' AND deleted_at IS NULL
+    ORDER BY principal_id FOR UPDATE;
     IF new_role IS NULL THEN
         UPDATE access.principal_in_target SET deleted_at = clock_timestamp()
         WHERE target_id = requested AND principal_id = member AND deleted_at IS NULL;
