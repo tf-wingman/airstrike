@@ -5,6 +5,61 @@ use airstrike_storage::Error;
 use uuid::Uuid;
 
 #[tokio::test]
+async fn executor_pages_exclude_worker_streams_before_limiting_results() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let run = common::run(&store, &actor, &target).await?;
+    let job = Some(run.jobs[0].id);
+    let attempt = Some(run.jobs[0].trials[0].attempts[0].id);
+    let entry = |source: &str, message: &str| LogEntry {
+        run_id: run.id,
+        job_id: job,
+        attempt_id: attempt,
+        source: source.into(),
+        level: "info".into(),
+        message: message.into(),
+        ..Default::default()
+    };
+    scope
+        .append_logs(
+            run.id,
+            &[
+                entry("stdout", "private"),
+                entry("executor", "Started"),
+                entry("stderr", "private"),
+                entry("executor", "Finished"),
+                entry("worker", "private"),
+            ],
+        )
+        .await?;
+    let first = scope.executor_events(run.id, job, None, 0, 1).await?;
+    assert_eq!(first.entries.len(), 1);
+    assert_eq!(first.entries[0].message, "Started");
+    assert!(first.more);
+    let last = scope
+        .executor_events(run.id, job, attempt, first.next, 1)
+        .await?;
+    assert_eq!(last.entries.len(), 1);
+    assert_eq!(last.entries[0].message, "Finished");
+    assert!(!last.more);
+    let missing = scope
+        .executor_events(run.id, job, Some(Uuid::now_v7()), 0, 1)
+        .await?;
+    assert!(missing.entries.is_empty());
+    let other = common::target(&store, &actor).await?;
+    assert!(matches!(
+        store
+            .scope(actor.id, other.id)
+            .executor_events(run.id, job, attempt, 0, 1)
+            .await,
+        Err(Error::NotFound)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
 async fn log_batches_preserve_order_filter_attempts_and_roll_back_together() -> anyhow::Result<()> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(());

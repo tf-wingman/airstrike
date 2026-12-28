@@ -130,6 +130,33 @@ impl Scope {
         after: i64,
         limit: i32,
     ) -> Result<LogPage> {
+        self.log_page(run_id, job_id, attempt_id, after, limit, None)
+            .await
+    }
+
+    /// Select only dispatcher status records for incident review. Filter
+    /// before pagination so worker output never enters the returned sample.
+    pub async fn executor_events(
+        &self,
+        run_id: Uuid,
+        job_id: Option<Uuid>,
+        attempt_id: Option<Uuid>,
+        after: i64,
+        limit: i32,
+    ) -> Result<LogPage> {
+        self.log_page(run_id, job_id, attempt_id, after, limit, Some("executor"))
+            .await
+    }
+
+    async fn log_page(
+        &self,
+        run_id: Uuid,
+        job_id: Option<Uuid>,
+        attempt_id: Option<Uuid>,
+        after: i64,
+        limit: i32,
+        source: Option<&str>,
+    ) -> Result<LogPage> {
         validate_cursor(after, limit)?;
         let mut tx = self.read().await?;
         sqlx::query("SELECT 1 FROM execution.run WHERE target_id=$1 AND id=$2")
@@ -145,6 +172,7 @@ impl Scope {
                 WHERE target_id = $1 AND run_id = $2
                   AND ($3::uuid IS NULL OR job_id = $3)
                   AND ($4::uuid IS NULL OR attempt_id = $4)
+                  AND ($7::text IS NULL OR source = $7)
                   AND sequence > $5 ORDER BY sequence LIMIT $6
              ) l ORDER BY l.sequence",
         )
@@ -154,6 +182,7 @@ impl Scope {
         .bind(attempt_id)
         .bind(after)
         .bind(limit + 1)
+        .bind(source)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
