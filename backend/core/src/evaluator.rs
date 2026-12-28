@@ -29,7 +29,9 @@ pub fn step_passed(plan: &Plan, assignment: &Assignment, step: &Step, obs: &Obse
             .find(|b| b.key == check.behavior)
             .is_some_and(|b| {
                 b.expectation == Expectation::Allow
-                    && compare::matches(&b.check, obs).is_ok_and(|(passed, _)| passed)
+                    && compare::resolve(&b.check, &assignment.config)
+                        .and_then(|matcher| compare::matches(&matcher, obs))
+                        .is_ok_and(|(passed, _)| passed)
             })
     })
 }

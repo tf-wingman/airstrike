@@ -1,6 +1,21 @@
 //! Compare normalized evidence without consulting a worker or provider.
-use airstrike_model::{Comparison, Field, Matcher, Observation};
+use airstrike_model::{Comparison, Field, Labels, Matcher, Observation};
 use std::borrow::Cow;
+
+pub(super) fn resolve<'a>(
+    matcher: &'a Matcher,
+    config: &Labels,
+) -> Result<Cow<'a, Matcher>, String> {
+    if matcher.comparison == Comparison::Matches
+        || matcher.field == Field::Grade
+        || !matcher.value.contains("{{")
+    {
+        return Ok(Cow::Borrowed(matcher));
+    }
+    let mut resolved = matcher.clone();
+    resolved.value = crate::planner::expand_text(&matcher.value, config)?;
+    Ok(Cow::Owned(resolved))
+}
 
 fn field<'a>(matcher: &Matcher, obs: &'a Observation) -> Option<Cow<'a, str>> {
     Some(match matcher.field {
@@ -66,6 +81,19 @@ pub(super) fn matches<'a>(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn render_values_from_frozen_dimensions_without_writing_patterns() {
+        let config = Labels::from([("cost".into(), "25".into())]);
+        let mut check = Matcher {
+            value: "{{cost}}".into(),
+            ..Default::default()
+        };
+        assert_eq!(resolve(&check, &config).unwrap().value, "25");
+        assert!(resolve(&check, &Labels::new()).is_err());
+        check.comparison = Comparison::Matches;
+        assert_eq!(resolve(&check, &config).unwrap().value, "{{cost}}");
+    }
 
     #[test]
     fn a_missing_value_never_satisfies_a_negative_comparison() {
