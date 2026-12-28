@@ -8,13 +8,14 @@ use uuid::Uuid;
 
 use super::{Agents, sanitize};
 
+pub(super) fn safe_metadata(name: &str) -> bool {
+    name.len() <= 1024 && !name.chars().any(char::is_control) && sanitize(name) == name
+}
+
 /// A provider may choose the default reasoning setting. Validate its native
 /// name before storing it anywhere, even for a provisional judgment.
 pub(super) fn verify_settings(model: &str, effort: Option<&str>) -> Result<(), Error> {
-    let valid = |name: &str| {
-        name.len() <= 1024 && !name.chars().any(char::is_control) && sanitize(name) == name
-    };
-    if model.trim().is_empty() || !valid(model) || !effort.is_none_or(valid) {
+    if model.trim().is_empty() || !safe_metadata(model) || !effort.is_none_or(safe_metadata) {
         return Err(Error::Protocol);
     }
     Ok(())

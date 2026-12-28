@@ -71,26 +71,44 @@ impl Agents {
                 return result;
             };
             match connection.discover().await {
-                Ok(catalog) => {
-                    result.version = catalog.version;
-                    result.available = true;
-                    result.models = catalog
-                        .models
-                        .into_iter()
-                        .map(|m| ProviderModel {
-                            id: m.id,
-                            name: m.name,
-                            efforts: m.efforts,
-                            default_effort: m.default_effort,
-                        })
-                        .collect();
-                }
+                Ok(catalog) => result = public_catalog(provider, catalog),
                 Err(error) => result.message = error.to_string(),
             }
             result
         }))
         .await
     }
+}
+
+/// Native names are used verbatim when selecting a model. Omit unsafe
+/// records so the client can only select unchanged identifiers.
+fn public_catalog(provider: Provider, catalog: airstrike_providers::Catalog) -> ProviderCatalog {
+    let mut result = ProviderCatalog {
+        provider,
+        available: true,
+        ..Default::default()
+    };
+    if isolated::safe_metadata(&catalog.version) {
+        result.version = catalog.version;
+    } else {
+        result.message = "Invalid provider version omitted.".into();
+    }
+    for model in catalog.models {
+        if isolated::verify_settings(&model.id, model.default_effort.as_deref()).is_err()
+            || !isolated::safe_metadata(&model.name)
+            || model.efforts.iter().any(|id| !isolated::safe_metadata(id))
+        {
+            result.message = "Invalid provider metadata omitted.".into();
+            continue;
+        }
+        result.models.push(ProviderModel {
+            id: model.id,
+            name: model.name,
+            efforts: model.efforts,
+            default_effort: model.default_effort,
+        });
+    }
+    result
 }
 
 /// Give each Target its own editable copies. A preferred model is a request
@@ -161,5 +179,38 @@ mod tests {
                 .iter()
                 .all(|c| !c.available && !c.message.is_empty() && c.models.is_empty())
         );
+    }
+
+    #[test]
+    fn model_discovery_never_publishes_credential_values_or_control_sequences() {
+        use airstrike_providers::{Catalog, Model};
+        let good = Model {
+            id: "company/assistant".into(),
+            name: "Assistant".into(),
+            efforts: vec!["high".into()],
+            default_effort: Some("high".into()),
+        };
+        let mut models = vec![good.clone()];
+        for corrupt in [
+            |m: &mut Model| m.id = "private\nvalue".into(),
+            |m: &mut Model| m.name = "Bearer private".into(),
+            |m: &mut Model| m.efforts.push("private\r".into()),
+            |m: &mut Model| m.default_effort = Some("password=private".into()),
+        ] {
+            let mut bad = good.clone();
+            corrupt(&mut bad);
+            models.push(bad);
+        }
+        let result = public_catalog(
+            Provider::Opencode,
+            Catalog {
+                version: "2.6.7\nprivate".into(),
+                models,
+            },
+        );
+        assert!(result.available && !result.message.is_empty());
+        assert_eq!(result.models.len(), 1);
+        assert_eq!(result.models[0].id, good.id);
+        assert!(!serde_json::to_string(&result).unwrap().contains("private"));
     }
 }
