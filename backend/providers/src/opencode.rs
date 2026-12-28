@@ -162,14 +162,28 @@ impl<'a> Client<'a> {
             .root
             .join(&format!("api/{path}"))
             .map_err(|_| Error::Configuration)?;
-        let mut request = self.http.request(method, url);
-        if let Some(password) = self.password {
-            request = request.basic_auth("opencode", Some(password));
-        }
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let mut response = request.send().await.map_err(|_| Error::Unavailable)?;
+        // 2.6 starts listening before the service is ready. Only retry this
+        // read-only readiness check, never session creation or a prompt.
+        let mut probes = if method == Method::GET && path == "info" {
+            10
+        } else {
+            0
+        };
+        let mut response = loop {
+            let mut request = self.http.request(method.clone(), url.clone());
+            if let Some(password) = self.password {
+                request = request.basic_auth("opencode", Some(password));
+            }
+            if let Some(body) = &body {
+                request = request.json(body);
+            }
+            let response = request.send().await.map_err(|_| Error::Unavailable)?;
+            if probes == 0 || response.status() != StatusCode::SERVICE_UNAVAILABLE {
+                break response;
+            }
+            probes -= 1;
+            sleep(POLL_INTERVAL).await;
+        };
         match response.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(Error::Authentication),
             StatusCode::NOT_FOUND => return Err(Error::LostThread),

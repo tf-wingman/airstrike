@@ -142,3 +142,16 @@ after AirStrike archives a conversation.
 Run `cargo test -p airstrike-providers` for local simulated protocol tests.
 The ignored CLI checks require explicit setup and are excluded from this
 command.
+
+On Linux with Bubblewrap, Codex at `/usr/bin/codex` and OpenCode on the
+system path, run the compatibility checks against both installed CLIs.
+
+```sh
+cargo test -p airstrike-providers --test installed -- --ignored
+```
+
+Each test starts its own network namespace with a mock model on loopback,
+a fresh home and synthetic credentials. It verifies authentication, model
+selection, two turns on one conversation, absence of tools in the model
+requests and interruption during a third turn. It needs user namespaces
+and the standard Linux layout with shared libraries under `/usr/lib`.

@@ -246,14 +246,3 @@ async fn refuses_pre_cancelled_work_and_unmanaged_configuration() {
     .unwrap();
     assert_eq!(connection.discover().await, Err(Error::Configuration));
 }
-
-#[tokio::test]
-#[ignore = "uses an installed Codex app-server with a fresh unauthenticated home"]
-async fn installed_codex_rejects_an_unsigned_home_without_inference() {
-    let directory = tempdir().unwrap();
-    let connection = Connection::Codex {
-        binary: "codex".into(),
-        state_dir: directory.path().join("target"),
-    };
-    assert_eq!(connection.discover().await, Err(Error::Authentication));
-}

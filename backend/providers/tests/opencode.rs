@@ -44,6 +44,9 @@ impl Service {
             (Method::GET, "/api/info") if self.redirect => {
                 return Redirect::temporary("/api/redirected").into_response();
             }
+            (Method::GET, "/api/info") if self.starting && self.calls.len() == 1 => {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
             (Method::GET, "/api/info") => json!({"version":"2.6.7","hostname":"local","pid":123}),
             (Method::GET, "/api/model") if self.starting => {
                 self.starting = false;
@@ -346,28 +349,4 @@ async fn prohibits_remote_urls_injected_components_and_redirects() {
     .await;
     assert_eq!(fixture.client.discover().await, Err(Error::Unavailable));
     assert_eq!(fixture.state.lock().unwrap().calls.len(), 1);
-}
-
-#[tokio::test]
-#[ignore = "requires an isolated OpenCode 2.6 server with the offline probe/test-model fixture"]
-async fn installed_opencode_mock_creates_and_resumes() {
-    let client = Connection::OpenCode {
-        endpoint: std::env::var("AIRSTRIKE_TEST_OPENCODE_ENDPOINT").unwrap(),
-        password: std::env::var("OPENCODE_SERVER_PASSWORD").ok(),
-    };
-    let mut request = turn();
-    request.model = "probe/test-model".into();
-    let reply = client
-        .turn(request.clone(), CancellationToken::new(), None)
-        .await
-        .unwrap();
-    assert_eq!(reply.text, "Offline test reply!");
-    request.thread = Some(reply.thread.clone());
-    let second = client
-        .turn(request, CancellationToken::new(), None)
-        .await
-        .unwrap();
-    assert_eq!(second.thread, reply.thread);
-    assert_ne!(second.turn_id, reply.turn_id);
-    assert_eq!(second.text, reply.text);
 }
