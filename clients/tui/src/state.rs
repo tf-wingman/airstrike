@@ -291,6 +291,7 @@ pub struct Store {
     pub members: Vec<Member>,
     pub preview: Option<Box<Plan>>,
     pub requested_scope: Option<LaunchScope>,
+    pub preview_error: Option<String>,
     pub working: Option<Box<Plan>>,
     pub logs: Option<LogFeed>,
     pub report: Option<(Uuid, ReportFormat, String)>,

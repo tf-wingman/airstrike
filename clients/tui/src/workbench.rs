@@ -118,6 +118,9 @@ impl Workbench {
             .ok_or("Wait for the Target to open")?;
         crate::scope::compatible(&scope, &detail.definition)?;
         self.queue.read(Fetch::Plan(scope.clone()));
+        if self.store.preview_error.take().as_ref() == Some(&self.notice.1) {
+            self.notice.1.clear();
+        }
         // Keep the selection editable on rejection. The previous plan can no
         // longer be launched while waiting for a narrower one.
         self.store.requested_scope = Some(scope);
@@ -127,6 +130,14 @@ impl Workbench {
         }
         self.open(Page::Plan(None));
         Ok(())
+    }
+
+    fn reject_preview(&mut self, message: &str) {
+        self.notify(Tone::Fail, message);
+        // Keep the full planner explanation with its selection even after the
+        // footer expires or a later event replaces the last notification.
+        self.store.preview_error = Some(self.notice.1.clone());
+        self.rebuild();
     }
 
     pub fn back(&mut self) -> Result<(), &'static str> {
@@ -420,7 +431,11 @@ impl Workbench {
                 } else {
                     error.to_string()
                 };
-                self.notify(Tone::Fail, &message);
+                if matches!(done.request.operation, Operation::Read(Fetch::Plan(_))) {
+                    self.reject_preview(&message);
+                } else {
+                    self.notify(Tone::Fail, &message);
+                }
                 if write || error.is_forbidden() {
                     self.refresh();
                 }
@@ -560,8 +575,8 @@ impl Workbench {
                         .as_ref()
                         .is_none_or(|scope| !crate::scope::matches(scope, &plan))
                 {
-                    self.notify(Tone::Fail, "Planner returned a different scope or range. Check the server version and preview again.");
-                    return Update::Ignored;
+                    self.reject_preview("Planner returned a different scope or range. Check the server version and preview again.");
+                    return Update::Data;
                 }
                 self.store.requested_scope = None;
                 self.store.preview = Some(plan);

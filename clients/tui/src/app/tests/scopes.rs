@@ -176,12 +176,15 @@ fn a_pending_or_rejected_preview_never_exposes_the_previous_launch() {
     response(&mut app, request, Reply::Plan(Box::new(full)));
     assert!(app.work.store.launchable().is_none());
     assert!(app.work.notice.1.contains("different scope"));
+    assert!(app.work.sheet.rows[0].detail.contains("different scope"));
     press(&mut app, 'p');
     let retry = app.work.queue.outgoing.pop_back().unwrap();
     assert!(matches!(&retry.operation, Operation::Read(Fetch::Plan(scope)) if *scope == sliced()));
     let accepted = plan(&app, sliced());
     response(&mut app, retry, Reply::Plan(Box::new(accepted.clone())));
     assert_eq!(app.work.store.launchable(), Some(&accepted));
+    assert!(app.work.store.preview_error.is_none());
+    assert!(app.work.visible_notice().is_none());
     press(&mut app, 's');
     assert!(app.overlay.is_some());
     app.work.store.detail.as_mut().unwrap().target.revision += 1;

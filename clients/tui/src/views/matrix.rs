@@ -436,14 +436,17 @@ impl Context<'_> {
                 && let Some(scope) = &self.store.requested_scope
             {
                 page.subtitle = "No launchable preview yet · e edit scope · p retry".into();
-                page.push(
-                    Row::new(
-                        "scope",
-                        "Requested scope",
-                        scope::requested(scope).unwrap_or_default(),
-                    )
-                    .detail(json(scope)),
+                let mut row = Row::new(
+                    "scope",
+                    "Requested scope",
+                    scope::requested(scope).unwrap_or_default(),
                 );
+                let mut text = json(scope);
+                if let Some(error) = &self.store.preview_error {
+                    row = row.badge(Tone::Fail, "Rejected");
+                    text = format!("{error}\n\n{text}");
+                }
+                page.push(row.detail(text).open("Inspect", Cmd::Inspect));
                 page.action('e', "Edit scope", Cmd::scope(scope.clone()));
                 page.action('p', "Recompute", Cmd::preview(scope.clone()));
             }
