@@ -13,6 +13,7 @@ DECLARE
     holder_id uuid := uuidv7();
     frozen jsonb;
     body jsonb;
+    job_data jsonb;
 BEGIN
     SELECT jsonb_build_object(
         'target_id', target, 'revision', 1, 'digest', 'plan', 'definition', definition,
@@ -28,14 +29,14 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
 
+    job_data := jsonb_build_object('id', job, 'assignment_key', 'one', 'status', 'running');
     body := jsonb_build_object('id', run, 'target_id', target, 'status', 'running', 'revision', 1,
-                               'parent_run_id', NULL, 'jobs', '[]'::jsonb, 'plan', frozen);
+                               'parent_run_id', NULL, 'jobs', jsonb_build_array(job_data), 'plan', frozen);
     INSERT INTO execution.run (id, target_id, plan_id, actor_id, revision, status, data, summary)
     VALUES (run, target, plan, access.actor_id(), 1, 'running', body, body - 'plan');
 
     INSERT INTO execution.job (id, target_id, run_id, plan_id, assignment_key, status, data)
-    VALUES (job, target, run, plan, 'one', 'running',
-        jsonb_build_object('id', job, 'assignment_key', 'one', 'status', 'running'));
+    VALUES (job, target, run, plan, 'one', 'running', job_data);
 
     INSERT INTO execution.trial (id, target_id, run_id, job_id, ordinal, data)
     VALUES (trial, target, run, job, 1, jsonb_build_object('id', trial, 'ordinal', 1));
@@ -55,8 +56,10 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL;
     END;
 
-    body := body || '{"status":"finished","revision":2}'::jsonb;
-    UPDATE execution.run SET data = body, summary = body - 'plan', revision = 2, status = 'finished';
+    job_data := job_data || '{"status":"error","quarantined":true}'::jsonb;
+    UPDATE execution.job SET status = 'error', data = job_data;
+    body := body || jsonb_build_object('status', 'error', 'revision', 2, 'jobs', jsonb_build_array(job_data));
+    UPDATE execution.run SET data = body, summary = body - 'plan', revision = 2, status = 'error';
     ASSERT (SELECT count(*) FROM execution.run_revision) = 2;
     BEGIN
         body := body || '{"status":"running","revision":3}'::jsonb;
