@@ -1,4 +1,5 @@
 use airstrike_model::{Job, Labels, Plan, Run, State, Step, Task, TestCase};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// One durable invocation intent. The dispatcher commits admission before effects.
@@ -33,22 +34,26 @@ pub(super) const BUILD: &str = "_build";
 pub(super) const FIXTURE: &str = "_fixture";
 
 // Setup belongs to the Executor. These keys cannot be user-provided step keys.
-pub(super) fn step_at(case: &TestCase, selected: &[usize], mut index: usize) -> Option<Step> {
+pub(super) fn step_at<'a>(
+    case: &'a TestCase,
+    selected: &[usize],
+    mut index: usize,
+) -> Option<Cow<'a, Step>> {
     for (key, command) in [(BUILD, &case.build), (FIXTURE, &case.fixture)] {
         if !command.is_empty() {
             if index == 0 {
-                return Some(Step {
+                return Some(Cow::Owned(Step {
                     key: key.into(),
                     task: Task::Command {
                         command: command.clone(),
                     },
                     ..Step::default()
-                });
+                }));
             }
             index -= 1;
         }
     }
-    case.steps.get(*selected.get(index)?).cloned()
+    case.steps.get(*selected.get(index)?).map(Cow::Borrowed)
 }
 
 pub(super) fn active(state: State) -> bool {
@@ -112,7 +117,7 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         assignment_key: assignment.key.clone(),
         host: host.clone(),
         binding: binding.clone(),
-        step,
+        step: step.into_owned(),
         outputs,
     })
 }

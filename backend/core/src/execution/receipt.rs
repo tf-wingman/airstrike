@@ -144,7 +144,7 @@ fn next_step(plan: &Plan, assignment: &Assignment, case: &TestCase, attempt: &mu
             return true;
         };
         attempt.observations.push(Observation {
-            step: step.key,
+            step: step.key.clone(),
             state: ObservationState::Blocked,
             message,
             observed_at: Utc::now(),

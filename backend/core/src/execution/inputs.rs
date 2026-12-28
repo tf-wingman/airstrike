@@ -1,6 +1,7 @@
 use super::work::step_at;
 use crate::{evaluator, planner, validation};
 use airstrike_model::{Assignment, Attempt, Labels, Observation, Plan, Step, Task, TestCase};
+use std::collections::BTreeMap;
 
 /// Check every prerequisite, but only forward explicitly referenced stdout.
 /// The caller supplies just the current attempt. No fallback to prior samples.
@@ -15,17 +16,25 @@ pub(super) fn capture(
     let requested =
         planner::step_inputs(step).map_err(|_| "Invalid reference to a previous step output")?;
     let mut outputs = Labels::new();
+    if step.requires.is_empty() {
+        return Ok(outputs);
+    }
+
+    // Index just the required keys. A wide dependency graph must not rescan
+    // every observation for each edge during admission and recovery.
+    let mut receipts: BTreeMap<_, _> = step.requires.iter().map(|k| (k.as_str(), None)).collect();
+    for (index, obs) in attempt.observations.iter().enumerate() {
+        if let Some(slot) = receipts.get_mut(obs.step.as_str())
+            && slot.replace((index, obs)).is_some()
+        {
+            return Err("Duplicate receipts for a required step".into());
+        }
+    }
     let mut remaining = planner::MAX_STEP_INPUT_BYTES;
-    for key in &step.requires {
-        let mut receipts = attempt
-            .observations
-            .iter()
-            .enumerate()
-            .filter(|(_, obs)| obs.step == *key);
-        let verified = receipts.next().and_then(|(index, obs)| {
+    for (key, receipt) in receipts {
+        let verified = receipt.and_then(|(index, obs)| {
             let source = step_at(case, selected, index)?;
-            (receipts.next().is_none() && evaluator::step_passed(plan, assignment, &source, obs))
-                .then_some((source, obs))
+            evaluator::step_passed(plan, assignment, &source, obs).then_some((source, obs))
         });
         let Some((source, obs)) = verified else {
             return Err(format!("Missing verified output from step {key}"));
@@ -41,7 +50,7 @@ pub(super) fn capture(
         remaining = remaining
             .checked_sub(obs.stdout.len())
             .ok_or("Required responses exceed the step input limit")?;
-        outputs.insert(key.clone(), obs.stdout.clone());
+        outputs.insert(key.to_owned(), obs.stdout.clone());
     }
     planner::validate_outputs(&outputs)?;
     Ok(outputs)
