@@ -303,7 +303,7 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
         ))}
         {page.controls}
       </section>
-      <RunHistory runs={history} />
+      <RunHistory runs={history} host={host.key} />
     </>
   )
 }

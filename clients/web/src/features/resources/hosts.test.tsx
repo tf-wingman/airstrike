@@ -54,7 +54,7 @@ const state = {
   route: { id: '', sub: '' },
   runs: [] as (typeof summary)[],
   latestRun: null as typeof latestRun | null,
-  api: { probe: vi.fn(), incidents: vi.fn() },
+  api: { probe: vi.fn(), incidents: vi.fn(), run: vi.fn() },
   bindings: [
     {
       name: 'Linux runner',
@@ -170,6 +170,28 @@ it('confirms removal of an unreferenced host against the displayed revision', as
   } finally {
     state.snapshot = original
   }
+})
+
+it('loads historical jobs on demand and filters to primary or supporting host assignments', async () => {
+  const user = userEvent.setup()
+  state.route.id = 'builder'
+  state.runs = [{ ...summary, status: 'finished' }]
+  state.api.run.mockResolvedValueOnce({
+    ...latestRun,
+    jobs: [
+      { ...latestRun.jobs[0], status: 'finished' },
+      { ...latestRun.jobs[0], id: 'other', status: 'finished', build_host: '' },
+    ],
+  })
+  render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(state.api.run).not.toHaveBeenCalled()
+  await user.click(drawer.getByRole('button', { name: 'Show jobs for build' }))
+  expect(state.api.run).toHaveBeenCalledExactlyOnceWith('build', expect.any(AbortSignal))
+  const link = await drawer.findByRole('button', { name: /Open document.*job-1/ })
+  expect(drawer.queryByText('other')).toBeNull()
+  await user.click(link)
+  expect(state.navigate).toHaveBeenCalledWith('runs', 'build', 'job-1')
 })
 
 it('preserves claims and warns about placement when removing a resource', async () => {

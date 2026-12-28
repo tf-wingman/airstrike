@@ -100,7 +100,7 @@ it('requests the real planned intersection and narrows one launch without editin
   expect(await dialog.findByText('Open document')).toBeTruthy()
   await user.click(dialog.getByRole('button', { name: 'Start run' }))
   expect(state.launch).toHaveBeenCalledWith({ campaign_id: viewer.key, host_id: 'reader' })
-  await user.click(dialog.getByRole('button', { name: /viewer-run/ }))
+  await user.click(dialog.getByRole('button', { name: /^viewer-run/ }))
   expect(state.navigate).toHaveBeenCalledWith('runs', 'viewer-run')
   expect(state.saveDefinition).not.toHaveBeenCalled()
 })

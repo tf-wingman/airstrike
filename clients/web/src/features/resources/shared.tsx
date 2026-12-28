@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import type { RunSummary } from '../../generated'
-import { IconButton, Status, shortId, timeAgo, timestamp } from '../../ui'
+import { useEffect, useState } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import type { Run, RunSummary } from '../../generated'
+import { IconButton, Notice, Status, errorMessage, shortId, timeAgo, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import './inventory.css'
 
@@ -56,8 +56,69 @@ export function RunLink({ run }: { run: RunSummary }) {
   )
 }
 
-export function RunHistory({ runs }: { runs: RunSummary[] }) {
+function HistoricalJobs({ summary, host }: { summary: RunSummary; host?: string }) {
+  const { api, latestRun, target, navigate } = useWorkspace()
+  const [result, setResult] = useState<Run>()
+  const [error, setError] = useState('')
+  const recent =
+    latestRun?.id === summary.id && latestRun.revision === summary.revision ? latestRun : undefined
+  useEffect(() => {
+    if (recent) return
+    const controller = new AbortController()
+    api
+      .run(summary.id, controller.signal)
+      .then((run) => {
+        if (controller.signal.aborted) return
+        if (run.id !== summary.id || run.target_id !== target.id) {
+          setError('The requested run does not match this target.')
+        } else setResult(run)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(errorMessage(err))
+      })
+    return () => controller.abort()
+  }, [api, summary.id, target.id, recent])
+
+  const run = recent ?? result
+  const jobs =
+    run?.jobs.filter((job) => !host || host === job.host || host === job.build_host) ?? []
+  const page = usePage(jobs, 'Jobs', 12)
+  if (error) return <Notice tone="warning">{error}</Notice>
+  if (!run)
+    return (
+      <p className="muted" role="status">
+        Loading jobs…
+      </p>
+    )
+  const cases = new Map(run.plan.definition.cases.map((c) => [c.key, c.name || c.key]))
+  const keys = new Map(run.plan.assignments.map((a) => [a.key, a.case]))
+  return (
+    <div className="inventory-history-jobs">
+      {!jobs.length && <p className="muted">No assigned jobs in this scope.</p>}
+      {page.visible.map((job) => {
+        const key = keys.get(job.assignment_key)
+        return (
+          <div key={job.id} className="inventory-line">
+            <button className="inventory-link" onClick={() => navigate('runs', run.id, job.id)}>
+              {(key && cases.get(key)) || key || job.assignment_key}
+              <span className="inventory-caption">
+                <code>{shortId(job.id)}</code>
+                {job.host && ' · Test ' + job.host}
+                {job.build_host && ' · Build ' + job.build_host}
+              </span>
+            </button>
+            <Status status={job.status} />
+          </div>
+        )
+      })}
+      {page.controls}
+    </div>
+  )
+}
+
+export function RunHistory({ runs, host }: { runs: RunSummary[]; host?: string }) {
   const page = usePage(runs, 'Runs', 12)
+  const [expanded, setExpanded] = useState('')
   return (
     <section>
       <h3>
@@ -71,6 +132,14 @@ export function RunHistory({ runs }: { runs: RunSummary[] }) {
             {run.finished_jobs}/{run.job_count} jobs finished
           </span>
           <Status status={run.status} />
+          <IconButton
+            small
+            icon={expanded === run.id ? ChevronDown : ChevronRight}
+            aria-expanded={expanded === run.id}
+            label={(expanded === run.id ? 'Hide' : 'Show') + ' jobs for ' + shortId(run.id)}
+            onClick={() => setExpanded(expanded === run.id ? '' : run.id)}
+          />
+          {expanded === run.id && <HistoricalJobs key={run.revision} summary={run} host={host} />}
         </div>
       ))}
       {page.controls}
