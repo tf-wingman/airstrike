@@ -5,7 +5,10 @@ use super::{Runtime, ledger::Ledger};
 use airstrike_core::execution::{self, Work};
 use airstrike_model::{Observation, Plan, Run, State};
 use airstrike_storage::{Error, Result, Scope};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -13,6 +16,7 @@ use uuid::Uuid;
 pub(super) struct Roster {
     runs: Vec<Run>,
     ledger: Ledger,
+    plans: HashMap<Uuid, Weak<Plan>>,
 }
 
 impl Roster {
@@ -62,6 +66,19 @@ impl Roster {
         Ok(changed || !prior.is_empty())
     }
 
+    /// Plans are immutable for the lifetime of a Run. Share the same snapshot
+    /// across concurrent steps, releasing it as soon as the last one finishes.
+    fn share_plan(&mut self, run_id: Uuid, plan: Plan) -> Arc<Plan> {
+        self.plans.retain(|_, plan| plan.strong_count() > 0);
+        let slot = self.plans.entry(run_id).or_default();
+        if let Some(shared) = slot.upgrade() {
+            return shared;
+        }
+        let shared = Arc::new(plan);
+        *slot = Arc::downgrade(&shared);
+        shared
+    }
+
     pub async fn admit(&mut self, scope: &Scope) -> Result<Option<(Work, Arc<Plan>)>> {
         for index in 0..self.runs.len() {
             let run = &self.runs[index];
@@ -83,7 +100,7 @@ impl Roster {
             // Only an acknowledged commit permits exposing the work item.
             let prior = std::mem::replace(&mut self.runs[index], updated);
             if let Some(work) = next {
-                return Ok(Some((work, Arc::new(prior.plan))));
+                return Ok(Some((work, self.share_plan(prior.id, prior.plan))));
             }
         }
         Ok(None)
@@ -106,5 +123,23 @@ impl Roster {
             .record(runtime, scope, current, work, obs)
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_steps_share_a_plan_only_within_the_same_run() {
+        let mut roster = Roster::default();
+        let id = Uuid::now_v7();
+        let first = roster.share_plan(id, Plan::default());
+        let concurrent = roster.share_plan(id, Plan::default());
+        assert!(Arc::ptr_eq(&first, &concurrent));
+        let other = roster.share_plan(Uuid::now_v7(), Plan::default());
+        assert!(!Arc::ptr_eq(&first, &other));
+        drop((first, concurrent));
+        assert!(roster.plans[&id].upgrade().is_none());
     }
 }
