@@ -83,5 +83,22 @@ it('links a failed observation to the frozen matrix without posting a message', 
   )
   const observation = await screen.findByRole('link', { name: /Fail/ })
   expect(observation.getAttribute('href')).toContain('/matrix/first-run/')
+  expect(observation.textContent).toContain('Mismatch')
+  expect(screen.getByRole('button', { name: 'Frozen matrix' })).toBeTruthy()
   expect(state.ask).not.toHaveBeenCalled()
+})
+
+it('flags tests left unrun after a run ends and escapes control characters in reasons', async () => {
+  const run = sample()
+  run.assessment.cells[0].verdict = 'not_run'
+  run.assessment.cells[0].reason = 'Aborted\x1b[0m'
+  const state = workspace(run)
+  state.api.incidents = vi.fn().mockResolvedValue([])
+  render(
+    <WorkspaceContext.Provider value={state}>
+      <OverviewPage />
+    </WorkspaceContext.Provider>,
+  )
+  const gap = await screen.findByRole('link', { name: /Not run/ })
+  expect(gap.textContent).toContain('Aborted\\x1b[0m')
 })

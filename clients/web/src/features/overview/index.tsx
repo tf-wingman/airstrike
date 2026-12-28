@@ -27,7 +27,9 @@ import {
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { compareRuns } from '../execution/comparison'
+import { displayOutput } from '../execution/output'
 import { Breakdown, Elapsed, scopeLabel } from '../execution/summary'
+import { markerLabels } from '../matrix/projection'
 import { profileConflict } from '../resources/records'
 import './overview.css'
 
@@ -193,7 +195,7 @@ function Latest({ run }: { run: Run }) {
         </span>
         <div className="toolbar">
           <Button small onClick={() => navigate('matrix', run.id)}>
-            Live matrix
+            {run.finished_at ? 'Frozen matrix' : 'Live matrix'}
           </Button>
           <Button small onClick={() => navigate('runs', run.id)}>
             Open run <ArrowRight size={14} aria-hidden />
@@ -225,12 +227,18 @@ function Attention({ run }: { run: Run }) {
   const baseline = prior?.id === previous?.id ? prior : undefined
   const rows = useMemo(() => compareRuns(run, baseline), [run, baseline])
   const changed = rows.filter((row) => row.change && row.change !== 'same')
-  const attention = rows.filter(
-    (row) =>
-      row.current &&
-      ['fail', 'error', 'blocked', 'inconclusive', 'missing', 'unspecified'].includes(
-        row.current.state,
-      ),
+  const issues = [
+    'fail',
+    'error',
+    'blocked',
+    'inconclusive',
+    'missing',
+    'unspecified',
+    'unavailable',
+  ]
+  if (run.finished_at) issues.push('not_run')
+  const attention = rows.flatMap(({ current }) =>
+    current && issues.includes(current.state) ? [current] : [],
   )
   useEffect(() => {
     const request = new AbortController()
@@ -287,7 +295,7 @@ function Attention({ run }: { run: Run }) {
           <ChevronRight size={15} aria-hidden />
         </a>
       )}
-      {attention.slice(0, 4).map(({ key, current }) => (
+      {attention.slice(0, 4).map(({ key, fact, state, label, config }) => (
         <a
           className="overview-issue"
           key={key}
@@ -296,23 +304,25 @@ function Attention({ run }: { run: Run }) {
             'matrix',
             run.id,
             JSON.stringify({
-              ...(current!.fact.behavior
-                ? { behavior: current!.fact.behavior }
-                : { action: current!.fact.action }),
-              configuration: current!.fact.config,
+              ...(fact.behavior ? { behavior: fact.behavior } : { action: fact.action }),
+              configuration: fact.config,
             }),
           )}
         >
-          <Status status={current!.state} />
+          <Status status={state === 'missing' ? 'warning' : state} label={markerLabels[state]} />
           <span>
-            {current!.label}
-            <span className="muted small-text">{current!.config}</span>
+            {label}
+            <span className="muted small-text">
+              {config}
+              {(fact.result?.reason || fact.reason) &&
+                ' · ' + displayOutput(fact.result?.reason || fact.reason)}
+            </span>
           </span>
           <ChevronRight size={15} aria-hidden />
         </a>
       ))}
       {!failed && incidents?.length === 0 && !attention.length && (
-        <p className="muted">No recorded failures, gaps or open incidents for review.</p>
+        <p className="muted">No issues recorded in this run. No open incidents.</p>
       )}
       {attention.length > 4 && (
         <a href={pathFor(target.id, 'results', run.id)}>
