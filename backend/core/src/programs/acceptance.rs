@@ -83,10 +83,16 @@ fn saving_new_extensions_cannot_change_an_accepted_trial_or_its_report() {
     execution::record(&mut run, &work, obs).unwrap();
     assert_eq!(run.assessment.verdict, Verdict::Fail);
     assert_eq!(evaluator::assess(&run), run.assessment);
+    let export: serde_json::Value = serde_json::from_str(&render(&run, "json").unwrap()).unwrap();
+    let parser = &export["extensions"][0];
+    assert_eq!(parser["digest"], digest(&run.plan.definition.programs[0]));
+    assert_eq!(parser["configured_steps"], json!(["startup/inspect"]));
+    assert!(parser.get("content").is_none());
     for format in ["text", "html"] {
         let printed = render(&run, format).unwrap();
         assert!(printed.contains("Audit fail"));
         assert!(printed.contains("stopped"));
+        assert!(printed.contains("startup/inspect"));
         assert!(!printed.contains("New report"));
     }
 }

@@ -159,6 +159,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
     super::outcomes::write(out, run);
     super::history::write(out, run);
     provenance(out, run);
+    super::extensions::write(out, &run.plan);
 }
 
 fn optional<'a>(value: &'a str, fallback: &'a str) -> &'a str {

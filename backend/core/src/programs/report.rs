@@ -2,6 +2,7 @@
 //! Rendering never launches work, fetches attachments or recomputes decisions.
 
 mod document;
+mod extensions;
 mod history;
 mod html;
 mod json;

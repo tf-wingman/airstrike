@@ -1,6 +1,7 @@
 //! Export recorded decisions and references without serializing the source
 //! definition, raw worker streams or parsed response bodies.
 
+use super::extensions::{Extension, extensions};
 use super::metrics::{Metric, metrics};
 use airstrike_model::*;
 use chrono::{DateTime, Utc};
@@ -12,6 +13,7 @@ struct Report<'a> {
     schema: &'static str,
     run: RunSummary,
     metrics: [Metric; 5],
+    extensions: Vec<Extension<'a>>,
     definition_revision: i32,
     compiler: &'a str,
     warnings: &'a [String],
@@ -123,6 +125,7 @@ pub(super) fn render(run: &Run) -> Result<String, String> {
         schema: "airstrike.report.v1",
         run: run.into(),
         metrics: metrics(run),
+        extensions: extensions(&run.plan),
         definition_revision: run.plan.revision,
         compiler: &run.plan.compiler,
         warnings: &run.plan.warnings,
