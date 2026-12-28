@@ -17,7 +17,7 @@ fn validate(name: &str, media_type: &str, bytes: u64) -> Result<()> {
     ensure!(bytes <= MAX_BYTES, "Attachment exceeds the size limit");
     ensure!(
         name.len() <= 255
-            && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
             && name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._- ".contains(&b))
@@ -100,6 +100,7 @@ mod tests {
         for kind in ["", "image", "image/", "x/y/z", "text/plain\r\nx"] {
             assert!(validate("evidence", kind, 1).is_err());
         }
+        assert!(validate("_build-observation.json", "application/json", 64).is_ok());
         assert!(validate("receipt", "application/test+json", MAX_BYTES).is_ok());
         assert!(validate("receipt", "application/json", MAX_BYTES + 1).is_err());
     }
