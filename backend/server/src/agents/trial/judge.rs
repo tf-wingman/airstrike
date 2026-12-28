@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use airstrike_core::execution::Work;
 use airstrike_model::{
     Access, AgentRole, Assignment, Behavior, Expectation, Field, Grade, Observation,
     ObservationState, Plan, Step, Verdict,
@@ -23,10 +24,13 @@ impl Agents {
         assignment: &Assignment,
         step: &Step,
         obs: &Observation,
-        (scope, attempt): (&Scope, Uuid),
+        (scope, work): (&Scope, &Work),
         cancel: CancellationToken,
     ) -> Result<Vec<Grade>> {
-        if scope.target_id() != plan.target_id {
+        if scope.target_id() != plan.target_id
+            || work.assignment_key != assignment.key
+            || work.step.key != step.key
+        {
             return Err(Error::Forbidden);
         }
         let authorize = |key: &'a str| async move {
@@ -35,6 +39,13 @@ impl Agents {
             if current.target.archived || current.target.access < Access::Operator {
                 return Err(Error::Forbidden);
             }
+            // A durable abort may precede the in-memory cancellation signal.
+            if !scope
+                .dispatchable(work.run_id, work.job_id, work.attempt_id)
+                .await?
+            {
+                return Ok(false);
+            }
             Ok(agent_allowed(
                 &plan.definition,
                 &current.definition,
@@ -42,8 +53,15 @@ impl Agents {
                 AgentRole::Judge,
             ))
         };
-        self.judge_if(plan, assignment, step, obs, (attempt, authorize), cancel)
-            .await
+        self.judge_if(
+            plan,
+            assignment,
+            step,
+            obs,
+            (work.attempt_id, authorize),
+            cancel,
+        )
+        .await
     }
 
     /// Unit tests can exercise protocol fixtures without a running scheduler.
@@ -156,8 +174,12 @@ impl Agents {
         };
         grade.model = judge.model.clone();
         grade.effort = judge.effort.clone();
-        if judge.disabled || !authorized {
-            grade.reason = "The planned Judge is disabled or its provider changed".into();
+        if judge.disabled {
+            grade.reason = "The planned Judge is disabled".into();
+            return grade;
+        }
+        if !authorized {
+            grade.reason = "The Judge or this attempt is no longer authorized".into();
             return grade;
         }
         let Some(evidence) = sample else {

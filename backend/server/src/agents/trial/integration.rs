@@ -90,3 +90,78 @@ async fn the_driver_and_judge_only_receive_their_own_inputs() -> anyhow::Result<
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_persisted_abort_prevents_grading_even_before_cancellation_arrives() -> anyhow::Result<()>
+{
+    use crate::agents::integration::postgres::project;
+    use airstrike_core::execution;
+    use airstrike_model::{CommandKind, Control, Observation, SaveDefinition};
+    use airstrike_storage::{Command, Error};
+
+    let Some((owner, store)) = project().await? else {
+        return Ok(());
+    };
+    let target = owner.target_id();
+    let store = store.with_bindings([("local".into(), target.to_string())].into());
+    let scope = store.scope(owner.actor_id(), target);
+    let save = SaveDefinition {
+        revision: scope.detail().await?.target.revision,
+        definition: scenario()?,
+        reason: "Test the Judge grant".into(),
+    };
+    let command = Command::new("save", Uuid::now_v7(), &save)?;
+    let detail = scope.save_definition(&command, &save).await?;
+    let plan = planner::compile(&detail, &Default::default()).map_err(anyhow::Error::msg)?;
+    let run = execution::create(plan, "Trial operator").map_err(anyhow::Error::msg)?;
+    let launch = Command::new("launch", Uuid::now_v7(), &run.plan.digest)?;
+    scope.create_run(&launch, run.plan.revision, &run).await?;
+    let lease = scope.acquire_lease(Uuid::now_v7(), 15).await?.unwrap();
+    let leased = scope.with_lease(lease);
+    let active = leased
+        .update_run(run.id, None, |run| {
+            execution::admit(run, &[]).map_err(Error::Invalid)?;
+            Ok(None)
+        })
+        .await?;
+    let work = execution::pending(&active)
+        .map_err(anyhow::Error::msg)?
+        .remove(0);
+    let obs = Observation {
+        step: work.step.key.clone(),
+        stdout: "Will it go to the original card?".into(),
+        ..Default::default()
+    };
+    let simulator = Simulator::new()?;
+    let agents = simulator.service(target);
+    simulator.answer(r#"{"verdict":"pass","reason":"Clear","citations":["/stdout"]}"#)?;
+    let judge = async || {
+        agents
+            .judge_leased(
+                &run.plan,
+                &run.plan.assignments[0],
+                &work.step,
+                &obs,
+                (&leased, &work),
+                CancellationToken::new(),
+            )
+            .await
+    };
+    assert_eq!(judge().await?[0].verdict, Verdict::Pass);
+
+    scope
+        .update_run(run.id, None, |run| {
+            let abort = Control {
+                revision: run.revision,
+                command: CommandKind::Abort,
+                job_id: None,
+            };
+            execution::control(run, &abort, "Trial operator").map_err(Error::Invalid)
+        })
+        .await?;
+    assert_eq!(judge().await?[0].verdict, Verdict::Blocked);
+    leased.release_lease().await?;
+    assert!(matches!(judge().await, Err(Error::Conflict(_))));
+    assert_eq!(simulator.calls("turn/start")?.len(), 1);
+    Ok(())
+}

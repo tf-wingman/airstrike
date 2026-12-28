@@ -58,7 +58,7 @@ impl Request<'_> {
                     self.assignment,
                     &self.step,
                     obs,
-                    (scope, self.work.attempt_id),
+                    (scope, self.work),
                     cancel,
                 )
                 .await?;
