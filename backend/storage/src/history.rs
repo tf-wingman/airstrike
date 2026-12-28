@@ -12,14 +12,25 @@ use uuid::Uuid;
 impl Scope {
     /// Preserve insertion order when provider updates arrive after a later message.
     pub async fn messages(&self, agent: Option<&str>) -> Result<Vec<Message>> {
+        self.list_messages(agent, false).await
+    }
+
+    /// Fetch only outstanding turns for reconciliation after restart.
+    pub async fn active_messages(&self) -> Result<Vec<Message>> {
+        self.list_messages(None, true).await
+    }
+
+    async fn list_messages(&self, agent: Option<&str>, active_only: bool) -> Result<Vec<Message>> {
         let mut tx = self.read().await?;
         let records: Vec<Json<Message>> = sqlx::query_scalar(
             "SELECT data FROM agent.message
              WHERE target_id = $1 AND ($2::text IS NULL OR agent_key = $2)
+             AND (NOT $3 OR status IN ('queued', 'running'))
              ORDER BY sequence",
         )
         .bind(self.target)
         .bind(agent)
+        .bind(active_only)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -33,6 +44,11 @@ impl Scope {
         if let Some(response) = self.replay(&mut tx, cmd).await? {
             return Ok(response);
         }
+        self.insert_message(&mut tx, message).await?;
+        self.finish(tx, cmd, message.clone()).await
+    }
+
+    async fn insert_message(&self, tx: &mut Tx, message: &Message) -> Result<()> {
         if message.target_id != self.target {
             return Err(Error::NotFound);
         }
@@ -61,16 +77,16 @@ impl Scope {
         .bind(message.status.to_string())
         .bind(message.reply_to)
         .bind(Json(message))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         self.event(
-            &mut tx,
+            tx,
             "message.added",
             None,
             json!({"id": message.id, "status": message.status}),
         )
         .await?;
-        self.finish(tx, cmd, message.clone()).await
+        Ok(())
     }
 
     /// Apply a provider receipt or reconciliation to the current message.
@@ -78,6 +94,26 @@ impl Scope {
     pub async fn update_message(
         &self,
         id: Uuid,
+        edit: impl FnOnce(&mut Message) -> Result<()> + Send,
+    ) -> Result<Message> {
+        self.edit_turn(id, None, edit).await
+    }
+
+    /// Commit the original turn's completion, its assistant reply and both
+    /// events together. A failed insert leaves the turn available to reconcile.
+    pub async fn finish_turn(
+        &self,
+        id: Uuid,
+        reply: &Message,
+        edit: impl FnOnce(&mut Message) -> Result<()> + Send,
+    ) -> Result<Message> {
+        self.edit_turn(id, Some(reply), edit).await
+    }
+
+    async fn edit_turn(
+        &self,
+        id: Uuid,
+        reply: Option<&Message>,
         edit: impl FnOnce(&mut Message) -> Result<()> + Send,
     ) -> Result<Message> {
         let mut tx = self.write().await?;
@@ -90,7 +126,9 @@ impl Scope {
         .await?;
         let mut message = before.clone();
         edit(&mut message)?;
-        if message == before {
+        if let Some(reply) = reply {
+            check_reply(&before, &message, reply)?;
+        } else if message == before {
             return self.finish(tx, None, message).await;
         }
         check_message_edit(&before, &message)?;
@@ -116,6 +154,9 @@ impl Scope {
             json!({"id": id, "status": message.status}),
         )
         .await?;
+        if let Some(reply) = reply {
+            self.insert_message(&mut tx, reply).await?;
+        }
         self.finish(tx, None, message).await
     }
 
@@ -346,6 +387,26 @@ fn next_incident_revision(before: &Incident, incident: &Incident, access: Access
     Ok(revision)
 }
 
+fn check_reply(before: &Message, completed: &Message, reply: &Message) -> Result<()> {
+    if !before.status.active() {
+        return Err(Error::Conflict("This turn is no longer active.".into()));
+    }
+    if before.role != MessageRole::User
+        || completed.status != MessageStatus::Completed
+        || reply.status != MessageStatus::Completed
+        || reply.role != MessageRole::Assistant
+        || reply.reply_to != Some(before.id)
+        || reply.target_id != before.target_id
+        || reply.agent != before.agent
+        || reply.actor != before.actor
+    {
+        return Err(Error::Invalid(
+            "Reply does not match the active turn.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn check_message_edit(before: &Message, message: &Message) -> Result<()> {
     if message.id != before.id
         || message.target_id != before.target_id
@@ -395,6 +456,37 @@ fn validate_thread(target: Uuid, binding: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_finishes_only_its_own_active_turn() {
+        let pending = Message {
+            id: Uuid::now_v7(),
+            agent: "coordinator".into(),
+            role: MessageRole::User,
+            status: MessageStatus::Running,
+            ..Default::default()
+        };
+        let completed = Message {
+            status: MessageStatus::Completed,
+            ..pending.clone()
+        };
+        let mut answer = Message {
+            id: Uuid::now_v7(),
+            reply_to: Some(pending.id),
+            role: MessageRole::Assistant,
+            ..completed.clone()
+        };
+        check_reply(&pending, &completed, &answer).unwrap();
+        assert!(matches!(
+            check_reply(&completed, &completed, &answer),
+            Err(Error::Conflict(_))
+        ));
+        answer.agent = "analyst".into();
+        assert!(matches!(
+            check_reply(&pending, &completed, &answer),
+            Err(Error::Invalid(_))
+        ));
+    }
 
     #[test]
     fn operators_can_review_prior_decisions_but_cannot_record_them() {
