@@ -6,8 +6,10 @@ use airstrike_model::{Access, Target};
 use sqlx::{PgPool, Postgres, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
 
+mod command;
 mod lease;
 mod streams;
+pub use command::Command;
 pub use lease::Lease;
 
 type Tx = sqlx::Transaction<'static, Postgres>;
