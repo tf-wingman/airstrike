@@ -25,6 +25,7 @@ pub enum Slot {
     Report,
     Replay,
     Artifact,
+    Export,
     Incidents,
     Models,
     Messages,

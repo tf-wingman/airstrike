@@ -19,6 +19,7 @@ use std::{
 use uuid::Uuid;
 
 mod cases;
+mod evidence;
 mod inventory;
 mod plan;
 mod runs;
@@ -58,6 +59,8 @@ struct Workspace {
     launch: plan::Launch,
     execution: runs::Execution,
     inventory: inventory::Inventory,
+    feed: evidence::Feed,
+    export: Option<evidence::Export>,
     library: cases::Library,
     bindings: Vec<Binding>,
     providers: Vec<ProviderCatalog>,
@@ -579,6 +582,7 @@ impl Session {
                     });
             });
         self.modal(ui.ctx());
+        self.export_modal(ui.ctx());
     }
 }
 

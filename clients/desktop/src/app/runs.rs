@@ -208,6 +208,10 @@ impl Session {
             ui.label(counts(&run.assessment.counts));
         });
         self.controls(ui, current, &run, None);
+        if ui.button("Run logs").clicked() {
+            self.follow(run.id, None, None, String::new());
+        }
+        self.logs(ui, &run);
         ui.collapsing(
             format!("Frozen plan   ·   Revision {}", run.plan.revision),
             |ui| plan_details(ui, &run.plan),
@@ -272,6 +276,7 @@ impl Session {
                             ));
                         }
                     }
+                    self.attempts(ui, &run, job);
                     ui.collapsing("Execution record", |ui| json(ui, job));
                 }
                 ui.separator();
