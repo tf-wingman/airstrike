@@ -8,6 +8,7 @@ use airstrike_providers::{Connection, Error as ProviderError};
 pub use airstrike_workers::sanitize_text as sanitize;
 use uuid::Uuid;
 
+mod active;
 mod author;
 #[cfg(all(test, unix))]
 mod integration;
@@ -24,6 +25,7 @@ use mode::Mode;
 pub struct Agents {
     connections: Arc<BTreeMap<(Uuid, Provider), Connection>>,
     sources: Sources,
+    active: Arc<active::Registry>,
 }
 
 impl Agents {
@@ -31,6 +33,7 @@ impl Agents {
         Self {
             connections: Arc::new(connections),
             sources,
+            active: Arc::default(),
         }
     }
 
