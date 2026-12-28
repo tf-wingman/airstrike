@@ -86,13 +86,17 @@ impl Agents {
             .definition
             .agents
             .iter()
-            .find(|a| a.key == check.judge && a.role == AgentRole::Judge && !a.disabled)
+            .find(|a| a.key == check.judge && a.role == AgentRole::Judge)
         else {
             grade.reason = "The planned Judge is unavailable".into();
             return grade;
         };
         grade.model = judge.model.clone();
         grade.effort = judge.effort.clone();
+        if judge.disabled {
+            grade.reason = "The planned Judge is disabled".into();
+            return grade;
+        }
         let Some(evidence) = sample else {
             grade.verdict = Verdict::Inconclusive;
             grade.reason = "No visible response or parsed data to grade".into();
@@ -206,6 +210,13 @@ mod tests {
         assert!(unavailable[0].provisional);
         assert_eq!(unavailable[0].model, "preferred");
         assert_eq!(unavailable[0].effort, "high");
+        plan.definition.agents[0].disabled = true;
+        let disabled = grade(&plan, &assignment, &obs).await;
+        assert_eq!(disabled[0].verdict, Verdict::Blocked);
+        assert_eq!(disabled[0].model, "preferred");
+        assert_eq!(disabled[0].effort, "high");
+        assert!(disabled[0].reason.contains("disabled"));
+        plan.definition.agents[0].disabled = false;
         obs.grades = grades;
         assert_eq!(grade(&plan, &assignment, &obs).await, obs.grades);
         plan.definition.behaviors[0].check.field = Field::Stdout;
