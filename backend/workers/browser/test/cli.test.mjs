@@ -37,6 +37,9 @@ function mockPage(request, response) {
         <label id="indirect" for="hidden">Notes</label><input type="password" id="hidden">
         <input id="account" autocomplete="section-main current-password">
         <input id="masked" name="customerApiKey">
+        <input id="first" name="pin1">
+        <input id="short" name="OTPCode">
+        <input id="wrapped" type="password">
         <label for="code">Security code</label><input id="code">
         <span id="caption">Access token</span><textarea aria-labelledby="caption" id="description"></textarea>
         <input id="retyped" onfocus="this.type='password'">
@@ -46,6 +49,7 @@ function mockPage(request, response) {
         <input type="email" id="unsupported">
       </section>
       <script>
+        Object.defineProperty(document.querySelector("#wrapped"), "type", { value: "text" });
         document.addEventListener("input", event => {
           if (event.target.closest("#guarded")) {
             const report = new XMLHttpRequest();
@@ -213,7 +217,7 @@ test("fill the resolved data control and leave scripted fills unchanged", async 
 
 test("refuse sensitive, ambiguous, indirect or replaced data controls without typing", async () => {
   for (const selector of ["#hidden", "#indirect", "#account", "#masked", "#code", "#description",
-    "#retyped", "#replaced", "#redirected", "#unsupported", "#guarded input"]) {
+    "#first", "#short", "#wrapped", "#retyped", "#replaced", "#redirected", "#unsupported", "#guarded input"]) {
     const report = await run({ url: origin + "/fields", steps: [
       { op: "fill", data_only: true, selector, value: secret },
     ] });

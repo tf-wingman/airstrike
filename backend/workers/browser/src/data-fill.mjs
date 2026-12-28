@@ -5,7 +5,9 @@ import { BrowserIssue } from "./protocol.mjs";
 // control or direct keystrokes to a field that stole focus.
 function writeData(node, value) {
   function sensitive(text) {
-    const words = text.normalize("NFKC").replace(/([a-z])([A-Z])/g, "$1 $2")
+    // Keep short credential terms recognizable in OTPCode and pin1.
+    const words = text.normalize("NFKC").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+      .replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([a-zA-Z])([0-9])/g, "$1 $2")
       .toLowerCase().replace(/[^a-z0-9]+/g, " ");
     const name = words.replaceAll(" ", "");
     return /\b(pw|pwd|pin|otp|totp|mfa|2fa|cvv|cvc|ssn|auth|key|sig)\b/.test(words) ||
@@ -20,7 +22,8 @@ function writeData(node, value) {
         !node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
         getComputedStyle(node).webkitTextSecurity !== "none") return false;
     if (node instanceof HTMLInputElement) {
-      if (!["text", "search"].includes(node.type)) return false;
+      const type = node.getAttribute("type")?.toLowerCase() || "text";
+      if (!["text", "search"].includes(type) || node.type !== type) return false;
     } else if (!(node instanceof HTMLTextAreaElement)) {
       if (!node.matches("div[contenteditable], span[contenteditable], p[contenteditable]") ||
           !node.isContentEditable || node.parentElement?.isContentEditable ||
