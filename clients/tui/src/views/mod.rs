@@ -225,8 +225,13 @@ impl Context<'_> {
             "",
         );
         self.launch_actions(&mut page, LaunchScope::default());
+        let metadata = if target.archived {
+            "Restore Target"
+        } else {
+            "Edit Target"
+        };
         page.actions
-            .push(self.owner(Button::new('e', "Edit Target", Cmd::EditTarget)));
+            .push(self.owner(Button::new('e', metadata, Cmd::EditTarget)));
         page.actions.push(self.operator(Button::new(
             'u',
             "Definition JSON",
@@ -416,20 +421,21 @@ impl Context<'_> {
             "Access applies only to this Target.",
             "No membership records available.",
         );
+        let manage = |button| self.operator(self.owner(button));
         sheet
             .actions
-            .push(self.owner(Button::new('a', "Grant access", Cmd::Member(None))));
+            .push(manage(Button::new('a', "Grant access", Cmd::Member(None))));
         for member in &self.store.members {
             sheet.push(
                 Row::new(member.id, &member.name, member.id.to_string())
                     .badge(Tone::Accent, member.access.to_string())
                     .detail(json(member))
-                    .button(self.owner(Button::new(
+                    .button(manage(Button::new(
                         'e',
                         "Change access",
                         Cmd::Member(Some(member.id)),
                     )))
-                    .button(self.owner(Button::new('D', "Revoke", Cmd::Revoke(member.id)))),
+                    .button(manage(Button::new('D', "Revoke", Cmd::Revoke(member.id)))),
             );
         }
         sheet
@@ -499,6 +505,36 @@ mod tests {
         assert!(button('s').disabled.is_none());
         assert!(button('u').disabled.is_some());
         assert!(button('e').disabled.is_some());
+    }
+
+    #[test]
+    fn archived_targets_allow_owner_restore_and_block_membership_changes() {
+        let session = Session::default();
+        let mut detail = TargetDetail::default();
+        detail.target.access = Access::Owner;
+        detail.target.archived = true;
+        let mut store = Store::default();
+        store.members.push(Member::default());
+        let context = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        };
+        assert!(
+            context
+                .overview()
+                .actions
+                .iter()
+                .any(|button| button.label == "Restore Target" && button.disabled.is_none())
+        );
+        let members = context.members();
+        assert!(
+            members
+                .actions
+                .iter()
+                .chain(&members.rows[0].actions)
+                .all(|button| button.disabled.is_some())
+        );
     }
 
     #[test]
