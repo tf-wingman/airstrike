@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,7 +75,7 @@ async function directory(t) {
   return dir;
 }
 
-async function run(input, extraEnv = {}) {
+async function run(input, extraEnv = {}, interrupt) {
   const child = spawn(process.execPath, [cli], {
     env: {
       PATH: process.env.PATH,
@@ -88,6 +88,7 @@ async function run(input, extraEnv = {}) {
   let stdout = "", stderr = "";
   child.stdout.on("data", data => { stdout += data; });
   child.stderr.on("data", data => { stderr += data; });
+  if (interrupt) server.once("request", () => child.kill(interrupt));
   child.stdin.end(typeof input === "string" ? input : JSON.stringify({ url: origin, ...input }));
   const [code] = await once(child, "close");
   assert.equal(stderr, "");
@@ -195,6 +196,17 @@ test("isolate browser storage between cases", async () => {
   };
   assert.equal((await run(request)).status, "pass");
   assert.equal((await run(request)).status, "pass");
+});
+
+test("stop an in-flight browser and remove its private directories on cancellation", async t => {
+  const temp = await directory(t);
+  const input = { steps: [{ op: "visible", selector: ".never" }] };
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const report = await run(input, { TMPDIR: temp }, signal);
+    assert.equal(report.code, "cancelled");
+    assert.equal(report.status, "error");
+    assert.deepEqual(await readdir(temp), []);
+  }
 });
 
 test("sanitize malformed and oversized input errors", async () => {

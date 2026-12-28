@@ -78,18 +78,32 @@ function diagnose(error, op) {
 
 export async function execute(config) {
   const steps = [];
-  let browser, proxy, home, guard, artifact;
+  let browser, proxy, home, guard, artifact, cancelled;
   let result = ok;
+  // Playwright's default SIGINT handler exits the process, skipping our cleanup
+  // and receipt. Close the browser ourselves to interrupt any pending action.
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  const cancel = () => {
+    cancelled ??= new BrowserIssue("error", "cancelled");
+    browser?.close().catch(() => {});
+  };
+  for (const signal of signals) process.on(signal, cancel);
   try {
     proxy = await networkGuard(config.origins);
-    home = await mkdtemp(join(tmpdir(), "airstrike-browser-"));
+    // Chromium creates a Unix socket under this path. Keep it short.
+    home = await mkdtemp(join(tmpdir(), "as-"));
+    if (cancelled) throw cancelled;
     browser = await chromium.launch({
       executablePath: config.executable,
       headless: true,
       chromiumSandbox: true,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
       env: { HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" },
       args: proxy.args,
     });
+    if (cancelled) throw cancelled;
     const context = await browser.newContext({
       acceptDownloads: false,
       serviceWorkers: "block",
@@ -109,7 +123,7 @@ export async function execute(config) {
         if (guard.issue) throw guard.issue;
         receipt = { ...ok, ...details };
       } catch (error) {
-        result = receipt = diagnose(guard.issue ?? error, step.op);
+        result = receipt = diagnose(cancelled ?? guard.issue ?? error, step.op);
       }
       steps.push({
         index, id: step.id, op: step.op,
@@ -127,12 +141,17 @@ export async function execute(config) {
       ? error.result : { status: "error", code: "browser_unavailable" };
   } finally {
     try {
-      await browser?.close();
-      if (home) await rm(home, { recursive: true, force: true, maxRetries: 2 });
+      try {
+        await browser?.close();
+      } finally {
+        if (home) await rm(home, { recursive: true, force: true, maxRetries: 2 });
+      }
+      if (cancelled) result = cancelled.result;
     } catch {
       result = { status: "error", code: "cleanup_error" };
     }
     proxy?.close();
+    for (const signal of signals) process.off(signal, cancel);
   }
   return { ...result, steps, screenshot: artifact, blocked_requests: guard?.blocked ?? 0 };
 }
