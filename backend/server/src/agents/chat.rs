@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::{Mode, approval, author::Outcome, sanitize};
 
+mod context;
 mod evidence;
 
 struct Pending {
