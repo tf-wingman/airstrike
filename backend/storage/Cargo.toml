@@ -1,0 +1,21 @@
+[package]
+name = "airstrike-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "PostgreSQL and private evidence storage for AirStrike"
+
+[dependencies]
+airstrike-model.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
