@@ -1,0 +1,72 @@
+//! Run against a disposable PostgreSQL instance with AIRSTRIKE_TEST_DATABASE_URL
+//! and AIRSTRIKE_TEST_MIGRATION_URL set. Share the persisted attempt fixture.
+use super::*;
+use airstrike_storage::Command;
+
+#[path = "../../../storage/tests/common/mod.rs"]
+mod common;
+
+#[tokio::test]
+async fn downloads_follow_the_original_run_and_current_membership() -> anyhow::Result<()> {
+    let Some((store, owner, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let root = tempfile::tempdir()?;
+    let objects = ArtifactStore::new(root.path().join("objects"))?;
+    let scope = store.scope(owner.id, target.id);
+    let run = common::run(&store, &owner, &target).await?;
+    let job = &run.jobs[0];
+    let attempt = job.trials[0].attempts[0].id;
+    let file = WorkerFile {
+        name: "sample.bin".into(),
+        media_type: "application/octet-stream".into(),
+        data: vec![0, 1, 255],
+    };
+    let artifact = objects
+        .put(&scope, run.id, job.id, attempt, file.clone())
+        .await?;
+    let id = artifact.id;
+    let other = common::target(&store, &owner).await?;
+    let other_scope = store.scope(owner.id, other.id);
+    assert!(matches!(
+        objects.get(&other_scope, run.id, id).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        objects.get(&scope, Uuid::now_v7(), id).await,
+        Err(Error::NotFound)
+    ));
+
+    let actor = common::actor(&store).await?;
+    let viewer = store.scope(actor.id, target.id);
+    let change = |access| Command::new("members", Uuid::now_v7(), &(actor.id, access));
+    scope
+        .change_membership(
+            &change(Some(Access::Viewer))?,
+            actor.id,
+            Some(Access::Viewer),
+        )
+        .await?;
+    assert_eq!(
+        objects.get(&viewer, run.id, id).await?,
+        (artifact, file.data.clone())
+    );
+    assert!(
+        objects
+            .put(&viewer, run.id, job.id, attempt, file)
+            .await
+            .is_err()
+    );
+    scope
+        .change_membership(&change(None)?, actor.id, None)
+        .await?;
+    assert!(objects.get(&viewer, run.id, id).await.is_err());
+
+    let (key, _) = scope.artifact(run.id, id).await?;
+    std::fs::remove_file(root.path().join("objects").join(key))?;
+    assert!(matches!(
+        objects.get(&scope, run.id, id).await,
+        Err(Error::Conflict(_))
+    ));
+    Ok(())
+}
