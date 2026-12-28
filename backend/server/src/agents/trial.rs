@@ -7,6 +7,8 @@ use uuid::Uuid;
 mod deadline;
 mod driver;
 mod grading;
+#[cfg(all(test, unix))]
+mod integration;
 mod judge;
 
 /// Bind a request to the accepted case. The only transformation allowed
