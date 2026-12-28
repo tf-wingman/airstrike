@@ -1,4 +1,4 @@
-import type { AgentRole } from '../../generated'
+import type { AgentRole, Definition, Origin } from '../../generated'
 import { chatRole } from './definitions'
 
 export const referenceMarker = '\n\nAirStrike context (reference only)\n'
@@ -32,7 +32,8 @@ export const modes = [
   {
     command: '/approve',
     title: 'Approve',
-    effect: 'Approve one testing detail without a model call. This grants no permissions.',
+    effect:
+      'Approve one detail without a model call. Approval grants no permissions and activates nothing.',
     example: 'behavior ',
   },
   {
@@ -91,8 +92,48 @@ export function withContext(draft: string, context: string) {
   return draft.trim() + (context ? referenceMarker + context : '')
 }
 
+// Previously approved entries can still be acknowledged idempotently, even after binding.
+function endorsable(origin: Origin | undefined, ready = true) {
+  return origin === 'approved' || (origin === 'inferred' && ready)
+}
+
+export function approvalChoices(definition: Definition, owner: boolean) {
+  const suite = [
+    ...definition.actions.map((entry) => ({ kind: 'action', entry })),
+    ...definition.behaviors.map((entry) => ({ kind: 'behavior', entry })),
+    ...definition.cases.map((entry) => ({ kind: 'case', entry })),
+  ]
+  if (!owner) return suite
+  return [
+    ...suite,
+    ...definition.hosts
+      .filter((e) => endorsable(e.origin, !e.binding))
+      .map((entry) => ({ kind: 'host', entry })),
+    ...definition.resources
+      .filter((e) => endorsable(e.origin, e.disabled))
+      .map((entry) => ({ kind: 'resource', entry })),
+    ...definition.dimensions
+      .filter((e) => endorsable(e.origin))
+      .map((entry) => ({ kind: 'dimension', entry })),
+    ...definition.campaigns
+      .filter((e) => endorsable(e.origin, !e.retired))
+      .map((entry) => ({ kind: 'campaign', entry })),
+    ...definition.programs
+      .filter((e) => endorsable(e.origin, !e.active))
+      .map((entry) => ({ kind: 'program', entry })),
+  ]
+}
+
 // Corresponds to the server's authoring scope for a single authenticated turn.
 export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
+  if (mode.command === '/approve') {
+    return (
+      mode.effect +
+      (owner
+        ? ' Owners can also endorse inferred drafts for unbound Hosts, disabled Resources, dimensions, non-retired campaigns and inactive Programs.'
+        : ' Choose an action, behavior or case. Other drafts require a Target owner.')
+    )
+  }
   if (mode.command === '/discover') {
     return (
       mode.effect + (owner ? ' New Hosts remain unbound.' : ' Inventory changes require an owner.')

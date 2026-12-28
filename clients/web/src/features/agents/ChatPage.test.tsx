@@ -35,6 +35,7 @@ const api = {
   sendMessage: vi.fn(),
   interrupt: vi.fn(),
 }
+const inferred = { key: 'draft', name: 'Draft', origin: 'inferred' }
 let targetId: string
 let writes: boolean
 let isOwner: boolean
@@ -61,6 +62,25 @@ vi.mock('../../workspace', () => ({
         actions: [],
         cases: [],
         behaviors: [{ key: 'save', name: 'Save a note' }],
+        hosts: [
+          { ...inferred, binding: '' },
+          { ...inferred, key: 'bound', binding: 'local' },
+          { ...inferred, key: 'known', origin: 'approved', binding: 'local' },
+        ],
+        resources: [
+          { ...inferred, disabled: true },
+          { ...inferred, key: 'enabled', disabled: false },
+        ],
+        dimensions: [inferred, { key: 'legacy', name: 'Legacy' }],
+        campaigns: [
+          { ...inferred, retired: false },
+          { ...inferred, key: 'retired', retired: true },
+        ],
+        programs: [
+          { ...inferred, active: false },
+          { ...inferred, key: 'active', active: true },
+          { ...inferred, key: 'human', origin: 'manual', active: false },
+        ],
         agents: [agent, { ...agent, key: 'analyst', name: 'Analyst', role: 'analyst' }],
       },
     },
@@ -260,6 +280,55 @@ it('pins a single explicit approval to the reviewed revision without a model', a
     { agent: 'coordinator', content: '/approve behavior save @2' },
     expect.any(AbortSignal),
   )
+})
+
+it('offers owners eligible drafts and idempotent endorsements without changing bindings', async () => {
+  const user = userEvent.setup()
+  isOwner = true
+  api.models.mockResolvedValue([])
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  await user.selectOptions(screen.getByLabelText('Request mode'), '/approve')
+  const details = screen.getByLabelText('Detail to approve') as HTMLSelectElement
+  expect(Array.from(details.options, (item) => item.value)).toEqual([
+    '',
+    'behavior save',
+    'host draft',
+    'host known',
+    'resource draft',
+    'dimension draft',
+    'campaign draft',
+    'program draft',
+  ])
+  expect(screen.getByText('host · Draft · known · Approved')).toBeTruthy()
+  expect(screen.getByText(/activates nothing/)).toBeTruthy()
+  typeRequest('/approve program active')
+  expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
+  await user.selectOptions(details, 'program draft')
+  expect(screen.getByText(/Review Draft in Target revision 1/)).toBeTruthy()
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send /approve' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: '/approve program draft @1' },
+    expect.any(AbortSignal),
+  )
+})
+
+it('blocks owner-only approval when authority changes before submission', async () => {
+  const user = userEvent.setup()
+  isOwner = true
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('/approve dimension draft')
+  expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(false)
+  isOwner = false
+  rerender(<ChatPage />)
+  expect(screen.getByText(/Other drafts require a Target owner/)).toBeTruthy()
+  expect(screen.queryByText('dimension · Draft · draft')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
+  await user.click(screen.getByLabelText('Message'))
+  await user.keyboard('{Control>}{Enter}{/Control}')
+  expect(api.sendMessage).not.toHaveBeenCalled()
 })
 
 it('only offers interruption to the sender or an owner', async () => {

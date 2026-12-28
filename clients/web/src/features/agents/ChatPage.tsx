@@ -19,6 +19,7 @@ import { editRestriction } from './Revisions'
 import { availability, useProviders } from './Providers'
 import { chatRole, providerName } from './definitions'
 import {
+  approvalChoices,
   availableModes,
   bodyOf,
   draftFor,
@@ -89,13 +90,7 @@ function Thread({ agent }: { agent: Agent }) {
   const supported = modes.includes(mode)
   const changes = !!mode.command && mode.command !== '/review'
   const approving = mode.command === '/approve' && supported
-  const choices = approving
-    ? [
-        ...definition.actions.map((entry) => ({ kind: 'action', entry })),
-        ...definition.behaviors.map((entry) => ({ kind: 'behavior', entry })),
-        ...definition.cases.map((entry) => ({ kind: 'case', entry })),
-      ]
-    : []
+  const choices = approving ? approvalChoices(definition, isOwner) : []
   const [kind, key, suppliedRevision, extra] = bodyOf(draft).split(/\p{White_Space}+/u)
   const choice = choices.find((item) => item.kind === kind && item.entry.key === key)
   const drifted =
@@ -343,16 +338,26 @@ function Thread({ agent }: { agent: Agent }) {
                   setError('')
                 }}
               >
-                <option value="">Choose an action, behavior or case</option>
+                <option value="">
+                  {choices.length
+                    ? 'Choose a detail to approve'
+                    : 'No eligible details in this revision'}
+                </option>
                 {choices.map(({ kind, entry }) => (
-                  <option key={kind + entry.key} value={kind + ' ' + entry.key}>
+                  <option key={kind + ' ' + entry.key} value={kind + ' ' + entry.key}>
                     {kind} · {entry.name} · {entry.key}
+                    {entry.origin === 'approved' && ' · Approved'}
                   </option>
                 ))}
               </select>
               {drifted && (
                 <Notice tone="warning">
                   Revision changed. Select the detail again to review its current definition.
+                </Notice>
+              )}
+              {!drifted && (extra || (key && !choice)) && (
+                <Notice tone="warning">
+                  Choose one eligible detail from the list for this Target revision.
                 </Notice>
               )}
               {!drifted && choice && !extra && (
