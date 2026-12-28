@@ -1,17 +1,38 @@
+import { pathFor } from '../../routes'
 import { PageHeader, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AccessSection } from './Access'
 import { General } from './General'
 import './settings.css'
 
+const tabs = {
+  general: { label: 'General', render: General },
+  access: { label: 'Access', render: AccessSection },
+}
+
 export function SettingsPage() {
-  const { target } = useWorkspace()
+  const { target, route } = useWorkspace()
+  const active =
+    route.id && Object.hasOwn(tabs, route.id) ? (route.id as keyof typeof tabs) : 'general'
+  const Content = tabs[active].render
   return (
     <div className="settings-view">
       <PageHeader
         title="Target settings"
         description={`${target.name} · Revision ${target.revision} · ${humanize(target.access)}`}
       />
-      <General />
+      <nav className="settings-links" aria-label="Target settings">
+        {Object.entries(tabs).map(([id, tab]) => (
+          <a
+            key={id}
+            href={pathFor(target.id, 'settings', id)}
+            aria-current={active === id ? 'page' : undefined}
+          >
+            {tab.label}
+          </a>
+        ))}
+      </nav>
+      <Content key={target.id} />
     </div>
   )
 }

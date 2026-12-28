@@ -52,3 +52,37 @@
     margin-top: 8px;
   }
 }
+.settings-links {
+  display: flex;
+  gap: clamp(12px, 3vw, 26px);
+  overflow-x: auto;
+}
+.settings-links a {
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--muted);
+  padding: 6px 0 11px;
+  border-bottom: 2px solid transparent;
+  transition:
+    border-color 0.13s,
+    color 0.13s;
+}
+.settings-links a:hover,
+.settings-links a[aria-current] {
+  text-decoration: none;
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.settings-links a:focus-visible {
+  outline-offset: -2px;
+}
+.settings-member {
+  overflow-wrap: anywhere;
+}
+.settings-member code {
+  display: block;
+  color: var(--muted);
+}
+.settings-end {
+  text-align: end;
+}
