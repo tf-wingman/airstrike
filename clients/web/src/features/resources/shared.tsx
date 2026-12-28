@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Run, RunSummary } from '../../generated'
+import { HistoryControl } from '../../shell/HistoryControl'
 import { IconButton, Notice, Status, errorMessage, shortId, timeAgo, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import './inventory.css'
@@ -139,14 +140,26 @@ function HistoricalJobs({ summary, host }: { summary: RunSummary; host?: string 
 }
 
 export function RunHistory({ runs, host }: { runs: RunSummary[]; host?: string }) {
+  const { hasOlderRuns } = useWorkspace()
   const page = usePage(runs, 'Runs', 12)
   const [expanded, setExpanded] = useState('')
   return (
     <section>
       <h3>
-        Run history <span className="inventory-count">{runs.length}</span>
+        Run history{' '}
+        <span className="inventory-count">
+          {runs.length}
+          {hasOlderRuns && ' recent'}
+        </span>
       </h3>
-      {!runs.length && <p className="muted">No runs in this scope yet.</p>}
+      <HistoryControl />
+      {!runs.length && (
+        <p className="muted">
+          {hasOlderRuns
+            ? 'No recent run for this ' + (host ? 'host' : 'campaign') + '.'
+            : 'No runs in this scope yet.'}
+        </p>
+      )}
       {page.visible.map((run) => (
         <div className="inventory-line" key={run.id}>
           <RunLink run={run} />

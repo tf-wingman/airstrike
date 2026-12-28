@@ -55,6 +55,7 @@ const state = {
   runs: [] as (typeof summary)[],
   openRuns: undefined as (typeof summary)[] | undefined,
   hasOlderRuns: false,
+  loadOlderRuns: vi.fn(),
   latestRun: null as typeof latestRun | null,
   api: { probe: vi.fn(), incidents: vi.fn(), run: vi.fn() },
   bindings: [
@@ -339,6 +340,26 @@ function recentRuns() {
     status: 'finished',
   }))
 }
+
+it('distinguishes a partial host history from a host with no runs', async () => {
+  state.route.id = 'reader'
+  state.runs = recentRuns()
+  state.hasOlderRuns = true
+  state.openRuns = []
+  const view = render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(drawer.getByText('No recent run for this host.')).toBeTruthy()
+  expect(drawer.getByText('200 most recent runs loaded')).toBeTruthy()
+  expect(drawer.queryByText(/No runs/)).toBeNull()
+  await userEvent.setup().click(drawer.getByRole('button', { name: 'Load older runs' }))
+  expect(state.loadOlderRuns).toHaveBeenCalledOnce()
+
+  state.runs = [...state.runs, { ...summary, status: 'finished' }]
+  state.hasOlderRuns = false
+  view.rerender(<HostsPage />)
+  expect(drawer.getByLabelText('Show jobs for build')).toBeTruthy()
+  expect(drawer.queryByText('Load older runs')).toBeNull()
+})
 
 it('counts a stopped attempt beyond the loaded history and releases it when the open set changes', async () => {
   state.route.id = 'reader'
