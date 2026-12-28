@@ -142,6 +142,9 @@ fn discovery_adds_requirements_without_enrolling_hosts_or_provisioning_capacity(
         .unwrap();
     airstrike_core::validation::validate(&next).unwrap();
     assert_eq!(next.hosts[0], current.hosts[0]);
+    assert_eq!(next.hosts[0].origin, None);
+    assert_eq!(next.hosts[1].origin, Some(Origin::Inferred));
+    assert_eq!(next.resources[0].origin, Some(Origin::Inferred));
     assert!(next.hosts[1].binding.is_empty());
     assert!(next.resources[0].disabled);
     for invalid in [
@@ -150,6 +153,34 @@ fn discovery_adds_requirements_without_enrolling_hosts_or_provisioning_capacity(
         reply.replace("\"build\":true", "\"build\":true,\"binding\":\"remote\""),
     ] {
         assert!(parse(Coordinator, Edit, &invalid, &current).is_err());
+    }
+}
+
+#[test]
+fn proposal_attribution_covers_all_drafts_and_refuses_impersonation() {
+    let mut message = serde_json::json!({
+        "answer": "Add a draft",
+        "changes":{
+            "hosts":[{"key":"test","test":true}],
+            "resources":[{"key":"disk","capacity":1,"disabled":true}],
+            "dimensions":[{"key":"profile","values":["reader"]}],
+            "campaigns":[{"key":"smoke","origin":"inferred"}],
+            "programs":[{"key":"draft","kind":"parser","parent":"result_parser","content":"{}"}]
+        }
+    });
+    let current = Definition::default();
+    let apply =
+        |message: &serde_json::Value| parse(Coordinator, Edit, &message.to_string(), &current);
+    let next = apply(&message).unwrap().changes.unwrap();
+    assert_eq!(next.dimensions[0].origin, Some(Origin::Inferred));
+    assert_eq!(next.campaigns[0].origin, Some(Origin::Inferred));
+    assert_eq!(next.programs[0].origin, Some(Origin::Inferred));
+    for group in ["hosts", "resources", "dimensions", "campaigns", "programs"] {
+        for fake in ["approved", "manual"] {
+            message["changes"][group][0]["origin"] = serde_json::json!(fake);
+            assert!(apply(&message).is_err(), "{group}: {fake}");
+        }
+        message["changes"][group][0]["origin"] = serde_json::json!("inferred");
     }
 }
 

@@ -188,6 +188,22 @@ fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<()
         // Omitted origin defaults to Manual on the general API only.
         *origin = Origin::Inferred;
     }
+    // A missing field in a stored record predates attribution and stays
+    // protected. A missing field on a new Agent proposal has a known author.
+    for origin in changes
+        .hosts
+        .iter_mut()
+        .map(|v| &mut v.origin)
+        .chain(changes.resources.iter_mut().map(|v| &mut v.origin))
+        .chain(changes.dimensions.iter_mut().map(|v| &mut v.origin))
+        .chain(changes.campaigns.iter_mut().map(|v| &mut v.origin))
+        .chain(changes.programs.iter_mut().map(|v| &mut v.origin))
+    {
+        if origin.is_some_and(|value| value != Origin::Inferred) {
+            return Err("An Agent cannot claim manual authorship or approval.".into());
+        }
+        *origin = Some(Origin::Inferred);
+    }
     if changes.hosts.iter().any(|h| !h.binding.is_empty())
         || changes.resources.iter().any(|r| !r.disabled)
     {
