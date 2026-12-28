@@ -18,3 +18,4 @@ pub mod service;
 #[cfg(test)]
 #[path = "../../storage/tests/common/mod.rs"]
 mod storage_test;
+pub mod web;
