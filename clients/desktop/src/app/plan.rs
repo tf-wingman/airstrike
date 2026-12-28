@@ -2,6 +2,9 @@ use super::{widgets::*, *};
 use crate::inputs::{filters, multiple, number, select};
 use std::collections::BTreeMap;
 
+mod slices;
+pub(super) use slices::slice_label;
+
 #[derive(Default)]
 pub(super) struct Launch {
     pub scope: LaunchScope,
@@ -21,6 +24,15 @@ impl Session {
         let input = self.work.launch.scope.clone();
         self.work.launch.plan = None;
         self.error = None;
+        if self.net.write_key().is_some()
+            || self
+                .work
+                .detail
+                .as_ref()
+                .is_some_and(|current| slices::denial(&input, &current.definition).is_some())
+        {
+            return;
+        }
         self.net.read(
             Slot::Preview,
             move |api| async move { api.preview(id, &input).await },
@@ -101,29 +113,48 @@ impl Session {
                 d.behaviors.iter().map(|b| b.key.as_str()),
             );
             filters(ui, &mut scope.when, &d.dimensions);
+            if scope.slice.is_none() && ui.button("Choose one configuration slice").clicked() {
+                scope.slice = Some(ConfigurationSlice {
+                    number: 1,
+                    rows: 64,
+                });
+            }
         });
+        slices::controls(ui, scope);
+        let invalid = slices::denial(scope, d);
+        if let Some(reason) = invalid {
+            ui.colored_label(ui.visuals().warn_fg_color, reason);
+        }
         if *scope != prior {
             self.net.cancel(Slot::Preview);
             self.work.launch.plan = None;
         }
         let plan = self.work.launch.plan.clone();
         let busy = self.net.busy(Slot::Preview);
+        let pending = self
+            .net
+            .write_key()
+            .map(|_| "Wait for the pending command.");
         ui.horizontal_wrapped(|ui| {
             if action(
                 ui,
                 "Preview plan",
-                busy.then_some("Computing the selected work."),
+                invalid
+                    .or(pending)
+                    .or(busy.then_some("Computing the selected work.")),
             ) {
                 self.preview();
             }
             if busy {
                 ui.spinner();
             }
-            if ui.button("Clear selections").clicked() {
+            if action(ui, "Clear selections", pending) {
                 self.plan(LaunchScope::default());
             }
             if let Some(plan) = &plan {
-                let reason = self.denial(false).or_else(|| launch_blocker(plan, current));
+                let reason = self
+                    .denial(false)
+                    .or_else(|| launch_blocker(plan, current, &self.work.launch.scope));
                 if call(ui, "Start run", reason) {
                     let id = current.target.id;
                     let body = StartRun {
@@ -141,7 +172,7 @@ impl Session {
             }
         });
         if let Some(plan) = plan {
-            if let Some(reason) = launch_blocker(&plan, current) {
+            if let Some(reason) = launch_blocker(&plan, current, &self.work.launch.scope) {
                 ui.colored_label(ui.visuals().warn_fg_color, reason);
             }
             plan_details(ui, &plan);
@@ -149,9 +180,21 @@ impl Session {
     }
 }
 
-fn launch_blocker(plan: &Plan, current: &TargetDetail) -> Option<&'static str> {
+fn launch_blocker(
+    plan: &Plan,
+    current: &TargetDetail,
+    selection: &LaunchScope,
+) -> Option<&'static str> {
     if plan.target_id != current.target.id || plan.revision != current.target.revision {
         return Some("The Target changed. Preview the current revision to continue.");
+    }
+    if let Some(reason) = slices::denial(selection, &current.definition) {
+        return Some(reason);
+    }
+    if !slices::matches_selection(plan, selection) {
+        return Some(
+            "The preview does not match the requested configuration slice. Check the server version and preview again.",
+        );
     }
     if plan.truncated {
         return Some("The plan is truncated. Narrow the selection before launching.");
@@ -175,6 +218,7 @@ pub(super) fn configuration(labels: &Labels) -> String {
 
 pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
     section(ui, "Resolved plan");
+    slice_label(ui, plan);
     ui.label(details([
         format!("Revision {}", plan.revision).as_str(),
         &plan.source,
@@ -316,14 +360,15 @@ mod tests {
     #[test]
     fn only_complete_nonempty_current_plans_can_be_submitted() {
         let current = TargetDetail::default();
+        let selection = LaunchScope::default();
         let mut plan = Plan::default();
-        assert!(launch_blocker(&plan, &current).is_some());
+        assert!(launch_blocker(&plan, &current, &selection).is_some());
         plan.assignments.push(Assignment::default());
-        assert_eq!(launch_blocker(&plan, &current), None);
+        assert_eq!(launch_blocker(&plan, &current, &selection), None);
         plan.truncated = true;
-        assert!(launch_blocker(&plan, &current).is_some());
+        assert!(launch_blocker(&plan, &current, &selection).is_some());
         plan.truncated = false;
         plan.revision += 1;
-        assert!(launch_blocker(&plan, &current).is_some());
+        assert!(launch_blocker(&plan, &current, &selection).is_some());
     }
 }
