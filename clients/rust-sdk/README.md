@@ -112,6 +112,29 @@ airstrike replay "$target" "$run"
   Explicit export paths must be new files in an existing directory.
   `replay` recomputes decisions from recorded evidence.
 
+### Run one configuration slice
+
+Supply both `--slice NUMBER` and `--slice-rows ROWS` on a manual preview.
+Numbering starts at 1. A slice contains up to 16384 configuration rows.
+AirStrike applies Campaign, Host and dimension filters before numbering
+rows. Pairwise coverage requires the entire grid. If the Campaign uses
+pairwise, select another policy explicitly or omit both slice options.
+
+```sh
+airstrike preview "$target" --slice 2 --slice-rows 100 > "$work/slice.json"
+jq '{configuration_range, warnings, truncated}' "$work/slice.json"
+```
+
+Inspect `configuration_range` for the inclusive `first` and `last` rows,
+the filtered `total` before exclusions and the number of `slices`. Coverage
+counts apply only to this slice. Reduce the row count if the plan is
+truncated. To reach just the last row of a 1,048,576-row grid, use
+`--slice 1048576 --slice-rows 1`.
+
+After review, use `airstrike start "$target" --plan "$work/slice.json"`
+without any selectors. With `start --digest`, repeat both slice options
+and every other selector exactly as previewed.
+
 ## Judge calibration
 
 Anyone with read access can use `airstrike calibration TARGET RUN` on a

@@ -232,8 +232,10 @@ async fn unknown_delivery_and_conflict_have_distinct_exit_codes() {
 async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
     let target = Uuid::new_v4().to_string();
     let scope = serde_json::json!({"host":"vm","campaign":"smoke","cases":["open"],"behaviors":["reads"],
-        "when":{"os":["a","b"]},"seed":7,"policy":"exhaustive"});
-    let plan = serde_json::json!({"target_id":target,"scope":scope,"digest":"v1"});
+        "when":{"os":["a","b"]},"seed":7,"policy":"exhaustive","slice":{"number":1048576,"rows":1}});
+    let range =
+        serde_json::json!({"first":1048576,"last":1048576,"total":1048576,"slices":1048576});
+    let plan = serde_json::json!({"target_id":target,"scope":scope,"digest":"v1","configuration_range":range});
     let (url, requests) = server([ok(&plan.to_string()), ok("{}"), ok("{}")]).await;
     let flags = [
         "--host",
@@ -252,6 +254,10 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
         "exhaustive",
         "--seed",
         "7",
+        "--slice",
+        "1048576",
+        "--slice-rows",
+        "1",
     ];
     let preview = cli(&url)
         .args(["preview", &target])
@@ -260,6 +266,8 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
         .await
         .unwrap();
     assert!(preview.status.success(), "{:?}", preview);
+    let reviewed: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(reviewed["configuration_range"], range);
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), preview.stdout).unwrap();
     let start = cli(&url)
@@ -280,6 +288,10 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&requests[0].body).unwrap(),
         scope
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap(),
+        serde_json::json!({"scope":scope,"digest":"v1"})
     );
     assert_eq!(requests[1].body, requests[2].body);
 
@@ -302,6 +314,83 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
             .unwrap()
             .contains("different Target")
     );
+}
+
+#[tokio::test]
+async fn configuration_slices_are_optional_and_preserve_decimal_bounds() {
+    let target = Uuid::new_v4().to_string();
+    let (url, requests) = server([ok("{}"), ok("{}"), ok("{}")]).await;
+    let flags: &[&[&str]] = &[
+        &[],
+        &["--slice", "010", "--slice-rows", "00012"],
+        &["--slice", "4294967295", "--slice-rows", "16384"],
+    ];
+    for args in flags {
+        let output = cli(&url)
+            .args(["preview", &target])
+            .args(*args)
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let requests = requests.await.unwrap();
+    let body = |i: usize| serde_json::from_str::<serde_json::Value>(&requests[i].body).unwrap();
+    assert!(body(0).get("slice").is_none());
+    assert_eq!(body(1)["slice"], serde_json::json!({"number":10,"rows":12}));
+    assert_eq!(
+        body(2)["slice"],
+        serde_json::json!({"number":u32::MAX,"rows":16384})
+    );
+}
+
+#[tokio::test]
+async fn configuration_slices_require_a_bounded_pair_and_reject_conflicting_selectors() {
+    let target = Uuid::new_v4().to_string();
+    let (url, _) = server([]).await;
+    let invalid: &[&[&str]] = &[
+        &["--slice", "1"],
+        &["--slice-rows", "1"],
+        &["--slice", "000", "--slice-rows", "1"],
+        &["--slice", "-1", "--slice-rows", "1"],
+        &["--slice", "4294967296", "--slice-rows", "1"],
+        &["--slice", "1", "--slice-rows", "0"],
+        &["--slice", "1", "--slice-rows", "16385"],
+    ];
+    for args in invalid {
+        let result = cli(&url)
+            .args(["preview", &target])
+            .args(*args)
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+    }
+    let flags = ["--slice", "1", "--slice-rows", "1"];
+    let mixed = cli(&url)
+        .args(["start", &target, "--plan", "file"])
+        .args(flags)
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(mixed.status.code(), Some(2));
+    for command in [
+        vec!["preview", &target],
+        vec!["start", &target, "--digest", "v1"],
+    ] {
+        let pairwise = cli(&url)
+            .args(command)
+            .args(flags)
+            .args(["--policy", "pairwise"])
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8(pairwise.stderr)
+                .unwrap()
+                .contains("pairwise coverage")
+        );
+    }
 }
 
 fn summary(run: &str, status: &str) -> String {
@@ -776,6 +865,11 @@ async fn metadata_updates_and_saved_plans_cannot_supply_implicit_mutation_fields
             vec!["start", &target, "--plan", path],
             serde_json::json!({"target_id":target,"digest":"reviewed","scope":[]}),
             "scope to be a JSON object",
+        ),
+        (
+            vec!["start", &target, "--plan", path],
+            serde_json::json!({"target_id":target,"digest":"reviewed","scope":{"slice":{"number":1}}}),
+            "configuration slices start at 1",
         ),
     ] {
         std::fs::write(file.path(), body.to_string()).unwrap();

@@ -114,6 +114,12 @@ pub struct Selection {
     /// Seed for reproducible coverage selection.
     #[arg(long)]
     seed: Option<u32>,
+    /// One-based slice of the filtered configuration grid. Incompatible with pairwise.
+    #[arg(long, value_name="NUMBER", requires="slice_rows", value_parser=clap::value_parser!(u32).range(1..))]
+    slice: Option<u32>,
+    /// Configuration rows per slice, from 1 to 16384.
+    #[arg(long, value_name="ROWS", requires="slice", value_parser=clap::value_parser!(u32).range(1..=16384))]
+    slice_rows: Option<u32>,
 }
 
 impl From<Selection> for LaunchScope {
@@ -130,9 +136,27 @@ impl From<Selection> for LaunchScope {
             when,
             policy: selection.policy,
             seed: selection.seed.unwrap_or_default(),
-            slice: None,
+            slice: selection
+                .slice
+                .zip(selection.slice_rows)
+                .map(|(number, rows)| ConfigurationSlice { number, rows }),
         }
     }
+}
+
+fn check_slice(scope: &LaunchScope) -> Result<()> {
+    if let Some(slice) = &scope.slice {
+        // Saved plans enter through JSON and bypass the CLI argument ranges.
+        ensure!(
+            slice.number > 0 && (1..=16384).contains(&slice.rows),
+            "configuration slices start at 1 and contain 1 to 16384 rows"
+        );
+        ensure!(
+            scope.policy != Some(Coverage::Pairwise),
+            "pairwise coverage needs the whole grid. Remove the slice or select a different policy"
+        );
+    }
+    Ok(())
 }
 
 fn parse_filter(input: &str) -> Result<(String, String), &'static str> {
@@ -191,7 +215,9 @@ impl Execution {
     pub async fn execute(self, client: &Client) -> Result<()> {
         match self {
             Self::Preview { target, selection } => {
-                emit(&client.preview(target, &selection.into()).await?)
+                let scope = selection.into();
+                check_slice(&scope)?;
+                emit(&client.preview(target, &scope).await?)
             }
             Self::Start {
                 target,
@@ -219,6 +245,7 @@ impl Execution {
                     !body.digest.trim().is_empty(),
                     "an accepted preview digest is required"
                 );
+                check_slice(&body.scope)?;
                 emit(&client.start_run(target, &body).await?)
             }
             Self::Runs {
