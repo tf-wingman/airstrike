@@ -93,7 +93,4 @@
   .execution-result-band {
     gap: 10px;
   }
-  .execution-results .execution-link {
-    min-width: 132px;
-  }
 }

@@ -47,3 +47,12 @@
 .execution-table tbody tr:focus-within {
   background: var(--hover);
 }
+
+@media (max-width: 680px) {
+  .execution-table .execution-link {
+    min-width: 132px;
+  }
+  .execution-table .execution-counts {
+    min-width: 100px;
+  }
+}

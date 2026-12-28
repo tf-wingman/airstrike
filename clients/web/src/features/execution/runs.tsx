@@ -167,9 +167,9 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
                 <thead>
                   <tr>
                     <th>Run and scope</th>
+                    <th>Obligations</th>
                     <th>State</th>
                     <th>Jobs finished</th>
-                    <th>Obligations</th>
                     <th>Revision</th>
                     <th>Created</th>
                     <th>Elapsed</th>
@@ -187,12 +187,6 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
                         </a>
                       </th>
                       <td>
-                        <Status status={run.status} />
-                      </td>
-                      <td>
-                        {run.finished_jobs} / {run.job_count}
-                      </td>
-                      <td>
                         <a
                           href={pathFor(target.id, 'results', run.id)}
                           className="execution-results-link"
@@ -200,6 +194,12 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
                           <span className="sr-only">Results for {shortId(run.id)} </span>
                           <Breakdown counts={run.counts} compact />
                         </a>
+                      </td>
+                      <td>
+                        <Status status={run.status} />
+                      </td>
+                      <td>
+                        {run.finished_jobs} / {run.job_count}
                       </td>
                       <td>
                         <code className="execution-revision truncate" title={run.source_revision}>
@@ -418,9 +418,9 @@ function Jobs({
             <thead>
               <tr>
                 <th>Case and configuration</th>
-                <th>Host</th>
-                <th>State</th>
                 <th>Trial checks</th>
+                <th>State</th>
+                <th>Host</th>
                 <th>Attempts</th>
                 <th>Elapsed</th>
               </tr>
@@ -445,12 +445,7 @@ function Jobs({
                         </span>
                       </a>
                     </th>
-                    <td>
-                      {job.host || '—'}
-                      {job.build_host && (
-                        <div className="muted small-text">Build · {job.build_host}</div>
-                      )}
-                    </td>
+                    <td>{checks ? <Breakdown counts={checks} compact /> : '—'}</td>
                     <td>
                       <JobState
                         job={job}
@@ -459,7 +454,12 @@ function Jobs({
                         }
                       />
                     </td>
-                    <td>{checks ? <Breakdown counts={checks} compact /> : '—'}</td>
+                    <td>
+                      {job.host || '—'}
+                      {job.build_host && (
+                        <div className="muted small-text">Build · {job.build_host}</div>
+                      )}
+                    </td>
                     <td>{attempts.length}</td>
                     <td>
                       <Elapsed work={job} />
