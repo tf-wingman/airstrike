@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { WorkspaceContext } from '../../workspace'
+import { sample, summary, workspace } from '../execution/tests/sample'
+import { OverviewPage, comparisonFor } from './index'
+
+afterEach(cleanup)
+
+it('chooses the most recent finished run with the same scope', () => {
+  const previous = summary(sample('base'))
+  const latest = summary(sample('latest'))
+  const changed = summary(sample('other'))
+  changed.scope.host = 'other'
+  const running = { ...latest, finished_at: null }
+  expect(comparisonFor([latest, running, changed, previous])?.id).toBe('base')
+  expect(comparisonFor([latest, changed])).toBeUndefined()
+})
+
+it('keeps the first run manual and offers the Host setup path', async () => {
+  const user = userEvent.setup()
+  const state = workspace(sample(), { latestRun: null, runs: [], isOwner: true })
+  render(
+    <WorkspaceContext.Provider value={state}>
+      <OverviewPage />
+    </WorkspaceContext.Provider>,
+  )
+  expect(state.launch).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: /Connect a test Host/ }))
+  expect(state.navigate).toHaveBeenCalledWith('hosts', '~new')
+})
+
+it('links a failed observation to the frozen matrix without posting a message', async () => {
+  const state = workspace(sample())
+  state.api.incidents = vi.fn().mockResolvedValue([])
+  render(
+    <WorkspaceContext.Provider value={state}>
+      <OverviewPage />
+    </WorkspaceContext.Provider>,
+  )
+  const observation = await screen.findByRole('link', { name: /Fail/ })
+  expect(observation.getAttribute('href')).toContain('/matrix/first-run/')
+  expect(state.ask).not.toHaveBeenCalled()
+})
