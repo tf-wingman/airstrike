@@ -15,6 +15,9 @@ pub use parser::{parse, valid_data};
 mod recovery;
 pub use recovery::retry_limit;
 
+mod report;
+pub use report::render;
+
 mod template;
 pub use template::{Heading, heading};
 
