@@ -21,9 +21,9 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
     if encoded.split(r"\\").any(|s| s.contains(r"\u0000")) {
         return Err("Definitions cannot contain NUL characters".into());
     }
-    index("action", &definition.actions, 16384, |v| &v.key)?;
-    index("behavior", &definition.behaviors, 16384, |v| &v.key)?;
-    index("case", &definition.cases, 4096, |v| &v.key)?;
+    let actions = index("action", &definition.actions, 16384, |v| &v.key)?;
+    let behaviors = index("behavior", &definition.behaviors, 16384, |v| &v.key)?;
+    let cases = index("case", &definition.cases, 4096, |v| &v.key)?;
     inventory::check(definition)?;
     index("agent", &definition.agents, 1024, |v| &v.key)?;
     index("campaign", &definition.campaigns, 4096, |v| &v.key)?;
@@ -32,6 +32,21 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
         return Err("At most 4096 Programs are supported per Target".into());
     }
     let domains = filters::Domains::new(&definition.dimensions)?;
+    for behavior in &definition.behaviors {
+        if !actions.contains_key(behavior.action.as_str()) {
+            return Err(format!("Unknown action in behavior '{}'", behavior.key));
+        }
+        domains
+            .check(&behavior.when)
+            .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
+    }
+    for campaign in &definition.campaigns {
+        domains
+            .check(&campaign.when)
+            .and_then(|_| references("case", &campaign.cases, &cases))
+            .and_then(|_| references("behavior", &campaign.behaviors, &behaviors))
+            .map_err(|e| format!("{e} in campaign '{}'", campaign.key))?;
+    }
     for exclusion in &definition.exclusions {
         if exclusion.reason.trim().is_empty() {
             return Err(format!("Exclusion '{}' needs a reason", exclusion.key));
@@ -108,7 +123,34 @@ pub fn pattern(value: &str) -> Result<Regex, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_model::{Action, Campaign, Exclusion};
+    use airstrike_model::{Action, Behavior, Campaign, Exclusion, Expectation};
+
+    #[test]
+    fn allow_unimplemented_promises_but_reject_dangling_links() {
+        let mut d = Definition::default();
+        d.behaviors.push(Behavior {
+            key: "response".into(),
+            action: "save".into(),
+            expectation: Expectation::Unspecified,
+            ..Default::default()
+        });
+        assert!(validate(&d).unwrap_err().contains("Unknown action"));
+        d.actions.push(Action {
+            key: "save".into(),
+            ..Default::default()
+        });
+        d.campaigns.push(Campaign {
+            key: "smoke".into(),
+            behaviors: vec!["response".into()],
+            ..Default::default()
+        });
+        validate(&d).unwrap();
+        d.campaigns[0].cases.push("absent".into());
+        assert!(validate(&d).unwrap_err().contains("Unknown case"));
+        d.campaigns[0].cases.clear();
+        d.behaviors.clear();
+        assert!(validate(&d).unwrap_err().contains("Unknown behavior"));
+    }
 
     #[test]
     fn uniqueness_is_local_to_each_collection() {
