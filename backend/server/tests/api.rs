@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+#[path = "api/chat.rs"]
+mod chat;
 #[path = "api/definitions.rs"]
 mod definitions;
 #[path = "api/evidence.rs"]
