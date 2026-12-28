@@ -16,7 +16,7 @@ implementation.
 | --- | --- | --- |
 | `catalog` | `release`, `core_revision`, `default_revision`, `extension_role` | Release-owned. Only the release process can publish. Core roles cannot be extension roles |
 | `access` | `principal`, `target`, `principal_in_target`, `grant_revision` | Principals may join several Targets. Each membership has its own rights and effective dates |
-| `enrollment` | `host_identity`, `host_alias`, `dedication` | Restricted registry. One current Target per verified physical boundary |
+| `enrollment` | `host_identity`, `host_alias`, `dedication` | A Target can enroll many hosts and VMs. Dedication applies to each enrolled identity |
 | `inventory` | `inventory_revision`, `resource`, `requirement`, `capability_observation`, `resource_in_inventory_revision` | Target declarations and measured capabilities remain distinct |
 | `specification` | `source_snapshot`, `matrix_revision`, `subject`, `dimension`, `action`, `behavior`, `rule_revision`, `fixture_revision`, `case_revision` | Target intent, scenarios, mappings and provenance |
 | `program` | `definition`, `revision`, `binding`, `invocation` | Target implementations, ancestry, active extension selections and supervision |
@@ -90,10 +90,10 @@ https://www.postgresql.org/docs/current/functions-uuid.html
 | Operation | Atomic guarantee |
 | --- | --- |
 | Accept a proposal | Check base revisions and permissions, write versions, update heads and append the decision together |
-| Enroll or retire a host | Lock the verified physical identity. An active uniqueness constraint prevents concurrent dedications. Retain the claim during draining and quarantine |
+| Enroll or retire a host or VM | Lock the enrolled resource identity. An active uniqueness constraint prevents concurrent dedications. Retain the claim during draining and quarantine |
 | Accept a plan | Persist immutable inputs, mappings, digest and approval together. A partially built preview is never dispatchable |
 | Start work | Unique key by Target, actor, operation and request ID. Reject a repeated key with a different content digest. Commit run and work request together |
-| Reserve capacity | Serialize competing claims on resource and parent rows in a stable order. Check aggregate capacity and incompatible claims before issuing the ownership generation |
+| Reserve capacity | Lock the requested resources and any declared capacity dependencies in a stable order. Check available capacity and incompatible claims before issuing the ownership generation |
 | Ingest evidence | Deduplicate by producer and event identity. Persist receipt, ownership validation, derived state and outgoing event consistently |
 | Activate a clone | Verify role, source, permissions and base binding. Switch the active revision and append the decision together |
 

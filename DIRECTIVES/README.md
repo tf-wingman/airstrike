@@ -17,8 +17,9 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
   Reserve Agent testing for high-impact questions where it adds something
   material. This applies even to AI-native Targets. Token consumption does
   not govern the choice.
-- Dedicate each build and test host to one Target. Keep a Target's live work
-  outside Git. AirStrike core and shipped defaults change through releases.
+- A Target can have many resources, including hosts and VMs. Each enrolled
+  host or VM belongs to one Target. Keep live Target work outside Git.
+  AirStrike core and shipped defaults change through releases.
   People and Agents customize extensions through Target-owned clones.
 - Executors own scheduling, environment preparation and cleanup. A Test Case
   owns one scenario. Results preserve individual promises, missing evidence
@@ -32,7 +33,7 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 | Question | Directive |
 | --- | --- |
 | What does a reviewer maintain and what do we count? | [Product and terminology](PRODUCT.md) |
-| How does discovery become a reliable inventory? | [Targets and dedicated resources](TARGETS.md) |
+| How does discovery become a reliable inventory? | [Targets and resources](TARGETS.md) |
 | How do actions and behaviors become cases and plans? | [Spec Matrix](SPEC_MATRIX.md) |
 | Who supervises each Program and who can edit it? | [Program Tree](PROGRAMS.md) |
 | How does an Agent connect, select a model and resume work? | [Agent runtime](AGENT_RUNTIME.md) |
@@ -49,7 +50,6 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 
 | Question | Proposed starting point | Why it matters |
 | --- | --- | --- |
-| How far does dedicated hardware extend? | Treat a physical machine and its guest VMs as one ownership boundary | Two dedicated guest names alone cannot establish independent hardware. This limits placement on shared cloud infrastructure |
 | Who can change the definition of success? | A Target owner or delegated reviewer accepts changed expectations, reduced coverage and judge qualification. Agents draft changes. Routine case maintenance may use an explicit policy | An Agent that changes both the test and its answer can conceal a regression |
 | What must be reproducible? | Recompute decisions from frozen observations without another model call. Label a new interaction as a fresh experiment | A model or external dependency can change even if the inputs look identical |
 | How should a new test earn its place? | Show the additional promise, counterexample or independent evidence it contributes. Extend an existing case when that preserves the behavior | A matrix can produce the same maintenance problem as a large script collection if every row requires individual review |

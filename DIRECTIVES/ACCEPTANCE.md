@@ -53,6 +53,7 @@ be able to explain that change without opening generated cases.
 | --- | --- |
 | Onboard twice with a conflicting source and a human correction | Keep the correction, cite the conflict, and avoid duplicate actions, cases and resources |
 | Use two Targets with the same source and names | Independent revisions, grants, chats, plans and artifacts. Neither gains the other's references |
+| Enroll one build host and several test VMs | The Target can use all of them. No hypervisor inventory is required. A different VM on the same hardware can belong to another Target |
 | Race local and SSH enrollment of one host across Targets | Exactly one dedication succeeds. No other Target details leak |
 | Lose a worker during an effect and then restart the backend | Block conflicting use, recover the original identity, reject stale effects and preserve unrelated work |
 | Edit a shipped parser as an Agent | Only a Target clone changes. Activation affects future plans. Direct core substitution fails even through the API |

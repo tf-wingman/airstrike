@@ -37,7 +37,7 @@ resume cannot reopen a cancelled run.
    tie-breaker. Record the observed inputs to each placement decision.
    Completion order can vary. No scheduling choice changes expected results.
 4. Acquire a compatible set of claims atomically for a phase. Avoid waiting
-   indefinitely with a partial allocation. Account for parent resources,
+   indefinitely with a partial allocation. Account for declared dependencies,
    reusable capacity, shared read access, private allocations and exclusive
    locks. Treat unknown conflicts as exclusive. Reserve installation and
    host-wide inventory checks accordingly.

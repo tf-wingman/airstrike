@@ -1,10 +1,9 @@
 # Target onboarding and Resource Inventory
 
-A Target is the authorization boundary for a project. A host used to build,
-prepare or test a Target is dedicated to that Target. **No two Targets can
-enroll the same host concurrently, even with disjoint run schedules, accounts
-or access methods.**
-This is an ownership rule independent of whether a run currently holds a lease.
+A Target has a collection of resources. A physical host and a VM are each
+resources in their own right. One Target might have a build host, ten test
+VMs and several disks. Each enrolled host or VM is dedicated to its Target.
+Enrolling a VM requires no knowledge of its underlying hardware.
 
 ## Onboard a project
 
@@ -45,7 +44,7 @@ An accepted promise lacking a resource remains visible throughout onboarding.
 | Record | Required meaning | Example |
 | --- | --- | --- |
 | Requirement | A named role, quantities and predicates needed for a phase | Build on Linux with toolchain X and at least 8 GiB RAM |
-| Provision | An enrolled physical or virtual resource with a stable identity, owner, parent and permitted use | Test VM B with a private scratch volume |
+| Provision | An enrolled physical or virtual resource with a stable identity, owning Target and permitted use | Test VM B with a private scratch volume |
 | Capability | A declared attribute or bounded, timestamped observation with source and freshness | NVMe scratch, 20 GiB free at probe time |
 | Grant | A revocable permission for a principal, operation, resource and duration | Install this package on VM B for this run |
 | Claim | A plan's request for quantity, sharing mode, scope and lifetime | Hold 4 GiB and one exclusive test account for a case |
@@ -75,21 +74,14 @@ coverage only when the specification explicitly varies host identity or
 a relevant attribute. A change of operating system usually matters to the
 promise. A change of SSH alias does not.
 
-## Dedicated hosts and identity
+## Resource identity and connections
 
-- Maintain an installation-wide enrollment registry visible only to the
-  trusted enrollment service. Resolve local connections, SSH aliases, IPs,
-  accounts and virtual resource parents to a verified machine and its
-  physical ownership boundary. Use trusted provisioning identity or an
-  operator-verified inventory mapping in addition to connection identity.
-  Names, IPs, a copied machine ID or an SSH key alone cannot prove separation.
-- Reserve the boundary atomically before activation. Reject a second Target
-  with a generic conflict. Never disclose the first Target, its resources,
-  activity or credentials. Serialize simultaneous enrollments.
-- A VM is a useful provision within a Target. Under the proposed physical
-  interpretation of dedication, sibling VMs on the same machine belong to
-  the same Target. Unknown backing placement requires proof of dedicated
-  tenancy or stays unavailable. Moving a VM requires revalidation.
+- Identify the enrolled host or VM. Multiple accounts and SSH aliases can
+  refer to the same resource. Prevent duplicate enrollment of that resource
+  across Targets without disclosing the other Target's details.
+- Distinct VMs have separate identities even on the same hardware. A Target
+  can declare relationships such as a volume attached to a VM when they
+  affect scheduling. Ownership never propagates through those relationships.
 - Localhost means the machine running the selected execution service. The
   browser's device is never inferred. A local build or test host can serve
   only one Target. The shared backend may coordinate many Targets without
@@ -99,15 +91,10 @@ promise. A change of SSH alias does not.
   forwarding. A changed host key or unexpected identity blocks use pending
   verification. Apply the same operation grants to local execution.
 - Enrollment proceeds from proposed to verified to active. Drift, lost
-  identity or uncertain cleanup can quarantine the boundary. Drain before
+  identity or uncertain cleanup can quarantine the resource. Drain before
   retirement. Reassignment requires confirmed absence of work, verified
   cleanup, credential revocation, sanitization and explicit new enrollment.
   Archiving a Target or expiring a lease cannot transfer ownership.
-
-The registry can enforce only identities it can verify. Independent
-installations need an authoritative external inventory or disjoint dedicated
-fleets. AirStrike must disclose unverifiable placement instead of promising
-hardware isolation from connection names.
 
 ## Acceptance probes
 
@@ -116,7 +103,9 @@ hardware isolation from connection names.
   unrelated files cannot expand access.
 - Register a local host, then submit an SSH alias in another Target. Race
   the requests, change user accounts and try again while the first is idle.
-  At most one Target succeeds. Repeat with two VMs under one physical owner.
+  At most one Target succeeds.
+- Register several VMs and hosts in one Target. Each can be scheduled
+  independently. A VM with unknown physical placement is equally eligible.
 - Remove a required capability between preview and dispatch. Either bind a
   verified equivalent allowed by the plan within this Target or record the
   blocker. Preserve the original expected matrix.

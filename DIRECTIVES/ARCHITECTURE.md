@@ -101,7 +101,7 @@ PostgreSQL. There is no writable overlay on the shipped files.
 ## Isolation assumptions
 
 The server, enrollment registry and operators of the backing stores are
-trusted infrastructure. Dedicated hosts isolate Target execution. Shared
+trusted infrastructure. Each Target executes on its own enrolled resources. Shared
 infrastructure must still isolate authorization, queues, downloads, caches,
 search, notifications and backups. Apply per-Target concurrency and fair
 scheduling to shared services so one large run cannot monopolize dispatch.
