@@ -1,0 +1,54 @@
+.settings-view {
+  max-width: 1100px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.settings-section {
+  padding-block: 24px;
+  border-top: 1px solid var(--line);
+}
+.settings-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px 24px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.settings-heading > * {
+  min-width: 0;
+}
+.settings-copy {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  flex: 1 1 380px;
+  max-width: 68ch;
+}
+.settings-view h2 {
+  font-size: 16px;
+  color: var(--ink);
+}
+.settings-data {
+  display: grid;
+  grid-template-columns: minmax(120px, 18%) minmax(0, 1fr);
+  gap: 12px 18px;
+  margin-top: 20px;
+}
+.settings-data dt {
+  color: var(--muted);
+}
+.settings-data dd {
+  white-space: pre-wrap;
+}
+.settings-data .mono {
+  font-size: 12px;
+}
+@media (max-width: 540px) {
+  .settings-data {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .settings-data dt:not(:first-child) {
+    margin-top: 8px;
+  }
+}
