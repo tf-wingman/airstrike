@@ -4,6 +4,7 @@ import type { Assignment, Attempt, Job, Run, TestCase, Trial } from '../../gener
 import { pathFor } from '../../routes'
 import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { caseLink } from '../matrix/case-link'
 import { configLabel } from '../matrix/projection'
 import { Controls, terminal } from './controls'
 import { Check, Evidence, RunLogs } from './evidence'
@@ -204,7 +205,10 @@ export function JobDetail({
             <div>
               <dt>Case definition</dt>
               <dd>
-                <a className="row" href={pathFor(target.id, 'cases', test.key, run.id)}>
+                <a
+                  className="row"
+                  href={pathFor(target.id, 'cases', test.key, caseLink(run, assignment))}
+                >
                   <FileCode2 size={14} />
                   Frozen revision {run.plan.revision}
                 </a>

@@ -4,6 +4,7 @@ import type { Run } from '../../generated'
 import { pathFor } from '../../routes'
 import { Button, Drawer, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { caseLink } from '../matrix/case-link'
 import { expected } from '../matrix/RuleEditor'
 import { markerLabels } from '../matrix/projection'
 import { changes, type Contribution, type Result, type ResultRow } from './comparison'
@@ -57,7 +58,7 @@ function Checks({ run, contribution }: { run: Run; contribution: Contribution })
       <div>
         <div className="toolbar">
           <h3>
-            <a href={pathFor(run.target_id, 'cases', assignment.case, run.id)}>
+            <a href={pathFor(run.target_id, 'cases', assignment.case, caseLink(run, assignment))}>
               {test?.name || assignment.case}
             </a>
           </h3>

@@ -56,3 +56,21 @@ it('shows build and fixture phases before the case and leaves unobserved work un
   expect(screen.getByText('In progress')).toBeTruthy()
   expect(screen.getAllByText('No observation')).toHaveLength(2)
 })
+
+it('opens the exact configuration when a frozen case contributed more than one job', () => {
+  const run = sample()
+  run.plan.assignments.unshift({
+    ...run.plan.assignments[0],
+    key: 'other',
+    config: { os: 'other' },
+  })
+  render(
+    <WorkspaceContext.Provider value={workspace(run)}>
+      <JobDetail run={run} job={run.jobs[0]} stale={false} onUpdate={vi.fn()} />
+    </WorkspaceContext.Provider>,
+  )
+  const href = screen.getByRole('link', { name: 'Frozen revision 1' }).getAttribute('href')!
+  expect(decodeURIComponent(href)).toBe(
+    '#/targets/project/cases/request/{"run":"first-run","assignment":"assignment"}',
+  )
+})
