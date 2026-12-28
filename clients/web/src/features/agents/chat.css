@@ -1,0 +1,157 @@
+.toolbar > .agents-chat-selector {
+  max-width: min(290px, 100%);
+}
+
+.agents-conversation {
+  height: max(530px, calc(100dvh - 220px));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.agents-thread-head {
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.agents-thread-head > .row {
+  flex-shrink: 0;
+}
+.agents-transcript,
+.agents-chat-bottom {
+  margin-inline: auto;
+  width: min(100%, 920px);
+}
+
+.agents-transcript {
+  padding: 16px;
+  flex: 1;
+  min-height: 190px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+
+.agents-starters {
+  width: min(100%, 490px);
+  margin: auto;
+  padding-block: 16px;
+  font-size: 13px;
+}
+
+.agents-starters > svg {
+  color: var(--accent);
+}
+.agents-starters h2 {
+  font-size: 21px;
+  margin: 10px 0 6px;
+}
+.agents-starters .agents-roles {
+  margin-top: 16px;
+}
+.agents-starters .agents-roles svg {
+  color: var(--muted);
+}
+.agents-entry {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px 0;
+}
+.agents-entry + .agents-entry {
+  border-top: 1px solid var(--line);
+}
+.agents-entry strong {
+  font-weight: 620;
+  color: var(--ink);
+  font-size: 14px;
+}
+.agents-author {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border-radius: var(--radius);
+  height: 28px;
+  color: var(--muted);
+}
+
+.agents-author-agent {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.agents-message {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.agents-chat-bottom {
+  padding: 8px 0 2px;
+}
+.agents-jump {
+  align-self: center;
+}
+.agents-compose {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--bg);
+  transition: border-color 120ms;
+}
+.agents-compose:focus-within {
+  border-color: var(--accent);
+}
+.agents-compose textarea,
+.agents-compose textarea:focus {
+  display: block;
+  resize: vertical;
+  min-height: 62px;
+  max-height: 30vh;
+  box-shadow: none;
+  outline: none;
+  border: 0;
+  padding: 2px;
+  background: transparent;
+}
+.agents-compose-tools {
+  margin-top: 6px;
+}
+.agents-compose-tools span {
+  flex: 1;
+}
+.agents-compose-tools .agents-effect {
+  color: var(--warning);
+  font-weight: 540;
+}
+.agents-attached {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--accent-ink);
+  padding: 0 0 6px;
+  margin-bottom: 6px;
+}
+.agents-attached .agents-code {
+  max-height: 100px;
+}
+@media (max-width: 640px) {
+  .agents-transcript {
+    padding-inline: 2px;
+  }
+  .agents-entry {
+    gap: 8px;
+  }
+  .agents-compose-tools span {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .agents-compose-tools {
+    justify-content: space-between;
+  }
+  .agents-conversation {
+    height: max(560px, calc(100dvh - 220px));
+  }
+}

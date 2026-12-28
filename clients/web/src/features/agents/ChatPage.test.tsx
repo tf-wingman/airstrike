@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Message } from '../../generated'
+import { ChatPage } from './ChatPage'
+
+const agent = {
+  key: 'coordinator',
+  name: 'Coordinator',
+  role: 'coordinator',
+  model: 'example',
+  provider: 'codex',
+  effort: 'high',
+  disabled: false,
+}
+const turn: Message = {
+  id: '1',
+  agent: agent.key,
+  target_id: 'a',
+  actor: 'me',
+  role: 'user',
+  content: 'hello',
+  status: 'queued',
+  updated_at: '2026-01-01T00:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  model: 'example',
+  effort: 'high',
+  reply_to: null,
+  error: '',
+}
+const api = {
+  messages: vi.fn(),
+  models: vi.fn(),
+  sendMessage: vi.fn(),
+  interrupt: vi.fn(),
+}
+let targetId: string
+let writes: boolean
+let tick: number
+let route: { id?: string; sub?: string }
+let context: string
+const clearChatContext = vi.fn()
+vi.mock('../../workspace', () => ({
+  useWorkspace: () => ({
+    api,
+    target: { id: targetId },
+    me: { id: 'me' },
+    eventTick: tick,
+    canWrite: writes,
+    route,
+    chatContext: context,
+    clearChatContext,
+    snapshot: {
+      definition: {
+        agents: [agent, { ...agent, key: 'analyst', name: 'Analyst', role: 'analyst' }],
+      },
+    },
+  }),
+}))
+beforeEach(() => {
+  vi.resetAllMocks()
+  targetId = 'a'
+  writes = true
+  tick = 1
+  route = {}
+  context = ''
+  api.messages.mockResolvedValue([])
+  api.models.mockResolvedValue([
+    { provider: 'codex', available: true, models: [{ id: 'example', efforts: ['high'] }] },
+  ])
+  api.sendMessage.mockResolvedValue(turn)
+})
+afterEach(cleanup)
+
+function typeRequest(content: string) {
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: content } })
+}
+
+it('shows discovery effects and keeps a draft until the user explicitly sends', async () => {
+  const user = userEvent.setup()
+  route = { id: 'coordinator', sub: '~discover' }
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  expect(screen.getByText(/add inferred testing details/)).toBeTruthy()
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send /discover' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: 'coordinator', content: expect.stringMatching(/^\/discover /) },
+    expect.any(AbortSignal),
+  )
+  expect(await screen.findByText('Turn queued')).toBeTruthy()
+  expect(api.sendMessage).toHaveBeenCalledOnce()
+})
+
+it('attaches explicit context as data, leaves history alone on open and deduplicates acknowledgments', async () => {
+  const user = userEvent.setup()
+  context = '/run sample'
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  typeRequest('hello')
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: 'hello\n\nAirStrike context (reference only)\n/run sample' },
+    expect.any(AbortSignal),
+  )
+  expect(clearChatContext).toHaveBeenCalledOnce()
+  api.messages.mockResolvedValue([
+    { ...turn, status: 'completed' },
+    { ...turn, id: '2', content: '<img src=x>', role: 'assistant', status: 'completed' },
+  ])
+  tick++
+  rerender(<ChatPage />)
+  expect(await screen.findByText('<img src=x>')).toBeTruthy()
+  expect(screen.getAllByText('hello')).toHaveLength(1)
+  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.queryByText('Turn queued')).toBeNull()
+})
+
+it('does not let an interrupted request or provider prompt assert that work stopped', async () => {
+  const user = userEvent.setup()
+  api.messages.mockResolvedValue([{ ...turn, status: 'running' }])
+  const { rerender } = render(<ChatPage />)
+  await user.click(await screen.findByRole('button', { name: 'Interrupt' }))
+  expect(api.interrupt).toHaveBeenCalledWith(agent.key, expect.any(AbortSignal))
+  expect(await screen.findByText(/Waiting for confirmation/)).toBeTruthy()
+  api.messages.mockResolvedValue([{ ...turn, status: 'uncertain' }])
+  tick++
+  rerender(<ChatPage />)
+  expect(await screen.findByText('Uncertain')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Interrupt' })).toBeNull()
+})
+
+it('drops the previous Target draft and ignores late responses after a switch', async () => {
+  const user = userEvent.setup()
+  let resolve!: (m: Message) => void
+  api.sendMessage.mockReturnValue(
+    new Promise<Message>((r) => {
+      resolve = r
+    }),
+  )
+  context = 'previous case'
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('private draft')
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  targetId = 'b'
+  context = 'another case'
+  api.messages.mockResolvedValue([
+    { ...turn, target_id: 'b', content: 'new Target', status: 'completed' },
+  ])
+  rerender(<ChatPage />)
+  await act(async () => resolve(turn))
+  expect(await screen.findByText('new Target')).toBeTruthy()
+  expect(screen.queryByDisplayValue('private draft')).toBeNull()
+  expect(screen.queryByText('hello')).toBeNull()
+  expect(clearChatContext).not.toHaveBeenCalled()
+})
+
+it('disables incompatible role commands and stale effort selections', async () => {
+  route = { id: 'analyst' }
+  api.models.mockResolvedValue([
+    { provider: 'codex', available: true, models: [{ id: 'example', efforts: ['low'] }] },
+  ])
+  render(<ChatPage />)
+  await screen.findByText('Ask Analyst')
+  typeRequest('/run tests')
+  expect(screen.getByText(/cannot use \/run/)).toBeTruthy()
+  await waitFor(() =>
+    expect(screen.getByText(/does not support the requested effort/)).toBeTruthy(),
+  )
+  expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+  expect(api.sendMessage).not.toHaveBeenCalled()
+})
