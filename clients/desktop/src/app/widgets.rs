@@ -1,0 +1,91 @@
+use super::*;
+use airstrike_sdk::Light;
+use eframe::egui::{Label, Stroke, vec2};
+
+pub(super) fn title(ui: &mut Ui, title: &str) {
+    ui.label(RichText::new(title).size(24.).strong());
+}
+
+pub(super) fn section(ui: &mut Ui, caption: impl Into<String>) {
+    ui.add_space(8.);
+    ui.label(RichText::new(caption).size(17.).strong());
+    ui.separator();
+}
+
+pub(super) fn action(ui: &mut Ui, caption: &str, denial: Option<&str>) -> bool {
+    let response = ui.add_enabled(denial.is_none(), Button::new(caption));
+    if let Some(reason) = denial {
+        response.on_disabled_hover_text(reason);
+        false
+    } else {
+        response.clicked()
+    }
+}
+
+pub(super) fn call(ui: &mut Ui, caption: &str, denial: Option<&str>) -> bool {
+    let response = ui.add_enabled(denial.is_none(), primary(ui, caption));
+    if let Some(reason) = denial {
+        response.on_disabled_hover_text(reason);
+        false
+    } else {
+        response.clicked()
+    }
+}
+
+pub(super) fn clip(ui: &mut Ui, text: impl Into<String>, width: f32) {
+    let text = display_text(&text.into());
+    ui.add_sized(
+        [width, 28.],
+        Label::new(&text).truncate().halign(Align::Min),
+    )
+    .on_hover_text(text);
+}
+
+pub(super) fn light(ui: &mut Ui, theme: Theme, light: Light, label: &str) {
+    let palette = theme.palette();
+    let text_color = if light == Light::White {
+        palette.text
+    } else {
+        light.color(palette)
+    };
+    if light != Light::Dash {
+        let (rect, _) = ui.allocate_exact_size(vec2(11., 11.), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(rect.center(), 5., rgb(light.color(palette)));
+        if light == Light::White {
+            ui.painter()
+                .circle_stroke(rect.center(), 5., Stroke::new(1., rgb(palette.muted)));
+        }
+    }
+    ui.colored_label(rgb(text_color), format!("{} {label}", light.symbol()));
+}
+
+pub(super) fn counts(c: &Counts) -> String {
+    [
+        (c.fail, "failed"),
+        (c.error, "errors"),
+        (c.blocked, "blocked"),
+        (c.inconclusive, "inconclusive"),
+        (c.running, "running"),
+        (c.not_run, "not run"),
+        (c.pass, "passed"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n != 0)
+    .map(|(n, word)| format!("{n} {word}"))
+    .collect::<Vec<_>>()
+    .join("   ·   ")
+}
+
+pub(super) fn short(id: Uuid) -> String {
+    let value = id.simple().to_string();
+    value[value.len() - 8..].into()
+}
+
+pub(super) fn json(ui: &mut Ui, value: &impl serde::Serialize) {
+    let text = serde_json::to_string_pretty(value).unwrap_or_default();
+    if ui.button("Copy JSON").clicked() {
+        ui.ctx().copy_text(text.clone());
+    }
+    ui.monospace(text);
+}

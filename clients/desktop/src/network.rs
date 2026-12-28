@@ -70,6 +70,8 @@ impl<S: 'static> Network<S> {
         }
         self.write = None;
         (self.tx, self.rx) = mpsc::channel();
+        // Discard egui's cached text selections and undo history as well.
+        self.ctx.memory_mut(|memory| memory.data.clear());
     }
 
     pub fn busy(&self, slot: Slot) -> bool {

@@ -1,0 +1,615 @@
+//! Native application shell and lifecycle of an authenticated client.
+use crate::{
+    appearance::{Appearance, primary, rgb},
+    editor::{Editor, EditorAction, FormData, Kind},
+    navigation::{self, Page},
+    network::{Network, Slot},
+};
+use airstrike_model::*;
+use airstrike_sdk::{Client, Error, EventQuery, Theme, display_text};
+use eframe::egui::{
+    self, Align, Button, CentralPanel, Context, Frame, Layout, Margin, Panel, RichText, ScrollArea,
+    TextEdit, Ui,
+};
+use std::{
+    env,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+mod targets;
+mod widgets;
+
+pub struct Desktop {
+    appearance: Appearance,
+    url: String,
+    token: String,
+    error: Option<String>,
+    session: Option<Session>,
+}
+
+struct Session {
+    net: Network<Session>,
+    me: Option<Me>,
+    catalog: Catalog,
+    targets: Vec<Target>,
+    search: String,
+    archived: bool,
+    create: Option<CreateTarget>,
+    selected: Option<Uuid>,
+    work: Workspace,
+    theme: Theme,
+    stale: bool,
+    error: Option<String>,
+    notice: Option<String>,
+    signed_out: bool,
+    refresh_at: Instant,
+}
+
+#[derive(Default)]
+struct Workspace {
+    detail: Option<Arc<TargetDetail>>,
+    runs: Vec<RunSummary>,
+    bindings: Vec<Binding>,
+    providers: Vec<ProviderCatalog>,
+    editor: Option<Editor>,
+    cursor: i64,
+    page: Page,
+}
+
+impl Desktop {
+    pub fn new(ctx: &Context, url: String) -> Self {
+        let mut app = Self {
+            appearance: Appearance::load(ctx),
+            url,
+            token: String::new(),
+            error: None,
+            session: None,
+        };
+        if env::var_os("AIRSTRIKE_TOKEN").is_some() || env::var_os("AIRSTRIKE_TOKEN_FILE").is_some()
+        {
+            match airstrike_sdk::token_from_env() {
+                Ok(token) => {
+                    app.token = token;
+                    app.connect(ctx);
+                }
+                Err(e) => app.error = Some(e.to_string()),
+            }
+        }
+        app
+    }
+
+    fn connect(&mut self, ctx: &Context) {
+        let token = std::mem::take(&mut self.token);
+        match Client::new(self.url.trim(), token.trim()) {
+            Ok(client) => {
+                self.error = None;
+                self.url = client.base_url().to_owned();
+                self.session = Some(Session::start(ctx, client, self.appearance.theme));
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn login(&mut self, ui: &mut Ui) {
+        let pending = self.session.is_some();
+        let mut submit = false;
+        let surface = ui.visuals().faint_bg_color;
+        let edge = ui.visuals().window_stroke;
+        CentralPanel::default()
+            .frame(Frame::new().fill(surface))
+            .show(ui, |ui| {
+                let h = ui.available_height();
+                ui.add_space(((h - 435.) * 0.4).max(22.));
+                ui.vertical_centered(|ui| {
+                    Frame::new()
+                        .fill(ui.visuals().panel_fill)
+                        .stroke(edge)
+                        .corner_radius(12)
+                        .inner_margin(30)
+                        .show(ui, |ui| {
+                            ui.set_width(415.);
+                            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                navigation::brand(ui);
+                                ui.add_space(14.);
+                                ui.heading("Connect to a server");
+                                ui.weak("Use your AirStrike access token for this session.");
+                                ui.add_space(8.);
+                                ui.add_enabled_ui(!pending, |ui| {
+                                    let name = ui.strong("Server URL");
+                                    ui.add(
+                                        TextEdit::singleline(&mut self.url)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(airstrike_sdk::DEFAULT_URL),
+                                    )
+                                    .labelled_by(name.id);
+                                    let label = ui.strong("Access token");
+                                    let response = ui
+                                        .add(
+                                            TextEdit::singleline(&mut self.token)
+                                                .password(true)
+                                                .desired_width(f32::INFINITY),
+                                        )
+                                        .labelled_by(label.id);
+                                    if response.lost_focus()
+                                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                    {
+                                        submit = true;
+                                    }
+                                });
+                                if let Some(error) = &self.error {
+                                    ui.colored_label(ui.visuals().error_fg_color, error);
+                                }
+                                ui.add_space(10.);
+                                if pending {
+                                    ui.horizontal(|ui| {
+                                        ui.spinner();
+                                        ui.label("Connecting…");
+                                        if ui.button("Cancel").clicked() {
+                                            self.session = None;
+                                        }
+                                    });
+                                } else {
+                                    let button = Button::new((
+                                        egui::Atom::grow(),
+                                        RichText::new("Connect")
+                                            .color(ui.visuals().selection.stroke.color),
+                                        egui::Atom::grow(),
+                                    ))
+                                    .fill(ui.visuals().hyperlink_color)
+                                    .min_size(egui::vec2(ui.available_width(), 35.));
+                                    submit |= ui
+                                        .add_enabled(
+                                            !self.token.is_empty() && !self.url.is_empty(),
+                                            button,
+                                        )
+                                        .clicked();
+                                }
+                            });
+                        });
+                    ui.add_space(12.);
+                    self.appearance.picker(ui);
+                });
+            });
+        if submit && !pending {
+            self.connect(ui.ctx());
+        }
+    }
+
+    fn draw(&mut self, ui: &mut Ui) {
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if let Some(session) = &mut self.session {
+            session.tick(ui.ctx());
+            if session.signed_out {
+                self.error = session.error.take();
+                self.session = None;
+                ui.ctx().memory_mut(|memory| memory.data.clear());
+            }
+        }
+        if let Some(session) = &mut self.session
+            && session.me.is_some()
+        {
+            session.render(ui, &mut self.appearance, &self.url);
+        } else {
+            self.login(ui);
+        }
+    }
+}
+
+impl eframe::App for Desktop {
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl Session {
+    fn start(ctx: &Context, client: Client, theme: Theme) -> Self {
+        let mut net = Network::<Self>::new(ctx, client);
+        net.read(
+            Slot::Login,
+            |api| async move { tokio::try_join!(api.me(), api.targets(), api.catalog()) },
+            |session, (me, targets, catalog)| {
+                session.me = Some(me);
+                session.targets = targets;
+                session.catalog = catalog;
+            },
+        );
+        Self::new(net, theme)
+    }
+
+    fn new(net: Network<Self>, theme: Theme) -> Self {
+        Self {
+            net,
+            me: None,
+            catalog: Catalog::default(),
+            targets: vec![],
+            selected: None,
+            search: String::new(),
+            archived: false,
+            create: None,
+            work: Workspace::default(),
+            theme,
+            stale: false,
+            error: None,
+            notice: None,
+            signed_out: false,
+            refresh_at: Instant::now() + Duration::from_secs(15),
+        }
+    }
+
+    fn tick(&mut self, ctx: &Context) {
+        while let Some(reply) = self.net.poll() {
+            match reply.result {
+                Ok(apply) => {
+                    if reply.slot == Slot::Write {
+                        self.error = None;
+                    }
+                    apply(self);
+                }
+                Err(error) => self.failed(reply.slot, error),
+            }
+            if self.signed_out {
+                return;
+            }
+        }
+        if self.me.is_none() {
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_secs(1));
+        if Instant::now() >= self.refresh_at
+            && !self.net.busy(Slot::Snapshot)
+            && !self.net.busy(Slot::Targets)
+        {
+            self.refresh();
+        }
+        if let Some(id) = self.selected
+            && self.work.detail.is_some()
+            && !self.stale
+            && !self.net.busy(Slot::Events)
+        {
+            let query = EventQuery {
+                after: self.work.cursor,
+                limit: 250,
+                wait_ms: 7000,
+            };
+            self.net.read(
+                Slot::Events,
+                move |api| async move { api.events(id, &query).await },
+                |session, page| {
+                    if page.next > session.work.cursor {
+                        session.work.cursor = page.next;
+                        session.refresh_at = session
+                            .refresh_at
+                            .min(Instant::now() + Duration::from_millis(500));
+                    }
+                },
+            );
+        }
+    }
+
+    fn failed(&mut self, slot: Slot, error: Error) {
+        if slot == Slot::Login || error.is_unauthorized() {
+            self.signed_out = true;
+        } else if matches!(slot, Slot::Snapshot | Slot::Events)
+            && (error.is_forbidden() || error.status() == Some(404))
+        {
+            self.switch(None);
+        } else if matches!(slot, Slot::Snapshot | Slot::Targets | Slot::Events)
+            || error.status().is_none()
+        {
+            self.stale = true;
+            self.refresh_at = Instant::now() + Duration::from_secs(4);
+        } else if error.is_conflict() {
+            self.refresh();
+        }
+        self.error = Some(display_text(&error.to_string()));
+    }
+
+    fn switch(&mut self, id: Option<Uuid>) {
+        self.net.reset();
+        self.selected = id;
+        self.work = Workspace::default();
+        self.create = None;
+        self.notice = None;
+        self.error = None;
+        self.stale = false;
+        self.refresh();
+    }
+
+    fn refresh(&mut self) {
+        self.refresh_at = Instant::now() + Duration::from_secs(15);
+        if let Some(id) = self.selected {
+            self.net.read(
+                Slot::Snapshot,
+                move |api| async move { tokio::try_join!(api.target(id), api.runs(id)) },
+                |app, (detail, runs)| {
+                    if Some(detail.target.id) != app.selected {
+                        return;
+                    }
+                    app.stale = false;
+                    let changed = app
+                        .work
+                        .detail
+                        .as_ref()
+                        .is_none_or(|prior| prior.target.revision != detail.target.revision);
+                    app.work.detail = Some(Arc::new(detail));
+                    app.work.runs = runs;
+                    if changed {
+                        app.load_bindings();
+                    }
+                },
+            );
+        } else {
+            self.net.read(
+                Slot::Targets,
+                |api| async move { api.targets().await },
+                |app, targets| {
+                    app.targets = targets;
+                    app.stale = false;
+                },
+            );
+        }
+    }
+
+    fn load_bindings(&mut self) {
+        if let Some(id) = self.selected {
+            self.net.read(
+                Slot::Bindings,
+                move |api| async move { api.bindings(id).await },
+                |app, records| app.work.bindings = records,
+            );
+        }
+    }
+
+    fn denial(&self, owner: bool) -> Option<&'static str> {
+        if self.stale {
+            return Some("Reconnect and refresh before making changes.");
+        }
+        if self.net.write_key().is_some() {
+            return Some("Wait for the pending command or reconcile its request ID.");
+        }
+        let Some(detail) = &self.work.detail else {
+            return Some("Select a Target.");
+        };
+        if detail.target.archived {
+            return Some("This Target is archived.");
+        }
+        if owner && detail.target.access != Access::Owner {
+            return Some("Owner access required.");
+        }
+        if detail.target.access == Access::Viewer {
+            return Some("Operator or owner access required.");
+        }
+        None
+    }
+
+    fn edit(&mut self, editor: Editor) {
+        self.error = None;
+        self.notice = None;
+        self.work.editor = Some(editor);
+    }
+
+    fn modal(&mut self, ctx: &Context) {
+        let Some(detail) = self.work.detail.clone() else {
+            return;
+        };
+        let Some(kind) = self.work.editor.as_ref().map(|e| e.kind) else {
+            return;
+        };
+        let data = FormData {
+            bindings: &self.work.bindings,
+            providers: &self.work.providers,
+            current: &detail,
+            denial: self.denial(matches!(kind, Kind::Host | Kind::Resource)),
+            pending: self.net.busy(Slot::Write),
+            error: self.error.as_deref(),
+        };
+        match self
+            .work
+            .editor
+            .as_mut()
+            .and_then(|editor| editor.show(ctx, &data))
+        {
+            Some(EditorAction::Cancel) => self.work.editor = None,
+            Some(EditorAction::Save(body)) => {
+                self.error = None;
+                let id = detail.target.id;
+                self.net.submit(
+                    move |client| async move { client.save_definition(id, &body).await },
+                    |app, updated| {
+                        app.work.editor = None;
+                        app.notice = Some(format!("Saved revision {}.", updated.target.revision));
+                        app.work.detail = Some(Arc::new(updated));
+                        app.refresh();
+                        app.load_bindings();
+                    },
+                );
+            }
+            None => {}
+        }
+    }
+
+    fn render(&mut self, ui: &mut Ui, appearance: &mut Appearance, url: &str) {
+        self.theme = appearance.theme;
+        let p = self.theme.palette();
+        let detail = self.work.detail.clone();
+        let frame = Frame::new()
+            .fill(rgb(p.surface))
+            .inner_margin(Margin::symmetric(18, 10));
+        Panel::top("session")
+            .frame(frame)
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    navigation::brand(ui);
+                    ui.separator();
+                    if self.selected.is_some() {
+                        if ui
+                            .add_enabled(self.net.write_key().is_none(), Button::new("All Targets"))
+                            .clicked()
+                        {
+                            self.switch(None);
+                        }
+                        if let Some(current) = detail.as_deref() {
+                            let t = &current.target;
+                            ui.add(egui::Label::new(RichText::new(&t.name).strong()).truncate())
+                                .on_hover_text(&t.name);
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Sign out").clicked() {
+                            self.error = None;
+                            self.signed_out = true;
+                        }
+                        appearance.picker(ui);
+                        if ui.button("Refresh").clicked() {
+                            self.error = None;
+                            self.refresh();
+                        }
+                    });
+                });
+            });
+        Panel::bottom("server")
+            .resizable(false)
+            .frame(frame.inner_margin(Margin::symmetric(18, 5)))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let (color, message) = if self.stale {
+                        (p.yellow, "Stale data")
+                    } else {
+                        (p.green, "Connected")
+                    };
+                    ui.colored_label(rgb(color), message);
+                    ui.weak(url);
+                    if let Some(me) = &self.me {
+                        ui.weak(format!("•   {}", me.name));
+                    }
+                    if let Some(current) = &detail {
+                        ui.separator();
+                        ui.label(format!(
+                            "{}   •   r{}   •   {}",
+                            current.target.access,
+                            current.target.revision,
+                            current.target.source_revision
+                        ));
+                    }
+                    if self.net.busy(Slot::Write) || self.net.busy(Slot::Snapshot) {
+                        ui.spinner();
+                    }
+                });
+            });
+        if self.notice.is_some() || self.error.is_some() || self.net.write_key().is_some() {
+            Panel::top("feedback")
+                .frame(frame)
+                .resizable(false)
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(key) = self.net.write_key() {
+                            if self.net.busy(Slot::Write) {
+                                ui.label("Awaiting server acknowledgment…");
+                            } else {
+                                ui.label(format!("Delivery uncertain   {key}"));
+                                if ui.button("Reconcile request").clicked() {
+                                    self.net.retry();
+                                }
+                            }
+                        }
+                        if let Some(error) = &self.error {
+                            ui.colored_label(rgb(p.red), error);
+                        } else if let Some(info) = &self.notice {
+                            ui.label(info);
+                        }
+                        if ui.button("Dismiss").clicked() {
+                            self.error = None;
+                            self.notice = None;
+                        }
+                    });
+                });
+        }
+        CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(rgb(p.bg))
+                    .inner_margin(Margin::symmetric(26, 22)),
+            )
+            .show(ui, |ui| {
+                ScrollArea::vertical()
+                    .id_salt((self.selected, self.work.page))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        match self.selected {
+                            Some(_) => {
+                                if let Some(current) = self.work.detail.clone() {
+                                    self.overview(ui, &current);
+                                } else if self.net.busy(Slot::Snapshot) {
+                                    ui.spinner();
+                                    ui.weak("Opening Target…");
+                                } else {
+                                    ui.label("Refresh to retry, or return to All Targets.");
+                                }
+                            }
+                            None => self.picker(ui),
+                        }
+                    });
+            });
+        self.modal(ui.ctx());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(ctx: &Context, access: Access) -> Session {
+        let client = Client::new(airstrike_sdk::DEFAULT_URL, "test-only-token").unwrap();
+        let mut owner = Session::new(Network::new(ctx, client), Theme::MaterialLight);
+        owner.me = Some(Me::default());
+        let mut detail = TargetDetail::default();
+        detail.target.access = access;
+        detail.target.name = "Example".into();
+        owner.selected = Some(detail.target.id);
+        owner.work.detail = Some(Arc::new(detail));
+        owner
+    }
+
+    #[test]
+    fn permissions_and_stale_state_disable_mutations() {
+        let ctx = Context::default();
+        let viewer = session(&ctx, Access::Viewer);
+        assert!(viewer.denial(false).is_some());
+        let mut operator = session(&ctx, Access::Operator);
+        assert!(operator.denial(false).is_none());
+        assert!(operator.denial(true).is_some());
+        operator.stale = true;
+        assert!(operator.denial(false).is_some());
+        let mut owner = session(&ctx, Access::Owner);
+        assert!(owner.denial(true).is_none());
+        Arc::make_mut(owner.work.detail.as_mut().unwrap())
+            .target
+            .archived = true;
+        assert!(owner.denial(true).is_some());
+    }
+
+    #[tokio::test]
+    async fn leaving_the_target_clears_cached_records_history_and_drafts() {
+        let ctx = Context::default();
+        let mut owner = session(&ctx, Access::Owner);
+        owner.work.cursor = 42;
+        owner.work.runs.push(RunSummary::default());
+        owner.edit(Editor::create(
+            owner.work.detail.as_ref().unwrap(),
+            Kind::Action,
+        ));
+        let field = egui::Id::unique("draft");
+        ctx.data_mut(|data| data.insert_temp(field, "first".to_owned()));
+        owner.switch(None);
+        assert!(owner.work.runs.is_empty());
+        assert!(owner.work.detail.is_none());
+        assert!(owner.work.editor.is_none());
+        assert_eq!(owner.work.cursor, 0);
+        assert!(ctx.data(|data| data.get_temp::<String>(field)).is_none());
+    }
+}
