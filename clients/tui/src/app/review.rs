@@ -29,7 +29,7 @@ impl App {
         }
     }
 
-    fn current_review(&self, subject: &Subject) -> Result<Decision<'_>, &'static str> {
+    pub(super) fn current_review(&self, subject: &Subject) -> Result<Decision<'_>, &'static str> {
         let work = &self.work;
         let target = &work.store.detail.as_ref().ok_or(STALE)?.target;
         if target.archived || !matches!(target.access, Access::Operator | Access::Owner) {
@@ -109,12 +109,5 @@ impl App {
             Change::Reference(Box::new(subject.clone()), verdict, reason.into()),
         );
         Ok(())
-    }
-
-    pub(super) fn submit_confirmed(&mut self, change: Change) -> Result<(), &'static str> {
-        if let Change::Reference(subject, ..) = &change {
-            self.current_review(subject)?;
-        }
-        self.work.queue.write(change)
     }
 }

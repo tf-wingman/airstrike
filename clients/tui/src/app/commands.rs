@@ -229,22 +229,14 @@ impl App {
                 .write(Change::Probe(ProbeRequest { host }))
                 .map_err(anyhow::Error::msg)?,
             Command::Scope(scope) => self.edit(Purpose::Scope, draft::scope_form(&scope)),
-            Command::Preview(scope) => self.work.queue.read(Fetch::Plan(*scope)),
+            Command::Preview(scope) => self.work.preview(*scope).map_err(anyhow::Error::msg)?,
             Command::Start => {
                 let plan = self
                     .work
                     .store
-                    .preview
-                    .as_ref()
-                    .context("Preview a scope first")?;
+                    .launchable()
+                    .context("Preview the current scope again before launching")?;
                 let target = &self.detail()?.target;
-                ensure!(
-                    plan.target_id == target.id
-                        && plan.revision == target.revision
-                        && !plan.truncated
-                        && !plan.assignments.is_empty(),
-                    "Preview the current scope again before launching"
-                );
                 let message = format!(
                     "{} · {}\nWorking r{} · {}\n{}\n\nDigest  {}\n\nThe accepted plan will be frozen. Eligible jobs enter scheduling immediately.",
                     target.name,
@@ -497,8 +489,8 @@ impl App {
             }
             Purpose::Scope => {
                 self.work
-                    .queue
-                    .read(Fetch::Plan(serde_json::from_value(value)?));
+                    .preview(serde_json::from_value(value)?)
+                    .map_err(anyhow::Error::msg)?;
                 return Ok(());
             }
             Purpose::FindRun => {

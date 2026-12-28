@@ -8,7 +8,7 @@ use crate::{
     views::{self, Context, Sheet},
     wire::{Completion, Fetch, Operation, Queue, Reply, Snapshot},
 };
-use airstrike_model::Access;
+use airstrike_model::{Access, LaunchScope};
 use airstrike_sdk::display_text;
 use crossterm::event::KeyCode;
 use std::{
@@ -102,6 +102,25 @@ impl Workbench {
         }
         self.fetch_page(true);
         self.rebuild();
+    }
+
+    pub fn preview(&mut self, scope: LaunchScope) -> Result<(), &'static str> {
+        if self.queue.target().is_none() {
+            return Err("Select a Target first");
+        }
+        if self.queue.previewing() || self.queue.busy() {
+            return Err("Wait for the current preview or request to finish");
+        }
+        self.queue.read(Fetch::Plan(scope.clone()));
+        // Keep the selection editable on rejection. The previous plan can no
+        // longer be launched while waiting for a narrower one.
+        self.store.requested_scope = Some(scope);
+        self.store.preview = None;
+        if self.route.page == Page::Plan(None) {
+            self.route.position = Default::default();
+        }
+        self.open(Page::Plan(None));
+        Ok(())
     }
 
     pub fn back(&mut self) -> Result<(), &'static str> {
@@ -528,11 +547,18 @@ impl Workbench {
                 }
             }
             Reply::Plan(plan) => {
-                if Some(plan.target_id) != self.queue.target() {
+                if Some(plan.target_id) != self.queue.target()
+                    || self
+                        .store
+                        .requested_scope
+                        .as_ref()
+                        .is_none_or(|scope| !crate::scope::matches(scope, &plan))
+                {
+                    self.notify(Tone::Fail, "Planner returned a different scope or range. Check the server version and preview again.");
                     return Update::Ignored;
                 }
+                self.store.requested_scope = None;
                 self.store.preview = Some(plan);
-                self.open(Page::Plan(None));
             }
             Reply::Matrix(plan) => {
                 if self.store.detail.as_ref().is_some_and(|d| {

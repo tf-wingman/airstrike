@@ -434,6 +434,23 @@ impl App {
         menu
     }
 
+    fn submit_confirmed(&mut self, change: Change) -> Result<(), &'static str> {
+        match &change {
+            Change::Reference(subject, ..) => {
+                self.current_review(subject)?;
+            }
+            Change::Start(start)
+                if self.work.store.launchable().is_none_or(|plan| {
+                    plan.digest != start.digest || plan.scope != start.scope
+                }) =>
+            {
+                return Err("Preview changed. Review the current plan again.");
+            }
+            _ => {}
+        }
+        self.work.queue.write(change)
+    }
+
     fn overlay_key(&mut self, key: KeyEvent) {
         let Some(mut overlay) = self.overlay.take() else {
             return;

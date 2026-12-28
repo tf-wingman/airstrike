@@ -331,6 +331,9 @@ impl Queue {
     pub fn downloading(&self) -> bool {
         self.reads.iter().any(|q| matches!(q, Fetch::Artifact(..)))
     }
+    pub fn previewing(&self) -> bool {
+        self.reads.iter().any(|q| matches!(q, Fetch::Plan(_)))
+    }
 
     pub fn revoke(&mut self) {
         self.pending = None;

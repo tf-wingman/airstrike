@@ -290,6 +290,7 @@ pub struct Store {
     pub probes: HashMap<String, ProbeResult>,
     pub members: Vec<Member>,
     pub preview: Option<Box<Plan>>,
+    pub requested_scope: Option<LaunchScope>,
     pub working: Option<Box<Plan>>,
     pub logs: Option<LogFeed>,
     pub report: Option<(Uuid, ReportFormat, String)>,
@@ -304,6 +305,19 @@ pub struct Store {
 }
 
 impl Store {
+    pub fn launchable(&self) -> Option<&Plan> {
+        let target = &self.detail.as_ref()?.target;
+        self.preview.as_deref().filter(|plan| {
+            !target.archived
+                && target.access != Access::Viewer
+                && plan.target_id == target.id
+                && plan.revision == target.revision
+                && !plan.truncated
+                && !plan.assignments.is_empty()
+                && !plan.digest.is_empty()
+        })
+    }
+
     /// Keep open work ahead of history while retaining the server's order
     /// within both groups. Details prefetch only the first three runs.
     pub fn related(&self, section: Section, key: &str) -> Vec<&RunSummary> {

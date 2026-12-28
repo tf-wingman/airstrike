@@ -426,6 +426,14 @@ impl Context<'_> {
         );
         let source = frozen.map_or(Matrix::Preview, Matrix::Frozen);
         let Some(plan) = self.store.plan(source) else {
+            if frozen.is_none()
+                && let Some(scope) = &self.store.requested_scope
+            {
+                page.subtitle = "No launchable preview yet · e edit scope · p retry".into();
+                page.push(Row::new("scope", "Requested scope", "").detail(json(scope)));
+                page.action('e', "Edit scope", Cmd::scope(scope.clone()));
+                page.action('p', "Recompute", Cmd::preview(scope.clone()));
+            }
             return page;
         };
         let n = plan.assignments.len();
