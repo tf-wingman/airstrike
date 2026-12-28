@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 use super::{Mode, approval, author::Outcome, sanitize};
 
+mod evidence;
+
 struct Pending {
     detail: TargetDetail,
     agent: Agent,
