@@ -1,0 +1,102 @@
+# AirStrike Desktop
+
+Use the native Rust client to manage one Target at a time, author cases, start
+runs and examine evidence. AirStrike Server performs the work. A scripted run
+can start without an Agent, and closing the window leaves an accepted run on
+the server.
+
+## Start the client
+
+Start AirStrike Server and obtain an AirStrike access token. Run these commands
+from the repository root using stable Rust. The second command builds a release
+binary named `airstrike-desktop`.
+
+```sh
+cargo run -p airstrike-desktop
+cargo build --release -p airstrike-desktop
+```
+
+The desktop requires a graphical session and a working OpenGL implementation.
+On Linux it supports X11 and Wayland. The minimum window size is 850 by 580
+logical pixels.
+
+The connection screen defaults to http://127.0.0.1:8484. Paste the token in the
+masked **Access token** field and select **Connect**. Use `AIRSTRIKE_URL` or
+`--url` to change the server. Supply the base URL, including any reverse proxy
+prefix. The SDK appends `/api/v1`. Remote connections require HTTPS. Only
+loopback addresses accept HTTP.
+
+For automatic sign-in, set exactly one of `AIRSTRIKE_TOKEN_FILE` and
+`AIRSTRIKE_TOKEN`. On Unix, keep the token file private with mode `0600` or
+`0400`. For example, with an existing token file, run
+
+```sh
+AIRSTRIKE_TOKEN_FILE="$HOME/.config/airstrike/token" \
+  cargo run -p airstrike-desktop -- --url http://127.0.0.1:8484
+```
+
+The desktop stores only the theme preference in `desktop-theme.json` in the
+platform's application configuration directory. Choose Material, Monokai or
+Solarized in either light or dark mode. Use **Sign out** to clear the active
+session. Ctrl+Q or Command+Q closes the window.
+
+## From a Target to a run
+
+1. Open a Target or use **New Target** as an administrator. Source metadata
+   identifies the project. The server operator separately authorizes access to
+   its source, Host bindings and commands. Switching Targets discards unsaved
+   drafts and selections.
+2. In **Hosts & resources**, owners can declare dedicated Hosts and attach
+   resources. Use **Bindings** to inspect the available local and SSH
+   connections. Select a Host and choose **Probe** to check its availability.
+3. In **Action matrix**, select **Edit rules** to define actions, expected
+   behaviors, dimensions and exclusions. **Working** shows planned coverage,
+   including missing expectations or cases. Use **Test cases** to author the
+   steps and choose the behavior each step checks. Use **Campaigns** to group
+   work.
+4. Open **Plan a run** or use **Start run** from an overview, Host, case or
+   Campaign. The preview shows the intersection of your filters, assignments
+   and blockers. Review the current revision before pressing **Start run** on
+   the plan. The accepted run keeps its own frozen definition.
+5. In **Runs & jobs**, choose a whole run or an individual job. Hover over a
+   disabled control to see why it is unavailable. Open a specific attempt or
+   click **Log context** beside a check. **Pause follow** pauses the view
+   while execution continues.
+6. In **Action matrix** select **Run results** and click a light or its text
+   to inspect checks and jobs. Green means pass, red means fail, yellow needs
+   attention, white means no execution yet and blue means running. A dash
+   carries a planning or selection label. **Results** offers reports, exports
+   and assessment replay. Exports require a new destination path.
+
+## Programs and Agents
+
+- **Programs** identifies the shipped implementation and its contract. Clone
+  an eligible extension into the current Target before editing. Clones start
+  inactive. Changes apply to future plans.
+- **Agents** shows provider availability, model choices and reasoning settings
+  supplied by the server. **Chat** opens the selected Agent's thread.
+  Ctrl+Enter or Command+Enter sends the composer. Plain conversation and
+  `/review` request read-only analysis. Depending on the role, `/discover`
+  and `/edit` can change the definition, and a Coordinator's `/run` can
+  create work and launch tests. Review the send button before submitting.
+  Use `/approve action KEY`, `/approve behavior KEY` or `/approve case KEY`
+  with the Coordinator to endorse an entry at the displayed revision.
+- **Incidents** keeps its own timeline. Investigation and review can invoke
+  Agents. Owners review the proposed effect before granting approval and
+  record independent verification for resolution.
+
+## Limits and recovery
+
+- Refresh after a disconnect. A stale view keeps inspection available and
+  blocks new changes. If delivery is uncertain, use **Reconcile request**.
+  This resubmits the original body with the same request key. Keep the session
+  open until the server responds.
+- **Target settings** exposes revision history and owner controls. If another
+  client updates a definition while you edit it, copy your draft before
+  reopening the editor on the current revision.
+- Log search and filters operate on the loaded page. Use **Older** and
+  **Newer** to move through history. Browser operation arrays and advanced
+  definition edits are available through the JSON editor.
+- The desktop is a source build. Run `cargo test -p airstrike-desktop` for the
+  headless UI and request tests. The tests require no running AirStrike
+  instance or model provider.
