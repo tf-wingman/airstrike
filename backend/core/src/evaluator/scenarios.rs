@@ -77,6 +77,27 @@ fn normal(assignment: &Assignment, step: &str) -> Observation {
 }
 
 #[test]
+fn replay_detects_an_altered_receipt_even_beyond_a_matching_excerpt() {
+    let mut def = documents();
+    for b in &mut def.behaviors {
+        if b.check.field == Field::Body {
+            b.check.comparison = Comparison::Contains;
+        }
+    }
+    let mut run = execute(def, LaunchScope::default(), |assignment, step| {
+        let mut obs = normal(assignment, step);
+        obs.stdout.push_str(&".".repeat(1024));
+        obs
+    });
+    let read = &mut run.jobs[0].trials[0].attempts[0].observations[1];
+    read.stdout.push('!');
+    let recomputed = assess(&run);
+    assert_eq!(recomputed.checks, run.assessment.checks);
+    assert_ne!(recomputed.digest, run.assessment.digest);
+    assert!(replay(&run).is_err());
+}
+
+#[test]
 fn a_false_permission_and_changed_bytes_are_independent_failures() {
     for (step, violated) in [("request", "deny"), ("read", "preserve")] {
         let run = execute(

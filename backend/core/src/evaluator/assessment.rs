@@ -1,7 +1,36 @@
 use super::{cells, checks, decide};
 use airstrike_model::*;
+use std::collections::BTreeSet;
 
-pub const VERSION: &str = "airstrike-evaluator/v1";
+const ORIGINAL: &str = "airstrike-evaluator/v1";
+pub const VERSION: &str = "airstrike-evaluator/v2";
+
+// Bind full observations, including text beyond a display excerpt. Select
+// only accepted attempts. A duplicate delivery or an extra trial cannot
+// change this receipt set. Hash one observation at a time to bound memory.
+fn receipts(run: &Run, checks: &[CheckResult]) -> BTreeSet<String> {
+    let selected: BTreeSet<_> = checks
+        .iter()
+        .filter_map(|c| Some((c.assignment_key.as_str(), c.trial_id, c.attempt_id?)))
+        .collect();
+    let mut receipts = BTreeSet::new();
+    for job in &run.jobs {
+        for trial in &job.trials {
+            for attempt in &trial.attempts {
+                let identity = (job.assignment_key.as_str(), trial.id, attempt.id);
+                if selected.contains(&identity) {
+                    receipts.extend(
+                        attempt
+                            .observations
+                            .iter()
+                            .map(|obs| digest(&(identity, obs))),
+                    );
+                }
+            }
+        }
+    }
+    receipts
+}
 
 fn coverage(plan: &Plan, counts: &Counts) -> CoverageStats {
     let mut stats = CoverageStats {
@@ -27,6 +56,10 @@ fn coverage(plan: &Plan, counts: &Counts) -> CoverageStats {
 /// Evaluate the accepted manifest and recorded receipts. Neither a prior
 /// assessment nor a worker, clock, current definition or agent is consulted.
 pub fn assess(run: &Run) -> Assessment {
+    evaluate(run, VERSION)
+}
+
+fn evaluate(run: &Run, version: &str) -> Assessment {
     let (checks, cells) = match checks(run) {
         Ok(checks) => {
             let cells = cells(&run.plan, &checks);
@@ -45,7 +78,7 @@ pub fn assess(run: &Run) -> Assessment {
     };
     let (verdict, counts) = decide(cells.iter().map(|cell| cell.verdict), 0);
     let mut assessment = Assessment {
-        evaluator: VERSION.to_owned(),
+        evaluator: version.to_owned(),
         digest: String::new(),
         coverage: coverage(&run.plan, &counts),
         cells,
@@ -54,7 +87,15 @@ pub fn assess(run: &Run) -> Assessment {
         verdict,
     };
     super::excerpts::fit(&mut assessment);
-    assessment.digest = digest(&(&run.plan.digest, &assessment));
+    assessment.digest = if version == ORIGINAL {
+        digest(&(&run.plan.digest, &assessment))
+    } else {
+        digest(&(
+            &run.plan.digest,
+            &assessment,
+            receipts(run, &assessment.checks),
+        ))
+    };
     assessment
 }
 
@@ -66,10 +107,11 @@ pub fn replay(run: &Run) -> Result<Assessment, String> {
     {
         return Err("Frozen plan failed its integrity check".into());
     }
-    if run.assessment.evaluator != VERSION {
+    let version = run.assessment.evaluator.as_str();
+    if !matches!(version, ORIGINAL | VERSION) {
         return Err("The evaluator version for this run is unavailable".into());
     }
-    let result = assess(run);
+    let result = evaluate(run, version);
     if result != run.assessment {
         return Err("Recorded decisions differ from the replay".into());
     }
@@ -84,6 +126,8 @@ mod tests {
     fn verify_the_plan_revision_and_saved_decision_before_returning_a_replay() {
         let mut run = Run::default();
         run.plan.digest = crate::planner::plan_digest(&run.plan);
+        run.assessment = evaluate(&run, ORIGINAL);
+        assert_eq!(replay(&run).unwrap(), run.assessment);
         run.assessment = assess(&run);
         assert_eq!(replay(&run).unwrap(), run.assessment);
         run.assessment.evaluator = "unavailable".into();
