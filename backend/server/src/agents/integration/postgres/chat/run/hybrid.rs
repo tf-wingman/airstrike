@@ -1,5 +1,7 @@
 //! A synthetic help assistant presents one protocol check and one judgment.
 
+mod adaptive;
+
 use super::*;
 use airstrike_model::{AgentRole, Origin};
 use serde_json::json;
