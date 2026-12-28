@@ -122,5 +122,7 @@ fn a_refusal_alone_cannot_prove_the_document_is_unchanged() {
         .find(|check| check.verdict == Verdict::Fail)
         .unwrap();
     assert_eq!(failed.behavior, "preserved");
-    assert_eq!(evaluator::assess(&first), original);
+    let saved = serde_json::to_vec(&first).unwrap();
+    let restored = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(evaluator::replay(&restored).unwrap(), original);
 }
