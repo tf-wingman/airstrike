@@ -5,6 +5,21 @@ import { IconButton, Notice, Status, errorMessage, shortId, timeAgo, timestamp }
 import { useWorkspace } from '../../workspace'
 import './inventory.css'
 
+export function useAccessReasons() {
+  const { target, canWrite, isOwner, stale } = useWorkspace()
+  const unavailable = stale
+    ? 'Reconnect to make changes.'
+    : target.archived
+      ? 'Restore this archived target to make changes.'
+      : undefined
+  return {
+    operatorReason: unavailable ?? (!canWrite ? 'Operator access required.' : undefined),
+    ownerReason:
+      unavailable ??
+      (!isOwner || !canWrite ? 'Only target owners can edit the inventory.' : undefined),
+  }
+}
+
 export function count(n: number, singular: string, plural = singular + 's') {
   return n.toLocaleString() + ' ' + (n === 1 ? singular : plural)
 }

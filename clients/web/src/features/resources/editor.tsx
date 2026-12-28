@@ -4,7 +4,7 @@ import type { Definition } from '../../generated'
 import { Button, Dialog, Field, JsonEditor, Notice, Search, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { noun, parseDraft, save, slug, toggle, type Entry } from './records'
-import { usePage } from './shared'
+import { useAccessReasons, usePage } from './shared'
 import './editor.css'
 
 interface EditorProps<T extends Entry> {
@@ -22,7 +22,8 @@ export function Editor<T extends Entry>({
   onSaved,
   children,
 }: EditorProps<T>) {
-  const { snapshot, revision, saveDefinition, canWrite, isOwner, stale } = useWorkspace()
+  const { snapshot, revision, saveDefinition } = useWorkspace()
+  const { operatorReason, ownerReason } = useAccessReasons()
   const [base] = useState(() => ({ definition: snapshot.definition, revision, initial }))
   const [draft, setDraft] = useState(initial)
   const [keyTyped, setKeyTyped] = useState(!creating || Boolean(initial.key))
@@ -32,15 +33,12 @@ export function Editor<T extends Entry>({
   const formId = useId()
   const form = useRef<HTMLFormElement>(null)
   const kind = noun(base.initial)
-  const reason = stale
-    ? 'Reconnect to save changes.'
-    : revision !== base.revision
+  const reason =
+    revision !== base.revision
       ? 'This target changed. Copy your edits and reopen the latest revision.'
-      : !canWrite
-        ? 'Editing requires operator access.'
-        : kind !== 'campaign' && !isOwner
-          ? 'Only target owners can edit the inventory.'
-          : ''
+      : kind === 'campaign'
+        ? operatorReason
+        : ownerReason
 
   useEffect(() => {
     if (error) form.current?.querySelector('[role=alert]')?.scrollIntoView?.({ block: 'nearest' })

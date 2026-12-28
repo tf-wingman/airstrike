@@ -7,6 +7,7 @@ import { newHost } from './records'
 
 const hosts = ['alpha', 'beta'].map((key) => ({ ...newHost(), name: key, key }))
 const state = {
+  target: { archived: false },
   snapshot: { definition: { hosts, resources: [] } },
   bindings: [
     {

@@ -17,7 +17,7 @@ import { useActivity, type Activity } from './activity'
 import { Capacity, Details, Health, launchReason, roles, useProbes } from './details'
 import { HostEditor, ResourceEditor } from './inventory-editors'
 import { attached, toggle } from './records'
-import { count, search, usePage } from './shared'
+import { count, search, useAccessReasons, usePage } from './shared'
 import './hosts.css'
 
 type Probes = ReturnType<typeof useProbes>
@@ -49,8 +49,8 @@ function HostTree({
     },
     navigate,
     launch,
-    canWrite,
   } = useWorkspace()
+  const { operatorReason } = useAccessReasons()
   const [expanded, setExpanded] = useState<string[]>([])
   const matching = query ? resources.filter((r) => search(query, r.name, r.key, r.kind)) : []
   const globalMatch = matching.some((r) => r.hosts.length === 0)
@@ -100,7 +100,7 @@ function HostTree({
               const items = resources.filter((r) => attached(r, host))
               const shown = found ? items : matching.filter((r) => attached(r, host))
               const open = expanded.includes(host.key) || !found
-              const reason = launchReason(host, canWrite)
+              const reason = launchReason(host, operatorReason)
               return (
                 <Fragment key={host.key}>
                   <tr>
@@ -422,7 +422,6 @@ function Inventory() {
       definition: { hosts, resources },
     },
     navigate,
-    isOwner,
   } = useWorkspace()
   const [query, setQuery] = useState('')
   const [view, setView] = useState<(typeof views)[number]['name']>(
@@ -430,7 +429,7 @@ function Inventory() {
   )
   const activity = useActivity()
   const probes = useProbes()
-  const owner = !isOwner ? 'Only target owners can edit the inventory.' : undefined
+  const { ownerReason } = useAccessReasons()
   return (
     <div className="inventory-view">
       <PageHeader
@@ -440,8 +439,8 @@ function Inventory() {
           <>
             <Button
               icon={Plus}
-              disabled={!isOwner}
-              title={owner}
+              disabled={!!ownerReason}
+              title={ownerReason}
               onClick={() => navigate('hosts', '~resource', '~new')}
             >
               Add resource
@@ -449,8 +448,8 @@ function Inventory() {
             <Button
               icon={Plus}
               variant="primary"
-              disabled={!isOwner}
-              title={owner}
+              disabled={!!ownerReason}
+              title={ownerReason}
               onClick={() => navigate('hosts', '~new')}
             >
               Add host
@@ -483,7 +482,7 @@ function Inventory() {
             icon={Server}
             title="No hosts yet"
             description={
-              isOwner
+              !ownerReason
                 ? 'Add a dedicated local or SSH host for build or test jobs. You can bind a profile later.'
                 : 'A target owner can add dedicated local and SSH hosts.'
             }

@@ -49,7 +49,7 @@ const latestRun = {
   ],
 }
 const state = {
-  target: { id: 'alpha' },
+  target: { id: 'alpha', archived: false },
   snapshot: { definition },
   route: { id: '', sub: '' },
   runs: [] as (typeof summary)[],
@@ -79,7 +79,7 @@ const state = {
 vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
 beforeEach(() => {
   vi.clearAllMocks()
-  state.target = { id: 'alpha' }
+  state.target = { id: 'alpha', archived: false }
   state.route = { id: '', sub: '' }
   state.runs = []
   state.latestRun = null
@@ -93,7 +93,7 @@ it('clears a draft when the target changes at an identical revision', async () =
   state.route.id = '~new'
   const mounted = render(<HostsPage />)
   await user.type(screen.getByLabelText('Name'), 'Private host')
-  state.target = { id: 'beta' }
+  state.target = { id: 'beta', archived: false }
   mounted.rerender(<HostsPage />)
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
 })
@@ -109,6 +109,18 @@ it('keeps key-only imported declarations reachable by keyboard', async () => {
     expect(state.navigate).toHaveBeenCalledWith('hosts', 'reader')
   } finally {
     state.snapshot = original
+  }
+})
+
+it('offers inspection but forbids changes on archived targets even to an owner', () => {
+  state.target.archived = true
+  state.route.id = 'reader'
+  render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  for (const name of ['Edit', 'Remove', 'Probe host', 'Start run', 'Add resource']) {
+    const control = drawer.getByRole('button', { name }) as HTMLButtonElement
+    expect(control.disabled).toBe(true)
+    expect(control.title).toContain('archived')
   }
 })
 

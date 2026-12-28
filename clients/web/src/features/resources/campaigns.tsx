@@ -16,7 +16,7 @@ import {
 import { useWorkspace } from '../../workspace'
 import { Editor, Selection } from './editor'
 import { duplicate, newCampaign, policyNames, withFilter } from './records'
-import { RunHistory, RunLink, count, search, usePage } from './shared'
+import { RunHistory, RunLink, count, search, useAccessReasons, usePage } from './shared'
 
 function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) {
   const {
@@ -194,14 +194,13 @@ function Matches({ campaign, host }: { campaign: string; host: string }) {
   )
 }
 
-function runReason(item: Campaign, canWrite: boolean) {
+function runReason(item: Campaign, operatorReason?: string) {
   if (item.retired) return 'Restore this campaign before starting a run.'
-  return canWrite ? '' : 'Starting a run needs operator access and a live connection.'
+  return operatorReason
 }
 
 function CampaignDetail({ item }: { item: Campaign }) {
   const {
-    canWrite,
     navigate,
     launch,
     ask,
@@ -209,9 +208,10 @@ function CampaignDetail({ item }: { item: Campaign }) {
     runs,
     snapshot: { definition },
   } = useWorkspace()
+  const { operatorReason } = useAccessReasons()
   const [pin, setPin] = useState('')
   const unavailable = pin && !definition.hosts.some((h) => h.key === pin && h.test && !h.disabled)
-  const reason = unavailable ? 'Choose an available test host.' : runReason(item, canWrite)
+  const reason = unavailable ? 'Choose an available test host.' : runReason(item, operatorReason)
   const scope = runs.filter((r) => r.scope.campaign === item.key)
   return (
     <Drawer
@@ -226,16 +226,16 @@ function CampaignDetail({ item }: { item: Campaign }) {
         <>
           <Button
             icon={Copy}
-            disabled={!canWrite}
-            title={!canWrite ? 'Operator access required' : undefined}
+            disabled={!!operatorReason}
+            title={operatorReason}
             onClick={() => navigate('campaigns', item.key, '~copy')}
           >
             Duplicate
           </Button>
           <Button
             icon={Pencil}
-            disabled={!canWrite}
-            title={!canWrite ? 'Operator access required' : undefined}
+            disabled={!!operatorReason}
+            title={operatorReason}
             onClick={() => navigate('campaigns', item.key, '~edit')}
           >
             Edit
@@ -327,9 +327,9 @@ function Campaigns() {
     navigate,
     launch,
     route,
-    canWrite,
     runs,
   } = useWorkspace()
+  const { operatorReason } = useAccessReasons()
   const { campaigns } = definition
   const [query, setQuery] = useState('')
   const [state, setState] = useState('all')
@@ -366,8 +366,8 @@ function Campaigns() {
           <Button
             variant="primary"
             icon={Plus}
-            disabled={!canWrite}
-            title={!canWrite ? 'Operator access required' : undefined}
+            disabled={!!operatorReason}
+            title={operatorReason}
             onClick={() => navigate('campaigns', '~new')}
           >
             Add campaign
@@ -428,7 +428,7 @@ function Campaigns() {
                 <tbody>
                   {page.visible.map((item) => {
                     const latest = runs.find((r) => r.scope.campaign === item.key)
-                    const reason = runReason(item, canWrite)
+                    const reason = runReason(item, operatorReason)
                     return (
                       <tr key={item.key}>
                         <th scope="row" className="inventory-name">
@@ -465,8 +465,8 @@ function Campaigns() {
                               small
                               icon={Copy}
                               label={'Duplicate ' + (item.name || item.key)}
-                              disabled={!canWrite}
-                              title={!canWrite ? 'Operator access required' : 'Duplicate campaign'}
+                              disabled={!!operatorReason}
+                              title={operatorReason ?? 'Duplicate campaign'}
                               onClick={() => navigate('campaigns', item.key, '~copy')}
                             />
                             <Button
@@ -493,7 +493,7 @@ function Campaigns() {
           icon={Layers}
           title="No campaigns yet"
           description={
-            canWrite
+            !operatorReason
               ? 'Save a set of cases, behaviors and configurations to reuse across runs.'
               : 'An operator can add a saved selection for this target.'
           }

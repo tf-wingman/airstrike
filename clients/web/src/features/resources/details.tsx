@@ -6,7 +6,7 @@ import { useWorkspace } from '../../workspace'
 import { capacity, claiming, onHost, type Activity, type Placement } from './activity'
 import { HostEditor, ResourceEditor } from './inventory-editors'
 import { attached, noun, profileConflict, references, remove } from './records'
-import { count, RunHistory, usePage } from './shared'
+import { count, RunHistory, useAccessReasons, usePage } from './shared'
 
 type Probe = { revision: number; pending?: boolean; result?: ProbeResult; error?: string }
 
@@ -38,8 +38,8 @@ export function roles(host: Host) {
   return [host.build && 'Build', host.test && 'Test'].filter(Boolean).join(' · ') || 'No role'
 }
 
-export function launchReason(host: Host, canWrite: boolean) {
-  if (!canWrite) return 'Starting a run needs operator access and a live connection.'
+export function launchReason(host: Host, operatorReason?: string) {
+  if (operatorReason) return operatorReason
   if (!host.test) return 'This host has no test role.'
   return host.disabled ? 'Enable this host first.' : ''
 }
@@ -110,11 +110,11 @@ export function Capacity({ item, activity }: { item: Host | Resource; activity: 
 }
 
 function Connection({ host, binding, probes }: { host: Host; binding?: Binding; probes: Probes }) {
-  const { canWrite } = useWorkspace()
+  const { operatorReason } = useAccessReasons()
   const status = probes.report(host.key)
   const observed = status?.result
-  const reason = !canWrite
-    ? 'Probing needs operator access and a live connection.'
+  const reason = operatorReason
+    ? operatorReason
     : host.disabled
       ? 'Enable this host before probing.'
       : !binding?.enabled
@@ -220,8 +220,8 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
     bindings,
     runs,
     navigate,
-    isOwner,
   } = useWorkspace()
+  const { ownerReason } = useAccessReasons()
   const entries = onHost(activity.entries, host.key)
   const resources = definition.resources.filter((item) => attached(item, host))
   const page = usePage(resources, 'Resources', 20)
@@ -267,8 +267,8 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
             small
             icon={Plus}
             onClick={() => navigate('hosts', host.key, '~add')}
-            disabled={!isOwner}
-            title={!isOwner ? 'Owner access required' : undefined}
+            disabled={!!ownerReason}
+            title={ownerReason}
           >
             Add resource
           </Button>
@@ -394,7 +394,8 @@ function Removal({
   activity: Activity
   back: () => void
 }) {
-  const { snapshot, revision, saveDefinition, isOwner, navigate } = useWorkspace()
+  const { snapshot, revision, saveDefinition, navigate } = useWorkspace()
+  const { ownerReason } = useAccessReasons()
   const [base] = useState({ definition: snapshot.definition, revision })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -402,7 +403,7 @@ function Removal({
   const entries =
     'transport' in item ? onHost(activity.entries, item.key) : claiming(activity.entries, item.key)
   const blocked =
-    !isOwner ||
+    ownerReason ||
     activity.loading ||
     activity.error ||
     entries.length ||
@@ -449,7 +450,7 @@ function Removal({
             Removing this host releases its profile. Disable it to retain its dedication.
           </Notice>
         )}
-        {!isOwner && <Notice tone="warning">Owner access required.</Notice>}
+        {ownerReason && <Notice tone="warning">{ownerReason}</Notice>}
         {base.revision !== revision && (
           <Notice tone="warning">The target changed. Reopen the latest revision.</Notice>
         )}
@@ -482,12 +483,12 @@ export function Details({
   activity: Activity
   probes: Probes
 }) {
-  const { navigate, launch, canWrite, isOwner, ask, revision } = useWorkspace()
+  const { navigate, launch, ask, revision } = useWorkspace()
+  const { ownerReason, operatorReason } = useAccessReasons()
   const [mode, setMode] = useState<'inspect' | 'edit' | 'remove'>('inspect')
   const back = () => setMode('inspect')
   const host = 'transport' in item
-  const reason = host ? launchReason(item, canWrite) : ''
-  const owner = !isOwner ? 'Only target owners can edit the inventory.' : undefined
+  const reason = host ? launchReason(item, operatorReason) : ''
   if (mode === 'edit')
     return host ? (
       <HostEditor value={item} onClose={back} onSaved={back} />
@@ -509,13 +510,18 @@ export function Details({
           <Button
             variant="quiet"
             icon={Trash2}
-            disabled={!isOwner}
-            title={owner}
+            disabled={!!ownerReason}
+            title={ownerReason}
             onClick={() => setMode('remove')}
           >
             Remove
           </Button>
-          <Button icon={Pencil} disabled={!isOwner} title={owner} onClick={() => setMode('edit')}>
+          <Button
+            icon={Pencil}
+            disabled={!!ownerReason}
+            title={ownerReason}
+            onClick={() => setMode('edit')}
+          >
             Edit
           </Button>
           {host && (

@@ -6,6 +6,7 @@ import { Editor, Selection } from './editor'
 import { newHost, newResource } from './records'
 
 const state = {
+  target: { archived: false },
   snapshot: { definition: { hosts: [newHost()], resources: [newResource()] } },
   isOwner: true,
   canWrite: true,
