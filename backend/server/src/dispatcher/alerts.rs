@@ -1,5 +1,6 @@
 //! Escalate unresolved execution problems without interpreting product failures.
 
+use crate::incidents::Incidents;
 use airstrike_model::{Incident, IncidentEntry, Job, Run, State};
 use airstrike_storage::{Result, Scope};
 use chrono::Utc;
@@ -14,7 +15,12 @@ pub(super) struct Alerts {
 impl Alerts {
     /// Recheck on lease acquisition so a crash between a quarantine and its
     /// incident cannot strand the host without an owner verification path.
-    pub async fn sync(&mut self, scope: &Scope, run: &Run) -> Result<()> {
+    pub async fn sync(
+        &mut self,
+        scope: &Scope,
+        run: &Run,
+        incidents: Option<&Incidents>,
+    ) -> Result<()> {
         for job in run.jobs.iter().filter(|job| needs_attention(job)) {
             if self.reported.is_none() {
                 let records = scope.incidents().await?;
@@ -28,8 +34,13 @@ impl Alerts {
             let reported = self.reported.as_mut().expect("loaded incidents");
             let identity = (run.id, job.id);
             if !reported.contains(&identity) {
-                scope.create_incident(&report(run, job)).await?;
+                let incident = scope.create_incident(&report(run, job)).await?;
                 reported.insert(identity);
+                // The incident service owns opt-in, eligibility and deduplication.
+                // Never await a provider while holding the scheduling lease.
+                if let Some(service) = incidents {
+                    service.on_exhaustion(scope, &incident, job);
+                }
             }
         }
         Ok(())

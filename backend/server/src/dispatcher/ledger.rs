@@ -37,7 +37,9 @@ impl Ledger {
                 })
                 .await?;
         }
-        self.alerts.sync(scope, &run).await?;
+        self.alerts
+            .sync(scope, &run, runtime.incidents.as_ref())
+            .await?;
         Ok(run)
     }
 
@@ -64,7 +66,9 @@ impl Ledger {
                 Ok(None)
             })
             .await?;
-        self.alerts.sync(scope, &run).await?;
+        self.alerts
+            .sync(scope, &run, runtime.incidents.as_ref())
+            .await?;
         logs::status(scope, work, format!("Recorded {state} receipt")).await?;
         Ok(run)
     }

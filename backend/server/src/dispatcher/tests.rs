@@ -307,7 +307,12 @@ async fn owner_release_refreshes_a_cached_quarantine_and_survives_restart() -> a
     };
     let (old, lost) = f.admit().await?;
     old.release_lease().await?;
-    let runtime = &f.dispatcher.runtime;
+    let service = Incidents::new(
+        f.dispatcher.runtime.agents.clone(),
+        f.dispatcher.runtime.workers.clone(),
+    );
+    let peer = f.peer().with_incidents(service.clone());
+    let runtime = &peer.runtime;
     let scope = f.lease().await?;
     let mut jobs = roster::Roster::restore(&scope, runtime).await?;
     assert!(!jobs.refresh(&scope, &Default::default()).await?);
@@ -315,7 +320,8 @@ async fn owner_release_refreshes_a_cached_quarantine_and_survives_restart() -> a
     assert!(historical.jobs[0].quarantined);
     let incident = scope.incidents().await?.remove(0);
     assert_eq!(incident.job_id, Some(lost.job_id));
-    let service = Incidents::new(runtime.agents.clone(), runtime.workers.clone());
+    assert_eq!(incident.actions.len(), 1);
+    assert_eq!(incident.actions[0].actor, "Executor");
     let action = IncidentAction {
         command: IncidentCommand::Resolve,
         revision: incident.revision,

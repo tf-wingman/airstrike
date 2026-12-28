@@ -20,7 +20,7 @@ pub(crate) use bindings::check_host;
 pub(crate) use permissions::allowed as agent_allowed;
 pub(crate) const LEASE_SECONDS: i32 = 15;
 
-use crate::{agents::Agents, artifacts::ArtifactStore};
+use crate::{agents::Agents, artifacts::ArtifactStore, incidents::Incidents};
 use airstrike_core::execution::Work;
 use airstrike_model::{Observation, Plan};
 use airstrike_storage::{Error, Result, Scope};
@@ -44,6 +44,7 @@ struct Runtime {
     grants: Arc<BTreeMap<String, Uuid>>,
     artifacts: ArtifactStore,
     agents: Agents,
+    incidents: Option<Incidents>,
 }
 
 impl Dispatcher {
@@ -59,12 +60,18 @@ impl Dispatcher {
                 grants: Arc::default(),
                 artifacts,
                 agents,
+                incidents: None,
             },
         }
     }
 
     pub fn with_grants(mut self, grants: Arc<BTreeMap<String, Uuid>>) -> Self {
         self.runtime.grants = grants;
+        self
+    }
+
+    pub fn with_incidents(mut self, incidents: Incidents) -> Self {
+        self.runtime.incidents = Some(incidents);
         self
     }
 
