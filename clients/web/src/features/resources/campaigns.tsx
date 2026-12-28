@@ -18,7 +18,15 @@ import {
 import { useWorkspace } from '../../workspace'
 import { Editor, Selection } from './editor'
 import { duplicate, newCampaign, policyHints, policyNames, withFilter } from './records'
-import { RunHistory, RunLink, count, search, useAccessReasons, usePage } from './shared'
+import {
+  OriginLabel,
+  RunHistory,
+  RunLink,
+  count,
+  search,
+  useAccessReasons,
+  usePage,
+} from './shared'
 
 function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) {
   const {
@@ -283,6 +291,8 @@ function CampaignDetail({ item }: { item: Campaign }) {
       <div className="stack inventory-detail">
         {item.description && <p>{item.description}</p>}
         <dl className="inventory-facts">
+          <dt>Origin</dt>
+          <dd>{humanize(item.origin ?? 'manual')}</dd>
           <dt>Coverage</dt>
           <dd>
             {policyNames[item.policy]}
@@ -384,6 +394,7 @@ function Campaigns() {
         c.key,
         c.name,
         c.description,
+        c.origin ?? 'manual',
         policyNames[c.policy],
         filters(c),
         ...c.cases,
@@ -481,6 +492,7 @@ function Campaigns() {
                           >
                             {item.name || item.key}
                           </button>
+                          <OriginLabel origin={item.origin} />
                           <span className="inventory-caption inventory-secondary">
                             {item.retired && 'Retired · '}
                             <code>{item.key}</code>

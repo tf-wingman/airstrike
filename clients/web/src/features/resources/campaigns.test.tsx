@@ -68,6 +68,44 @@ it('shows the last run state and scopes each campaign action to its row', async 
   expect(state.launch).toHaveBeenCalledWith({ campaign_id: 'viewer' })
 })
 
+it('distinguishes the origin of a saved campaign from its manual copy', async () => {
+  const user = userEvent.setup()
+  const original = state.snapshot
+  state.snapshot = {
+    definition: {
+      ...definition,
+      campaigns: [
+        { ...viewer, origin: 'inferred' },
+        { ...retired, origin: 'approved' },
+      ],
+    },
+  }
+  try {
+    const view = render(<CampaignsPage />)
+    const table = within(screen.getByRole('table', { name: 'Campaigns' }))
+    expect(table.getByText('Approved')).toBeTruthy()
+    await user.type(screen.getByLabelText('Search campaigns'), 'inferred')
+    expect(table.getByText('Inferred')).toBeTruthy()
+    expect(table.queryByText('Approved')).toBeNull()
+
+    state.route.id = viewer.key
+    view.rerender(<CampaignsPage />)
+    const drawer = within(screen.getByRole('dialog'))
+    expect(drawer.getByText('Inferred')).toBeTruthy()
+    state.route.sub = '~edit'
+    view.rerender(<CampaignsPage />)
+    expect(screen.getByText(/inferred campaign sets its origin to Manual/)).toBeTruthy()
+    state.route.sub = '~copy'
+    view.rerender(<CampaignsPage />)
+    expect(screen.queryByText(/sets its origin/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'JSON' }))
+    const json = screen.getByLabelText('Campaign JSON') as HTMLTextAreaElement
+    expect(JSON.parse(json.value)).not.toHaveProperty('origin')
+  } finally {
+    state.snapshot = original
+  }
+})
+
 it('can load older matches from either the campaign list or a scoped drawer', async () => {
   const user = userEvent.setup()
   const original = state.runs
@@ -165,6 +203,7 @@ it('keeps retired campaigns inspectable without launching or previewing', async 
   state.route.id = retired.key
   render(<CampaignsPage />)
   const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText('Manual')).toBeTruthy()
   await user.click(dialog.getByRole('button', { name: 'Start run' }))
   expect(preview).not.toHaveBeenCalled()
   expect(state.launch).not.toHaveBeenCalled()
