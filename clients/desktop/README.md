@@ -88,8 +88,14 @@ session. Ctrl+Q or Command+Q closes the window.
   and up to one additional run with new checks. Interrupting the Agent stops
   iteration. Use **Runs & jobs** for work the server already accepted.
   Changes and launches require the explicit button in the composer.
-  Use `/approve action KEY`, `/approve behavior KEY` or `/approve case KEY`
-  with the Coordinator to endorse an entry at the displayed revision.
+- **Approve** in Coordinator chat starts a draft. Use `/approve TYPE KEY`
+  with `action`, `behavior` or `case`. Target owners can also endorse inferred
+  drafts with `host` (unbound), `resource` (disabled), `dimension`, `campaign`
+  (not retired) or `program` (inactive copy). The client pins the displayed
+  revision unless you supply it explicitly, as in `/approve host mac @7`.
+  Approval never activates a draft or calls a model. Direct edits to those
+  five kinds of inferred or approved entries mark them manual on save.
+  Duplicates start as manual entries with their own keys.
 - **Incidents** keeps its own timeline. Investigation and review can invoke
   Agents. Owners review the proposed effect before granting approval and
   record independent verification for resolution.

@@ -11,6 +11,41 @@ struct Composer {
 }
 
 impl Composer {
+    fn approval_denial(&self, access: Access, revision: i32) -> Option<&'static str> {
+        let mut words = self.text.split_whitespace();
+        if words.next() != Some("/approve") {
+            return None;
+        }
+        let usage = "Use /approve TYPE KEY with an optional @revision.";
+        let (Some(kind), Some(_)) = (words.next(), words.next()) else {
+            return Some(usage);
+        };
+        match kind {
+            "action" | "behavior" | "case" => {}
+            "host" | "resource" | "dimension" | "campaign" | "program" => {
+                if access != Access::Owner {
+                    return Some("Only the Target owner can approve this kind of entry.");
+                }
+            }
+            _ => return Some(usage),
+        }
+        if let Some(expected) = words.next() {
+            let Some(n) = expected
+                .strip_prefix('@')
+                .and_then(|s| s.parse::<i32>().ok())
+            else {
+                return Some(usage);
+            };
+            if words.next().is_some() || n <= 0 {
+                return Some(usage);
+            }
+            if n != revision {
+                return Some("Review the entry at the current revision before approving.");
+            }
+        }
+        None
+    }
+
     fn body(&self, revision: i32) -> String {
         let mut text = self.text.trim().to_string();
         let mut words = text.split_whitespace();
@@ -50,7 +85,7 @@ impl Composer {
             ),
             "/approve" => (
                 "Approve entry",
-                "Endorse an action, behavior or case at this revision without a model call.",
+                "Endorse this entry without calling a model or activating it.",
                 coordinator,
             ),
             _ => (
@@ -304,6 +339,7 @@ impl Session {
                 ("Review architecture","/review Review our testing architecture and recommend improvements.",true),
                 ("Discover","/discover Inspect the authorized project source and infer resources, actions and behaviors.",matches!(agent.role,AgentRole::Coordinator|AgentRole::Discovery)),
                 ("Edit","/edit ",agent.role != AgentRole::Analyst),
+                ("Approve","/approve ",agent.role == AgentRole::Coordinator),
                 ("Plan and run","/run ",agent.role == AgentRole::Coordinator),
                 ("Iterate","/iterate ",agent.role == AgentRole::Coordinator),
             ] {
@@ -319,10 +355,22 @@ impl Session {
         let shortcut = input.has_focus()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let intent = draft.intent(agent.role);
+        let approval_denial = draft.approval_denial(current.target.access, current.target.revision);
         let denial = no_rights
             .or(agent.disabled.then_some("The Agent is disabled."))
             .or(busy.then_some("Wait for the active turn or interrupt it."))
-            .or(intent.denial);
+            .or(intent.denial)
+            .or(approval_denial);
+        if draft.text.split_whitespace().next() == Some("/approve") {
+            ui.weak(format!(
+                "Revision {}   •   /approve TYPE KEY   •   action, behavior or case",
+                current.target.revision
+            ));
+            ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), dimension, campaign (not retired) or program (inactive copy).");
+            if let Some(reason) = denial {
+                ui.colored_label(ui.visuals().warn_fg_color, reason);
+            }
+        }
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
             send =
@@ -411,6 +459,32 @@ mod tests {
         draft.text = "/run ".into();
         assert!(draft.intent(AgentRole::Coordinator).denial.is_some());
     }
+    #[test]
+    fn new_approvals_require_the_owner_and_the_reviewed_revision() {
+        let mut draft = Composer::default();
+        for kind in ["host", "resource", "dimension", "campaign", "program"] {
+            draft.text = format!("/approve {kind} smoke");
+            assert_eq!(draft.approval_denial(Access::Owner, 6), None);
+            assert!(draft.approval_denial(Access::Operator, 6).is_some());
+            assert_eq!(draft.body(6), format!("/approve {kind} smoke @6"));
+            draft.text.push_str(" @6");
+            assert_eq!(draft.approval_denial(Access::Owner, 6), None);
+            assert!(draft.approval_denial(Access::Owner, 7).is_some());
+        }
+        for invalid in [
+            "",
+            "run smoke",
+            "host",
+            "host local 6",
+            "host local @6 extra",
+        ] {
+            draft.text = format!("/approve {invalid}");
+            assert!(draft.approval_denial(Access::Owner, 6).is_some());
+        }
+        draft.text = "/approve case smoke".into();
+        assert_eq!(draft.approval_denial(Access::Operator, 6), None);
+    }
+
     #[test]
     fn context_is_separate_and_approval_pins_the_visible_revision() {
         let draft = Composer {
