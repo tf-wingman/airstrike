@@ -1,0 +1,71 @@
+.inventory-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.inventory-form legend {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+}
+
+.inventory-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.inventory-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.inventory-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.inventory-form .inventory-selection {
+  padding-top: 4px;
+  display: grid;
+  gap: 6px;
+}
+
+.inventory-options {
+  max-height: 170px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.inventory-options > * {
+  display: flex;
+  padding: 6px 10px;
+}
+
+.inventory-options .inventory-check:hover,
+.inventory-options .inventory-check:focus-within {
+  background: var(--hover);
+}
+
+.inventory-options code {
+  margin-left: auto;
+  text-align: right;
+}
+
+@media (max-width: 620px) {
+  .inventory-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
