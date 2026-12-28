@@ -287,6 +287,48 @@ async fn owner_resolution_interrupts_obsolete_investigations() -> anyhow::Result
 }
 
 #[tokio::test]
+async fn disabling_the_solver_cancels_its_turn_and_invalidates_the_receipt() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    f.simulator.hold()?;
+    let accepted = f.act(IncidentCommand::Investigate, "").await?;
+    f.simulator.wait_for_start().await?;
+    let mut detail = f.scope.detail().await?;
+    detail
+        .definition
+        .agents
+        .iter_mut()
+        .find(|agent| agent.role == airstrike_model::AgentRole::Solver)
+        .unwrap()
+        .disabled = true;
+    let save = SaveDefinition {
+        revision: detail.target.revision,
+        definition: detail.definition,
+        reason: "Disable the Solver".into(),
+    };
+    let cmd = Command::new("save", Uuid::now_v7(), &save)?;
+    f.scope.save_definition(&cmd, &save).await?;
+
+    let result = f.settled().await?;
+    assert_eq!(result.status, IncidentStatus::Open);
+    assert!(result.actions.starts_with(&accepted.actions));
+    assert!(
+        result
+            .actions
+            .last()
+            .unwrap()
+            .note
+            .contains("No recommendation")
+    );
+    assert!(result.proposal.is_empty());
+    assert!(f.scope.active_run(f.incident.run_id).await?.jobs[0].quarantined);
+    assert_eq!(f.simulator.calls("turn/interrupt")?.len(), 1);
+    f.service.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn shutdown_records_interruption_without_releasing_resources() -> anyhow::Result<()> {
     let Some(f) = Fixture::new().await? else {
         return Ok(());
