@@ -1,0 +1,100 @@
+use airstrike_model::{Definition, Filters, LaunchScope, Plan, digest};
+
+/// Identify a plan independently of the display order of named records.
+/// A digest covers the accepted definition and the compiled outputs, excluding
+/// only the digest slot itself. Keep the original definition for revision checks.
+pub fn plan_digest(plan: &Plan) -> String {
+    let mut canonical = plan.clone();
+    canonical.digest.clear();
+    normalize(&mut canonical.definition);
+    normalize_scope(&mut canonical.scope);
+    digest(&canonical)
+}
+
+fn normalize_filters(filters: &mut Filters) {
+    for values in filters.values_mut() {
+        values.sort_unstable();
+    }
+}
+
+pub(super) fn normalize_scope(scope: &mut LaunchScope) {
+    scope.cases.sort_unstable();
+    scope.behaviors.sort_unstable();
+    normalize_filters(&mut scope.when);
+}
+
+pub(super) fn normalize(def: &mut Definition) {
+    macro_rules! sort_by_key {
+        ($($group:ident),+) => {
+            $(def.$group.sort_unstable_by(|a, b| a.key.cmp(&b.key));)+
+        };
+    }
+    sort_by_key!(
+        actions, behaviors, cases, dimensions, exclusions, campaigns, agents, programs, hosts,
+        resources
+    );
+
+    // Dimension values have an authored boundary order. Step occurrence order
+    // is executable. Only unordered memberships within these records are sorted.
+    for exclusion in &mut def.exclusions {
+        normalize_filters(&mut exclusion.when);
+    }
+    for behavior in &mut def.behaviors {
+        normalize_filters(&mut behavior.when);
+    }
+    for campaign in &mut def.campaigns {
+        normalize_filters(&mut campaign.when);
+        campaign.cases.sort_unstable();
+        campaign.behaviors.sort_unstable();
+    }
+    for resource in &mut def.resources {
+        resource.hosts.sort_unstable();
+    }
+    for case in &mut def.cases {
+        normalize_filters(&mut case.when);
+        case.tags.sort_unstable();
+        case.hosts.sort_unstable();
+        case.requires.sort_unstable();
+        for step in &mut case.steps {
+            step.behaviors.sort_unstable();
+            step.requires.sort_unstable();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_model::{Host, Step, TestCase};
+
+    #[test]
+    fn distinguish_set_order_from_executable_order() {
+        let mut plan = Plan::default();
+        plan.definition.hosts = ["a", "b"]
+            .map(|key| Host {
+                key: key.into(),
+                ..Host::default()
+            })
+            .into();
+        plan.definition.cases.push(TestCase {
+            tags: vec!["one".into(), "two".into()],
+            steps: ["open", "close"]
+                .map(|key| Step {
+                    key: key.into(),
+                    ..Step::default()
+                })
+                .into(),
+            ..TestCase::default()
+        });
+        plan.scope
+            .when
+            .insert("role".into(), vec!["viewer".into(), "editor".into()]);
+        plan.digest = plan_digest(&plan);
+        plan.definition.hosts.reverse();
+        plan.definition.cases[0].tags.reverse();
+        plan.scope.when.get_mut("role").unwrap().reverse();
+        assert_eq!(plan_digest(&plan), plan.digest);
+        plan.definition.cases[0].steps.reverse();
+        assert_ne!(plan_digest(&plan), plan.digest);
+    }
+}
