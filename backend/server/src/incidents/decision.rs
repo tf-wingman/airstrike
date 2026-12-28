@@ -83,21 +83,30 @@ fn proposal_id(incident: &Incident, issued: DateTime<Utc>) -> String {
     ))
 }
 
+fn terms(id: &str, revision: i32, issued: DateTime<Utc>) -> String {
+    let expires = issued + APPROVAL_WINDOW;
+    format!(
+        "Manual proposal {id} for Target revision {revision} expires {expires}. Approval records a decision only."
+    )
+}
+
 /// Proposals are instructions for human review. No approval grants shell
 /// access, authorizes a different operation, or releases a quarantine.
-pub(super) fn propose(incident: &mut Incident, actor: &str, text: &str, now: DateTime<Utc>) {
+pub(super) fn propose(
+    incident: &mut Incident,
+    actor: &str,
+    text: &str,
+    now: DateTime<Utc>,
+    revision: i32,
+) {
     incident.status = Status::AwaitingApproval;
     incident.proposal = text.to_owned();
     append(incident, actor, Action::Propose, text, now);
-    let expires = now + APPROVAL_WINDOW;
     append(
         incident,
         "AirStrike",
         Action::Note,
-        &format!(
-            "Manual proposal {} expires {expires}. Approval records a decision only.",
-            proposal_id(incident, now)
-        ),
+        &terms(&proposal_id(incident, now), revision, now),
         now,
     );
 }
@@ -123,6 +132,7 @@ pub(super) fn record(
     input: &IncidentAction,
     access: Access,
     now: DateTime<Utc>,
+    target_revision: i32,
 ) -> Result<()> {
     validate(incident, input, access)?;
     let mut note = input.note.trim().to_owned();
@@ -130,22 +140,32 @@ pub(super) fn record(
         Action::Note | Action::Review => {}
         Action::Investigate => incident.status = Status::Investigating,
         Action::Propose => {
-            propose(incident, actor, &note, now);
+            propose(incident, actor, &note, now, target_revision);
             return Ok(());
         }
         Action::Approve | Action::Deny => {
-            let entry = incident
+            let index = incident
                 .actions
                 .iter()
-                .rev()
-                .find(|entry| entry.command == Action::Propose)
-                .filter(|entry| !entry.note.is_empty() && entry.note == incident.proposal)
+                .rposition(|entry| entry.command == Action::Propose)
+                .filter(|&i| {
+                    !incident.proposal.is_empty() && incident.actions[i].note == incident.proposal
+                })
                 .ok_or_else(|| {
                     Error::Conflict("The reviewed proposal no longer matches the incident.".into())
                 })?;
-            let id = proposal_id(incident, entry.created_at);
+            let issued = incident.actions[index].created_at;
+            let id = proposal_id(incident, issued);
             if input.command == Action::Approve {
-                if now < entry.created_at || now - entry.created_at >= APPROVAL_WINDOW {
+                if !incident.actions.get(index + 1).is_some_and(|entry| {
+                    entry.actor == "AirStrike"
+                        && entry.command == Action::Note
+                        && entry.created_at == issued
+                        && entry.note == terms(&id, target_revision, issued)
+                }) {
+                    return Err(Error::Conflict("The Target or reviewed scope changed. Deny this proposal and request a fresh one.".into()));
+                }
+                if now < issued || now - issued >= APPROVAL_WINDOW {
                     return Err(Error::Conflict(
                         "This proposal expired. Deny it and request a fresh proposal.".into(),
                     ));
@@ -200,12 +220,12 @@ mod tests {
             let mut item = incident();
             let req = request(command);
             assert!(matches!(
-                record(&mut item, "operator", &req, Access::Operator, Utc::now()),
+                record(&mut item, "operator", &req, Access::Operator, Utc::now(), 1),
                 Err(Error::Forbidden)
             ));
             item.revision += 1;
             assert!(matches!(
-                record(&mut item, "owner", &req, Access::Owner, Utc::now()),
+                record(&mut item, "owner", &req, Access::Owner, Utc::now(), 1),
                 Err(Error::Conflict(_))
             ));
             assert!(item.actions.is_empty());
@@ -225,40 +245,44 @@ mod tests {
             "solver",
             "Request a new credential from the owner.",
             now,
+            1,
         );
         let id = proposal_id(&item, now);
         let approve = request(Action::Approve);
+        assert!(record(&mut item, "owner", &approve, Access::Owner, now, 2).is_err());
         let mut changed = item.clone();
         changed.proposal.push_str(" Also delete the workspace.");
-        assert!(record(&mut changed, "owner", &approve, Access::Owner, now).is_err());
+        assert!(record(&mut changed, "owner", &approve, Access::Owner, now, 1).is_err());
         assert!(
             record(
                 &mut item,
                 "owner",
                 &approve,
                 Access::Owner,
-                now + APPROVAL_WINDOW
+                now + APPROVAL_WINDOW,
+                1
             )
             .is_err()
         );
-        record(&mut item, "owner", &approve, Access::Owner, now).unwrap();
+        record(&mut item, "owner", &approve, Access::Owner, now, 1).unwrap();
         assert_eq!(item.status, Status::Approved);
         assert!(item.actions.last().unwrap().note.contains(&id));
         assert!(item.resolution.is_empty());
-        assert!(record(&mut item, "owner", &approve, Access::Owner, now).is_err());
+        assert!(record(&mut item, "owner", &approve, Access::Owner, now, 1).is_err());
     }
 
     #[test]
     fn denial_keeps_the_original_proposal_in_history() {
         let mut item = incident();
         let now = Utc::now();
-        propose(&mut item, "operator", "Rebuild fixture", now);
+        propose(&mut item, "operator", "Rebuild fixture", now, 1);
         record(
             &mut item,
             "owner",
             &request(Action::Deny),
             Access::Owner,
             now + APPROVAL_WINDOW,
+            1,
         )
         .unwrap();
         assert_eq!(item.status, Status::Open);
@@ -273,7 +297,7 @@ mod tests {
         let mut req = request(Action::Resolve);
         for value in ["   ", "ok\u{1b}", &"a".repeat(NOTE_LIMIT + 1)] {
             req.note = value.into();
-            assert!(record(&mut item, "owner", &req, Access::Owner, now).is_err());
+            assert!(record(&mut item, "owner", &req, Access::Owner, now, 1).is_err());
         }
         record(
             &mut item,
@@ -281,6 +305,7 @@ mod tests {
             &request(Action::Resolve),
             Access::Owner,
             now,
+            1,
         )
         .unwrap();
         let closed = item.clone();
@@ -290,6 +315,7 @@ mod tests {
             &request(Action::Review),
             Access::Operator,
             now,
+            1,
         )
         .unwrap();
         assert_eq!(item.status, Status::Resolved);
@@ -301,7 +327,8 @@ mod tests {
                 "owner",
                 &request(Action::Investigate),
                 Access::Owner,
-                now
+                now,
+                1
             )
             .is_err()
         );
