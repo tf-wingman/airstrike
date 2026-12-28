@@ -41,6 +41,48 @@ fn count(plan: &Plan, status: Disposition) -> usize {
 }
 
 #[test]
+fn campaign_boundaries_use_authored_order_and_overrides_keep_the_campaign_filter() {
+    use airstrike_model::{Coverage, Dimension};
+    let mut detail = documents();
+    detail.definition.dimensions.push(Dimension {
+        key: "length".into(),
+        values: ["100", "1", "99"].map(String::from).into(),
+        ..Default::default()
+    });
+    detail.definition.campaigns[0].policy = Coverage::Boundary;
+    detail.definition.behaviors[1].critical = true;
+    detail.definition.cases[0].tags.push("change".into());
+    let mut scope = LaunchScope {
+        campaign: "viewer".into(),
+        ..Default::default()
+    };
+    let boundary = compile(&detail, &scope).unwrap();
+    assert_eq!(boundary.assignments.len(), 4);
+    assert!(
+        boundary
+            .assignments
+            .iter()
+            .all(|a| a.config["length"] != "1")
+    );
+    assert_eq!(count(&boundary, Disposition::Selected), 8);
+
+    scope.policy = Some(Coverage::Risk);
+    let risk = compile(&detail, &scope).unwrap();
+    assert_eq!(risk.assignments.len(), 6);
+    assert_eq!(count(&risk, Disposition::Selected), 6);
+    for a in &risk.assignments {
+        assert_eq!(a.config["role"], "viewer");
+        assert_eq!(a.checks[0].behavior, "deny");
+    }
+    scope.policy = Some(Coverage::Regression);
+    assert!(compile(&detail, &scope).unwrap().assignments.is_empty());
+    scope.policy = Some(Coverage::Change);
+    let change = compile(&detail, &scope).unwrap();
+    assert_eq!(change.assignments.len(), 6);
+    assert_eq!(count(&change, Disposition::Selected), 12);
+}
+
+#[test]
 fn a_narrow_scope_retains_required_state_checks_only_when_declared() {
     let mut detail = documents();
     let scope = LaunchScope {
