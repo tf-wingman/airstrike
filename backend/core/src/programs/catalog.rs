@@ -1,4 +1,4 @@
-use airstrike_model::{Catalog, ProgramRole, digest};
+use airstrike_model::{AgentRole, Catalog, ProgramRole, digest};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -60,10 +60,38 @@ pub fn catalog_digest() -> String {
     HASH.clone()
 }
 
+/// Immutable starter text. The provider controller separately enforces grants.
+pub fn starter_instructions(role: AgentRole) -> &'static str {
+    let key = role.to_string();
+    RELEASE
+        .roles
+        .iter()
+        .find(|entry| entry.kind == "agent" && entry.key == key)
+        .expect("every agent role has a released starter")
+        .content
+        .as_str()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn all_agent_roles_have_starters() {
+        let roles = catalog().roles;
+        assert_eq!(roles.len(), 28);
+        assert_eq!(
+            roles
+                .iter()
+                .filter(|role| role.ownership == "agent")
+                .count(),
+            AgentRole::ALL.len()
+        );
+        for role in AgentRole::ALL {
+            assert!(!starter_instructions(*role).is_empty());
+        }
+    }
 
     #[test]
     fn deterministic_roles_have_only_the_documented_extension_points() {
