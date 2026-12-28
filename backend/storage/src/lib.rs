@@ -4,9 +4,11 @@
 
 use airstrike_model::{Access, Target};
 use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions, types::Json};
+use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
 mod command;
+mod enrollment;
 mod history;
 mod lease;
 mod streams;
@@ -72,6 +74,7 @@ pub struct Actor {
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
+    bindings: Arc<BTreeMap<String, String>>,
 }
 
 /// Cheap handle. Holding a Scope confers no rights past a change in membership.
@@ -111,7 +114,10 @@ impl Store {
         if privileged {
             return Err(Error::Invalid("Use a restricted database login".into()));
         }
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            bindings: Arc::default(),
+        })
     }
 
     pub async fn ping(&self) -> Result<()> {
@@ -188,6 +194,10 @@ const TARGETS: &str = "
     ORDER BY t.name, t.id";
 
 impl Scope {
+    pub fn target_id(&self) -> Uuid {
+        self.target
+    }
+
     async fn target_in(&self, tx: &mut Tx, minimum: Access) -> Result<Target> {
         let Json(target) = sqlx::query_scalar::<_, Json<Target>>(TARGETS)
             .bind(self.actor)
