@@ -13,6 +13,7 @@ import {
   timestamp,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { sliceLabel } from '../execution/summary'
 import './inventory.css'
 
 export function useAccessReasons() {
@@ -88,6 +89,7 @@ export function RunLink({ run }: { run: RunSummary }) {
       title={timestamp(run.created_at)}
     >
       <span className="mono">{shortId(run.id)}</span> · {timeAgo(run.created_at)}
+      {run.scope?.slice && ' · ' + sliceLabel(run.scope.slice)}
     </button>
   )
 }

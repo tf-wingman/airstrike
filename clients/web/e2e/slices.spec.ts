@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { Plan } from '../src/generated'
 import { service, login } from './fixture'
 
+test.use({ locale: 'en-US' })
+
 function largeGrid(plan: Plan): Plan {
   const slice = plan.scope.slice
   if (!slice) return { ...plan, truncated: true, assignments: [] }
@@ -33,7 +35,9 @@ test('review a single slice of a million-row grid while retaining the campaign a
   const number = dialog.getByLabel('Slice number')
   await expect(number).toBeFocused()
   await number.fill('16384')
-  await expect(dialog.getByText(/Configuration rows 1048513–1048576 of 1048576/)).toBeVisible()
+  await expect(
+    dialog.getByText(/Configuration rows 1,048,513–1,048,576 of 1,048,576/),
+  ).toBeVisible()
   const capture = async (key: string) => {
     if (process.env.AIRSTRIKE_QA_SCREENSHOTS)
       await page.screenshot({ path: process.env.AIRSTRIKE_QA_SCREENSHOTS + '/' + key + '.png' })
@@ -51,7 +55,7 @@ test('review a single slice of a million-row grid while retaining the campaign a
   await dialog.getByLabel('Coverage').selectOption('')
   await expect(number).toHaveValue('16384')
   await dialog.getByText(/Cases and filters/).click()
-  await expect(dialog.getByText(/Configuration rows 1048513–1048576/)).toBeVisible()
+  await expect(dialog.getByText(/Configuration rows 1,048,513–1,048,576/)).toBeVisible()
   await capture('360-slice-preview')
   const starts = () =>
     requests.filter((entry) => entry.method === 'POST' && entry.path.endsWith('/runs'))

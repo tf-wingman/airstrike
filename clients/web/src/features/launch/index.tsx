@@ -3,6 +3,7 @@ import { LoaderCircle, Play, RefreshCw } from 'lucide-react'
 import type { Coverage, Definition, LaunchScope, Plan } from '../../generated'
 import { Button, Dialog, Field, Notice, errorMessage } from '../../ui'
 import { useWorkspace, type Selection } from '../../workspace'
+import { sliceLabel } from '../execution/summary'
 import { Selection as Filter } from '../resources/editor'
 import { policyHints, policyNames } from '../resources/records'
 import { PlanPreview } from './plan'
@@ -93,10 +94,7 @@ function Filters({
           {draft.slice && (
             <span>
               {' '}
-              ·{' '}
-              {invalidScope(draft, definition)
-                ? 'Check slice'
-                : `Slice ${draft.slice.number} (size ${draft.slice.rows})`}
+              · {invalidScope(draft, definition) ? 'Check slice' : sliceLabel(draft.slice)}
             </span>
           )}
         </summary>

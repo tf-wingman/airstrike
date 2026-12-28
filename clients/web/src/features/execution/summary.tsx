@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
-import type { Counts, Job, LaunchScope, Plan, Run, Verdict } from '../../generated'
+import type {
+  ConfigurationSlice,
+  Counts,
+  Job,
+  LaunchScope,
+  Plan,
+  Run,
+  Verdict,
+} from '../../generated'
 import { Notice, Status, duration, humanize, timestamp } from '../../ui'
 import { terminal } from './controls'
 import './summary.css'
@@ -13,6 +21,10 @@ export const verdicts: Verdict[] = [
   'not_run',
   'pass',
 ]
+
+export function sliceLabel(slice: ConfigurationSlice) {
+  return `Slice ${slice.number} (size ${slice.rows})`
+}
 
 export function scopeLabel(scope: LaunchScope) {
   const parts: string[] = []
@@ -28,13 +40,14 @@ export function scopeLabel(scope: LaunchScope) {
     )
   if (Object.keys(scope.when).length) parts.push('Filtered')
   if (!parts.length) parts.push('Target')
-  if (scope.slice) parts.push(`Slice ${scope.slice.number} (size ${scope.slice.rows})`)
+  if (scope.slice) parts.push(sliceLabel(scope.slice))
   return parts.join(' · ')
 }
 
 export function sliceRange({ scope, configuration_range: range }: Plan) {
   if (!scope.slice || !range) return ''
-  return `Slice ${scope.slice.number} of ${range.slices} · Configuration rows ${range.first}–${range.last} of ${range.total} before exclusions`
+  const rows = `${range.first.toLocaleString()}–${range.last.toLocaleString()} of ${range.total.toLocaleString()}`
+  return `Slice ${scope.slice.number.toLocaleString()} of ${range.slices.toLocaleString()} · Configuration rows ${rows} before exclusions`
 }
 
 export function Elapsed({ work }: { work: Pick<Job, 'started_at' | 'finished_at' | 'status'> }) {
