@@ -3,7 +3,67 @@
 mod filters;
 pub use filters::validate_filters;
 
+use std::collections::BTreeMap;
+
+use airstrike_model::Definition;
 use regex::{Regex, RegexBuilder};
+
+/// Validate a working revision without requiring online workers or providers.
+/// Program content and activation are checked by `programs::validate_programs`.
+pub fn validate(definition: &Definition) -> Result<(), String> {
+    let encoded = serde_json::to_string(definition).map_err(|_| "Could not encode definition")?;
+    if encoded.len() > 4 * 1024 * 1024 {
+        return Err("A definition can contain at most 4 MiB of compact JSON".into());
+    }
+    // PostgreSQL jsonb rejects U+0000, even in nested object keys. Ignore
+    // escaped pairs of backslashes so literals such as a regex stay intact.
+    if encoded.split(r"\\").any(|s| s.contains(r"\u0000")) {
+        return Err("Definitions cannot contain NUL characters".into());
+    }
+    index("host", &definition.hosts, 1024, |v| &v.key)?;
+    index("resource", &definition.resources, 4096, |v| &v.key)?;
+    index("action", &definition.actions, 16384, |v| &v.key)?;
+    index("behavior", &definition.behaviors, 16384, |v| &v.key)?;
+    index("case", &definition.cases, 4096, |v| &v.key)?;
+    index("agent", &definition.agents, 1024, |v| &v.key)?;
+    index("campaign", &definition.campaigns, 4096, |v| &v.key)?;
+    index("exclusion", &definition.exclusions, 4096, |v| &v.key)?;
+    if definition.programs.len() > 4096 {
+        return Err("At most 4096 Programs are supported per Target".into());
+    }
+    let domains = filters::Domains::new(&definition.dimensions)?;
+    for exclusion in &definition.exclusions {
+        if exclusion.reason.trim().is_empty() {
+            return Err(format!("Exclusion '{}' needs a reason", exclusion.key));
+        }
+        domains
+            .check(&exclusion.when)
+            .map_err(|e| format!("{e} in exclusion '{}'", exclusion.key))?;
+    }
+    Ok(())
+}
+
+fn index<'a, T>(
+    kind: &str,
+    items: &'a [T],
+    limit: usize,
+    key: impl Fn(&T) -> &str,
+) -> Result<BTreeMap<&'a str, &'a T>, String> {
+    if items.len() > limit {
+        return Err(format!("At most {limit} {kind} records are supported"));
+    }
+    let mut result = BTreeMap::new();
+    for (pos, item) in items.iter().enumerate() {
+        let id = key(item);
+        if !valid_key(id) {
+            return Err(format!("Invalid {kind} key at position {}", pos + 1));
+        }
+        if result.insert(id, item).is_some() {
+            return Err(format!("Duplicate {kind} key '{id}'"));
+        }
+    }
+    Ok(result)
+}
 
 /// Local keys are stable identifiers, separate from display names.
 pub fn valid_key(key: &str) -> bool {
@@ -32,6 +92,40 @@ pub fn pattern(value: &str) -> Result<Regex, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use airstrike_model::{Action, Campaign, Exclusion};
+
+    #[test]
+    fn uniqueness_is_local_to_each_collection() {
+        let mut d = Definition::default();
+        validate(&d).unwrap();
+        d.actions.push(Action {
+            key: "save".into(),
+            ..Default::default()
+        });
+        d.campaigns.push(Campaign {
+            key: "save".into(),
+            ..Default::default()
+        });
+        validate(&d).unwrap();
+        d.actions.push(d.actions[0].clone());
+        assert_eq!(validate(&d).unwrap_err(), "Duplicate action key 'save'");
+    }
+
+    #[test]
+    fn validate_the_storage_boundary_and_require_exclusion_reasons() {
+        let mut d = Definition::default();
+        d.exclusions.push(Exclusion {
+            key: "unsupported".into(),
+            ..Default::default()
+        });
+        assert!(validate(&d).unwrap_err().contains("reason"));
+        d.exclusions[0].reason = r"literal \u0000".into();
+        validate(&d).unwrap();
+        d.exclusions[0].reason = "actual \0".into();
+        assert!(validate(&d).unwrap_err().contains("NUL"));
+        d.exclusions[0].reason = "x".repeat(4 * 1024 * 1024);
+        assert!(validate(&d).unwrap_err().contains("4 MiB"));
+    }
 
     #[test]
     fn allow_only_bounded_ascii_identifiers() {
