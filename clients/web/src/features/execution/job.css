@@ -1,0 +1,101 @@
+.execution-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.execution-tabs .btn[aria-pressed='true'] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+
+.execution-details {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 36px;
+  row-gap: 12px;
+  padding-block: 14px;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.execution-details > div {
+  min-width: 0;
+}
+
+.execution-details dt {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.execution-disclosure {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.execution-disclosure > summary {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.execution-disclosure[open] > summary {
+  margin-bottom: 10px;
+}
+
+.execution-disclosure > .stack {
+  color: var(--ink);
+}
+
+.execution-timeline {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.execution-timeline > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 26px;
+}
+
+.execution-timeline > li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 25px;
+  bottom: 0;
+  left: 12px;
+  width: 1px;
+  background: var(--border);
+}
+
+.execution-step-index {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font: 12px var(--mono);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.execution-timeline > li > .stack {
+  padding-top: 3px;
+  gap: 10px;
+}
+
+@media (max-width: 480px) {
+  .execution-timeline > li {
+    gap: 8px;
+  }
+}
