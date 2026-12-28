@@ -188,6 +188,13 @@ impl Context<'_> {
             Cmd::Go(Page::Matrix(Matrix::Frozen(id))),
         );
         page.action('L', "All logs", logs(id, None, None));
+        if result
+            .checks
+            .iter()
+            .any(|check| crate::review::eligible(run, check))
+        {
+            page.action('K', "Judge review", Cmd::Go(Page::Calibration(id)));
+        }
         page.action('v', "Report", Cmd::Go(Page::Report(id, ReportFormat::Text)));
         page.action('p', "Frozen plan", Cmd::Go(Page::Plan(Some(id))));
         page.action('b', "Replay", Cmd::Go(Page::Replay(id)));
@@ -325,6 +332,12 @@ impl Context<'_> {
             page.subtitle.push_str(&format!(" · {}", job.reason));
         }
         page.action('l', "Job logs", logs(id, Some(job_id), None));
+        if checks
+            .iter()
+            .any(|check| crate::review::eligible(run, check))
+        {
+            page.action('K', "Run Judge review", Cmd::Go(Page::Calibration(id)));
+        }
         page.action('J', "Run", Cmd::Go(Page::Run(id)));
         page.action(
             'M',

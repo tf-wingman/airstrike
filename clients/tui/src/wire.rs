@@ -2,7 +2,7 @@
 //! invalidates stale snapshots. An uncertain write stays bound to its original
 //! body, key and Target across reconnects.
 
-use crate::state::RUN_PAGE_SIZE;
+use crate::{review::Subject, state::RUN_PAGE_SIZE};
 use airstrike_model::*;
 use airstrike_sdk::{Client, Error, EventQuery, LogQuery, ReportFormat};
 use futures::{StreamExt, TryStreamExt, stream};
@@ -39,6 +39,8 @@ pub enum Fetch {
     Report(Uuid, ReportFormat),
     Artifact(Uuid, Uuid, PathBuf),
     Replay(Uuid),
+    Calibration(Uuid),
+    ReferenceHistory(Box<Subject>),
     Events(i64),
     RecentEvents(i64),
     Incidents,
@@ -92,6 +94,8 @@ pub enum Reply {
     Report(Uuid, ReportFormat, String),
     Artifact(PathBuf, Vec<u8>),
     Replay(Uuid, Assessment),
+    Calibration(Calibration),
+    ReferenceHistory(Box<Subject>, Vec<JudgeReference>),
     Events(EventPage),
     RecentEvents(EventPage),
     Incidents(Vec<Incident>),
@@ -193,6 +197,13 @@ impl Fetch {
                 Reply::Artifact(path.clone(), client.artifact(id(), *run, *file).await?)
             }
             Self::Replay(run) => Reply::Replay(*run, client.replay(id(), *run).await?),
+            Self::Calibration(run) => Reply::Calibration(client.calibration(id(), *run).await?),
+            Self::ReferenceHistory(s) => Reply::ReferenceHistory(
+                s.clone(),
+                client
+                    .calibration_history(id(), s.run, &s.key, s.trial)
+                    .await?,
+            ),
             Self::Events(after) => Reply::Events(
                 client
                     .events(

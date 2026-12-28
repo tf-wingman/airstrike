@@ -3,6 +3,8 @@ use crate::wire::{Operation, Reply, Request, Snapshot};
 use airstrike_model::{Access, Agent, Assignment, Host, Me, Plan, Target, TargetDetail};
 use ratatui::{Terminal, backend::TestBackend};
 
+mod calibration;
+
 fn press(app: &mut App, c: char) {
     let code = match c {
         '\n' => KeyCode::Enter,

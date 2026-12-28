@@ -146,6 +146,8 @@ impl Workbench {
                 Page::Logs(scope) => ctx.logs(*scope),
                 Page::Report(run, format) => ctx.report(*run, *format),
                 Page::Replay(run) => ctx.replay(*run),
+                Page::Calibration(run) => ctx.calibration(*run),
+                Page::ReferenceHistory(subject) => ctx.reference_history(subject),
                 Page::Chat(agent) => ctx.chat(agent),
                 Page::Models(agent) => ctx.models(agent.as_deref()),
                 Page::Incidents => ctx.incidents(),
@@ -239,8 +241,11 @@ impl Workbench {
             return;
         };
         if let Some(id) = self.route.page.run_id()
-            && !matches!(self.route.page, Page::Logs(_) | Page::Report(..))
-            && (force
+            && !matches!(
+                self.route.page,
+                Page::Logs(_) | Page::Report(..) | Page::ReferenceHistory(_)
+            )
+            && ((force && !matches!(self.route.page, Page::Calibration(_)))
                 || self.store.run(id).is_none_or(|run| {
                     self.store
                         .history
@@ -304,6 +309,26 @@ impl Workbench {
                 if force || self.store.replay.as_ref().is_none_or(|(run, _)| run != id) =>
             {
                 self.queue.read(Fetch::Replay(*id))
+            }
+            Page::Calibration(id)
+                if force
+                    || self
+                        .store
+                        .calibration
+                        .as_ref()
+                        .is_none_or(|c| c.run_id != *id) =>
+            {
+                self.queue.read(Fetch::Calibration(*id))
+            }
+            Page::ReferenceHistory(subject)
+                if force
+                    || self
+                        .store
+                        .reference_history
+                        .as_ref()
+                        .is_none_or(|(s, _)| s != subject) =>
+            {
+                self.queue.read(Fetch::ReferenceHistory(subject.clone()))
             }
             Page::Logs(scope) => {
                 let reset = self
@@ -531,6 +556,21 @@ impl Workbench {
             Reply::Replay(run, result) => {
                 if self.route.page == Page::Replay(run) {
                     self.store.replay = Some((run, result));
+                }
+            }
+            Reply::Calibration(report) => {
+                if self.route.page == Page::Calibration(report.run_id)
+                    && self.queue.target() == Some(report.target_id)
+                {
+                    self.store.calibration = Some(report);
+                }
+            }
+            Reply::ReferenceHistory(subject, items) => {
+                if matches!(&self.route.page, Page::ReferenceHistory(s) if *s == subject)
+                    && self.queue.target() == Some(subject.target)
+                    && items.iter().all(|item| subject.matches(item))
+                {
+                    self.store.reference_history = Some((subject, items));
                 }
             }
             Reply::Events(page) => {

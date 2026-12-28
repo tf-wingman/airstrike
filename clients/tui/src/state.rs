@@ -1,7 +1,9 @@
 //! Target-local snapshots and navigation. No credentials, evidence or drafts
 //! are persisted. A route carries stable IDs, never a position in a live list.
 
-use crate::{draft::Section, navigation::Workspace, sheet::Position, wire::LogScope};
+use crate::{
+    draft::Section, navigation::Workspace, review::Subject, sheet::Position, wire::LogScope,
+};
 use airstrike_model::*;
 use airstrike_sdk::ReportFormat;
 use serde_json::Value;
@@ -41,6 +43,8 @@ pub enum Page {
     Logs(LogScope),
     Report(Uuid, ReportFormat),
     Replay(Uuid),
+    Calibration(Uuid),
+    ReferenceHistory(Box<Subject>),
     Chat(String),
     Models(Option<String>),
     Incidents,
@@ -84,6 +88,8 @@ impl Page {
             | Self::Attempt(..)
             | Self::Logs(_)
             | Self::Report(..)
+            | Self::Calibration(_)
+            | Self::ReferenceHistory(_)
             | Self::Replay(_) => Workspace::Runs,
             Self::Chat(_) => Workspace::Chat,
             Self::Models(_) => Workspace::Agents,
@@ -99,12 +105,14 @@ impl Page {
             | Self::Job(run, _)
             | Self::Attempt(run, ..)
             | Self::Report(run, _)
+            | Self::Calibration(run)
             | Self::Replay(run)
             | Self::Matrix(Matrix::Frozen(run))
             | Self::Grid(Matrix::Frozen(run))
             | Self::Configuration(Matrix::Frozen(run), _)
             | Self::Cell(Matrix::Frozen(run), _) => Some(*run),
             Self::Logs(scope) => Some(scope.run),
+            Self::ReferenceHistory(subject) => Some(subject.run),
             _ => None,
         }
     }
@@ -285,6 +293,8 @@ pub struct Store {
     pub logs: Option<LogFeed>,
     pub report: Option<(Uuid, ReportFormat, String)>,
     pub replay: Option<(Uuid, Assessment)>,
+    pub calibration: Option<Calibration>,
+    pub reference_history: Option<(Box<Subject>, Vec<JudgeReference>)>,
     pub events: VecDeque<Event>,
     pub event_cursor: i64,
     pub incidents: Vec<Incident>,
@@ -364,6 +374,22 @@ impl Store {
         for event in page.entries {
             if event.sequence <= self.event_cursor {
                 continue;
+            }
+            if event.kind == "judge_reference.recorded" {
+                if self
+                    .calibration
+                    .as_ref()
+                    .is_some_and(|c| Some(c.run_id) == event.run_id)
+                {
+                    self.calibration = None;
+                }
+                if self
+                    .reference_history
+                    .as_ref()
+                    .is_some_and(|(s, _)| Some(s.run) == event.run_id)
+                {
+                    self.reference_history = None;
+                }
             }
             self.event_cursor = event.sequence;
             self.events.push_back(event);

@@ -38,6 +38,8 @@ Open a run for run controls. Open a job to affect that job only.
 s Start job   o Stop   u Resume   x Abort   y Retry   Y Rerun
 l Logs    f Pause or follow    p Earlier page    n Next page
 v Report    b Replay    M Results matrix    g Matrix grid
+K on a completed run with provisional decisions opens Judge review.
+H shows a trial's review history. End jumps to comparison counts.
 
 Chat
 a composes a prompt. Plain chat is read-only.

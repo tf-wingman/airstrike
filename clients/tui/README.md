@@ -69,6 +69,8 @@ The working matrix uses a server preview. Press `M` to switch to the latest run 
 
 “Provisional AI” flags a recorded model judgment in a run, job or check. Open its attempt to see the grade, model, reasoning setting, rationale and citations. Replay uses recorded evidence.
 
+Press `K` on a completed run or job with provisional pass, fail or inconclusive decisions to compare them with the latest human references for the run. Press Enter for evidence or `H` for up to 100 references for that trial, newest first. Press End for comparison counts by behavior, Judge, model and rubric. Only reviewed trials contribute to agreement and disagreement counts. Review uses frozen evidence, calls no model and leaves run results and Judge qualification unchanged.
+
 Run controls apply to the whole run on the run page. To affect a single job, enter the job first. The confirmation shows the run and job IDs. Use `s` to start a stopped job, `o` to stop at a safe boundary, `u` to resume, `x` to abort, `y` to retry or `Y` to rerun. A retry of completed work starts a linked run and retains the original evidence.
 
 Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pause or resume following. Moving up or opening a filter also pauses following. Search by source, timestamp, severity, step or message. The client keeps a recent window of up to 500 entries. Use `p` and `n` for earlier and later server pages. Opening a file under an attempt lets you export authorized evidence to a new local path. On a run, `b` requests replay from recorded evidence, and `v` opens the report. Choose `v` for text, `J` for JSON or `H` for HTML, then press `w` to save. Existing files are preserved.
