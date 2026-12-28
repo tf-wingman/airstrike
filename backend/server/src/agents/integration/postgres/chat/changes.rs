@@ -58,6 +58,49 @@ async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> 
 }
 
 #[tokio::test]
+async fn an_explicit_removal_survives_rescans_and_other_agent_edits() -> anyhow::Result<()> {
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let proposal = serde_json::json!({
+        "answer":"Propose an import action.",
+        "changes":{"actions":[{"key":"import","name":"Import","source":"README.md:1"}]}
+    })
+    .to_string();
+    let remove = serde_json::json!({
+        "answer":"Remove the inferred import action.",
+        "remove":{"actions":["import"]}
+    })
+    .to_string();
+    for (response, prompt) in [
+        (&proposal, "/discover Find relevant workflows"),
+        (&remove, "/edit Remove import"),
+    ] {
+        chat.simulator.answer(response)?;
+        let turn = chat.send(Uuid::now_v7(), prompt).await?;
+        let done = chat.settled(turn.id).await?;
+        assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    }
+    let removed = chat.scope.detail().await?;
+    assert_eq!(removed.target.revision, 3);
+    assert!(removed.definition.actions.is_empty());
+    chat.simulator.answer(&proposal)?;
+    for prompt in [
+        "/discover Scan again",
+        "/edit Add the suggested workflow",
+        "/run Test import",
+    ] {
+        let turn = chat.send(Uuid::now_v7(), prompt).await?;
+        let done = chat.settled(turn.id).await?;
+        assert_eq!(done.status, MessageStatus::Failed, "{}", done.error);
+        assert!(done.error.contains("removed"), "{}", done.error);
+        assert_eq!(chat.scope.detail().await?, removed);
+    }
+    assert!(chat.scope.runs().await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_chat_reply_cannot_authorize_launch_or_host_enrollment() -> anyhow::Result<()> {
     let Some(chat) = Chat::new().await? else {
         return Ok(());

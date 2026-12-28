@@ -88,6 +88,10 @@ impl Staged {
         let id = request.message.id;
         let mut saved = None;
         if let Some(change) = self.save {
+            // A later scan can reproduce old findings, even when the model
+            // has never seen the human's removal in its conversation.
+            scope.prevent_reintroduction(&change.definition).await?;
+            check_stop(cancel)?;
             let command = Command::new("chat.definition", id, &change)?;
             let accepted = scope
                 .save_definition(&command, &change)
