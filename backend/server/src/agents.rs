@@ -12,6 +12,7 @@ mod active;
 mod approval;
 mod author;
 mod bindings;
+mod chat;
 #[cfg(all(test, unix))]
 mod integration;
 mod isolated;
