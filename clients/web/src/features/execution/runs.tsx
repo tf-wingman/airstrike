@@ -548,6 +548,9 @@ function RunWorkspace({ id }: { id: string }) {
         description={
           <div className="toolbar">
             <Status status={run.status} />
+            {run.assessment.checks.some((check) => check.provisional) && (
+              <Status status="warning" label="Provisional" />
+            )}
             {scopeLabel(run.plan.scope)} · {timestamp(run.created_at)}
           </div>
         }

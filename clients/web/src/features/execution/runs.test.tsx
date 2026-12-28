@@ -42,6 +42,7 @@ describe('Runs workspace', () => {
       </WorkspaceContext.Provider>,
     )
     expect(screen.getByText('1 fail')).toBeTruthy()
+    expect(screen.getByText('Provisional')).toBeTruthy()
     expect(screen.getAllByText('Finished')).not.toHaveLength(0)
     expect(screen.getByRole('link', { name: /Request cycle/ }).getAttribute('href')).toBe(
       '#/targets/project/runs/first-run/job',

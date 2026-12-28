@@ -16,6 +16,7 @@ it('starts on the latest assessment and opens the contributing check, job and ex
     </WorkspaceContext.Provider>,
   )
   expect(screen.getByText('1 / 1 selected obligations')).toBeTruthy()
+  expect(screen.getByText('Provisional')).toBeTruthy()
   expect(screen.getByText('0 / 1 evaluated obligations')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /Acknowledge request/ }))
   const drawer = within(screen.getByRole('dialog'))
@@ -68,6 +69,7 @@ it('does not manufacture a verdict for missing coverage', () => {
   run.plan.obligations[0].disposition = 'missing'
   run.plan.obligations[0].reason = 'No matching case'
   run.assessment.cells = []
+  run.assessment.checks = []
   run.assessment.counts.fail = 0
   run.assessment.coverage = { ...run.assessment.coverage, evaluated: 0, selected: 0, missing: 1 }
   render(
@@ -76,6 +78,7 @@ it('does not manufacture a verdict for missing coverage', () => {
     </WorkspaceContext.Provider>,
   )
   expect(screen.getByText('No selection')).toBeTruthy()
+  expect(screen.queryByText('Provisional')).toBeNull()
   expect(screen.getByText('No matching case')).toBeTruthy()
   expect(screen.queryByText('Fail')).toBeNull()
 })

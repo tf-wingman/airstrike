@@ -270,6 +270,9 @@ function Review({ id, reference }: { id: string; reference?: string }) {
           run && (
             <span className="toolbar">
               <Status status={run.status} />
+              {run.assessment.checks.some((check) => check.provisional) && (
+                <Status status="warning" label="Provisional" />
+              )}
               {run.plan.source_revision || 'Unspecified source revision'} ·{' '}
               {run.finished_at
                 ? 'Cutoff ' + timestamp(run.finished_at)
