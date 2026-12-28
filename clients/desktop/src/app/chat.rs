@@ -11,6 +11,18 @@ struct Composer {
 }
 
 impl Composer {
+    fn stage_approval(&mut self, kind: Kind, key: &str, revision: i32, from: Page) -> bool {
+        if !self.text.is_empty() || !self.context.is_empty() {
+            return false;
+        }
+        self.text = format!(
+            "/approve {} {key} @{revision}",
+            kind.label().to_ascii_lowercase()
+        );
+        self.back = Some(from);
+        true
+    }
+
     fn approval_denial(&self, access: Access, revision: i32) -> Option<&'static str> {
         let mut words = self.text.split_whitespace();
         if words.next() != Some("/approve") {
@@ -148,6 +160,38 @@ fn coordinator<'a>(agents: &'a [Agent], previous: &str) -> Option<&'a Agent> {
 }
 
 impl Session {
+    pub(super) fn entry_origin(
+        &mut self,
+        ui: &mut Ui,
+        origin: impl Into<Option<Origin>>,
+        kind: Kind,
+        key: &str,
+        eligible: bool,
+    ) {
+        let origin = origin.into();
+        provenance(ui, origin);
+        if !eligible || origin != Some(Origin::Inferred) {
+            return;
+        }
+        let owner = !matches!(kind, Kind::Action | Kind::Behavior | Kind::Case);
+        if !action(ui, "Draft approval", self.denial(owner)) {
+            return;
+        }
+        let Some(revision) = self.work.detail.as_ref().map(|d| d.target.revision) else {
+            return;
+        };
+        let from = self.work.page;
+        self.ask_coordinator(None);
+        if self.work.page == Page::Chat {
+            let chat = &mut self.work.chat;
+            let draft = chat.drafts.entry(chat.agent.clone()).or_default();
+            if !draft.stage_approval(kind, key, revision, from) {
+                self.notice =
+                    Some("Finish or clear the existing draft before preparing an approval.".into());
+            }
+        }
+    }
+
     pub(super) fn ask_coordinator(&mut self, reference: Option<String>) {
         let Some(detail) = &self.work.detail else {
             return;
@@ -459,6 +503,23 @@ mod tests {
         draft.text = "/run ".into();
         assert!(draft.intent(AgentRole::Coordinator).denial.is_some());
     }
+    #[test]
+    fn a_detail_shortcut_preserves_unsent_drafts_and_pins_the_reviewed_revision() {
+        let mut draft = Composer::default();
+        assert!(draft.stage_approval(Kind::Host, "mac", 17, Page::Hosts));
+        assert_eq!(draft.body(18), "/approve host mac @17");
+        assert_eq!(draft.back, Some(Page::Hosts));
+        assert!(!draft.intent(AgentRole::Coordinator).shortcut);
+        assert!(draft.approval_denial(Access::Owner, 18).is_some());
+        assert!(!draft.stage_approval(Kind::Program, "report", 18, Page::Programs));
+        assert_eq!(draft.text, "/approve host mac @17");
+        draft.text.clear();
+        draft.context = "Run reference".into();
+        assert!(!draft.stage_approval(Kind::Case, "login", 18, Page::Cases));
+        assert!(draft.text.is_empty());
+        assert_eq!(draft.context, "Run reference");
+    }
+
     #[test]
     fn new_approvals_require_the_owner_and_the_reviewed_revision() {
         let mut draft = Composer::default();

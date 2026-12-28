@@ -88,7 +88,10 @@ session. Ctrl+Q or Command+Q closes the window.
   and up to one additional run with new checks. Interrupting the Agent stops
   iteration. Use **Runs & jobs** for work the server already accepted.
   Changes and launches require the explicit button in the composer.
-- **Approve** in Coordinator chat starts a draft. Use `/approve TYPE KEY`
+- Select **Draft approval** on an inferred entry to prepare a Coordinator
+  message pinned to the revision you reviewed. Check the key and select
+  **Approve entry** to send it. This shortcut preserves any unsent draft.
+  To start from **Approve** in Coordinator chat, use `/approve TYPE KEY`
   with `action`, `behavior` or `case`. Target owners can also endorse inferred
   drafts with `host` (unbound), `resource` (disabled), `dimension`, `campaign`
   (not retired) or `program` (inactive copy). The client pins the displayed

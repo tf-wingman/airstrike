@@ -195,7 +195,13 @@ impl Session {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(&program.name);
                     ui.monospace(&program.key);
-                    provenance(ui, program.origin);
+                    self.entry_origin(
+                        ui,
+                        program.origin,
+                        Kind::Program,
+                        &program.key,
+                        !program.active,
+                    );
                     ui.weak(format!(
                         "{}   •   {}   •   Parent  {}",
                         program.kind,
