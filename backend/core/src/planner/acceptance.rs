@@ -41,6 +41,52 @@ fn count(plan: &Plan, status: Disposition) -> usize {
 }
 
 #[test]
+fn pairwise_covers_each_behavior_independently_after_excluding_invalid_rows() {
+    use airstrike_model::{Coverage, Dimension, Exclusion};
+    let mut detail = documents();
+    for key in ["compact", "dark"] {
+        detail.definition.dimensions.push(Dimension {
+            key: key.into(),
+            values: ["off", "on"].map(String::from).into(),
+            ..Default::default()
+        });
+    }
+    detail.definition.exclusions.push(Exclusion {
+        key: "unsupported".into(),
+        reason: "Compact dark mode requires Linux".into(),
+        invalid: true,
+        when: [("compact", "on"), ("dark", "on"), ("platform", "macos")]
+            .map(|(k, v)| (k.into(), vec![v.into()]))
+            .into(),
+    });
+    let scope = LaunchScope {
+        policy: Some(Coverage::Pairwise),
+        seed: 107,
+        ..Default::default()
+    };
+    let plan = compile(&detail, &scope).unwrap();
+    assert_eq!(plan, compile(&detail, &scope).unwrap());
+    assert_eq!(count(&plan, Disposition::Invalid), 8);
+    assert_eq!(count(&plan, Disposition::Missing), 0);
+    assert!(count(&plan, Disposition::Selected) < 28);
+    for behavior in &detail.definition.behaviors {
+        for (a, b) in [
+            ("compact", "dark"),
+            ("compact", "platform"),
+            ("dark", "platform"),
+        ] {
+            let pairs: BTreeSet<_> = plan
+                .obligations
+                .iter()
+                .filter(|c| c.behavior == behavior.key && c.disposition == Disposition::Selected)
+                .map(|c| (&c.config[a], &c.config[b]))
+                .collect();
+            assert_eq!(pairs.len(), 4, "{} {a} {b}", behavior.key);
+        }
+    }
+}
+
+#[test]
 fn campaign_boundaries_use_authored_order_and_overrides_keep_the_campaign_filter() {
     use airstrike_model::{Coverage, Dimension};
     let mut detail = documents();
