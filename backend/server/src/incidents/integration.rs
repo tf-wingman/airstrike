@@ -256,3 +256,48 @@ async fn reviewer_receives_recurrence_and_remains_advisory() -> anyhow::Result<(
     f.service.shutdown().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn owner_resolution_interrupts_obsolete_investigations() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    f.simulator.hold()?;
+    f.act(IncidentCommand::Investigate, "").await?;
+    f.simulator.wait_for_start().await?;
+    let owner = f
+        .act(
+            IncidentCommand::Resolve,
+            "Verified the original session was removed.",
+        )
+        .await?;
+    let final_state = f.settled().await?;
+    assert_eq!(final_state.status, IncidentStatus::Resolved);
+    assert_eq!(final_state.resolution, owner.resolution);
+    assert!(final_state.actions.starts_with(&owner.actions));
+    assert_eq!(f.simulator.calls("turn/interrupt")?.len(), 1);
+    f.service.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_records_interruption_without_releasing_resources() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    f.simulator.hold()?;
+    let accepted = f.act(IncidentCommand::Investigate, "").await?;
+    f.simulator.wait_for_start().await?;
+    f.service.shutdown().await;
+    let result = f.scope.incident(f.incident.id).await?;
+    assert_eq!(result.status, IncidentStatus::Open);
+    assert!(result.actions.starts_with(&accepted.actions));
+    assert_eq!(
+        result.actions.last().unwrap().request_id,
+        accepted.actions.last().unwrap().request_id
+    );
+    assert!(result.actions.last().unwrap().note.contains("stopped"));
+    assert_eq!(f.simulator.calls("turn/interrupt")?.len(), 1);
+    assert!(f.scope.active_run(f.incident.run_id).await?.jobs[0].quarantined);
+    Ok(())
+}
