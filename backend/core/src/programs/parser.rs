@@ -184,6 +184,34 @@ mod tests {
     }
 
     #[test]
+    fn documented_parser_clone_accepts_the_example_receipt() {
+        let guide = include_str!("../../../../defaults/README.md");
+        let fence = "```";
+        let sample = guide
+            .split("```json")
+            .nth(1)
+            .unwrap()
+            .split(fence)
+            .next()
+            .unwrap();
+        let def = Definition {
+            programs: vec![serde_json::from_str(sample).unwrap()],
+            ..Default::default()
+        };
+        crate::programs::validate_programs(&def).unwrap();
+        let step = Step {
+            parser: "output-fields".into(),
+            ..Default::default()
+        };
+        let mut obs = Observation {
+            stdout: "result=ready".into(),
+            ..Default::default()
+        };
+        parse(&def, &step, &mut obs).unwrap();
+        assert_eq!(obs.data.pointer("/result").unwrap(), "ready");
+    }
+
+    #[test]
     fn null_is_evidence_only_on_the_selected_stream() {
         let def = Definition {
             programs: vec![Program {
