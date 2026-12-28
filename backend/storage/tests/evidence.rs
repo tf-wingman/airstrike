@@ -67,3 +67,73 @@ async fn immutable_evidence_retries_are_bound_to_a_single_producer() -> anyhow::
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn competing_step_deliveries_publish_one_reference_per_producer() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let run = common::run(&store, &actor, &target).await?;
+    let job = run.jobs[0].id;
+    let attempt = run.jobs[0].trials[0].attempts[0].id;
+    let file = || Artifact {
+        id: Uuid::now_v7(),
+        name: "capture.png".into(),
+        media_type: "image/png".into(),
+        bytes: 12,
+        digest: "b".repeat(64),
+    };
+    let (a, b) = (file(), file());
+    let producer = "attempt-step-file";
+    let leased = scope.with_lease(scope.acquire_lease(Uuid::now_v7(), 30).await?.unwrap());
+    leased.release_lease().await?;
+    let (first, second) = tokio::join!(
+        scope.record_step_artifact(run.id, job, attempt, producer, "a", &a),
+        scope.record_step_artifact(run.id, job, attempt, producer, "b", &b)
+    );
+    let (key, artifact) = match (first, second) {
+        (Ok(()), Err(Error::Conflict(_))) => ("a", a),
+        (Err(Error::Conflict(_)), Ok(())) => ("b", b),
+        outcomes => panic!("expected exactly one delivery {outcomes:?}"),
+    };
+    scope
+        .record_step_artifact(run.id, job, attempt, producer, key, &artifact)
+        .await?;
+    assert_eq!(
+        scope.step_artifact(run.id, job, attempt, producer).await?,
+        Some((key.to_owned(), artifact.clone()))
+    );
+    assert!(
+        scope
+            .step_artifact(run.id, job, attempt, "different-step")
+            .await?
+            .is_none()
+    );
+    assert!(
+        scope
+            .step_artifact(run.id, job, Uuid::now_v7(), producer)
+            .await?
+            .is_none()
+    );
+    assert!(matches!(
+        scope
+            .record_step_artifact(run.id, job, attempt, "different-step", key, &artifact)
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        leased.step_artifact(run.id, job, attempt, producer).await,
+        Err(Error::Conflict(_))
+    ));
+    let events = scope.events(0, 100).await?;
+    assert_eq!(
+        events
+            .entries
+            .iter()
+            .filter(|e| e.kind == "artifact.recorded")
+            .count(),
+        1
+    );
+    Ok(())
+}

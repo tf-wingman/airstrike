@@ -16,7 +16,66 @@ impl Scope {
         storage_key: &str,
         artifact: &Artifact,
     ) -> Result<()> {
+        self.publish_artifact(run_id, job_id, attempt_id, None, storage_key, artifact)
+            .await
+    }
+
+    /// Deduplicate worker delivery across restarts using a stable step/file
+    /// identity. An attempt may emit several distinct files.
+    pub async fn record_step_artifact(
+        &self,
+        run_id: Uuid,
+        job_id: Uuid,
+        attempt_id: Uuid,
+        producer_key: &str,
+        storage_key: &str,
+        artifact: &Artifact,
+    ) -> Result<()> {
+        self.publish_artifact(
+            run_id,
+            Some(job_id),
+            Some(attempt_id),
+            Some(producer_key),
+            storage_key,
+            artifact,
+        )
+        .await
+    }
+
+    pub async fn step_artifact(
+        &self,
+        run_id: Uuid,
+        job_id: Uuid,
+        attempt_id: Uuid,
+        producer_key: &str,
+    ) -> Result<Option<(String, Artifact)>> {
+        let mut tx = self.write().await?;
+        let row = sqlx::query_as::<_, (String, Json<Artifact>)>(
+            "SELECT storage_key, data FROM evidence.object_version
+             WHERE target_id=$1 AND run_id=$2 AND job_id=$3 AND attempt_id=$4 AND producer_key=$5",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .bind(job_id)
+        .bind(attempt_id)
+        .bind(producer_key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        self.finish(tx, None, row.map(|(key, Json(file))| (key, file)))
+            .await
+    }
+
+    async fn publish_artifact(
+        &self,
+        run_id: Uuid,
+        job_id: Option<Uuid>,
+        attempt_id: Option<Uuid>,
+        producer_key: Option<&str>,
+        storage_key: &str,
+        artifact: &Artifact,
+    ) -> Result<()> {
         if artifact.id.is_nil()
+            || producer_key.is_some_and(|key| key.trim().is_empty())
             || artifact.digest.len() != 64
             || !artifact.digest.bytes().all(|c| c.is_ascii_hexdigit())
             || storage_key.trim().is_empty()
@@ -30,8 +89,8 @@ impl Scope {
         let mut tx = self.write().await?;
         let inserted = sqlx::query(
             "INSERT INTO evidence.object_version
-                (id, target_id, run_id, job_id, attempt_id, storage_key, digest, size_bytes, content_type, data)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING",
+                (id, target_id, run_id, job_id, attempt_id, storage_key, digest, size_bytes, content_type, data, producer_key)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING",
         )
         .bind(artifact.id)
         .bind(self.target)
@@ -43,6 +102,7 @@ impl Scope {
         .bind(size)
         .bind(&artifact.media_type)
         .bind(Json(artifact))
+        .bind(producer_key)
         .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() == 1 {
@@ -61,7 +121,7 @@ impl Scope {
                     SELECT FROM evidence.object_version
                     WHERE id=$1 AND target_id=$2 AND run_id=$3
                       AND job_id IS NOT DISTINCT FROM $4 AND attempt_id IS NOT DISTINCT FROM $5
-                      AND storage_key=$6 AND data=$7
+                      AND storage_key=$6 AND data=$7 AND producer_key IS NOT DISTINCT FROM $8
                 )",
             )
             .bind(artifact.id)
@@ -71,6 +131,7 @@ impl Scope {
             .bind(attempt_id)
             .bind(storage_key)
             .bind(Json(artifact))
+            .bind(producer_key)
             .fetch_one(&mut *tx)
             .await?;
             if !same {
