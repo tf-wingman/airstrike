@@ -1,7 +1,5 @@
 # AirStrike
 
-**“Just one more fix” is a holding pattern.**
-
 AirStrike is an **Agentic Testing Framework** for teams building software with
 AI agents. Decide what the software must do, freeze a test plan and launch it.
 When a check fails, the evidence stays on record. The fix gets a new run.
