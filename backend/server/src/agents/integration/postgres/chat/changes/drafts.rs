@@ -59,3 +59,30 @@ async fn agent_drafts_persist_as_inferred_without_enabling_inventory() -> anyhow
     assert!(chat.scope.runs().await?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn operator_can_draft_but_cannot_revise_or_remove_planning_records() -> anyhow::Result<()> {
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let actor = crate::agents::integration::postgres::operator(&chat.store, &chat.scope).await?;
+    let reply = json!({
+        "answer":"Draft a theme campaign.",
+        "changes":{"dimensions":drafts()["dimensions"],"campaigns":drafts()["campaigns"]}
+    });
+    let done = propose(&chat, &actor, "/edit Draft a theme campaign", reply).await?;
+    assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    let original = chat.scope.detail().await?;
+    assert_eq!(original.target.revision, 2);
+    for reply in [
+        json!({"answer":"Add dark.", "changes":{"dimensions":[{"key":"theme","values":["light","dark"]}]}}),
+        json!({"answer":"Rename.", "changes":{"campaigns":[{"key":"smoke","name":"New"}]}}),
+        json!({"answer":"Remove.", "remove":{"campaigns":["smoke"]}}),
+    ] {
+        let done = propose(&chat, &actor, "/edit Correct my drafts", reply).await?;
+        assert_eq!(done.status, MessageStatus::Failed);
+        assert_eq!(done.error, Error::Forbidden.to_string());
+        assert_eq!(chat.scope.detail().await?, original);
+    }
+    Ok(())
+}
