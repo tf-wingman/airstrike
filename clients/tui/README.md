@@ -1,0 +1,78 @@
+# AirStrike terminal client
+
+Start a server and use a token for an authorized AirStrike identity. From the repository root run
+
+```sh
+cargo run -p airstrike-tui
+```
+
+The default server is http://127.0.0.1:8484. Use `--server` or `AIRSTRIKE_URL` to select another origin. A reverse proxy prefix is supported. The SDK adds `/api/v1`. Use HTTPS for remote servers. Plain HTTP is accepted on loopback only.
+
+Type or paste the access token at the masked prompt and press Enter. Automation can supply exactly one of `AIRSTRIKE_TOKEN` or `AIRSTRIKE_TOKEN_FILE`. Protect the token file with permissions `0600` or `0400` on Unix. Tokens stay out of command-line arguments, reports and client settings.
+
+```sh
+export AIRSTRIKE_TOKEN_FILE="$HOME/.config/airstrike/token"
+cargo run -p airstrike-tui -- --theme solarized-dark
+```
+
+Use `--target` with an authorized Target UUID to open its overview directly. Use `--no-color` or set `NO_COLOR` to a nonempty value for monochrome output. The minimum size is 32 columns by 10 rows. At 112 columns by 20 rows a workspace sidebar appears.
+
+## First session
+
+1. Choose a Target with ↑ or ↓, then Enter. An administrator can press `a` on the picker to register one. Target owners can edit metadata with `e` on Overview, manage membership with `w` and restore archived Targets.
+2. Press `h` for Hosts, then `b` for trusted connection profiles. Select a profile and press `a` to register a dedicated Host. Owners can declare unbound Hosts for planning. Execution needs an enabled profile on the server. Select a Host and press `v` to request verification. Enter shows associated resources and run history. On the inventory, `x` opens the flat resource list.
+3. Press `m` for the action matrix. Use `A` for actions, `B` for behaviors, `X` for dimensions and `Z` for exclusions. Add an action and a behavior, then open the behavior's detail and press `a` to prefill a case with its action and behavior keys. Review the task, matcher and required Host grants before launching.
+4. Press `1` then `s` to preview the Target. To preview one Campaign, Host, case or behavior, select it in the corresponding list and press `s`. Use `S` for a narrower scope, such as a Campaign pinned to a Host. Inspect omissions, placements and blockers. On the preview press `s` again, then `y`, to start exactly that plan.
+5. Open a run, then a job and an attempt to see the steps, expected values, observations and evidence. Press `M` on a run to open its live matrix. Reports and results stay in their workspaces until requested.
+
+## Keyboard reference
+
+| Keys | Effect |
+| --- | --- |
+| `Space`, `?`, `!` | Open contextual actions with disabled reasons, keyboard help or the last notification |
+| `1` to `5` | Overview, action matrix, cases, campaigns and runs |
+| `6` to `0` | Inventory, chat, Agents, deterministic Programs and incidents |
+| `m`, `h`, `c`, `t` | Open the matrix, Hosts, Coordinator chat or Target picker |
+| Tab, Shift+Tab | Next or previous workspace, or move between editor fields |
+| ↑ ↓ or `k` `j`, Page Up, Page Down, Home, End | Move through rows or the full-screen reader |
+| Enter, `i`, ← → | Open the selected item, toggle full detail or scroll the inspector |
+| `/` | Filter loaded rows by all typed words, including details. Press Enter to apply |
+| Esc | Close the current overlay, clear a filter or go back to the previous selection |
+| `a`, `e`, `E`, `y`, `D` | Add, edit, edit JSON, duplicate or remove the selected working record where available |
+| Ctrl+A, F2 or Ctrl+S | Select the current field or submit the editor. Esc twice discards a changed draft |
+| `r`, `R` | Refresh or reconcile an uncertain request with the same body and request key |
+| `T`, Ctrl+T | Cycle Material, Monokai and Solarized in light and dark variants. Ctrl+T works in an editor |
+| `q`, Ctrl+C | Quit. Accepted runs continue on the server |
+
+The active row and workspace determine the commands. Press Space to see them. Text entry takes precedence over navigation, so typing `q` in a field edits the field. Use ← or → on choices and Space on toggles. List fields accept comma-separated keys. Object fields and ordered case steps accept JSON. The complete record remains available with `E`. On Overview, `u` opens the entire working definition. Use `z` to compare earlier revisions and open a historical version in the editor. Saving creates a revision for future plans.
+
+## Matrix and evidence
+
+The working matrix uses a server preview. Press `M` to switch to the latest run or select an older run in workspace `5` and press `M`. Press `g` to toggle between a list of cells and a grid grouped by configuration. In a wide grid the inspector lists every action column. Enter drills down through the configuration to a cell, its obligations, contributing cases and jobs. The displayed denominator is the plan's obligations. The filter count is only a count of matching rows.
+
+| Symbol | Meaning |
+| --- | --- |
+| ✓ Green | All selected obligations passed |
+| ! Yellow | Blocked, error, inconclusive, partial evaluation or missing result |
+| × Red | At least one failed. A separate blue ▶ marks other checks still running |
+| ○ White | Selected but unstarted |
+| ▶ Blue | Evaluation in progress |
+| – Dash | No selected result. Review the mapping, exclusion or coverage gap |
+
+Run controls apply to the whole run on the run page. To affect a single job, enter the job first. The confirmation shows the run and job IDs. Use `s` to start a stopped job, `o` to stop at a safe boundary, `u` to resume, `x` to abort, `y` to retry or `Y` to rerun. A retry of completed work starts a linked run and retains the original evidence.
+
+Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pause or resume following. Moving up or opening a filter also pauses following. Search by source, timestamp, severity, step or message. The client keeps a recent window of up to 500 entries. Use `p` and `n` for earlier and later server pages. Opening a file under an attempt lets you export authorized evidence to a new local path. On a run, `b` requests replay from recorded evidence, and `v` opens the report. Choose `v` for text, `J` for JSON or `H` for HTML, then press `w` to save. Existing files are preserved.
+
+## Agents, custom Programs and recovery
+
+Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to read its conversation. In chat press `a` to compose a message. Plain questions are read-only. Use the offered starter actions for `/review`, `/discover`, `/edit` and `/run` where supported. In Coordinator chat, `/approve behavior KEY`, `/approve action KEY` and `/approve case KEY` endorse specific entries. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
+
+On `9`, inspect core roles or press `y` on a shipped extension to clone it into the Target. Give it a fresh key and edit its content. Activate a clone to change future plans. Parsers are also selected by key in case steps. A parser can change structured observations. Report layouts preserve the recorded verdict.
+
+On `0`, inspect an incident and its timeline. Explicit Solver and Reviewer requests can invoke a model. An owner can approve the displayed proposal or record independent verification and resolve a quarantine. Read the action and revision in the confirmation before pressing `y`.
+
+## Reconnecting
+
+When the backend is unreachable the client marks cached data stale. Press `r` to refresh. After an uncertain write, wait for a successful refresh and inspect the affected object. Press `R` to reconcile the original request. AirStrike reuses its original key and body. The request may take effect if the earlier transmission failed. Resolve the request before switching Targets. Quitting loses the in-memory request key.
+
+The theme preference is stored at `$XDG_CONFIG_HOME/airstrike/tui-theme` or `$HOME/.config/airstrike/tui-theme`. Switching Targets clears local views, drafts, subscriptions and cached evidence. Exported files remain wherever you chose to save them.
