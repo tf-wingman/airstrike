@@ -168,13 +168,16 @@ impl Editor {
         })
     }
 
-    pub fn duplicate(&mut self) {
-        let Some(original) = self.key.take() else {
-            return;
-        };
-        let mut value = serde_json::to_value(&self.draft).unwrap();
-        let entries = value[self.kind.collection()].as_array_mut().unwrap();
-        let mut item = entries[self.index].clone();
+    pub fn duplicate(&mut self) -> Result<()> {
+        let original = self
+            .key
+            .as_deref()
+            .context("Choose an existing item to duplicate")?;
+        let mut value = serde_json::to_value(&self.draft)?;
+        let entries = value[self.kind.collection()]
+            .as_array_mut()
+            .context("Missing collection")?;
+        let mut item = entries.get(self.index).context("Missing item")?.clone();
         let mut key = format!("{original}-copy");
         for index in 2.. {
             if !entries.iter().any(|e| e["key"] == key) {
@@ -192,12 +195,16 @@ impl Editor {
         if self.kind == Kind::Program {
             item["active"] = false.into()
         }
-        self.index = entries.len();
+        let index = entries.len();
         entries.push(item);
-        self.draft = serde_json::from_value(value).unwrap();
+        // The same collection limits apply to duplicates and imported JSON.
+        self.draft = serde_json::from_value(value)?;
+        self.index = index;
         self.json = None;
         self.removing = false;
         self.reason = format!("Duplicate {original}");
+        self.key = None;
+        Ok(())
     }
 
     pub fn restore(target: &TargetDetail, definition: Definition, revision: i32) -> Self {
@@ -306,6 +313,22 @@ mod tests {
     }
 
     #[test]
+    fn duplication_at_capacity_reports_the_limit_and_preserves_the_selected_item() {
+        let mut target = target();
+        for i in 1..definition_limits::CAMPAIGNS {
+            target.definition.campaigns.push(Campaign {
+                key: format!("batch-{i}"),
+                ..Default::default()
+            });
+        }
+        let mut editor = Editor::existing(&target, Kind::Campaign, "smoke").unwrap();
+        assert!(editor.duplicate().is_err());
+        assert_eq!(editor.key.as_deref(), Some("smoke"));
+        assert_eq!(editor.index, 0);
+        assert_eq!(editor.draft, target.definition);
+    }
+
+    #[test]
     fn stale_drafts_keep_their_revision_and_original_siblings() {
         let mut target = target();
         let mut editor = Editor::create(&target, Kind::Host);
@@ -341,7 +364,7 @@ mod tests {
     fn duplication_takes_new_identity_without_retiring_or_replacing_original() {
         let target = target();
         let mut editor = Editor::existing(&target, Kind::Campaign, "smoke").unwrap();
-        editor.duplicate();
+        editor.duplicate().unwrap();
         let new = editor.prepare().unwrap().definition;
         assert_eq!(new.campaigns[0], target.definition.campaigns[0]);
         assert_eq!(new.campaigns[1].key, "smoke-copy");

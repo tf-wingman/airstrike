@@ -27,8 +27,10 @@ impl Session {
         if action(ui, "Duplicate", self.denial(false))
             && let Some(mut editor) = Editor::existing(current, kind, key)
         {
-            editor.duplicate();
-            self.edit(editor);
+            match editor.duplicate() {
+                Ok(()) => self.edit(editor),
+                Err(error) => self.error = Some(format!("Could not duplicate {key}. {error}")),
+            }
         }
     }
 
