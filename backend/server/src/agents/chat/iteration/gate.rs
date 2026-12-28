@@ -24,6 +24,23 @@ pub(super) fn reviewable(run: &Run) -> bool {
     {
         return false;
     }
+    // A review cannot propose a legal change to manually owned cases.
+    let inferred: BTreeSet<_> = run
+        .plan
+        .definition
+        .cases
+        .iter()
+        .filter(|case| case.origin == Origin::Inferred)
+        .map(|case| &case.key)
+        .collect();
+    if !run
+        .plan
+        .assignments
+        .iter()
+        .any(|a| !a.checks.is_empty() && inferred.contains(&a.case))
+    {
+        return false;
+    }
     let mut roster: BTreeMap<_, _> = run
         .plan
         .assignments
@@ -60,7 +77,7 @@ pub(super) fn reviewable(run: &Run) -> bool {
 }
 
 const SCOPE: &str = "The follow-up must preserve the first run's scope, steps and existing checks.";
-const NEW_CHECK: &str = "Add a distinct deterministic check on an already selected step.";
+const NEW_CHECK: &str = "Add a distinct deterministic check to a step with a selected check.";
 type Reference<'a> = (&'a str, &'a str, &'a str);
 
 /// Compare complete definitions after projecting only the permitted edits.
@@ -204,6 +221,9 @@ pub(super) fn improvement(previous: &Run, next: &Run) -> Result<(), String> {
             return Err(SCOPE.into());
         }
         let mut preserved: BTreeSet<_> = before.checks.iter().map(identity).collect();
+        // The first check on a procedural step would replace the evaluator's
+        // implicit success rule for supplying prerequisite state.
+        let checked: BTreeSet<_> = before.checks.iter().map(|c| &c.step).collect();
         let mut seen = BTreeSet::new();
         for c in &before.checks {
             seen.insert(predicate(
@@ -217,7 +237,8 @@ pub(super) fn improvement(previous: &Run, next: &Run) -> Result<(), String> {
                 continue;
             }
             let reference = (after.case.as_str(), c.step.as_str(), c.behavior.as_str());
-            if !declared.contains(&reference)
+            if !checked.contains(&c.step)
+                || !declared.contains(&reference)
                 || !seen.insert(predicate(
                     &c.step,
                     checks.get(&c.behavior).ok_or(SCOPE)?,
@@ -268,8 +289,8 @@ mod tests {
         execution::create(plan, "Coordinator").unwrap()
     }
 
-    fn finished(status: u16) -> Run {
-        let mut run = prepare(&detail());
+    fn finished(target: &TargetDetail, status: u16) -> Run {
+        let mut run = prepare(target);
         let work = execution::admit(&mut run, &[]).unwrap().unwrap();
         let receipt = Observation {
             step: work.step.key.clone(),
@@ -302,7 +323,7 @@ mod tests {
 
     #[test]
     fn an_extra_assertion_can_change_case_digests_but_nothing_else() {
-        let first = finished(500);
+        let first = finished(&detail(), 500);
         let next = child(&first, 0);
         improvement(&first, &next).unwrap();
         for edit in [
@@ -360,6 +381,29 @@ mod tests {
     }
 
     #[test]
+    fn a_procedural_prerequisite_keeps_its_implicit_success_rule() {
+        let mut target = detail();
+        let steps = &mut target.definition.cases[0].steps;
+        let mut setup = steps[0].clone();
+        setup.key = "setup".into();
+        setup.behaviors.clear();
+        steps[0].requires.push(setup.key.clone());
+        steps.insert(0, setup);
+        let parent = prepare(&target);
+        assert!(improvement(&parent, &child(&parent, 1)).is_ok());
+        assert!(improvement(&parent, &child(&parent, 0)).is_err());
+    }
+
+    #[test]
+    fn skip_the_review_turn_when_no_selected_case_is_editable() {
+        let mut target = detail();
+        for origin in [Origin::Manual, Origin::Approved] {
+            target.definition.cases[0].origin = origin;
+            assert!(!reviewable(&finished(&target, 200)));
+        }
+    }
+
+    #[test]
     fn aliases_and_expanded_operands_do_not_create_new_checks() {
         let config = Labels::from([("word".into(), "Welcome".into())]);
         let direct = Matcher {
@@ -380,8 +424,8 @@ mod tests {
 
     #[test]
     fn a_product_failure_is_reviewable_but_a_partial_or_recovered_run_is_not() {
-        assert!(reviewable(&finished(200)));
-        let run = finished(500);
+        assert!(reviewable(&finished(&detail(), 200)));
+        let run = finished(&detail(), 500);
         assert!(reviewable(&run));
         for edit in [
             |r: &mut Run| r.parent_run_id = Some(Uuid::now_v7()),
