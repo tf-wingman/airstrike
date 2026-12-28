@@ -20,12 +20,15 @@ pub(super) struct Totals {
     open_runs: usize,
     quarantined_jobs: usize,
     unregistered: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revisions: Option<u64>,
 }
 
 pub(super) async fn installation(
     config: &Config,
     url: &str,
     target: Option<Uuid>,
+    history: bool,
 ) -> Result<Totals> {
     let objects = ArtifactStore::open_existing(config.data_dir.join("objects"))?;
     let _directory = instance::lock_state(&config.data_dir)?;
@@ -36,7 +39,7 @@ pub(super) async fn installation(
             result?;
             anyhow::bail!("Installation lock lost")
         },
-        result = verify(config, &store, &objects, target) => result,
+        result = verify(config, &store, &objects, target, history) => result,
     }
 }
 
@@ -45,6 +48,7 @@ async fn verify(
     store: &Store,
     objects: &ArtifactStore,
     selected: Option<Uuid>,
+    history: bool,
 ) -> Result<Totals> {
     let mut owners = BTreeMap::new();
     for user in &config.principals {
@@ -58,7 +62,10 @@ async fn verify(
         !owners.is_empty(),
         "No matching Target has a configured owner"
     );
-    let mut totals = Totals::default();
+    let mut totals = Totals {
+        revisions: history.then_some(0),
+        ..Default::default()
+    };
     for (target, owner) in owners {
         let scope = store.scope(owner, target);
         totals
@@ -100,6 +107,11 @@ impl Totals {
     }
 
     async fn check_run(&mut self, scope: &Scope, objects: &ArtifactStore, run: &Run) -> Result<()> {
+        if let Some(revisions) = &mut self.revisions {
+            let last = scope.verify_run_history(run.id).await?;
+            ensure!(last == run.revision, "Run revision mismatch");
+            *revisions += u64::try_from(last)?;
+        }
         evaluator::replay(run).map_err(anyhow::Error::msg)?;
         let mut expected = references(run)?;
         let mut after = None;

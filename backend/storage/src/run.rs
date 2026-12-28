@@ -12,6 +12,29 @@ impl Scope {
         self.read_run(run_id, false).await
     }
 
+    /// Offline restore verification only. Reading every logical revision
+    /// reconstructs intermediate deltas and can be slow for long histories.
+    pub async fn verify_run_history(&self, run_id: Uuid) -> Result<i32> {
+        let (mut tx, _) = self.read_as(Access::Owner).await?;
+        let revision = sqlx::query_scalar(
+            "SELECT r.revision
+               FROM execution.run r
+               JOIN execution.run_revision h ON h.target_id=r.target_id AND h.run_id=r.id
+              WHERE r.target_id=$1 AND r.id=$2
+              GROUP BY r.id, r.revision
+             HAVING count(h.snapshot)=r.revision AND min(h.revision)=1 AND max(h.revision)=r.revision
+                AND bool_and(h.snapshot::text = (r.data - 'plan')::text)
+                    FILTER (WHERE h.revision=r.revision)",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| Error::Conflict("Missing or inconsistent Run history".into()))?;
+        tx.commit().await?;
+        Ok(revision)
+    }
+
     /// Poll a Run without loading its frozen plan or per-attempt history.
     pub async fn run_status(&self, run_id: Uuid) -> Result<State> {
         let mut tx = self.read().await?;

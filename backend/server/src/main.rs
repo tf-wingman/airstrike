@@ -46,6 +46,9 @@ enum Action {
         /// Verify just this Target. Fail if no configured principal owns it.
         #[arg(long)]
         target: Option<uuid::Uuid>,
+        /// Reconstruct and check every stored revision as well as the latest state.
+        #[arg(long)]
+        history: bool,
     },
 }
 
@@ -97,11 +100,11 @@ async fn main() -> Result<()> {
                 .context("Could not apply AirStrike migrations")?;
             println!("AirStrike schema is current.");
         }
-        Action::Verify { target } => {
+        Action::Verify { target, history } => {
             let config = Config::read(&settings(args.config)?)?;
             let database = env::var("DATABASE_URL")
                 .context("Set DATABASE_URL to the restricted service login")?;
-            let report = verify::installation(&config, &database, target).await?;
+            let report = verify::installation(&config, &database, target, history).await?;
             println!("{}", serde_json::to_string(&report)?);
         }
         Action::Init { data_dir, web_dir } => {

@@ -60,7 +60,7 @@ async fn verify_checks_every_owned_object_without_recovering_work() -> Result<()
             .env("DATABASE_URL", &database)
             .arg("verify");
         if let Some(id) = id {
-            cmd.arg("--target").arg(id.to_string());
+            cmd.arg("--target").arg(id.to_string()).arg("--history");
         }
         cmd.output()
     };
@@ -87,7 +87,16 @@ async fn verify_checks_every_owned_object_without_recovering_work() -> Result<()
     lock.try_lock()?;
     assert!(!verify(None)?.status.success());
     drop(lock);
-    assert!(verify(Some(target.id))?.status.success());
+    let history = verify(Some(target.id))?;
+    assert!(
+        history.status.success(),
+        "{}",
+        String::from_utf8_lossy(&history.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&history.stdout)?["revisions"],
+        1
+    );
 
     let (key, _) = scope.artifact(run.id, artifact.id).await?;
     let file = data.join("objects").join(key);
