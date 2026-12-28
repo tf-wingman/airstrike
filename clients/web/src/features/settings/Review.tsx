@@ -13,7 +13,9 @@ export function formatJson(data: unknown) {
   )
 }
 
-function ChangeRow({ change, label }: { change: Change; label: string }) {
+type Labels = { label: string; beforeLabel?: string }
+
+function ChangeRow({ change, label, beforeLabel = 'Current' }: { change: Change } & Labels) {
   const [open, setOpen] = useState(false)
   return (
     <details className="settings-change" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -25,7 +27,7 @@ function ChangeRow({ change, label }: { change: Change; label: string }) {
         <div className="settings-compare">
           {change.before !== undefined && (
             <div>
-              <span>Current</span>
+              <span>{beforeLabel}</span>
               <pre>{formatJson(change.before)}</pre>
             </div>
           )}
@@ -41,7 +43,7 @@ function ChangeRow({ change, label }: { change: Change; label: string }) {
   )
 }
 
-export function Difference({ changes, label }: { changes: Change[]; label: string }) {
+export function Difference({ changes, ...labels }: { changes: Change[] } & Labels) {
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(40)
   const needle = query.trim().toLowerCase()
@@ -71,7 +73,7 @@ export function Difference({ changes, label }: { changes: Change[]; label: strin
         )}
       </div>
       {visible.slice(0, limit).map((change) => (
-        <ChangeRow key={change.section + '/' + change.key} change={change} label={label} />
+        <ChangeRow key={change.section + '/' + change.key} change={change} {...labels} />
       ))}
       {!visible.length && <p className="muted">No matching changes.</p>}
       {visible.length > limit && (
