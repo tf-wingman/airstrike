@@ -1,0 +1,50 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { Api } from './api'
+
+const id = '0194403d-3000-729d-8bc8-943947110798'
+const origin = 'https://tests.example'
+const api = new Api(origin, 'fixture')
+const prefix = origin + '/api/v1/targets/' + id
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('keeps command, report and log requests under the active Target', async () => {
+  const fetch = vi.fn().mockImplementation(() => Response.json({ ok: true }))
+  vi.stubGlobal('fetch', fetch)
+  const target = api.target(id)
+  const control = { command: 'stop' as const, job_id: null, revision: 4 }
+  await target.control('run', control)
+  await target.logs('run', { after: 0, job_id: 'x&after=2', attempt_id: undefined })
+  expect(await target.report('run', 'json')).toBe('{"ok":true}')
+  const [command, logs, report] = fetch.mock.calls
+  expect(command[0]).toBe(prefix + '/runs/run/control')
+  expect(command[1]).toMatchObject({ method: 'POST', body: JSON.stringify(control) })
+  expect(logs[0]).toBe(prefix + '/runs/run/logs?after=0&job_id=x%26after%3D2')
+  expect(report[0]).toBe(prefix + '/runs/run/report?format=json')
+})
+
+it('rejects untrusted deep links with path components', () => {
+  const target = api.target(id)
+  expect(() => api.target('..')).toThrow('Target')
+  for (const value of ['..', '../x', '%2e%2e', 'agent#token', '/x', 'x?y']) {
+    expect(() => target.run(value)).toThrow('identifier')
+    expect(() => target.interrupt(value)).toThrow('identifier')
+  }
+})
+
+it('aborts pending Target requests and prevents later calls using its stale API', async () => {
+  const fetch = vi.fn().mockImplementation(
+    (_, init) =>
+      new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason))
+      }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const abort = new AbortController()
+  const target = api.target(id, abort.signal)
+  const load = target.detail(new AbortController().signal)
+  abort.abort()
+  await expect(load).rejects.toThrow()
+  await expect(target.messages('coordinator')).rejects.toThrow()
+  expect(fetch).toHaveBeenCalledOnce()
+})
