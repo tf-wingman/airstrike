@@ -103,3 +103,35 @@ resources for this job alone.
 - Step `timeout_ms` defaults to 30,000 when omitted or zero. The absolute
   maximum is one day. Operator grants may be shorter. Step `parser` names
   an active parser clone. Omit it to keep the default worker data.
+
+## Task kinds and inputs
+
+Set `task.kind` explicitly. The worker checks its current grants before
+invoking a task. A definition cannot grant access to a new executable,
+network origin, provider or browser.
+
+| Kind | Fields and execution |
+| --- | --- |
+| `echo` | `text`, optional `delay_ms`. Emit a sample string on stdout with exit code zero. Useful for exercising the test harness. |
+| `command` | `command` names an enrolled command with operator-supplied executable, arguments and environment. |
+| `script` | `script` contains shell source for a sandboxed `/bin/sh`. Requires a Host that explicitly permits scripts. |
+| `http` | `url`, optional `method` and string `body`. GET (default), HEAD and OPTIONS require an empty body. POST, PUT, PATCH and DELETE accept a body. JSON gets the JSON content type. Redirects remain visible as responses. |
+| `browser` | `url`, `steps` and optional `screenshot`. Keep a journey in one task with up to 256 [browser operations](../backend/workers/browser/README.md). Each task opens a fresh browser context. Assert a visible outcome and check exit code zero. |
+| `agent` | `agent` refers to a `test_driver`. Supply a `goal` and a `rationale` explaining why adaptation matters. One isolated text turn yields stdout. Evidence of an external effect still requires a real observer. |
+
+Use absolute HTTP or HTTPS URLs up to 8 KiB without credentials. Each echo
+string, script and HTTP body is limited to 64 KiB. The worker request,
+including metadata, must fit in 1 MiB.
+
+### Parameters
+
+`{{role}}` takes the current configuration's `role` value once. To emit it
+literally, use `"\\{{role}}"` in JSON. AirStrike expands the fields below.
+
+- Echo text, Agent goal and expected comparison values except regex and grade.
+- HTTP and browser URL paths and queries. Substitutions are URL-encoded.
+  The origin stays fixed.
+- Plain HTTP body text or quoted string values inside a JSON body.
+- Browser operation `value` for `fill`, `text` and `url`.
+
+Command keys, shell source, browser selectors and file paths remain literal.
