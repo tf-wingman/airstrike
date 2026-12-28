@@ -6,8 +6,10 @@ mod dependencies;
 mod filters;
 mod inventory;
 mod matchers;
+mod tasks;
 pub use filters::validate_filters;
 pub use matchers::validate_matcher;
+pub use tasks::validate_task;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,6 +52,11 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
             .check(&case.when)
             .and_then(|_| cases::check(case, &actions, &behaviors))
             .map_err(|e| format!("{e} in case '{}'", case.key))?;
+        for step in &case.steps {
+            crate::planner::expand(&step.task, &sample)
+                .and_then(|expanded| validate_task(&expanded))
+                .map_err(|e| format!("{e} at step '{}' in case '{}'", step.key, case.key))?;
+        }
     }
     for behavior in &definition.behaviors {
         if !actions.contains_key(behavior.action.as_str()) {
