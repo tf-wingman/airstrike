@@ -87,6 +87,13 @@ and append **one** `[[targets]]` table per Target. Put the Target UUID in
 private state. Check and restart after edits, then refresh the model list
 in [Agents](../../docs/agents.md). Deterministic cases need no provider.
 
+**Automatic investigation** is off by default. To let the Solver inspect a
+new quarantine or exhausted infrastructure retry, set `auto_investigate = true`
+in that Target's `[[targets]]` table. Configure its provider and enable a Solver
+in the client. This grant allows a model to inspect scoped evidence. Ordinary
+failed product checks stay on the deterministic path. A Solver proposal does
+not itself authorize an external repair.
+
 ## Serve the web client
 
 For same-origin hosting, set top-level `web_dir` to the built `dist`

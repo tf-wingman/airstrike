@@ -135,6 +135,7 @@ mod tests {
         config.web_dir = None;
         config.targets.push(TargetConfig {
             id: Uuid::now_v7(),
+            auto_investigate: false,
             source_root: Some(data),
             codex_binary: None,
             opencode_endpoint: None,

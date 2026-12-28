@@ -45,6 +45,9 @@ pub struct WorkerConfig {
 #[serde(deny_unknown_fields)]
 pub struct TargetConfig {
     pub id: Uuid,
+    /// Permit automatic Solver consultation after deterministic recovery fails.
+    #[serde(default)]
+    pub auto_investigate: bool,
     pub source_root: Option<PathBuf>,
     pub codex_binary: Option<PathBuf>,
     pub opencode_endpoint: Option<String>,
@@ -117,6 +120,12 @@ impl Config {
                 !target.id.is_nil() && ids.insert(target.id),
                 "Duplicate or invalid Target grant"
             );
+            ensure!(
+                !target.auto_investigate
+                    || target.codex_binary.is_some()
+                    || target.opencode_endpoint.is_some(),
+                "Automatic investigation requires a Target provider"
+            );
             for path in [
                 &target.source_root,
                 &target.codex_binary,
@@ -182,11 +191,25 @@ mod tests {
     }
 
     #[test]
+    fn investigation_requires_both_explicit_consent_and_a_provider() {
+        let mut config = settings();
+        let mut grant: TargetConfig =
+            toml::from_str(&format!("id = '{}'", Uuid::now_v7())).unwrap();
+        assert!(!grant.auto_investigate);
+        grant.auto_investigate = true;
+        config.targets.push(grant);
+        assert!(config.validate().is_err());
+        config.targets[0].opencode_endpoint = Some("http://127.0.0.1:8800".into());
+        config.validate().unwrap();
+    }
+
+    #[test]
     fn reject_shared_provider_sessions_and_ambiguous_browser_origins() {
         let mut config = settings();
         for _ in 0..2 {
             config.targets.push(TargetConfig {
                 id: Uuid::now_v7(),
+                auto_investigate: false,
                 source_root: None,
                 codex_binary: None,
                 opencode_endpoint: Some("http://127.0.0.1:8800".into()),

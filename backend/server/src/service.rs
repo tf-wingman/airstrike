@@ -33,14 +33,23 @@ impl Service {
         let registry = Registry::new(config)?;
         let artifacts = ArtifactStore::new(config.data_dir.join("objects"))?;
         let agents = config.agents(&registry)?;
-        let incidents = Incidents::new(agents.clone(), registry.workers.clone())
-            .with_grants(registry.grants.clone());
-        let dispatcher =
-            Dispatcher::new(registry.workers.clone(), artifacts.clone(), agents.clone())
-                .with_grants(registry.grants.clone());
         let store = Store::connect(database)
             .await?
             .with_bindings(registry.identities());
+        let incidents = Incidents::new(agents.clone(), registry.workers.clone())
+            .with_grants(registry.grants.clone())
+            .with_auto_investigation(
+                store.clone(),
+                config
+                    .targets
+                    .iter()
+                    .filter(|t| t.auto_investigate)
+                    .map(|t| t.id),
+            );
+        let dispatcher =
+            Dispatcher::new(registry.workers.clone(), artifacts.clone(), agents.clone())
+                .with_grants(registry.grants.clone())
+                .with_incidents(incidents.clone());
         for me in auth.principals() {
             store
                 .ensure_actor(&Actor {
