@@ -1,4 +1,18 @@
 //! Persist immutable evidence outside the repository.
+//!
+//! Give the Unix service a private absolute directory on a local filesystem
+//! supporting directory sync and advisory file locks. Keep this tree outside
+//! static assets and worker workspaces. Back it up alongside PostgreSQL and
+//! preserve file ownership and modes when restoring.
+//!
+//! Workers send a leaf name, media type and up to 8 MiB per file. Route step
+//! outputs through [`ArtifactStore::put_step`] to reconcile repeated delivery.
+//! PostgreSQL publishes the reference only after the store verifies the bytes.
+//! Downloads use [`ArtifactStore::get`] to recheck access, size and SHA-256.
+//!
+//! An interruption can leave a staged file without a committed reference.
+//! Owners can inspect [`ArtifactStore::unregistered`] and compare the results
+//! with the worker receipts. This inspection never changes retained files.
 
 use airstrike_model::{Access, Artifact};
 use airstrike_storage::{Error, Result as StorageResult, Scope};
@@ -16,8 +30,9 @@ pub use local::ArtifactStore;
 mod tests;
 
 impl ArtifactStore {
-    /// Validate access before staging. Registration rechecks the current
-    /// membership, scheduler lease and producer identity in PostgreSQL.
+    /// Record an individual attachment outside a repeatable step. Each call
+    /// creates a new object. Registration rechecks the current membership,
+    /// scheduler lease and producer identity in PostgreSQL.
     pub async fn put(
         &self,
         scope: &Scope,
