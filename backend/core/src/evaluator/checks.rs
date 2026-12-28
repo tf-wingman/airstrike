@@ -1,0 +1,170 @@
+use super::{history, outcome};
+use airstrike_model::*;
+use std::collections::BTreeMap;
+
+fn pending(
+    job: &Job,
+    attempt: Option<&Attempt>,
+    case: Option<&TestCase>,
+    step: &str,
+) -> CheckResult {
+    let status = attempt.map_or(job.status, |a| a.status);
+    let active = attempt.is_some_and(|a| {
+        matches!(a.status, State::Running | State::Stopping | State::Aborting)
+            && case.is_some_and(|case| {
+                let setup =
+                    usize::from(!case.build.is_empty()) + usize::from(!case.fixture.is_empty());
+                a.observations
+                    .len()
+                    .checked_sub(setup)
+                    .and_then(|index| case.steps.get(index))
+                    .is_some_and(|next| next.key == step)
+            })
+    });
+    let (verdict, explanation) = if active {
+        (Verdict::Running, "Awaiting observation")
+    } else {
+        match status {
+            State::Blocked => (Verdict::Blocked, "A prerequisite was unavailable"),
+            State::Error => (Verdict::Error, "The executor could not obtain evidence"),
+            State::Finished => (Verdict::Error, "Missing evidence after completion"),
+            State::Aborted => (Verdict::NotRun, "Aborted before this step"),
+            State::Stopped => (Verdict::NotRun, "Stopped before this step"),
+            _ => (Verdict::NotRun, "Awaiting dispatch"),
+        }
+    };
+    let reason = attempt
+        .map(|a| a.reason.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| (!job.reason.is_empty()).then_some(job.reason.as_str()))
+        .unwrap_or(explanation);
+    CheckResult {
+        verdict,
+        reason: outcome::excerpt(reason),
+        ..Default::default()
+    }
+}
+
+fn error(reason: &str) -> CheckResult {
+    CheckResult {
+        verdict: Verdict::Error,
+        reason: reason.to_owned(),
+        ..Default::default()
+    }
+}
+
+/// Replay one record per planned check and trial, even without a receipt.
+/// Counts and decisions are derived separately from this history.
+pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
+    crate::planner::check_limits(&run.plan)?;
+    let definition = &run.plan.definition;
+    let behaviors = definition
+        .behaviors
+        .iter()
+        .map(|b| (b.key.as_str(), b))
+        .collect::<BTreeMap<_, _>>();
+    let cases = definition
+        .cases
+        .iter()
+        .map(|c| (c.key.as_str(), c))
+        .collect::<BTreeMap<_, _>>();
+    let mut jobs = BTreeMap::new();
+    for job in &run.jobs {
+        jobs.entry(job.assignment_key.as_str())
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(job));
+    }
+    let mut results = Vec::new();
+    for assignment in &run.plan.assignments {
+        let case = cases.get(assignment.case.as_str()).copied();
+        let job = jobs.get(assignment.key.as_str()).copied().flatten();
+        let trials = job.map(history::trials).unwrap_or_default();
+        for ordinal in 1..=assignment.trials {
+            let trial = trials
+                .get(&ordinal)
+                .copied()
+                .unwrap_or(Err("Missing job or trial"));
+            let attempt = trial.and_then(history::attempt);
+            for check in &assignment.checks {
+                let behavior = behaviors.get(check.behavior.as_str()).copied();
+                let observed = attempt.and_then(|a| match a {
+                    Some(a) => history::receipt(a, &check.step),
+                    None => Ok(None),
+                });
+                let mut result = match (observed, behavior, job) {
+                    (Err(reason), _, _) => error(reason),
+                    (_, None, _) => error("Missing behavior in the plan"),
+                    (Ok(Some(obs)), Some(behavior), _) => {
+                        outcome::observed(definition, &assignment.config, behavior, obs)
+                    }
+                    (Ok(None), _, Some(job)) => {
+                        pending(job, attempt.ok().flatten(), case, &check.step)
+                    }
+                    (_, _, None) => error("Missing or conflicting jobs"),
+                };
+                result.trial_id = trial.map(|t| t.id).unwrap_or_default();
+                result.attempt_id = attempt.ok().flatten().map(|a| a.id);
+                result.key.clone_from(&check.key);
+                result.step.clone_from(&check.step);
+                result.behavior.clone_from(&check.behavior);
+                result.assignment_key.clone_from(&assignment.key);
+                results.push(result);
+            }
+        }
+    }
+    Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn started_steps_are_distinct_from_later_unstarted_work() {
+        let mut run = Run::default();
+        let steps = ["one", "two"].map(|key| Step {
+            key: key.into(),
+            ..Default::default()
+        });
+        run.plan.definition.behaviors.push(Behavior::default());
+        run.plan.assignments.push(Assignment {
+            trials: 1,
+            checks: steps
+                .iter()
+                .map(|s| PlannedCheck {
+                    step: s.key.clone(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        });
+        run.plan.definition.cases.push(TestCase {
+            steps: steps.into(),
+            ..Default::default()
+        });
+        let mut job = Job {
+            status: State::Running,
+            ..Default::default()
+        };
+        let attempt = Attempt {
+            id: Uuid::now_v7(),
+            ordinal: 1,
+            status: State::Running,
+            ..Default::default()
+        };
+        job.trials.push(Trial {
+            id: Uuid::now_v7(),
+            ordinal: 1,
+            attempts: vec![attempt],
+        });
+        run.jobs.push(job);
+        let results = checks(&run).unwrap();
+        assert_eq!(results[0].verdict, Verdict::Running);
+        assert_eq!(results[1].verdict, Verdict::NotRun);
+        run.jobs[0].trials[0].attempts[0].status = State::Finished;
+        assert_eq!(checks(&run).unwrap()[0].verdict, Verdict::Error);
+        run.jobs[0].trials.clear();
+        assert_eq!(checks(&run).unwrap()[1].verdict, Verdict::Error);
+    }
+}

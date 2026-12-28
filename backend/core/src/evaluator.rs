@@ -1,11 +1,13 @@
 //! Evaluate recorded observations against the accepted checks.
 
+mod checks;
 mod compare;
 mod grade;
 mod history;
 mod outcome;
 
 use airstrike_model::*;
+pub use checks::checks;
 
 /// Can this job supply required state to a dependent case? A statistical
 /// threshold can settle an obligation even if a particular output is absent.
