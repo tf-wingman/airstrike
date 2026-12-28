@@ -41,6 +41,23 @@ it('finds a case by keyboard without an external search service', async () => {
   expect(location.hash).toBe('#/targets/project/cases/request')
 })
 
+it('opens an older run by complete ID without loading intervening pages', async () => {
+  const user = userEvent.setup()
+  const state = mount()
+  state.hasOlderRuns = true
+  state.loadOlderRuns = vi.fn()
+  const id = '0194403d-3000-729d-8bc8-943947110798'
+  await user.keyboard('{Control>}k{/Control}')
+  const input = screen.getByRole('combobox')
+  await user.type(input, 'earlier-item')
+  expect(screen.getByText('No matches in loaded items')).toBeTruthy()
+  await user.clear(input)
+  await user.type(input, id)
+  await user.keyboard('{Enter}')
+  expect(location.hash).toBe('#/targets/project/runs/' + id)
+  expect(state.loadOlderRuns).not.toHaveBeenCalled()
+})
+
 it('opens the working matrix by behavior key even if the display name differs', async () => {
   const user = userEvent.setup()
   const state = mount()

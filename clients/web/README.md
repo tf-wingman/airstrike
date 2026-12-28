@@ -50,6 +50,12 @@ behaviors, cases, Campaigns, Agents and recent runs. You can paste a record
 key or a complete run ID. Arrow keys move through the results and Enter
 opens a selection.
 
+Each Target initially loads its 50 most recent run summaries. **Load older
+runs** expands the shared history for searches, comparisons and selectors.
+Paste a complete run ID into **Quick find** to open it directly. **View all
+open runs** in **Runs** includes work older than the current history window.
+Host reservations and archive warnings also use the full set of open runs.
+
 When an operation's delivery is uncertain, check the latest state before
 retrying. The current session reuses the original request key for an
 identical retry, including after a reload if session storage is available.

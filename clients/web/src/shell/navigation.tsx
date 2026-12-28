@@ -26,11 +26,12 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { TargetGlyph, useDirectory } from '../features/targets/directory'
-import { pages, pathFor, type Page } from '../routes'
+import { pages, pathFor, uuid, type Page } from '../routes'
 import { Button, Dialog, Drawer, IconButton, Notice, humanize, shortId } from '../ui'
 import { useWorkspace } from '../workspace'
 import { AccountButton } from './account'
 import { Brand, ThemeButton } from './appearance'
+import { HistoryControl } from './HistoryControl'
 import type { Session } from './session'
 import './navigation.css'
 
@@ -134,11 +135,13 @@ function Jump({
   items,
   close,
   children,
+  partialTarget,
 }: {
   title: string
   items: Place[]
   close: () => void
   children?: ReactNode
+  partialTarget?: string
 }) {
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -155,6 +158,17 @@ function Jump({
         Number(a.identifier?.toLowerCase() === needle),
     )
     .slice(0, 50)
+  if (partialTarget && uuid.test(needle)) {
+    const href = pathFor(partialTarget, 'runs', needle)
+    if (!matches.some((item) => item.href === href))
+      matches.push({
+        name: 'Open run ' + shortId(needle),
+        identifier: needle,
+        section: 'By ID',
+        href,
+        icon: ScrollText,
+      })
+  }
   const selected = Math.min(cursor, matches.length - 1)
   const current = matches[selected]
 
@@ -217,7 +231,9 @@ function Jump({
             </a>
           ))}
         </div>
-        {matches.length === 0 && <p className="muted">No matches</p>}
+        {matches.length === 0 && (
+          <p className="muted">{partialTarget ? 'No matches in loaded items' : 'No matches'}</p>
+        )}
         {children}
       </div>
     </Dialog>
@@ -248,6 +264,8 @@ function QuickFind({ close }: { close: () => void }) {
     target,
     snapshot: { definition },
     runs,
+    hasOlderRuns,
+    openRuns,
   } = useWorkspace()
   const items: Place[] = (Object.keys(pages) as Page[]).map((page) => ({
     name: pages[page],
@@ -281,7 +299,8 @@ function QuickFind({ close }: { close: () => void }) {
       href: pathFor(target.id, 'matrix', undefined, item.key),
       icon: icons.matrix,
     })
-  for (const run of runs)
+  const knownRuns = new Set(runs.map((run) => run.id))
+  for (const run of [...runs, ...(openRuns ?? []).filter((item) => !knownRuns.has(item.id))])
     items.push({
       name: shortId(run.id),
       identifier: run.id,
@@ -290,7 +309,16 @@ function QuickFind({ close }: { close: () => void }) {
       icon: ScrollText,
     })
   items.push({ name: 'All Targets', section: 'Directory', href: '#/targets', icon: ArrowUpRight })
-  return <Jump title="Quick find" items={items} close={close} />
+  return (
+    <Jump
+      title="Quick find"
+      items={items}
+      close={close}
+      partialTarget={hasOlderRuns ? target.id : undefined}
+    >
+      <HistoryControl />
+    </Jump>
+  )
 }
 
 export function Frame({
