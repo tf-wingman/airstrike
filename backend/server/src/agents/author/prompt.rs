@@ -1,8 +1,9 @@
 use super::{AgentRole, Mode, Scope};
+use airstrike_model::Access;
 
 /// The schema is deliberately scoped. A model authoring cases has no reason
 /// to see host enrollment, provider configuration or launch commands.
-pub(in crate::agents) fn instructions(role: AgentRole, mode: Mode) -> String {
+pub(in crate::agents) fn instructions(role: AgentRole, mode: Mode, access: Access) -> String {
     let Some(scope) = Scope::for_request(role, mode) else {
         return "Answer in concise plain text using the supplied Target facts. This turn is read-only. Cite relevant revisions or evidence, distinguish gaps from failures and state what remains unknown.".into();
     };
@@ -18,11 +19,13 @@ Respect corrections and removals in the current Target. Never resurrect removed 
 "#,
         );
     }
-    if scope.inventory {
+    if scope.inventory && access == Access::Owner {
         text.push_str(
             r#"Add missing requirements only. Only the owner can change inventory. Use "hosts":[{"key":"linux","name":"Linux runner","test":true,"build":true,"notes":"reason"}] with no binding and "resources":[{"key":"ram","name":"Memory","kind":"memory","capacity":8,"unit":"GiB","disabled":true,"notes":"reason"}]. The owner enrolls Hosts and enables capacity separately.
 "#,
         );
+    } else if scope.inventory {
+        text.push_str("The user cannot change inventory. Describe missing requirements in the answer so an owner can enroll them. Omit Hosts and Resources from changes.\n");
     }
     if scope.matrix {
         text.push_str(
@@ -70,18 +73,22 @@ mod tests {
 
     #[test]
     fn response_shapes_follow_authorization() {
-        let review = instructions(Coordinator, Review);
+        let review = instructions(Coordinator, Review, Access::Owner);
         assert!(review.contains("read-only"));
         assert!(!review.contains("changes"));
-        let cases = instructions(CaseAuthor, Edit);
+        let cases = instructions(CaseAuthor, Edit, Access::Owner);
         assert!(cases.contains("\"cases\"") && cases.contains("\"remove\""));
         assert!(cases.contains(r#""requires":["ask"]"#));
         assert!(cases.contains(r#""body":"{\"question\":\"{{step:ask.stdout}}\"}""#));
         assert!(cases.contains("deterministic comparisons"));
         assert!(!cases.contains("\"hosts\"") && !cases.contains("\"launch\""));
-        let discover = instructions(Coordinator, Discover);
+        let discover = instructions(Coordinator, Discover, Access::Owner);
         assert!(discover.contains("\"resources\"") && !discover.contains("\"remove\""));
         assert!(!discover.contains("\"launch\""));
-        assert!(instructions(Coordinator, Run).contains("\"launch\""));
+        assert!(instructions(Coordinator, Run, Access::Owner).contains("\"launch\""));
+        let scoped = instructions(Coordinator, Discover, Access::Operator);
+        assert!(scoped.contains("cannot change inventory"));
+        assert!(scoped.contains("\"actions\""));
+        assert!(!scoped.contains("\"hosts\"") && !scoped.contains("\"resources\""));
     }
 }
