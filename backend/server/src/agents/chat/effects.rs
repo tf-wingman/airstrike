@@ -1,7 +1,8 @@
 //! Check the entire request, including any future launch, before saving
 //! changes. Storage rechecks membership and revision under its write lock.
 
-use airstrike_model::{AgentRole, Message, Run, SaveDefinition, TargetDetail};
+use airstrike_core::planner;
+use airstrike_model::{AgentRole, Message, Plan, Run, SaveDefinition, TargetDetail, Task};
 use airstrike_storage::{Command, Error, Result, Scope};
 use tokio_util::sync::CancellationToken;
 
@@ -88,8 +89,32 @@ impl Pending {
             .cloned()
             .collect();
         let actor = format!("{} for {}", self.agent.key, self.message.actor);
-        prepare_run_with_bindings(detail, selection, None, &actor, &bindings)
+        let run = prepare_run_with_bindings(detail, selection, None, &actor, &bindings)?;
+        if self.mode == Mode::Iterate && exercises_fixture(&run.plan) {
+            return Err(Error::Invalid(
+                "Choose a product workflow for iteration. Use /run to exercise an Echo fixture."
+                    .into(),
+            ));
+        }
+        Ok(run)
     }
+}
+
+/// An existing demo may be selected directly or pulled in by a dependency.
+/// Dormant fixtures elsewhere in the Target do not constrain the selection.
+fn exercises_fixture(plan: &Plan) -> bool {
+    let cases: std::collections::BTreeMap<_, _> = plan
+        .definition
+        .cases
+        .iter()
+        .map(|case| (&case.key, case))
+        .collect();
+    plan.assignments.iter().any(|assignment| {
+        let case = cases[&assignment.case];
+        planner::active_steps(assignment, case)
+            .into_iter()
+            .any(|index| matches!(case.steps[index].task, Task::Echo { .. }))
+    })
 }
 
 impl Staged {
@@ -210,6 +235,54 @@ mod tests {
             check_stop(&token).unwrap_err().0,
             MessageStatus::Interrupted
         );
+    }
+
+    #[test]
+    fn unattended_iteration_skips_demo_tasks_outside_the_selected_scope() {
+        let mut detail = TargetDetail::default();
+        detail.target.id = Uuid::now_v7();
+        detail.target.access = Access::Owner;
+        detail.target.revision = 1;
+        detail.definition =
+            serde_json::from_str(include_str!("../../../../../examples/document-checks.json"))
+                .unwrap();
+        detail.definition.agents = crate::agents::defaults();
+        let pending = Pending::new(
+            Uuid::now_v7(),
+            detail.clone(),
+            SendMessage {
+                agent: "coordinator".into(),
+                content: "/iterate".into(),
+            },
+        )
+        .unwrap();
+        let binding = Binding {
+            key: "local".into(),
+            enabled: true,
+            commands: vec!["check".into()],
+            ..Default::default()
+        };
+        let service = Agents::new(Default::default(), Default::default()).with_bindings(
+            Arc::new(BTreeMap::from([(binding.key.clone(), binding)])),
+            Arc::default(),
+        );
+        let selection = LaunchScope {
+            campaign: "viewer".into(),
+            ..Default::default()
+        };
+        assert!(
+            pending
+                .plan(&service, &detail, &selection)
+                .unwrap_err()
+                .to_string()
+                .contains("Echo")
+        );
+        for step in &mut detail.definition.cases[1].steps {
+            step.task = Task::Command {
+                command: "check".into(),
+            };
+        }
+        assert!(pending.plan(&service, &detail, &selection).is_ok());
     }
 
     #[test]
