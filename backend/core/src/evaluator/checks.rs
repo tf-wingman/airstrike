@@ -64,8 +64,24 @@ fn error(reason: &str) -> CheckResult {
 /// Replay one record per planned check and trial, even without a receipt.
 /// Counts and decisions are derived separately from this history.
 pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
-    crate::planner::check_limits(&run.plan)?;
-    let definition = &run.plan.definition;
+    checks_for(&run.plan, &run.jobs)
+}
+
+/// Can the recorded evidence decide every comparison in this proposal?
+/// A failed comparison is a decision. Missing or invalid evidence is not.
+/// The caller separately validates authority and unchanged operations.
+pub fn can_evaluate(run: &Run, candidate: &Plan) -> bool {
+    !candidate.truncated
+        && !run.target_id.is_nil()
+        && run.target_id == run.plan.target_id
+        && candidate.target_id == run.target_id
+        && checks_for(candidate, &run.jobs)
+            .is_ok_and(|checks| !checks.is_empty() && checks.iter().all(|c| c.verdict.evaluated()))
+}
+
+fn checks_for(plan: &Plan, recorded: &[Job]) -> Result<Vec<CheckResult>, String> {
+    crate::planner::check_limits(plan)?;
+    let definition = &plan.definition;
     let behaviors = definition
         .behaviors
         .iter()
@@ -77,14 +93,14 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
         .map(|c| (c.key.as_str(), c))
         .collect::<BTreeMap<_, _>>();
     let mut jobs = BTreeMap::new();
-    for job in &run.jobs {
+    for job in recorded {
         jobs.entry(job.assignment_key.as_str())
             .and_modify(|entry| *entry = None)
             .or_insert(Some(job));
     }
     let mut results = Vec::new();
     let mut patterns = compare::Patterns::default();
-    for assignment in &run.plan.assignments {
+    for assignment in &plan.assignments {
         let case = cases
             .get(assignment.case.as_str())
             .ok_or("Unknown case in accepted plan")?;
@@ -156,6 +172,51 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    #[test]
+    fn a_candidate_needs_available_fields_on_the_same_target() {
+        use crate::execution::{admit, create, record};
+        let detail: TargetDetail = serde_json::from_value(serde_json::json!({
+            "target": {"id": Uuid::now_v7()},
+            "definition": {
+                "hosts":[{"key":"test","binding":"local","test":true}],
+                "actions":[{"key":"open"}],
+                "behaviors":[{"key":"accepted","action":"open",
+                    "check":{"field":"http_status","value":"200"}}],
+                "cases":[{"key":"page","steps":[{
+                    "key":"reply","action":"open","behaviors":["accepted"],
+                    "task":{"kind":"http","url":"https://example.org"}
+                }]}]
+            }
+        }))
+        .unwrap();
+        let plan = crate::planner::compile(&detail, &Default::default()).unwrap();
+        let mut run = create(plan, "Coordinator").unwrap();
+        let work = admit(&mut run, &[]).unwrap().unwrap();
+        record(
+            &mut run,
+            &work,
+            Observation {
+                step: "reply".into(),
+                http_status: Some(200),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let mut proposal = run.plan.clone();
+        proposal.definition.behaviors[0].check.value = "201".into();
+        assert!(can_evaluate(&run, &proposal));
+        proposal.definition.behaviors[0].check.field = Field::ExitCode;
+        assert!(!can_evaluate(&run, &proposal));
+        proposal.definition.behaviors[0].check.field = Field::HttpStatus;
+        proposal.target_id = Uuid::now_v7();
+        assert!(!can_evaluate(&run, &proposal));
+        assert_eq!(run.assessment.verdict, Verdict::Pass);
+        proposal.assignments[0].checks.clear();
+        proposal.target_id = run.target_id;
+        assert!(!can_evaluate(&run, &proposal));
+    }
 
     #[test]
     fn one_worker_error_blocks_later_steps_and_trials() {

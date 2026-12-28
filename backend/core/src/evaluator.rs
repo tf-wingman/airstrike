@@ -15,7 +15,7 @@ mod scenarios;
 use airstrike_model::*;
 pub use assessment::{VERSION, assess, replay};
 pub use cells::cells;
-pub use checks::checks;
+pub use checks::{can_evaluate, checks};
 pub use decision::decide;
 
 /// Can this job supply required state to a dependent case? A statistical
