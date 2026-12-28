@@ -1,0 +1,130 @@
+//! Exercise the HTTP contract against a disposable PostgreSQL installation.
+//! Only explicit test URLs opt in. All requests go through the actual router.
+
+#![cfg(unix)]
+
+use airstrike_server::{
+    api::router,
+    auth::Principal,
+    config::{Config, initialize},
+    service::Service,
+};
+use airstrike_storage::Store;
+use anyhow::{Result, ensure};
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header, request::Builder},
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+struct App {
+    router: Router,
+    owner: String,
+    member: String,
+    member_id: Uuid,
+}
+
+async fn with_app(test: impl AsyncFnOnce(&App) -> Result<()>) -> Result<()> {
+    let Ok(database) = std::env::var("AIRSTRIKE_TEST_DATABASE_URL") else {
+        return Ok(());
+    };
+    Store::migrate(&std::env::var("AIRSTRIKE_TEST_MIGRATION_URL")?).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("operator/config.toml");
+    let token = initialize(&path, &dir.path().join("state"), None)?;
+    let mut config = Config::read(&path)?;
+    // Different tests may enroll their local workers concurrently.
+    config.workers[0].profile.identity = Uuid::now_v7().to_string();
+    let (principal, member) = Principal::issue("Project member".into(), false);
+    let member_id = principal.id;
+    config.principals.push(principal);
+    let service = Service::connect(&config, &database).await?;
+    let app = App {
+        router: router(service.clone()),
+        owner: format!("Bearer {}", std::fs::read_to_string(token)?.trim()),
+        member: format!("Bearer {member}"),
+        member_id,
+    };
+    let result = test(&app).await;
+    service.shutdown().await;
+    result
+}
+
+impl App {
+    async fn json(&self, request: Builder, input: Value, expected: StatusCode) -> Result<Value> {
+        let request = if input.is_null() {
+            request.body(Body::empty())?
+        } else {
+            request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&input)?))?
+        };
+        let route = format!("{} {}", request.method(), request.uri());
+        let response = self.router.clone().oneshot(request).await?;
+        ensure!(
+            response.status() == expected,
+            "{route} returned {}, expected {expected}",
+            response.status()
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await?;
+        let value: Value = serde_json::from_slice(&bytes)?;
+        if !expected.is_success() {
+            ensure!(
+                value["code"].is_string() && value["message"].is_string(),
+                "Missing API error details on {route}"
+            );
+        }
+        Ok(value)
+    }
+
+    async fn get(&self, path: &str, actor: &str, expected: StatusCode) -> Result<Value> {
+        self.json(
+            Request::get(path).header(header::AUTHORIZATION, actor),
+            Value::Null,
+            expected,
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn health_is_public_but_identity_and_catalog_require_a_bearer() -> Result<()> {
+    with_app(async |app| {
+        let health = app
+            .json(Request::get("/health"), Value::Null, StatusCode::OK)
+            .await?;
+        assert_eq!(health["status"], "ok");
+        for route in ["/api/v1/me", "/api/v1/catalog", "/api/v1/targets"] {
+            app.json(Request::get(route), Value::Null, StatusCode::UNAUTHORIZED)
+                .await?;
+            app.get(route, "Bearer invalid", StatusCode::UNAUTHORIZED)
+                .await?;
+        }
+        let member = app.get("/api/v1/me", &app.member, StatusCode::OK).await?;
+        assert_eq!(member["id"], app.member_id.to_string());
+        assert_eq!(member["admin"], false);
+        assert_eq!(
+            app.get("/api/v1/me", &app.owner, StatusCode::OK).await?["admin"],
+            true
+        );
+        let catalog = app
+            .get("/api/v1/catalog", &app.member, StatusCode::OK)
+            .await?;
+        assert!(
+            catalog["roles"]
+                .as_array()
+                .is_some_and(|roles| !roles.is_empty())
+        );
+        assert_eq!(
+            app.get("/api/v1/targets", &app.member, StatusCode::OK)
+                .await?,
+            json!([])
+        );
+        Ok(())
+    })
+    .await
+}
