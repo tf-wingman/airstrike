@@ -14,6 +14,7 @@ mod enrollment;
 mod evidence;
 mod history;
 mod iteration;
+mod judge;
 mod lease;
 mod membership;
 mod run;
