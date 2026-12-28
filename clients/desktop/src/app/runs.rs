@@ -101,19 +101,6 @@ impl Session {
             }
         });
     }
-    pub(super) fn navigate(&mut self, page: Page) {
-        self.work.page = page;
-        if page == Page::Settings {
-            self.load_settings();
-        }
-        if page == Page::Agents {
-            self.models();
-        }
-        if page == Page::Results {
-            self.ensure_run();
-        }
-        self.work.execution.confirm = None;
-    }
 
     pub(super) fn open_run(&mut self, id: Uuid, job: Option<Uuid>) {
         self.navigate(Page::Runs);

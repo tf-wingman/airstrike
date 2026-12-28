@@ -7,7 +7,7 @@ const PAGE_COLUMNS: usize = 12;
 
 #[derive(Default)]
 pub(super) struct Matrix {
-    frozen: bool,
+    pub frozen: bool,
     rules: bool,
     transpose: bool,
     filter: String,

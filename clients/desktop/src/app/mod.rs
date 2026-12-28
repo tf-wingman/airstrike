@@ -467,6 +467,30 @@ impl Session {
         }
     }
 
+    fn navigate(&mut self, page: Page) {
+        self.work.page = page;
+        self.work.execution.confirm = None;
+        match page {
+            Page::Settings => self.load_settings(),
+            Page::Agents => self.models(),
+            Page::Results => self.ensure_run(),
+            Page::Incidents => self.load_incidents(),
+            _ => {}
+        }
+    }
+
+    fn route(&mut self, page: Page) {
+        match page {
+            Page::Chat => self.conversation(None, None),
+            Page::Matrix if !self.work.matrix.frozen => self.working_matrix(),
+            Page::Matrix => self.frozen_matrix(),
+            Page::Plan if self.work.launch.plan.is_none() => {
+                self.plan(self.work.launch.scope.clone())
+            }
+            _ => self.navigate(page),
+        }
+    }
+
     fn render(&mut self, ui: &mut Ui, appearance: &mut Appearance, url: &str) {
         self.theme = appearance.theme;
         let p = self.theme.palette();
@@ -564,6 +588,19 @@ impl Session {
                     });
                 });
         }
+        if self.work.detail.is_some() {
+            Panel::left("target-pages")
+                .resizable(false)
+                .exact_size(212.)
+                .frame(frame.inner_margin(Margin::symmetric(11, 5)))
+                .show(ui, |ui| {
+                    ScrollArea::vertical().id_salt("rail").show(ui, |ui| {
+                        if let Some(page) = navigation::rail(ui, self.work.page) {
+                            self.route(page);
+                        }
+                    });
+                });
+        }
         CentralPanel::default()
             .frame(
                 Frame::new()
@@ -578,11 +615,6 @@ impl Session {
                         match self.selected {
                             Some(_) => {
                                 if let Some(current) = self.work.detail.clone() {
-                                    if self.work.page != Page::Overview
-                                        && ui.link("Return to overview").clicked()
-                                    {
-                                        self.navigate(Page::Overview);
-                                    }
                                     match self.work.page {
                                         Page::Cases => self.cases(ui, &current),
                                         Page::Campaigns => self.campaigns(ui, &current),
@@ -596,7 +628,7 @@ impl Session {
                                         Page::Hosts => self.hosts(ui, &current),
                                         Page::Plan => self.launch_page(ui, &current),
                                         Page::Runs => self.runs(ui, &current),
-                                        _ => self.overview(ui, &current),
+                                        Page::Overview => self.overview(ui, &current),
                                     }
                                 } else if self.net.busy(Slot::Snapshot) {
                                     ui.spinner();

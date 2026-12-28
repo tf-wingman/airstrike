@@ -130,38 +130,8 @@ impl Session {
             if call(ui, "Start run", self.denial(false)) {
                 self.plan(LaunchScope::default());
             }
-            if ui.button("Hosts & resources").clicked() {
-                self.navigate(Page::Hosts);
-            }
-            if ui.button("Test cases").clicked() {
-                self.navigate(Page::Cases);
-            }
-            if ui.button("Campaigns").clicked() {
-                self.navigate(Page::Campaigns);
-            }
-            if ui.button("Action matrix").clicked() {
-                self.working_matrix();
-            }
-            if ui.button("Results").clicked() {
-                self.navigate(Page::Results);
-            }
-            if ui.button("Chat").clicked() {
+            if ui.button("Ask Coordinator").clicked() {
                 self.conversation(None, None);
-            }
-            if ui.button("Agents").clicked() {
-                self.navigate(Page::Agents);
-            }
-            if ui.button("Programs").clicked() {
-                self.navigate(Page::Programs);
-            }
-            if ui.button("Incidents").clicked() {
-                self.navigate(Page::Incidents);
-            }
-            if ui.button("Settings").clicked() {
-                self.navigate(Page::Settings);
-            }
-            if ui.button("Runs & jobs").clicked() {
-                self.navigate(Page::Runs);
             }
         });
         if !current.target.description.is_empty() {
@@ -195,26 +165,78 @@ impl Session {
             }
             self.run_list(ui, &runs.iter().take(5).collect::<Vec<_>>());
         }
-        section(ui, "Working definition");
-        ui.horizontal_wrapped(|ui| {
-            for (kind, n) in [
-                (Kind::Host, d.hosts.len()),
-                (Kind::Resource, d.resources.len()),
-                (Kind::Dimension, d.dimensions.len()),
-                (Kind::Exclusion, d.exclusions.len()),
-                (Kind::Action, d.actions.len()),
-                (Kind::Behavior, d.behaviors.len()),
-                (Kind::Case, d.cases.len()),
-                (Kind::Campaign, d.campaigns.len()),
-                (Kind::Agent, d.agents.len()),
-            ] {
-                let owner = matches!(kind, Kind::Host | Kind::Resource);
-                if action(ui, &format!("+ {} ({n})", kind.label()), self.denial(owner)) {
-                    self.edit(Editor::create(current, kind));
+        section(
+            ui,
+            format!(
+                "Working definition   •   Revision {}",
+                current.target.revision
+            ),
+        );
+        let approvals = d
+            .actions
+            .iter()
+            .filter(|a| a.origin == Origin::Inferred)
+            .count()
+            + d.behaviors
+                .iter()
+                .filter(|b| b.origin == Origin::Inferred)
+                .count()
+            + d.cases
+                .iter()
+                .filter(|c| c.origin == Origin::Inferred)
+                .count();
+        if approvals > 0 {
+            ui.label(format!(
+                "{approvals} inferred entries available for review."
+            ));
+        }
+        for (page, summary) in [
+            (
+                Page::Hosts,
+                format!(
+                    "{} Hosts    ·    {} resources",
+                    d.hosts.len(),
+                    d.resources.len()
+                ),
+            ),
+            (
+                Page::Matrix,
+                format!(
+                    "{} actions    ·    {} behaviors    ·    {} dimensions",
+                    d.actions.len(),
+                    d.behaviors.len(),
+                    d.dimensions.len()
+                ),
+            ),
+            (
+                Page::Cases,
+                format!(
+                    "{} cases    ·    {} disabled",
+                    d.cases.len(),
+                    d.cases.iter().filter(|c| c.disabled).count()
+                ),
+            ),
+            (
+                Page::Campaigns,
+                format!(
+                    "{} active campaigns",
+                    d.campaigns.iter().filter(|c| !c.retired).count()
+                ),
+            ),
+        ] {
+            ui.horizontal_wrapped(|ui| {
+                if ui.link(page.title()).clicked() {
+                    self.route(page);
                 }
-            }
+                ui.weak(summary);
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
             if action(ui, "Edit definition JSON", self.denial(false)) {
                 self.edit(Editor::create(current, Kind::Definition));
+            }
+            if ui.button("Inspect revisions").clicked() {
+                self.route(Page::Settings);
             }
         });
         ui.collapsing("Inspect current definition", |ui| json(ui, d));
