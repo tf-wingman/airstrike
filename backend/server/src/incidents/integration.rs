@@ -15,6 +15,7 @@ use tempfile::TempDir;
 
 struct Fixture {
     service: Incidents,
+    store: airstrike_storage::Store,
     scope: Scope,
     incident: Incident,
     simulator: Simulator,
@@ -92,6 +93,7 @@ impl Fixture {
         );
         Ok(Some(Self {
             service,
+            store,
             scope,
             incident,
             simulator,
@@ -110,6 +112,46 @@ impl Fixture {
             .apply(self.scope.clone(), "tester", self.incident.id, &cmd, input)
             .await
     }
+}
+
+#[tokio::test]
+async fn automatic_investigation_requires_target_opt_in_and_outlives_the_dispatch_lease()
+-> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let job = &f.scope.run(f.incident.run_id).await?.jobs[0];
+    f.simulator.hold()?;
+    f.service.on_exhaustion(&f.scope, &f.incident, job);
+    f.service
+        .clone()
+        .with_auto_investigation(f.store.clone(), [Uuid::now_v7()])
+        .on_exhaustion(&f.scope, &f.incident, job);
+    assert_eq!(f.settled().await?, f.incident);
+    assert!(f.simulator.calls("turn/start")?.is_empty());
+
+    let enabled = f
+        .service
+        .clone()
+        .with_auto_investigation(f.store.clone(), [f.scope.target_id()]);
+    let lease = f.scope.acquire_lease(Uuid::now_v7(), 15).await?.unwrap();
+    let dispatch = f.scope.with_lease(lease);
+    enabled.on_exhaustion(&dispatch, &f.incident, job);
+    enabled.on_exhaustion(&dispatch, &f.incident, job);
+    dispatch.release_lease().await?;
+    f.simulator.wait_for_start().await?;
+    enabled.shutdown().await;
+    let result = f.settled().await?;
+    assert_eq!(result.status, IncidentStatus::Open);
+    assert!(
+        result
+            .actions
+            .iter()
+            .any(|a| a.actor.starts_with("Executor") && a.command == IncidentCommand::Investigate)
+    );
+    assert_eq!(f.simulator.calls("turn/start")?.len(), 1);
+    assert!(f.scope.active_run(f.incident.run_id).await?.jobs[0].quarantined);
+    Ok(())
 }
 
 #[tokio::test]

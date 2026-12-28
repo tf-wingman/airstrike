@@ -1,6 +1,7 @@
 //! Apply scoped recovery decisions and keep the incident timeline.
 
 mod advice;
+mod automatic;
 mod consultation;
 mod context;
 mod decision;
@@ -32,6 +33,7 @@ pub struct Incidents {
     stop: CancellationToken,
     tasks: TaskTracker,
     active: Arc<Mutex<BTreeSet<Uuid>>>,
+    automatic: Option<Arc<automatic::Settings>>,
 }
 
 struct ActiveTurn {
@@ -59,6 +61,7 @@ impl Incidents {
             stop: CancellationToken::new(),
             tasks: TaskTracker::new(),
             active: Arc::default(),
+            automatic: None,
         }
     }
 
