@@ -64,7 +64,9 @@ pub fn verdict_light(verdict: Verdict) -> Light {
 /// Summarize selected obligations. Retain a separate blue marker alongside
 /// red when a failure is known and evaluation is still active.
 pub fn light(counts: &Counts, active: bool) -> Light {
-    if counts.fail > 0 {
+    if counts == &Counts::default() {
+        Light::Dash
+    } else if counts.fail > 0 {
         Light::Red
     } else if counts.running > 0 || active {
         Light::Blue
@@ -76,10 +78,8 @@ pub fn light(counts: &Counts, active: bool) -> Light {
         Light::Yellow
     } else if counts.pass > 0 {
         Light::Green
-    } else if counts.not_run > 0 {
-        Light::White
     } else {
-        Light::Dash
+        Light::White
     }
 }
 
@@ -91,6 +91,7 @@ mod tests {
     fn partial_work_and_empty_selections_do_not_pass() {
         let mut counts = Counts::default();
         assert_eq!(light(&counts, false), Light::Dash);
+        assert_eq!(light(&counts, true), Light::Dash);
         counts.not_run = 10;
         assert_eq!(light(&counts, false), Light::White);
         counts.not_run = 1;
