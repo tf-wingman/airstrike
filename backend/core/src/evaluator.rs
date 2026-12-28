@@ -5,6 +5,7 @@ mod cells;
 mod checks;
 mod compare;
 mod decision;
+mod excerpts;
 mod grade;
 mod history;
 mod outcome;

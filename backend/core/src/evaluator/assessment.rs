@@ -53,6 +53,7 @@ pub fn assess(run: &Run) -> Assessment {
         counts,
         verdict,
     };
+    super::excerpts::fit(&mut assessment);
     assessment.digest = digest(&(&run.plan.digest, &assessment));
     assessment
 }
