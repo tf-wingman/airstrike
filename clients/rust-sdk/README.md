@@ -119,15 +119,46 @@ reads chat history. `message TARGET FILE` submits a UTF-8 request to the
 Coordinator by default. It returns an acknowledgment. `interrupt TARGET KEY`
 requests interruption of the Agent's current turn.
 
-Ordinary chat is read-only. Use `/review` for requested analysis,
-`/discover` to save inferred additions or `/edit` for changes. The server enforces
-permissions and role restrictions. Use `/approve case KEY`, `/approve action KEY`
-or `/approve behavior KEY` in Coordinator chat to approve one item.
+Start the message with one command. Ordinary chat is read-only. Use
+`/review REQUEST` for analysis or `/discover REQUEST` to save inferred
+additions. The server checks your access and the Agent's role.
 
-`/run` authorizes one launch. Use `/iterate` with an optional goal only when
-the fixtures are safe to repeat. The Coordinator prepares a scoped run and
-waits for final evidence. It may add selected deterministic checks and run
-the same steps once more, then stops. `interrupt` stops iteration. Use
+Use `/edit REQUEST` with the Coordinator to revise or remove inferred
+entries. For example, send `/edit Set the disabled cache resource to 16 GiB`
+or `/edit Remove the obsolete campaign nightly`. Include any reference
+updates in the same request. The Agent proposes the changes and the server
+validates the complete definition before saving it.
+
+Use `/approve KIND KEY [@REVISION]` to approve exactly one entry through
+the Coordinator. Operators and owners can approve `action`, `behavior`
+and `case`. Only Target owners may correct, remove or approve the following
+inferred drafts.
+
+| Kind | Eligible entry |
+| --- | --- |
+| `host` | Host without a binding |
+| `resource` | Disabled Resource |
+| `dimension` | Dimension |
+| `campaign` | Campaign that has not been retired |
+| `program` | Inactive Target Program clone |
+
+A Program correction must keep the original parent and kind and leave the
+clone inactive. Review the key and revision with `airstrike target "$target"`.
+For a Campaign with the key `smoke` at revision 12, send the following approval.
+
+```sh
+printf '%s\n' '/approve campaign smoke @12' | airstrike message "$target" -
+```
+
+The optional `@12` rejects approval if the Target revision has changed.
+Approval protects the entry from Agent edits without calling a model,
+binding a Host, enabling capacity, activating a Program or launching a run.
+Inspect the outcome with `airstrike messages "$target" --agent coordinator`.
+
+`/run REQUEST` authorizes one launch. Use `/iterate` with an optional goal
+only when the fixtures are safe to repeat. The Coordinator prepares a
+scoped run and waits for final evidence. It may add selected deterministic
+checks and run the same steps once more, then stops. `interrupt` stops iteration. Use
 `control` separately for jobs already accepted. Summaries appear in chat
 only when requested.
 

@@ -17,17 +17,26 @@ pub enum Agents {
     },
     /// Send one request from a UTF-8 file or - for stdin. Returns the acknowledgment.
     ///
-    /// Ordinary chat is read-only. Prefix a request with /review for analysis,
-    /// /discover to save inferred additions or /edit for changes. Agent roles
-    /// restrict actions. Use /approve action KEY, /approve behavior KEY or
-    /// /approve case KEY with the Coordinator to approve a definition.
+    /// Start with one command. Ordinary chat is read-only. Agent roles apply.
+    /// /review REQUEST     Ask for analysis or a summary.
+    /// /discover REQUEST   Save inferred additions.
+    /// /edit REQUEST       Ask to revise or remove inferred entries.
+    /// For example, /edit Remove the obsolete campaign nightly.
+    /// Include any reference updates in the same request.
     ///
-    /// /run authorizes one launch. /iterate accepts an optional goal. The
-    /// Coordinator runs a scope and waits for final evidence. It can then add
-    /// deterministic checks and repeat the same steps once. Only use fixtures
-    /// safe to repeat.
-    /// Interrupt stops iteration. Control accepted jobs separately. Request
-    /// a summary explicitly with /review.
+    /// /approve KIND KEY endorses one entry through the Coordinator without a
+    /// model call or activation. Append @REVISION to pin the reviewed version,
+    /// for example /approve campaign smoke @12.
+    /// Operators and owners can approve action, behavior or case.
+    /// Only Target owners may correct, remove or approve an inferred host
+    /// (unbound), resource (disabled), dimension, campaign (unretired) or
+    /// program (inactive Target clone).
+    ///
+    /// /run REQUEST authorizes one Coordinator launch. /iterate accepts an
+    /// optional goal, waits for evidence and may add deterministic checks and
+    /// repeat the steps once. Use repeat-safe fixtures. Interrupt stops
+    /// iteration. Use control for accepted jobs.
+    #[command(verbatim_doc_comment)]
     Message {
         target: Uuid,
         file: PathBuf,
