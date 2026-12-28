@@ -12,28 +12,27 @@ The current engine enforces [per-plan limits](backend/core/src/planner/limits.rs
 
 [Run the example](examples/README.md) · [Read the directives](DIRECTIVES/README.md) · [MIT license](LICENSE)
 
-## Four green checks. One blind spot.
+## Four passes. One blind spot.
 
 A viewer tries to save a document. The app says `permission denied`.
 Did the file change anyway?
 
-The [sample project](examples/document-checks.json) uses fixed responses to
-show how AirStrike separates the message from the outcome. Reopening the
-document gives you a second, independent check.
+The [sample project](examples/document-checks.json) uses fixed responses
+to test two roles. The **Spec Matrix** shows what each action must prove.
 
-| Role | Save changes | Reopen document | Revision history |
-| --- | --- | --- | --- |
-| Editor | ✓ Accepted | ✓ Version 2 persists | **Gap** · Who made the edit? |
-| Viewer | ✓ Refused | ✓ Version 1 intact | — Outside scope |
+| Action | Editor | Viewer |
+| --- | --- | --- |
+| Save | ✓ Accepted | ✓ Refused |
+| Reopen | ✓ Version 2 | ✓ Version 1 |
+| Read history | **Gap** · Who saved it? | — Outside scope |
 
-The **Spec Matrix** shows the gap before launch. All four checks can pass
-while the fifth behavior, identifying the editor, remains untested.
+The gap is visible before launch. All four checks can pass while the fifth
+behavior, identifying the editor, remains untested.
 
-In the [two-minute tour](examples/README.md), run the viewer row twice.
-On the second run, change one response to simulate a write after refusal.
-The refusal check stays green. The persistence check turns red. Replay
-the first run to see why it passed. The tour runs on one local Host
-without a model account.
+In the [two-minute tour](examples/README.md), run the viewer Campaign twice.
+Change one response to simulate a write after refusal. The refusal check
+stays green. The check on the reopened file turns red. Replay the first run
+to see why it passed. The tour uses one local Host and no model account.
 
 ## Flight plan
 
