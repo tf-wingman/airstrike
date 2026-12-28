@@ -1,0 +1,99 @@
+mod common;
+
+use airstrike_model::{Access, Incident, IncidentCommand, IncidentEntry, IncidentStatus};
+use airstrike_storage::{Command, Error};
+use chrono::Utc;
+use uuid::Uuid;
+
+#[tokio::test]
+async fn incident_retries_append_once_and_require_owner_resolution() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let run = common::run(&store, &actor, &target).await?;
+    let now = Utc::now();
+    let issue = Incident {
+        id: Uuid::now_v7(),
+        revision: 1,
+        target_id: target.id,
+        run_id: run.id,
+        job_id: Some(run.jobs[0].id),
+        title: "Unverified process".into(),
+        detail: "private-detail".into(),
+        created_at: now,
+        updated_at: now,
+        ..Default::default()
+    };
+    scope.create_incident(&issue).await?;
+    let operator = common::actor(&store).await?;
+    let grant = Command::new("grant", Uuid::now_v7(), &(operator.id, Access::Operator))?;
+    scope
+        .change_membership(&grant, operator.id, Some(Access::Operator))
+        .await?;
+    let investigation = store.scope(operator.id, target.id);
+    let entry = IncidentEntry {
+        actor: operator.name,
+        command: IncidentCommand::Investigate,
+        note: "private-note".into(),
+        created_at: now,
+    };
+    let command = Command::new("investigate", Uuid::now_v7(), &entry)?;
+    let append = |incident: &mut Incident| {
+        incident.actions.push(entry.clone());
+        incident.status = IncidentStatus::Investigating;
+        Ok(())
+    };
+    let (a, b) = tokio::join!(
+        investigation.update_incident(issue.id, &command, append),
+        investigation.update_incident(issue.id, &command, append)
+    );
+    let saved = a?;
+    assert_eq!(saved, b?);
+    assert_eq!(saved.revision, 2);
+    assert_eq!(saved.actions, [entry]);
+    let resolve = Command::new("resolve", Uuid::now_v7(), &saved.revision)?;
+    let verify = |incident: &mut Incident| {
+        incident.status = IncidentStatus::Resolved;
+        incident.resolution = "Verified".into();
+        Ok(())
+    };
+    assert!(matches!(
+        investigation
+            .update_incident(issue.id, &resolve, verify)
+            .await,
+        Err(Error::Forbidden)
+    ));
+    assert_eq!(scope.incident(issue.id).await?, saved);
+    let closed = scope.update_incident(issue.id, &resolve, verify).await?;
+    assert_eq!(closed.revision, 3);
+    assert_eq!(closed.status, IncidentStatus::Resolved);
+    assert_eq!(scope.incidents().await?, [closed]);
+
+    let other = common::target(&store, &actor).await?;
+    let second = store.scope(actor.id, other.id);
+    assert!(second.incidents().await?.is_empty());
+    assert!(matches!(
+        second.incident(issue.id).await,
+        Err(Error::NotFound)
+    ));
+    let cross_reference = Incident {
+        id: Uuid::now_v7(),
+        target_id: other.id,
+        ..issue
+    };
+    assert!(matches!(
+        second.create_incident(&cross_reference).await,
+        Err(Error::Invalid(_))
+    ));
+    let events = scope.events(0, 100).await?;
+    let updates: Vec<_> = events
+        .entries
+        .iter()
+        .filter(|e| e.kind == "incident.updated")
+        .collect();
+    assert_eq!(updates.len(), 2);
+    assert!(updates.iter().all(|e| e.run_id == Some(run.id)));
+    assert!(!serde_json::to_string(&events)?.contains("private-"));
+    Ok(())
+}
