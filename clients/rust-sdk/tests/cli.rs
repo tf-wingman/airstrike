@@ -340,3 +340,49 @@ async fn chat_submission_is_explicit_and_returns_only_the_acknowledgment() {
     assert_eq!(submitted["agent"], "coordinator");
     assert_eq!(submitted["content"], "/review Summarize this Target");
 }
+
+#[tokio::test]
+async fn resolution_requires_confirmation_and_a_verification_note() {
+    let (target, incident) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let args = ["incident", &target, &incident, "resolve", "--revision", "9"];
+    let (url, requests) = server([ok("{}")]).await;
+    let note = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(note.path(), "Verified cleanup").unwrap();
+    for (confirm, with_note) in [(false, true), (true, false), (true, true)] {
+        let mut command = cli(&url);
+        command.args(args);
+        if confirm {
+            command.arg("--confirm-resolution");
+        }
+        if with_note {
+            command.arg("--note-file").arg(note.path());
+        }
+        let result = command.output().await.unwrap();
+        assert_eq!(result.status.success(), confirm && with_note);
+    }
+    let request = &requests.await.unwrap()[0];
+    let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"revision":9,"command":"resolve","note":"Verified cleanup"})
+    );
+}
+
+#[tokio::test]
+async fn access_removal_is_explicit_and_typos_are_rejected() {
+    let (target, principal) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let (url, requests) = server([ok("[]")]).await;
+    let typo = cli(&url)
+        .args(["member", &target, &principal, "read"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(typo.status.code(), Some(2));
+    let removed = cli(&url)
+        .args(["member", &target, &principal, "remove"])
+        .output()
+        .await
+        .unwrap();
+    assert!(removed.status.success());
+    assert_eq!(requests.await.unwrap()[0].body, r#"{"access":null}"#);
+}
