@@ -205,7 +205,7 @@ mod tests {
                 selected_roles.push(narrowed.assignments[0].config["role"].clone());
             }
         }
-        assert_eq!(previews, [(2, 2), (1, 2)]);
+        assert_eq!(previews, [(2, 2), (1, 2), (1, 1)]);
         assert_eq!(selected_roles, ["viewer"]);
     }
 
