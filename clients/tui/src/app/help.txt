@@ -25,6 +25,8 @@ a Add    e Edit    E Edit JSON    y Duplicate    D Remove
 Tab and Shift+Tab change fields. Use ← → or Space in a choice.
 Ctrl+A selects the field. F2 or Ctrl+S submits. Esc cancels.
 On Overview, u opens the whole definition. z shows revisions.
+In a case, a adds a step. Select a step for w Edit or X Remove.
+Choose the driver with ← →, then press Enter for its inputs.
 
 Run
 s previews the selected scope. S lets you narrow it first.

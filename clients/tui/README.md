@@ -46,6 +46,8 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 
 The active row and workspace determine the commands. Press Space to see them. Text entry takes precedence over navigation, so typing `q` in a field edits the field. Use ← or → on choices and Space on toggles. List fields accept comma-separated keys. Object fields and ordered case steps accept JSON. The complete record remains available with `E`. On Overview, `u` opens the entire working definition. Use `z` to compare earlier revisions and open a historical version in the editor. Saving creates a revision for future plans.
 
+When creating a case, press F2 to move from its metadata to the first step. Select a command, HTTP request, browser workflow, sandbox script, Agent or echo driver with ← or →. Press Enter to configure its inputs. The final F2 submits the case and step together. Later, open a case and press `a` to append a step. Select a step and press `w` to change its driver or inputs, or `X` to remove it. Edit the case's ordered steps as JSON when renaming or reordering dependencies together.
+
 ## Matrix and evidence
 
 The working matrix uses a server preview. Press `M` to switch to the latest run or select an older run in workspace `5` and press `M`. Press `g` to toggle between a list of cells and a grid grouped by configuration. In a wide grid the inspector lists every action column. Enter drills down through the configuration to a cell, its obligations, contributing cases and jobs. The displayed denominator is the plan's obligations. The filter count is only a count of matching rows.

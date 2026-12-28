@@ -177,3 +177,41 @@ fn sign_in_shows_the_origin_without_echoing_secrets_or_path_components() {
         assert!(!screen.contains(secret));
     }
 }
+
+#[test]
+fn creating_a_case_and_named_command_is_one_versioned_request() {
+    let mut app = ready(Access::Operator);
+    let key = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE));
+    press(&mut app, '3');
+    press(&mut app, 'a');
+    app.paste("read-record");
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 84, 20).contains("Choose a step driver"));
+    press(&mut app, '\u{1b}');
+    assert!(render(&mut app, 84, 20).contains("read-record"));
+    key(&mut app, KeyCode::F(2));
+    press(&mut app, '\n');
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Tab);
+    app.paste("read");
+    key(&mut app, KeyCode::Tab);
+    app.paste("readable");
+    key(&mut app, KeyCode::Tab);
+    app.paste("approved-command");
+    assert!(!app.work.queue.busy());
+    key(&mut app, KeyCode::F(2));
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = request.operation else {
+        panic!()
+    };
+    let Change::Definition(body) = &write.change else {
+        panic!()
+    };
+    assert_eq!(body.revision, 7);
+    let case = &body.definition.cases[0];
+    assert_eq!(case.key, "read-record");
+    assert_eq!(case.steps[0].behaviors, ["readable"]);
+    assert!(
+        matches!(&case.steps[0].task, airstrike_model::Task::Command {command} if command=="approved-command")
+    );
+}

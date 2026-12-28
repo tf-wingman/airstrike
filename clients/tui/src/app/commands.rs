@@ -47,7 +47,11 @@ impl App {
     }
 
     fn edit(&mut self, purpose: Purpose, form: Form) {
-        self.dialog = Some(Dialog { purpose, form });
+        self.dialog = Some(Dialog {
+            purpose,
+            form,
+            previous: None,
+        });
     }
 
     fn draft(&mut self, (draft, form): (Draft, Form)) {
@@ -115,6 +119,26 @@ impl App {
                 format!("Remove access for principal {id}?"),
                 Change::Membership(id, ChangeMembership { access: None }),
             ),
+            Command::Add(Section::Cases, seed) => {
+                let (draft, form) = Draft::item(self.detail()?, Section::Cases, None, seed, false)?;
+                self.edit(
+                    Purpose::Case(Arc::new(draft)),
+                    form.submit_label("First step"),
+                );
+            }
+            Command::Step(case, step) => {
+                let editor = StepDraft::existing(self.detail()?, &case, step.as_deref())?;
+                let select = editor.select();
+                self.edit(Purpose::ChooseTask(Arc::new(editor)), select);
+            }
+            Command::RemoveStep(case, step) => {
+                let body = StepDraft::existing(self.detail()?, &case, Some(&step))?.save(None)?;
+                self.confirm(
+                    "Remove step",
+                    format!("Remove step {step} from case {case} at r{}?", body.revision),
+                    Change::Definition(Box::new(body)),
+                );
+            }
             Command::Add(section, seed) => {
                 self.draft(Draft::item(self.detail()?, section, None, seed, false)?)
             }
@@ -409,6 +433,19 @@ impl App {
                 Change::Update(target)
             }
             Purpose::Draft(draft) => Change::Definition(Box::new(draft.save(value)?)),
+            Purpose::Case(draft) => {
+                let step = StepDraft::first(draft.clone(), serde_json::from_value(value)?);
+                let form = step.select();
+                self.edit(Purpose::ChooseTask(Arc::new(step)), form);
+                return Ok(());
+            }
+            Purpose::ChooseTask(step) => {
+                self.edit(Purpose::Step(step.clone()), step.form(text()?)?);
+                return Ok(());
+            }
+            Purpose::Step(step) => {
+                Change::Definition(Box::new(step.save(Some(serde_json::from_value(value)?))?))
+            }
             Purpose::Member => {
                 let id = Uuid::parse_str(
                     value["id"]

@@ -132,6 +132,8 @@ pub enum Command {
     Revoke(Uuid),
     Add(Section, Option<Value>),
     Edit(Section, String, bool),
+    Step(String, Option<String>),
+    RemoveStep(String, String),
     Remove(Section, String),
     Duplicate(Section, String),
     Definition(Option<i32>),

@@ -5,6 +5,8 @@ use crate::editor::{Entry, Form, Kind};
 use airstrike_model::*;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+mod step;
+pub use step::StepDraft;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -169,8 +171,6 @@ impl Section {
             ],
             Self::Cases => vec![
                 description(),
-                field("steps", "Ordered steps", Json).required()
-                    .help("Set each step's action, behaviors, dependencies and task"),
                 when(), field("tags", "Tags", List),
                 field("hosts", "Allowed Hosts", List),
                 field("labels", "Required labels", Json),
@@ -197,6 +197,13 @@ impl Section {
                     .help("Collector, renderer and recovery changes replace the active revision of the same kind"),
             ],
         });
+        if self == Self::Cases && !create {
+            fields.push(
+                field("steps", "Ordered steps", Json)
+                    .required()
+                    .help("Select a step in case detail and press w to edit it with a form"),
+            );
+        }
         if matches!(self, Self::Actions | Self::Behaviors | Self::Cases) {
             fields.push(field("origin", "Origin", Kind::choices(Origin::ALL)));
             fields.push(field("source", "Source", Text));

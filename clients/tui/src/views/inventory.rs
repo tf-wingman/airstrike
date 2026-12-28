@@ -464,6 +464,11 @@ impl Context<'_> {
             }
             Section::Cases => {
                 if let Some(case) = def.cases.iter().find(|c| c.key == key) {
+                    page.actions.push(self.operator(Button::new(
+                        'a',
+                        "Add step",
+                        Cmd::Step(key.into(), None),
+                    )));
                     for (index, step) in case.steps.iter().enumerate() {
                         let mut text = json(step);
                         for b in def
@@ -485,7 +490,22 @@ impl Context<'_> {
                                 &step.action,
                             )
                             .detail(text)
-                            .open("Inspect", Cmd::Inspect),
+                            .open("Inspect", Cmd::Inspect)
+                            .button(self.operator(Button::new(
+                                'w',
+                                "Edit step",
+                                Cmd::Step(key.into(), Some(step.key.clone())),
+                            )))
+                            .button(
+                                self.operator(
+                                    Button::new(
+                                        'X',
+                                        "Remove step",
+                                        Cmd::RemoveStep(key.into(), step.key.clone()),
+                                    )
+                                    .require(case.steps.len() > 1, "Keep at least one step"),
+                                ),
+                            ),
                         );
                     }
                 }

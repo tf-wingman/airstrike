@@ -5,7 +5,7 @@ mod commands;
 mod render;
 
 use crate::{
-    draft::Draft,
+    draft::{Draft, StepDraft},
     editor::{Edit, Entry, Form, Kind},
     navigation::Workspace,
     sheet::{self, Position, Tone},
@@ -19,7 +19,7 @@ use airstrike_model::{Incident, IncidentCommand};
 use airstrike_sdk::{Client, ReportFormat, Theme, save_export};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 use uuid::Uuid;
 
 enum Purpose {
@@ -28,6 +28,9 @@ enum Purpose {
     NewTarget,
     UpdateTarget,
     Draft(Box<Draft>),
+    Case(Arc<Draft>),
+    ChooseTask(Arc<StepDraft>),
+    Step(Arc<StepDraft>),
     Member,
     Scope,
     Chat(String),
@@ -39,6 +42,7 @@ enum Purpose {
 struct Dialog {
     form: Form,
     purpose: Purpose,
+    previous: Option<Box<Dialog>>,
 }
 
 enum Approval {
@@ -114,6 +118,7 @@ impl App {
             )
             .submit_label("Sign in"),
             purpose: Purpose::Login,
+            previous: None,
         });
     }
 
@@ -272,13 +277,19 @@ impl App {
                 if matches!(dialog.purpose, Purpose::Search) {
                     self.work.rebuild();
                 }
+                self.dialog = dialog.previous.map(|prior| *prior);
                 return;
             }
             Edit::Continue => {}
             Edit::Submit => {
                 if let Some(values) = dialog.form.values() {
                     match self.submit(&dialog.purpose, values) {
-                        Ok(()) if !self.work.queue.busy() && self.overlay.is_none() => return,
+                        Ok(()) if !self.work.queue.busy() && self.overlay.is_none() => {
+                            if let Some(next) = &mut self.dialog {
+                                next.previous = Some(Box::new(dialog));
+                            }
+                            return;
+                        }
                         Ok(()) => {}
                         Err(error) => dialog.form.error(error.to_string()),
                     }
@@ -334,6 +345,7 @@ impl App {
                 }
                 self.dialog = Some(Dialog {
                     purpose: Purpose::Search,
+                    previous: None,
                     form: Form::new(
                         "Filter this view",
                         json!(self.work.route.position.filter),
