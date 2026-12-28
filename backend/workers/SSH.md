@@ -1,0 +1,136 @@
+# Dedicated SSH workers
+
+An AirStrike server can dispatch a step to a remote Host over OpenSSH. The
+operator installs the worker, dedicates the Host to one Target and keeps the
+SSH credentials and worker profile outside both repositories. The client
+selects a binding by name. A case cannot change its SSH destination, account,
+command line or profile.
+
+## Install the remote worker
+
+Build the worker for the Host's OS and architecture from the same release as
+the server. Run this command from the AirStrike repository root.
+
+```sh
+cargo build --locked --release -p airstrike-workers --bin airstrike-worker
+```
+
+Install the resulting `airstrike-worker` executable in a directory controlled
+by the operator, such as `/usr/local/bin`. Give it a dedicated unprivileged OS
+account. Create a private persistent data directory outside all checkouts.
+Keep it through upgrades and restarts so the worker can identify duplicate
+deliveries and return existing receipts.
+
+Write a JSON file on the remote Host. Replace the sample Target UUID with the
+actual AirStrike Target ID. Use the same stable identity for every alias of
+this Host or VM. Assign a separate identity to each distinct Host or VM.
+
+```json
+{
+  "target_id": "95fa56fa-a01e-4c45-a481-213201f4038e",
+  "data_dir": "/var/lib/airstrike/worker",
+  "profile": {
+    "identity": "fixture-host-01",
+    "max_timeout_ms": 120000
+  }
+}
+```
+
+The default file is `/etc/airstrike/worker.json`. An operator can override
+it with `AIRSTRIKE_WORKER_CONFIG` or `--config`. Use a regular file up to
+1 MiB owned by the worker account with mode `0600`. On Unix the worker
+rejects symlinks, files owned by another user and files with permissions
+for the group or others.
+The data directory path must be absolute. The remote profile must be local
+and omit `ssh`. This example supports an Echo step without any additional
+task permissions.
+
+Check the local installation as the worker account. A successful probe
+returns one JSON line containing the Host identity and capabilities.
+
+```sh
+printf '%s\n' '{"kind":"probe"}' | /usr/local/bin/airstrike-worker serve
+```
+
+Provision a dedicated authentication key. Keep its private half on the
+AirStrike server. Restrict its public half to the worker command on the
+remote Host. For OpenSSH, an example `authorized_keys` entry follows.
+Replace the placeholder with the actual public key material.
+
+```text
+restrict,command="/usr/local/bin/airstrike-worker serve --config /etc/airstrike/worker.json" ssh-ed25519 PUBLIC_KEY_MATERIAL
+```
+
+Keep account startup scripts silent on stdout. Reserve this account and
+its configuration, binaries and journal for the worker. Grant direct
+execution only to independently isolated, operator-approved fixtures.
+
+## Bind the Host on the server
+
+Set the following fields on the server's operator-owned worker profile.
+This example uses an SSH account named `runner`. The port defaults to 22.
+
+```json
+{
+  "identity": "fixture-host-01",
+  "label": "Linux fixture",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "ssh": {
+    "host": "worker.example.org",
+    "port": 22,
+    "user": "runner",
+    "identity_file": "/etc/airstrike/keys/fixture-01",
+    "known_hosts": "/etc/airstrike/pins/fixture-01"
+  }
+}
+```
+
+- Use a DNS name or IP address. The server runs `/usr/bin/ssh` without
+  user or system SSH configuration, agent access, forwarding or a terminal.
+  Authentication must succeed with the specified key in batch mode.
+- Verify the Host public key through a trusted provisioning channel. Pin that
+  key to the exact host in a dedicated OpenSSH known-hosts file. For a
+  nonstandard port use `[worker.example.org]:2222` as the host field.
+  AirStrike refuses unknown or changed keys and never updates this file.
+- Both file paths must be absolute and use only ASCII letters, digits,
+  slashes, dots, underscores and hyphens. Protect the key with mode `0600`.
+  Keep the pin file and parent directories under operator control.
+- Grant the binding to this Target and probe it before scheduling work.
+  A successful probe checks the reported identity and configured platform
+  and architecture. Every invocation also checks the Target UUID at the
+  remote worker.
+- Grant task capabilities in both profiles. For a named command, declare
+  its name on the server, for example `"commands":{"verify":{}}`. Set its
+  absolute executable and fixed arguments on the remote Host. Configure
+  [HTTP](HTTP.md) and [browser](browser/README.md) grants explicitly.
+  Keep sensitive configuration on the machine where it is needed.
+
+## Delivery and recovery
+
+Each SSH connection runs the fixed command `airstrike-worker serve`. The
+server sends one JSON line on stdin, then closes stdin. The worker accepts
+up to 1 MiB excluding the newline and checks EOF before dispatch. A probe
+returns a capability record. An invocation may emit live logs followed by
+one outcome. Live logs are best effort with a bounded channel and a 4 MiB
+budget. A final response can contain up to 40 MiB of JSON including encoded
+attachments. The server requires one complete terminal record, clean EOF
+and a successful SSH exit.
+
+An interrupted SSH session leaves ownership uncertain. The remote worker
+requests cancellation on Unix hangup, termination, interrupt or a detected
+closed output pipe. Disconnection alone cannot prove the remote effect
+stopped. Keep the Host reserved until the original work is reconciled.
+The read-only `receipt` request uses the same identity and complete invocation
+as the original `invoke`. It can recover a durable outcome without launching
+the step again. A missing or unverifiable receipt leaves the Host uncertain.
+If the Host key changes, verify the new identity through the provisioning
+channel before replacing the pin.
+
+Run the transport and forced-command tests without any SSH account or
+network connection.
+
+```sh
+cargo test -p airstrike-workers --lib ssh::
+cargo test -p airstrike-workers --test serve
+```
