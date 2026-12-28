@@ -38,7 +38,7 @@ the recorded evidence without another model call.
 
 **Connect** &nbsp; [HTTP](backend/workers/HTTP.md) · [Chromium](backend/workers/browser/README.md) · [SSH](backend/workers/SSH.md) · [Codex and OpenCode](backend/providers/README.md)<br>
 **Operate** &nbsp; [Web](clients/web/) · [Desktop](clients/desktop/) · [TUI](clients/tui/) · [CLI](clients/rust-sdk/)<br>
-**Explore** &nbsp; [Directives](DIRECTIVES/README.md) · [Program catalog](DIRECTIVES/PROGRAM_CATALOG.md) · [MIT license](LICENSE)
+**Explore** &nbsp; [Directives](DIRECTIVES/README.md) · [Program catalog](DIRECTIVES/PROGRAM_CATALOG.md) · [Contribute](docs/contributing.md) · [MIT license](LICENSE)
 
 <p align="center">
   <a href="media/film/README.md#airstrike--concept-film"><img src="assets/airstrike-poster.png" width="560" alt="Watch the AirStrike concept film · 36 seconds"></a><br>
