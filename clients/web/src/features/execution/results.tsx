@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowRightLeft, ChartNoAxesCombined, Grid2X2, ListChecks, RefreshCw } from 'lucide-react'
 import type { Run, RunSummary } from '../../generated'
+import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
   Empty,
@@ -293,6 +294,7 @@ function Review({ id, reference }: { id: string; reference?: string }) {
       />
       <div className="stack execution-results">
         <SelectRun id={id} reference={reference} />
+        <HistoryControl />
         {error && (
           <Notice tone="warning">
             {error}{' '}

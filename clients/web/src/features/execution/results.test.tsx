@@ -7,6 +7,27 @@ import { sample, summary, workspace } from './tests/sample'
 
 afterEach(cleanup)
 
+it('keeps an explicitly linked older assessment selected as comparison history expands', async () => {
+  const current = sample()
+  const older = sample('older')
+  const ctx = workspace(current, {
+    route: { page: 'results', targetId: current.target_id, id: older.id },
+    hasOlderRuns: true,
+    loadOlderRuns: vi.fn(),
+  })
+  ctx.api.run = vi.fn().mockResolvedValue(older)
+  render(
+    <WorkspaceContext.Provider value={ctx}>
+      <ResultsPage />
+    </WorkspaceContext.Provider>,
+  )
+  await screen.findByText('1 / 1 selected obligations')
+  expect((screen.getByLabelText('Run') as HTMLSelectElement).value).toBe(older.id)
+  fireEvent.click(screen.getByRole('button', { name: 'Load older runs' }))
+  expect(ctx.loadOlderRuns).toHaveBeenCalledOnce()
+  expect(ctx.navigate).not.toHaveBeenCalled()
+})
+
 it('starts on the latest assessment and opens the contributing check, job and exact matrix cell', async () => {
   const run = sample()
   const ctx = workspace(run, { route: { page: 'results', targetId: run.target_id } })

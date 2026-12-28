@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { Incident, Run, RunSummary } from '../../generated'
 import { pathFor, type Page } from '../../routes'
+import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
   Notice,
@@ -167,6 +168,9 @@ function Latest({ run }: { run: Run }) {
             {shortId(run.id)}
           </a>
           <Status status={run.status} />
+          {run.assessment.checks.some((check) => check.provisional) && (
+            <Status status="warning" label="Provisional" />
+          )}
         </div>
         <span className="muted small-text" title={timestamp(run.created_at)}>
           {timeAgo(run.created_at)}
@@ -251,7 +255,7 @@ function UnmappedBehaviors() {
 }
 
 function Attention({ run }: { run: Run }) {
-  const { api, target, runs, eventTick } = useWorkspace()
+  const { api, target, runs, eventTick, hasOlderRuns } = useWorkspace()
   const [incidents, setIncidents] = useState<Incident[]>()
   const [failed, setFailed] = useState('')
   const previous = comparisonFor(runs)
@@ -308,6 +312,12 @@ function Attention({ run }: { run: Run }) {
           Results <ArrowRight size={14} aria-hidden />
         </a>
       </div>
+      {!previous && hasOlderRuns && (
+        <div className="overview-delta">
+          No completed comparison for this scope in loaded history.
+          <HistoryControl />
+        </div>
+      )}
       {previous && (
         <a className="overview-delta" href={pathFor(target.id, 'results', run.id, previous.id)}>
           <GitCompare size={16} aria-hidden />

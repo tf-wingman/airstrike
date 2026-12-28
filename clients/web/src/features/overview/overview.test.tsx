@@ -84,8 +84,30 @@ it('links a failed observation to the frozen matrix without posting a message', 
   const observation = await screen.findByRole('link', { name: /Fail/ })
   expect(observation.getAttribute('href')).toContain('/matrix/first-run/')
   expect(observation.textContent).toContain('Mismatch')
+  expect(screen.getByText('Provisional')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Frozen matrix' })).toBeTruthy()
   expect(state.ask).not.toHaveBeenCalled()
+})
+
+it('offers to load older comparisons when recent scopes differ', async () => {
+  const user = userEvent.setup()
+  const run = sample()
+  const other = sample('other')
+  other.plan.scope.campaign = 'different'
+  const state = workspace(run, {
+    runs: [summary(run), summary(other)],
+    hasOlderRuns: true,
+    loadOlderRuns: vi.fn(),
+  })
+  state.api.incidents = vi.fn().mockResolvedValue([])
+  render(
+    <WorkspaceContext.Provider value={state}>
+      <OverviewPage />
+    </WorkspaceContext.Provider>,
+  )
+  expect(screen.getByText(/No completed comparison/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Load older runs' }))
+  expect(state.loadOlderRuns).toHaveBeenCalledOnce()
 })
 
 it('flags tests left unrun after a run ends and escapes control characters in reasons', async () => {
