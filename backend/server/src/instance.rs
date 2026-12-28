@@ -7,6 +7,13 @@ use sqlx::{Connection, PgConnection};
 use std::{fs::File, path::Path, time::Duration};
 use tokio::{net::TcpListener, time::timeout};
 use tokio_util::sync::CancellationToken;
+use tracing_subscriber::{filter::Targets, prelude::*};
+
+// Only application warnings belong on the operator console. Do not enable
+// request tracing or dependency diagnostics that may include private data.
+fn warnings() -> Targets {
+    Targets::new().with_target("airstrike_server", tracing::Level::WARN)
+}
 
 fn lock_state(data: &Path) -> Result<File> {
     let handle = File::open(data)?;
@@ -55,6 +62,14 @@ async fn stop_signal() -> Result<()> {
 }
 
 pub async fn serve(config: &Config, url: &str) -> Result<()> {
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(std::io::stderr),
+        )
+        .with(warnings())
+        .try_init()?;
     let _directory = lock_state(&config.data_dir)?;
     let mut lease = lock_database(url).await?;
     let public = config
@@ -98,6 +113,16 @@ pub async fn serve(config: &Config, url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostics_stay_scoped_to_operator_warnings() {
+        let filter = warnings();
+        assert!(filter.would_enable("airstrike_server::dispatcher", &tracing::Level::WARN));
+        assert!(filter.would_enable("airstrike_server::agents", &tracing::Level::ERROR));
+        assert!(!filter.would_enable("airstrike_server::api", &tracing::Level::INFO));
+        assert!(!filter.would_enable("sqlx::query", &tracing::Level::ERROR));
+    }
+
     #[test]
     #[cfg(unix)]
     fn state_ownership_excludes_a_second_instance() -> Result<()> {
