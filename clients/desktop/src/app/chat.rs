@@ -13,7 +13,8 @@ struct Composer {
 impl Composer {
     fn body(&self, revision: i32) -> String {
         let mut text = self.text.trim().to_string();
-        if text.starts_with("/approve ") && text.split_whitespace().count() == 3 {
+        let mut words = text.split_whitespace();
+        if words.next() == Some("/approve") && words.count() == 2 {
             text.push_str(&format!(" @{revision}"));
         }
         if !self.context.is_empty() {
@@ -373,5 +374,12 @@ mod tests {
         );
         assert!(!conversational(AgentRole::Judge));
         assert!(conversational(AgentRole::Analyst));
+        let mut command = Composer {
+            text: "/approve\tbehavior\nshown".into(),
+            ..Default::default()
+        };
+        assert_eq!(command.body(17), "/approve\tbehavior\nshown @17");
+        command.text = "/approve behavior shown @5".into();
+        assert_eq!(command.body(17), "/approve behavior shown @5");
     }
 }
