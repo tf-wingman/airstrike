@@ -62,6 +62,23 @@ identical retry, including after a reload if session storage is available.
 Only the pending key and a request fingerprint are saved. Closing the tab
 leaves accepted runs on the server.
 
+## Review provisional grades
+
+When a completed run contains provisional Judge decisions, expand **Judge
+calibration** in **Results**. Select a behavior and choose **Review grade**
+to inspect its rubric, recorded evidence and latest human reference.
+**Show history** loads up to 100 references for that trial.
+
+Operators and owners of an active Target can record a pass, fail or
+inconclusive decision with a reason of up to 1,024 UTF-8 bytes. A correction
+preserves earlier decisions. If someone submits a review while you edit,
+read it and choose **Use latest reference** before submitting a correction.
+Reviewing grades calls no model and leaves the run verdict and replay intact.
+
+False accepts are measured against human failures and false rejects against
+human passes. Both exclude inconclusive human decisions. The rates describe
+the reviewed sample. A missing denominator appears as **Unavailable**.
+
 ## Work with the Coordinator
 
 In **Chat**, a starter puts a draft in the composer. Review it before
