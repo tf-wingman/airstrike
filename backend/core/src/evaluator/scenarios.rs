@@ -289,3 +289,67 @@ fn replay_sixty_graded_conversations_without_losing_the_independent_ledger_rule(
     trials.push(extra);
     assert_eq!(assess(&run), run.assessment);
 }
+
+// Reference distribution in DIRECTIVES/RESULTS.md, represented by one
+// obligation per applicable assignment. A zero exit on a broken observer
+// should leave that obligation unresolved.
+#[test]
+fn a_terminal_report_with_incomplete_coverage_cannot_pass() {
+    let rows: Vec<_> = (1..=162).map(|i| i.to_string()).collect();
+    let target: TargetDetail = serde_json::from_value(json!({"definition":{
+        "hosts":[{"key":"app","test":true,"binding":"app"}],
+        "dimensions":[{"key":"row","values":rows}],
+        "actions":[{"key":"observe"}],
+        "behaviors":[{"key":"released","action":"observe","when":{"row":&rows[..157]},
+                      "check":{"field":"stdout","value":"released"}}],
+        "cases":[{"key":"session","steps":[
+            {"key":"verify","action":"observe","behaviors":["released"],
+             "task":{"kind":"echo","text":"released"}}
+        ]}]
+    }}))
+    .unwrap();
+    let plan = planner::compile(&target, &LaunchScope::default()).unwrap();
+    let mut run = execution::create(plan, "tester").unwrap();
+    run.status = State::Error;
+    for (index, job) in run.jobs.iter_mut().enumerate() {
+        if index >= 42 {
+            job.status = State::Blocked;
+            job.reason = "Waiting for verified release".into();
+            continue;
+        }
+        let mut obs = Observation {
+            step: "verify".into(),
+            exit_code: Some(0),
+            stdout: "released".into(),
+            ..Default::default()
+        };
+        job.status = State::Finished;
+        if index == 41 {
+            job.status = State::Error;
+            obs.state = ObservationState::Error;
+            obs.message = "Observer lost the process identity".into();
+        }
+        job.trials[0].attempts.push(Attempt {
+            id: uuid::Uuid::now_v7(),
+            ordinal: 1,
+            status: job.status,
+            observations: vec![obs],
+            ..Default::default()
+        });
+    }
+    run.assessment = assess(&run);
+    let result = replay(&run).unwrap();
+    assert_eq!(result.coverage.applicable, 157);
+    assert_eq!(result.coverage.not_applicable, 5);
+    assert_eq!(result.coverage.evaluated, 41);
+    assert_eq!(
+        result.counts,
+        Counts {
+            pass: 41,
+            error: 1,
+            blocked: 115,
+            ..Default::default()
+        }
+    );
+    assert_eq!(result.verdict, Verdict::Error);
+}
