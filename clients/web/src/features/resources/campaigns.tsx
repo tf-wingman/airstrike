@@ -159,7 +159,7 @@ function Summary({ plan }: { plan: Plan }) {
 }
 
 function Matches({ campaign, host }: { campaign: string; host: string }) {
-  const { api, revision } = useWorkspace()
+  const { api, target, revision } = useWorkspace()
   const [plan, setPlan] = useState<Plan>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -174,7 +174,8 @@ function Matches({ campaign, host }: { campaign: string; host: string }) {
       )
       .then((value) => {
         if (signal.aborted) return
-        if (value.revision !== revision)
+        if (value.target_id !== target.id) setError('The preview belongs to another target.')
+        else if (value.revision !== revision)
           setError('The target changed. Refresh to see the new selection.')
         else setPlan(value)
       })
@@ -182,7 +183,7 @@ function Matches({ campaign, host }: { campaign: string; host: string }) {
         if (!signal.aborted) setError(errorMessage(err))
       })
     return () => controller.abort()
-  }, [api, revision, campaign, host])
+  }, [api, target.id, revision, campaign, host])
   if (error) return <Notice tone="warning">{error}</Notice>
   return plan ? (
     <Summary plan={plan} />
@@ -316,6 +317,11 @@ function CampaignDetail({ item }: { item: Campaign }) {
 }
 
 export function CampaignsPage() {
+  const { target } = useWorkspace()
+  return <Campaigns key={target.id} />
+}
+
+function Campaigns() {
   const {
     snapshot: { definition },
     navigate,

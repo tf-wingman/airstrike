@@ -401,6 +401,11 @@ const views = [
 ] as const
 
 export function HostsPage() {
+  const { target } = useWorkspace()
+  return <Inventory key={target.id} />
+}
+
+function Inventory() {
   const {
     snapshot: {
       definition: { hosts, resources },

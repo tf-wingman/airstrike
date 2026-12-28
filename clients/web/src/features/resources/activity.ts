@@ -80,7 +80,7 @@ export function capacity(entries: Placement[], total: number, key?: string) {
 }
 
 export function useActivity(): Activity {
-  const { api, runs, latestRun, eventTick, stale } = useWorkspace()
+  const { api, target, runs, latestRun, eventTick, stale } = useWorkspace()
   const [activity, setActivity] = useState<Activity>({ entries: [], loading: true })
   useEffect(() => {
     if (stale || !runs.length) return
@@ -88,6 +88,8 @@ export function useActivity(): Activity {
     const { signal } = controller
     async function refresh() {
       const incidents = await api.incidents(signal)
+      if (incidents.some((i) => i.target_id !== target.id))
+        throw new Error('Incident data belongs to another target.')
       // Terminal runs can still own a quarantine. Load only those with open
       // incidents and current work, never the entire run history.
       const ids = new Set(runs.filter((r) => !finished(r.status)).map((r) => r.id))
@@ -102,6 +104,8 @@ export function useActivity(): Activity {
           latestRun?.id === id && runs.find((r) => r.id === id)?.revision === latestRun.revision
             ? latestRun
             : await api.run(id, signal)
+        if (current.id !== id || current.target_id !== target.id)
+          throw new Error('The returned run does not match this target.')
         entries.push(...placements(current, incidents))
       }
       if (!signal.aborted) setActivity({ entries })
@@ -110,7 +114,7 @@ export function useActivity(): Activity {
       if (!signal.aborted) setActivity({ entries: [], error: errorMessage(error) })
     })
     return () => controller.abort()
-  }, [api, runs, latestRun, eventTick, stale])
+  }, [api, target.id, runs, latestRun, eventTick, stale])
   if (stale) return { entries: [], error: 'Reconnect to check active reservations.' }
   if (!runs.length) return { entries: [] }
   return activity

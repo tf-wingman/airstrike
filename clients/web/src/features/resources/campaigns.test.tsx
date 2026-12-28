@@ -16,6 +16,7 @@ const definition = {
 }
 const preview = vi.fn()
 const state = {
+  target: { id: 'alpha' },
   snapshot: { definition },
   api: { preview },
   runs: [
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.route = { id: '', sub: '' }
   preview.mockResolvedValue({
+    target_id: 'alpha',
     definition,
     assignments: [{ case: 'open', blocked: '' }],
     obligations: [{ disposition: 'selected' }],
@@ -116,8 +118,15 @@ it('keeps retired campaigns inspectable without launching or previewing', async 
 })
 
 it('does not display a stale plan as current', async () => {
-  preview.mockResolvedValueOnce({ revision: 2 })
+  preview.mockResolvedValueOnce({ target_id: 'alpha', revision: 2 })
   state.route.id = viewer.key
   render(<CampaignsPage />)
   expect(await screen.findByText(/target changed/)).toBeTruthy()
+})
+
+it('rejects a preview for another target even at the same revision', async () => {
+  preview.mockResolvedValueOnce({ target_id: 'beta', revision: 1 })
+  state.route.id = viewer.key
+  render(<CampaignsPage />)
+  expect(await screen.findByText(/another target/)).toBeTruthy()
 })

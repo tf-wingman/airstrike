@@ -22,7 +22,9 @@ export function useProbes() {
     const update = (value: Probe) => setReports((old) => new Map(old).set(host, value))
     update({ revision, pending: true })
     try {
-      update({ revision, result: await api.probe({ host }) })
+      const result = await api.probe({ host })
+      if (result.host !== host) throw new Error('The probe returned a different host.')
+      update({ revision, result })
     } catch (err) {
       update({ revision, error: errorMessage(err) })
     }

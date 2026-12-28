@@ -24,6 +24,7 @@ const definition = {
   cases: [{ key: 'open', name: 'Open document', claims: { scratch: 12, cores: 2 }, hosts: [] }],
 }
 const summary = {
+  target_id: 'alpha',
   id: 'build',
   revision: 4,
   created_at: '',
@@ -48,6 +49,7 @@ const latestRun = {
   ],
 }
 const state = {
+  target: { id: 'alpha' },
   snapshot: { definition },
   route: { id: '', sub: '' },
   runs: [] as (typeof summary)[],
@@ -74,6 +76,7 @@ const state = {
 vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
 beforeEach(() => {
   vi.clearAllMocks()
+  state.target = { id: 'alpha' }
   state.route = { id: '', sub: '' }
   state.runs = []
   state.latestRun = null
@@ -81,6 +84,16 @@ beforeEach(() => {
   state.isOwner = true
 })
 afterEach(cleanup)
+
+it('clears a draft when the target changes at an identical revision', async () => {
+  const user = userEvent.setup()
+  state.route.id = '~new'
+  const mounted = render(<HostsPage />)
+  await user.type(screen.getByLabelText('Name'), 'Private host')
+  state.target = { id: 'beta' }
+  mounted.rerender(<HostsPage />)
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
+})
 
 it('exposes the same shared resource through the tree, list and matrix', async () => {
   const user = userEvent.setup()
