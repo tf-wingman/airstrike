@@ -32,12 +32,9 @@ pub(super) fn attempt(trial: &Trial) -> Result<Option<&Attempt>, &'static str> {
             return Err("Invalid attempt identity or order");
         }
         last = Some(attempt);
-        // A retry may replace a failed preparation or a worker error.
-        // A second product response is a new sample, never a replacement.
-        if attempt.observations.iter().any(|o| {
-            o.state == ObservationState::Uncertain
-                || (o.state == ObservationState::Completed && !o.step.starts_with('_'))
-        }) {
+        // Follow a retry only after a confirmed pre-response error.
+        // A later product response cannot replace prior evidence.
+        if !crate::execution::before_response(attempt) {
             break;
         }
     }
@@ -68,6 +65,11 @@ mod tests {
         let observed = |ordinal, state| Attempt {
             id: Uuid::now_v7(),
             ordinal,
+            status: if state == ObservationState::Error {
+                State::Error
+            } else {
+                State::Finished
+            },
             observations: vec![Observation {
                 state,
                 step: "save".into(),
@@ -84,6 +86,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(attempt(&trial).unwrap().unwrap().ordinal, 2);
+        trial.attempts[0].observations[0].http_status = Some(502);
+        assert_eq!(attempt(&trial).unwrap().unwrap().ordinal, 1);
+        trial.attempts[0].observations[0].http_status = None;
         trial.attempts[0].observations[0].state = ObservationState::Uncertain;
         assert_eq!(attempt(&trial).unwrap().unwrap().ordinal, 1);
     }
