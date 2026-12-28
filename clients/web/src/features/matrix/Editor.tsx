@@ -314,7 +314,7 @@ export function Editor<T extends Entry>({
                 (change) => setDraft((current) => ({ ...current, ...change })),
                 base.definition,
               )}
-              {'origin' in draft && (
+              {'source' in draft && (
                 <div className="inventory-fields">
                   <Field label="Origin">
                     <select

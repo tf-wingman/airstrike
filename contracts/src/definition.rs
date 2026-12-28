@@ -10,18 +10,27 @@ mod decode;
 pub mod definition_limits;
 use definition_limits::*;
 
-// A positional array must never become a defaulted declaration. Keep the
-// serialized and TypeScript shapes while decoding only named fields.
+// Decode only named fields. Attributed collections preserve the original
+// wire shape when provenance is absent, including in frozen plan digests.
 macro_rules! declaration {
     ($name:ident { $($fields:tt)* }) => {
-        declaration!(@decode #[serde(default)] $name { $($fields)* });
+        declaration!(@decode [] #[serde(default)] $name { $($fields)* });
+    };
+    (attributed $name:ident { $($fields:tt)* }) => {
+        declaration!(@decode [origin] #[serde(default)] $name { $($fields)* });
     };
     (required $name:ident { $($fields:tt)* }) => {
-        declaration!(@decode $name { $($fields)* });
+        declaration!(@decode [] $name { $($fields)* });
     };
-    (@decode $(#[$attr:meta])* $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
+    (@decode [$($origin:ident)?] $(#[$attr:meta])* $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
         #[derive(Debug, Clone, Default, Serialize, PartialEq, TS)]
         pub struct $name {
+            $(
+                // Treat missing provenance in existing records as manual.
+                #[serde(skip_serializing_if = "Option::is_none")]
+                #[ts(optional)]
+                pub $origin: Option<Origin>,
+            )?
             $(pub $field: $ty),*
         }
 
@@ -31,10 +40,11 @@ macro_rules! declaration {
                 #[serde(deny_unknown_fields)]
                 $(#[$attr])*
                 struct Fields {
+                    $($origin: Option<Origin>,)?
                     $($(#[$field_attr])* $field: $ty),*
                 }
-                let Fields { $($field),* } = decode::object(input)?;
-                Ok(Self { $($field),* })
+                let Fields { $($origin,)? $($field),* } = decode::object(input)?;
+                Ok(Self { $($origin,)? $($field),* })
             }
         }
     };
@@ -166,7 +176,7 @@ declaration!(Definition {
     programs: Vec<Program>,
 });
 
-declaration!(Host {
+declaration!(attributed Host {
     key: String,
     name: String,
     binding: String,
@@ -181,7 +191,7 @@ declaration!(Host {
     parallelism: u32,
     notes: String
 });
-declaration!(Resource {
+declaration!(attributed Resource {
     key: String,
     name: String,
     kind: String,
@@ -201,7 +211,7 @@ record!(ProbeResult {
     host: String, available: bool, message: String, platform: String, architecture: String,
     observed_at: DateTime<Utc>
 });
-declaration!(Dimension {
+declaration!(attributed Dimension {
     key: String,
     name: String,
     #[serde(deserialize_with = "decode::list::<_, _, DIMENSION_VALUES>")]
@@ -367,7 +377,7 @@ impl Default for Task {
     }
 }
 
-declaration!(Campaign {
+declaration!(attributed Campaign {
     key: String,
     name: String,
     description: String,
@@ -390,7 +400,7 @@ declaration!(Agent {
     instructions: String,
     disabled: bool
 });
-declaration!(Program {
+declaration!(attributed Program {
     key: String,
     name: String,
     kind: ProgramKind,
@@ -409,3 +419,22 @@ record!(ProgramRole {
     digest: String
 });
 record!(Catalog { roles: Vec<ProgramRole> });
+
+#[test]
+fn optional_provenance_keeps_historical_wire_shapes() {
+    use serde_json::{from_value, json, to_value};
+    let data = json!({
+        "hosts":[{}], "resources":[{}], "dimensions":[{}],
+        "campaigns":[{}], "programs":[{}]
+    });
+    let legacy: Definition = from_value(data).unwrap();
+    let original = to_value(&legacy).unwrap();
+    let mut draft = original.clone();
+    for group in ["hosts", "resources", "dimensions", "campaigns", "programs"] {
+        assert!(original[group][0].get("origin").is_none());
+        draft[group][0]["origin"] = json!("inferred");
+    }
+    let tagged: Definition = from_value(draft.clone()).unwrap();
+    assert_eq!(to_value(&tagged).unwrap(), draft);
+    assert_ne!(digest(&legacy), digest(&tagged));
+}

@@ -155,8 +155,8 @@ export function Rules({
                         )}
                         {'origin' in value && (
                           <span className="inventory-caption">
-                            {humanize(value.origin)}
-                            {value.source && ' · ' + value.source}
+                            {humanize(value.origin ?? 'manual')}
+                            {'source' in value && value.source && ' · ' + value.source}
                           </span>
                         )}
                         {'invalid' in value && (

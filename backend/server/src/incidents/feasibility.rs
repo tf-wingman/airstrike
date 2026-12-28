@@ -57,6 +57,7 @@ fn candidate(incident: &Incident, run: &Run, revision: i32) -> Result<Program, &
         return Err("This step has no supported proof of failed HTTP delivery.");
     }
     let draft = Program {
+        origin: Some(airstrike_model::Origin::Inferred),
         key: format!("reconnect-{}", incident.id.simple()),
         name: format!("Reconnect once for {}", case.key),
         kind: ProgramKind::Recovery,
