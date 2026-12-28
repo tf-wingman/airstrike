@@ -118,6 +118,26 @@ async fn redelivery_after_restart_reuses_verified_bytes_for_the_same_step() -> a
     assert_eq!(first, simultaneous);
     let reopened = ArtifactStore::new(root.path().join("objects"))?;
     assert_eq!(reopened.put_step(&scope, &work, file.clone()).await?, first);
+    assert_eq!(
+        reopened.get_step(&scope, &work, "home", &first).await?,
+        file
+    );
+    let mut wrong = work.clone();
+    wrong.attempt_id = Uuid::now_v7();
+    assert!(
+        reopened
+            .get_step(&scope, &wrong, "home", &first)
+            .await
+            .is_err()
+    );
+    let mut forged = first.clone();
+    forged.bytes += 1;
+    assert!(
+        reopened
+            .get_step(&scope, &work, "home", &forged)
+            .await
+            .is_err()
+    );
     file.data[0] = 9;
     assert!(
         reopened
@@ -129,8 +149,20 @@ async fn redelivery_after_restart_reuses_verified_bytes_for_the_same_step() -> a
     work.step.key = "details".into();
     let second = reopened.put_step(&scope, &work, file.clone()).await?;
     assert_ne!(first.id, second.id);
+    assert!(
+        reopened
+            .get_step(&scope, &work, "home", &second)
+            .await
+            .is_err()
+    );
     let (key, _) = scope.artifact(run.id, second.id).await?;
     std::fs::remove_file(root.path().join("objects").join(key))?;
+    assert!(
+        reopened
+            .get_step(&scope, &work, "details", &second)
+            .await
+            .is_err()
+    );
     assert!(reopened.put_step(&scope, &work, file).await.is_err());
     Ok(())
 }
