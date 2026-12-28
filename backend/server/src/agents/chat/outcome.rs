@@ -31,26 +31,30 @@ impl Pending {
                 (outcome, response.model, response.effort.unwrap_or_default())
             }
         };
-        let now = Utc::now();
         Ok(Completion {
-            reply: Message {
-                id: Uuid::now_v7(),
-                target_id: self.message.target_id,
-                agent: self.message.agent.clone(),
-                actor: self.message.actor,
-                role: MessageRole::Assistant,
-                status: MessageStatus::Completed,
-                content: outcome.answer,
-                model,
-                effort,
-                reply_to: Some(self.message.id),
-                created_at: now,
-                updated_at: now,
-                ..Default::default()
-            },
+            reply: self.reply(outcome.answer, model, effort),
             changes: outcome.changes,
             launch: outcome.launch,
         })
+    }
+
+    pub(super) fn reply(&self, content: String, model: String, effort: String) -> Message {
+        let now = Utc::now();
+        Message {
+            id: Uuid::now_v7(),
+            target_id: self.message.target_id,
+            agent: self.message.agent.clone(),
+            actor: self.message.actor,
+            role: MessageRole::Assistant,
+            status: MessageStatus::Completed,
+            content,
+            model,
+            effort,
+            reply_to: Some(self.message.id),
+            created_at: now,
+            updated_at: now,
+            ..Default::default()
+        }
     }
 
     pub(super) fn decode(&self, text: &str) -> Result<author::Outcome, Failure> {

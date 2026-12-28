@@ -64,7 +64,7 @@ impl Pending {
         cancel: &CancellationToken,
     ) -> std::result::Result<(), Failure> {
         let id = self.message.id;
-        scope.update_message(id, mark_running).await?;
+        self.message = scope.update_message(id, mark_running).await?;
         if cancel.is_cancelled() {
             return Err(airstrike_providers::Error::Interrupted.into());
         }
@@ -76,10 +76,18 @@ impl Pending {
         .await
         .map_err(|_| Failure::failed("Failed to validate the proposed changes."))?;
         let reply = effects?.apply(&request, scope, dispatcher, cancel).await?;
+        request.finish(scope, &reply).await
+    }
+
+    pub(super) async fn finish(
+        &self,
+        scope: &Scope,
+        reply: &Message,
+    ) -> std::result::Result<(), Failure> {
         // A commit error may follow a completed run launch. Surface uncertainty
         // and let the user inspect the Target before requesting further work.
         scope
-            .finish_turn(id, &reply, |message| {
+            .finish_turn(self.message.id, reply, |message| {
                 if message.status != MessageStatus::Running {
                     return Err(Error::Conflict(
                         "The original turn has already settled.".into(),
@@ -110,7 +118,7 @@ fn mark_running(turn: &mut Message) -> Result<()> {
     Ok(())
 }
 
-async fn record_failure(scope: &Scope, id: Uuid, Failure(status, error): Failure) {
+pub(super) async fn record_failure(scope: &Scope, id: Uuid, Failure(status, error): Failure) {
     let result = scope
         .update_message(id, |turn| {
             if turn.status.active() {
