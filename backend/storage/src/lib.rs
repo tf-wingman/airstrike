@@ -7,6 +7,7 @@ use sqlx::{PgPool, Postgres, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
 
 mod lease;
+mod streams;
 pub use lease::Lease;
 
 type Tx = sqlx::Transaction<'static, Postgres>;
@@ -184,12 +185,21 @@ impl Scope {
         Ok(target)
     }
 
-    pub async fn authorize(&self, minimum: Access) -> Result<Target> {
+    async fn read_as(&self, minimum: Access) -> Result<(Tx, Target)> {
         let mut tx = self
             .store
             .begin(self.actor, Some(self.target), true)
             .await?;
         let target = self.target_in(&mut tx, minimum).await?;
+        Ok((tx, target))
+    }
+
+    async fn read(&self) -> Result<Tx> {
+        Ok(self.read_as(Access::Viewer).await?.0)
+    }
+
+    pub async fn authorize(&self, minimum: Access) -> Result<Target> {
+        let (tx, target) = self.read_as(minimum).await?;
         tx.commit().await?;
         Ok(target)
     }
