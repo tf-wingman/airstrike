@@ -9,29 +9,29 @@
 endless AI fixes and retests. Define what the software must do. Freeze a plan,
 run it across dedicated hosts and trace every verdict back to its evidence.
 
-The design goal is **millions of test cases simultaneously per project**,
-reviewed through one matrix. [Current engine limits](backend/core/src/planner/limits.rs)
+Our goal is **millions of test cases simultaneously per project**.
+[Current limits](backend/core/src/planner/limits.rs)
 
-## Four passes. One blind spot.
+## 4 passes. 1 blind spot.
 
-A viewer tries to save a document. The app says `permission denied`.
-Did the file change anyway?
+A viewer gets `permission denied` in the [demo](examples/README.md). Did the document change anyway?
 
 [![Spec Matrix. The editor saves version 2. The viewer gets a refusal and still sees version 1. Four checks pass. No check identifies the editor in revision history.](assets/matrix.svg)](examples/document-checks.json)
 
-In the [two-minute demo](examples/README.md), change one simulated response.
-The refusal check stays green. The reopened file exposes the unauthorized
-write. Replay the first run to see why it passed. No model account required.
+Change the viewer’s second response to `document v2`. **Reopen** turns red
+while **Save** stays green. The yellow cell marks a separate risk. No test
+checks who made the edit.
 
 ## Flight plan
 
-Run a whole **Target**, a named **Campaign** or the cases that fit one
-**Host**. Follow a job down to its logs. Stop, resume, abort or retry it.
+Launch by **Target**, **Campaign** or **Host**. Inspect a job's logs as it
+runs. Stop at a safe boundary, resume, abort or retry.
 
-Use deterministic checks wherever they give the best evidence. Reserve an
-Agent for high-impact judgments, like whether an AI answer faithfully
-represents its sources. Replay uses the original observations and grades
-without calling a model again.
+[![Agents write cases from the Spec Matrix. The Executor uses the inventory to schedule jobs on dedicated Hosts and records evidence for replay or review.](assets/flight-plan.svg)](DIRECTIVES/EXECUTION.md)
+
+Scripted checks run without a model. Bring in an Agent when judgment
+matters, such as deciding whether an AI answer faithfully represents its
+sources. **Replay** uses the recorded evidence without another model call.
 
 **Connect** &nbsp; [HTTP](backend/workers/HTTP.md) · [Chromium](backend/workers/browser/README.md) · [SSH](backend/workers/SSH.md) · [Codex and OpenCode](backend/providers/README.md)<br>
 **Operate** &nbsp; [Web](clients/web/) · [Desktop](clients/desktop/) · [TUI](clients/tui/) · [CLI](clients/rust-sdk/)<br>
