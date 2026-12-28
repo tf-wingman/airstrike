@@ -41,7 +41,7 @@ pub(crate) use linux::{Sandbox, available, prepare, prepare_files};
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use crate::process::executable;
+    use crate::{MAX_INPUT_BYTES, process::executable};
     use anyhow::ensure;
     use std::{
         ffi::CStr,
@@ -183,6 +183,7 @@ mod linux {
     }
 
     fn handoff(command: &mut Command, spec: &CommandSpec, work: &Path) -> Result<()> {
+        crate::handoff::validate(spec)?;
         let directory = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -227,7 +228,7 @@ mod linux {
                 "--bind-fd"
             } else {
                 ensure!(
-                    mode == 0o400 && (1..=8 * 1024 * 1024).contains(&meta.len()),
+                    mode == 0o400 && (1..=MAX_INPUT_BYTES as u64).contains(&meta.len()),
                     "Invalid staged input"
                 );
                 "--ro-bind-fd"
@@ -236,11 +237,7 @@ mod linux {
             command.arg(Path::new("/work").join(name.to_str()?));
             Ok(())
         };
-        for (index, name) in spec.inputs.iter().enumerate() {
-            ensure!(
-                !spec.inputs[..index].contains(name),
-                "Duplicate staged input"
-            );
+        for name in &spec.inputs {
             let name = match name.as_str() {
                 "build.bin" => c"build.bin",
                 "fixture.bin" => c"fixture.bin",
@@ -405,16 +402,17 @@ mod linux {
                     "-ec".into(),
                     r#"
                     test ! -e unrelated
-                    test ! -w fixture.bin
+                    test ! -e fixture.bin
                     test ! -w build.bin
-                    if chmod 600 fixture.bin 2>/dev/null; then exit 1; fi
+                    if chmod 600 build.bin 2>/dev/null; then exit 1; fi
                     if rm build.bin 2>/dev/null; then exit 2; fi
                     touch scratch
-                    cat fixture.bin build.bin >output.bin
+                    cat build.bin >output.bin
+                    printf fixture >>output.bin
                 "#
                     .into(),
                 ],
-                inputs: vec!["fixture.bin".into(), "build.bin".into()],
+                inputs: vec!["build.bin".into()],
                 publish: true,
                 ..Default::default()
             };
@@ -424,7 +422,7 @@ mod linux {
             let output = command.process_group(0).output().await.unwrap();
             assert!(output.status.success(), "{output:?}");
             assert!(sandbox.verify(0));
-            assert_eq!(fs::read(dir.join("output.bin")).unwrap(), b"fixturebuild");
+            assert_eq!(fs::read(dir.join("output.bin")).unwrap(), b"buildfixture");
             assert_eq!(fs::read(dir.join("build.bin")).unwrap(), b"build");
             assert!(!dir.join("scratch").exists());
         }
@@ -447,7 +445,12 @@ mod linux {
             assert!(!accepted(&["build.bin", "build.bin"], false));
             assert!(!accepted(&["./build.bin"], false));
             assert!(!accepted(&[], true));
+            stage(dir, "output.bin", b"", 0o600);
+            stage(dir, "fixture.bin", b"fixture", 0o400);
+            assert!(accepted(&["fixture.bin", "build.bin"], false));
+            assert!(!accepted(&["fixture.bin"], true));
             let fixture = dir.join("fixture.bin");
+            fs::remove_file(&fixture).unwrap();
             symlink(dir.join("build.bin"), &fixture).unwrap();
             assert!(!accepted(&["fixture.bin"], false));
             fs::remove_file(&fixture).unwrap();
@@ -458,7 +461,7 @@ mod linux {
             assert!(!accepted(&["fixture.bin"], false));
             File::create(&fixture)
                 .unwrap()
-                .set_len(8 * 1024 * 1024 + 1)
+                .set_len(MAX_INPUT_BYTES as u64 + 1)
                 .unwrap();
             fs::set_permissions(&fixture, fs::Permissions::from_mode(0o400)).unwrap();
             assert!(!accepted(&["fixture.bin"], false));
