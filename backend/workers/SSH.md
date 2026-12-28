@@ -138,9 +138,10 @@ apply to read-only receipt lookups, which must carry identical input bytes.
 
 A probe returns a capability record. An invocation may emit live logs
 followed by one outcome. Live logs are best effort with a bounded channel
-and a 4 MiB budget. A final response can contain up to 40 MiB of JSON
-including encoded attachments. The server requires one complete terminal
-record, clean EOF and a successful SSH exit.
+and a 4 MiB budget. A step may return one phase file or screenshot of up
+to 8 MiB. The full JSON response has a 40 MiB framing limit, including
+the encoded attachment. The server requires one complete terminal record,
+clean EOF and a successful SSH exit.
 
 An interrupted SSH session leaves ownership uncertain. The remote worker
 requests cancellation on Unix hangup, termination, interrupt or a detected

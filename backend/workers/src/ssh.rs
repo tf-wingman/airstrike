@@ -3,7 +3,7 @@
 
 pub use crate::SshConfig;
 use crate::evidence::{MAX_FRAME, MAX_TEXT};
-use crate::{Invocation, Outcome, Probe, WorkerLog};
+use crate::{Invocation, MAX_INPUT_BYTES, Outcome, Probe, WorkerLog};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{net::IpAddr, path::Path, process::Stdio, time::Duration};
@@ -289,6 +289,20 @@ async fn call(
     result.map_err(Uncertain)
 }
 
+// A single step may attach one phase file or screenshot. Its allowance
+// cannot be spent on unbounded text or structured observations.
+fn bounded_observation(outcome: &Outcome) -> bool {
+    outcome.files.len() <= 1
+        && outcome
+            .files
+            .iter()
+            .all(|file| file.data.len() <= MAX_INPUT_BYTES)
+        && outcome.stdout.len() <= MAX_TEXT
+        && outcome.stderr.len() <= MAX_TEXT
+        && outcome.message.len() <= MAX_TEXT
+        && serde_json::to_vec(&outcome.data).is_ok_and(|data| data.len() <= MAX_REQUEST_BYTES)
+}
+
 async fn exchange(
     child: &mut Child,
     payload: Vec<u8>,
@@ -342,14 +356,7 @@ async fn exchange(
             }
             Response::Probe { .. } if probing => terminal = Some(record),
             Response::Outcome { mut outcome } if !probing => {
-                // Attachments need a larger transport budget. Do not allow
-                // a remote worker to spend that budget on text processing.
-                if outcome.stdout.len() > MAX_TEXT
-                    || outcome.stderr.len() > MAX_TEXT
-                    || outcome.message.len() > MAX_TEXT
-                    || serde_json::to_vec(&outcome.data)
-                        .map_or(true, |data| data.len() > MAX_REQUEST_BYTES)
-                {
+                if !bounded_observation(&outcome) {
                     return Err("oversized SSH observation");
                 }
                 if dropped {
@@ -609,6 +616,23 @@ mod tests {
             assert_eq!(result.state, OutcomeState::Uncertain);
             assert!(!result.message.contains("private diagnostic"));
         }
+    }
+
+    #[test]
+    fn a_remote_step_can_attach_only_one_file_of_at_most_eight_mib() {
+        let mut outcome = Outcome::completed();
+        let file = WorkerFile {
+            name: "build.bin".into(),
+            media_type: "application/octet-stream".into(),
+            data: vec![0],
+        };
+        outcome.files = vec![file.clone(), file];
+        assert!(!bounded_observation(&outcome));
+        outcome.files.pop();
+        outcome.files[0].data.resize(MAX_INPUT_BYTES + 1, 0);
+        assert!(!bounded_observation(&outcome));
+        outcome.files[0].data.pop();
+        assert!(bounded_observation(&outcome));
     }
 
     #[tokio::test]
