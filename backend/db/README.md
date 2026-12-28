@@ -119,6 +119,43 @@ PostgreSQL documents role policies and authenticated local connections at
 https://www.postgresql.org/docs/18/ddl-rowsecurity.html and
 https://www.postgresql.org/docs/18/auth-peer.html
 
+## Run history and recovery
+
+Read `execution.run_revision` for a complete snapshot at any accepted
+revision. Join the run's immutable `planning.plan` to recover the plan.
+The view and replay function use the caller's Target membership. Scheduling
+and restart use the current `execution.run` row directly.
+
+Migration 0015 keeps existing snapshots intact. The append-only table
+`execution.run_revision_record` stores full checkpoints at revisions 1,
+17, 33 and so on, plus every terminal revision. Between checkpoints, a
+delta stores changed positions in `jobs`, `assessment.cells` and
+`assessment.checks` as zero-based keys. Every other field comes from that
+revision. A missing array, changed length or delta as large as the full
+snapshot forces a checkpoint. Recovery reads at most 15 deltas and one
+checkpoint. A gap inside the required sequence raises an error.
+
+Keep every revision when backing up or moving a run. On a restored database,
+use a verified member session scoped to one Target. The query below reads
+every historical snapshot, checks revision counts and compares the last
+snapshot with the current run. Expect no rows. Repeat for each Target.
+
+```sql
+SELECT r.id AS incomplete_history
+FROM execution.run r
+LEFT JOIN execution.run_revision h ON h.target_id = r.target_id AND h.run_id = r.id
+WHERE r.target_id = access.target_id()
+GROUP BY r.id, r.revision
+HAVING count(h.snapshot) <> r.revision OR min(h.revision) <> 1 OR max(h.revision) <> r.revision
+    OR bool_or(h.snapshot::text IS DISTINCT FROM (r.data - 'plan')::text)
+        FILTER (WHERE h.revision = r.revision);
+```
+
+PostgreSQL describes the view permissions and binary row comparison used
+to preserve JSONB numeric precision at
+https://www.postgresql.org/docs/18/sql-createview.html and
+https://www.postgresql.org/docs/18/functions-comparisons.html
+
 ## Schema development
 
 `airstrike.sql` is the complete current schema for an empty database.
