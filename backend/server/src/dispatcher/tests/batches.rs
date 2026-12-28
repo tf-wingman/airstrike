@@ -180,6 +180,62 @@ async fn controls_committed_while_receipts_are_pending_win_the_batch_race() -> a
 }
 
 #[tokio::test]
+async fn spill_closes_admission_and_keeps_each_receipt_and_incident_scoped() -> anyhow::Result<()> {
+    let Some(f) = matrix(4, 3).await? else {
+        return Ok(());
+    };
+    let runtime = &f.dispatcher.runtime;
+    let scope = f.lease().await?;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    let (batch, plan) = jobs.admit_batch(&scope, 0, 3).await?.unwrap();
+    let admitted = scope.run(f.run.id).await?;
+    let mut ready = perform_batch(runtime, &scope, &plan, &batch).await?;
+    let late = ready.pop().unwrap();
+    let originals = [ready[1].1.clone(), late.1.clone()];
+    let limit = serde_json::to_vec(&ready[0].1)?.len();
+    let mut ledger = ledger::Ledger::default();
+    let cutoff = ledger
+        .record_many(runtime, &scope, &admitted, ready, limit)
+        .await?;
+    assert_eq!(cutoff.revision, admitted.revision + 1);
+    assert_eq!(cutoff.jobs[0].status, State::Finished);
+    assert_eq!(cutoff.jobs[1].status, State::Error);
+    assert_eq!(cutoff.jobs[2].status, State::Stopping);
+    assert_eq!(cutoff.jobs[3].status, State::Blocked);
+    assert!(cutoff.jobs[3].trials[0].attempts.is_empty());
+    assert!(jobs.refresh(&scope, &Default::default()).await?);
+    assert!(jobs.candidates().is_empty());
+
+    let run = ledger
+        .record_many(runtime, &scope, &cutoff, vec![late], limit)
+        .await?;
+    assert_eq!(run.status, State::Error);
+    let incidents = scope.incidents().await?;
+    assert_eq!(incidents.len(), 2);
+    for (index, original) in (1..=2).zip(originals) {
+        let job = &run.jobs[index];
+        assert!(
+            incidents
+                .iter()
+                .any(|i| i.run_id == run.id && i.job_id == Some(job.id))
+        );
+        let obs = &job.trials[0].attempts[0].observations[0];
+        assert_eq!(obs.state, ObservationState::Error);
+        assert_eq!(obs.message, budget::EXHAUSTED);
+        assert!(obs.stdout.is_empty());
+        assert_eq!(obs.files.len(), 1);
+        let work = &batch[index];
+        let file = runtime
+            .artifacts
+            .get_step(&scope, work, &work.step.key, &obs.files[0])
+            .await?;
+        assert_eq!(serde_json::from_slice::<Observation>(&file.data)?, original);
+    }
+    scope.release_lease().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn interleaved_completions_advance_each_run_by_one_revision() -> anyhow::Result<()> {
     let Some(f) = matrix(2, 4).await? else {
         return Ok(());

@@ -28,7 +28,9 @@ impl Ledger {
         }
         let uncertain = verified.len() < pending.len();
         if !verified.is_empty() {
-            run = self.record_many(runtime, scope, &run, verified).await?;
+            run = self
+                .record_many(runtime, scope, &run, verified, MAX_INLINE)
+                .await?;
         }
         if uncertain {
             run = scope
@@ -50,8 +52,9 @@ impl Ledger {
         scope: &Scope,
         snapshot: &Run,
         mut receipts: Vec<(&Work, Observation)>,
+        inline_limit: usize,
     ) -> Result<Run> {
-        let mut allowance = self.budget.allowance(snapshot, MAX_INLINE);
+        let mut allowance = self.budget.allowance(snapshot, inline_limit);
         let mut cutoff = false;
         let mut states = Vec::with_capacity(receipts.len());
         for (work, obs) in &mut receipts {

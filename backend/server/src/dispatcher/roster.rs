@@ -1,7 +1,7 @@
 //! Only the lease holder admits work. Keep all of the Target's reservations
 //! together, including stopped attempts and unresolved terminal quarantines.
 
-use super::{Runtime, ledger::Ledger};
+use super::{Runtime, budget::MAX_INLINE, ledger::Ledger};
 use airstrike_core::execution::{self, Work};
 use airstrike_model::{Observation, Plan, Run, State};
 use airstrike_storage::{Error, Result, Scope};
@@ -147,7 +147,7 @@ impl Roster {
                 .ok_or(Error::NotFound)?;
             *current = self
                 .ledger
-                .record_many(runtime, scope, current, batch)
+                .record_many(runtime, scope, current, batch, MAX_INLINE)
                 .await?;
         }
         Ok(())
