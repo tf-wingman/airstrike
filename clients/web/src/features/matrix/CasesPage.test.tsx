@@ -51,6 +51,7 @@ afterEach(() => {
 it('launches only the chosen case and finds historical definitions without reading every run', async () => {
   const user = userEvent.setup()
   const view = render(<CasesPage />)
+  expect(screen.getByText(/1 step · 1 check · 1 trial/)).toBeTruthy()
   await user.click(screen.getByLabelText('Start run for Private resource'))
   expect(workspace.launch).toHaveBeenCalledWith({ case_id: 'private' })
   await user.click(screen.getByRole('button', { name: 'Private resource' }))

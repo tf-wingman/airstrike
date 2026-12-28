@@ -36,4 +36,23 @@
   .matrix-tabs {
     gap: 16px;
   }
+  .page-header > .toolbar:has(.matrix-source) {
+    width: 100%;
+  }
+  .toolbar > select.matrix-source {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+}
+@media (max-width: 480px) {
+  .matrix-view .matrix-tabs {
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .matrix-view .matrix-tabs > button {
+    font-size: 12px;
+  }
+  .matrix-view .matrix-tabs .inventory-count {
+    display: none;
+  }
 }

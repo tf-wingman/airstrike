@@ -160,10 +160,10 @@ function CaseList() {
                 <thead>
                   <tr>
                     <th>Test case</th>
-                    <th>Configuration</th>
-                    <th>Steps</th>
-                    <th>Checks</th>
-                    <th>Trials</th>
+                    <th className="case-fact">Configuration</th>
+                    <th className="case-fact">Steps</th>
+                    <th className="case-fact">Checks</th>
+                    <th className="case-fact">Trials</th>
                     <th>Last selected</th>
                     <th>
                       <span className="sr-only">Actions</span>
@@ -174,6 +174,7 @@ function CaseList() {
                   {rows.slice(0, limit).map((item) => {
                     const last = latest.get(item.key)
                     const checks = item.steps.reduce((n, step) => n + step.behaviors.length, 0)
+                    const scope = filterText(item.when)
                     const blocked =
                       reason || (item.disabled ? 'Enable this case to start a run.' : '')
                     return (
@@ -188,12 +189,20 @@ function CaseList() {
                           <span className="inventory-caption">
                             {item.tags.join(' · ') || item.key}
                           </span>
+                          <span className="inventory-caption case-summary">
+                            {scope}
+                            <br />
+                            {count(item.steps.length, 'step')} · {count(checks, 'check')} ·{' '}
+                            {count(item.trials || 1, 'trial')}
+                          </span>
                           {item.disabled && <Status status="disabled" />}
                         </td>
-                        <td>{filterText(item.when)}</td>
-                        <td>{item.steps.length}</td>
-                        <td>{checks || <Status status="warning" label="None" />}</td>
-                        <td>{item.trials || 1}</td>
+                        <td className="case-fact">{scope}</td>
+                        <td className="case-fact">{item.steps.length}</td>
+                        <td className="case-fact">
+                          {checks || <Status status="warning" label="None" />}
+                        </td>
+                        <td className="case-fact">{item.trials || 1}</td>
                         <td>
                           {last ? (
                             <button

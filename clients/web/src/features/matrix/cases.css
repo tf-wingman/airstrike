@@ -1,6 +1,9 @@
 .case-detail {
   overflow-wrap: anywhere;
 }
+.case-list .case-summary {
+  display: none;
+}
 .case-list td,
 .case-detail td {
   max-width: 340px;
@@ -23,6 +26,19 @@
   font-size: 13px;
 }
 @media (max-width: 680px) {
+  .case-list .case-fact {
+    display: none;
+  }
+  .case-list .case-summary {
+    display: block;
+  }
+  .case-list .inventory-name {
+    min-width: 0;
+  }
+  .case-list :is(th, td):last-child {
+    width: 1%;
+    padding-inline-start: 0;
+  }
   .case-diff {
     grid-template-columns: minmax(0, 1fr);
   }
