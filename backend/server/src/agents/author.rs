@@ -4,3 +4,188 @@ mod merge;
 mod scope;
 
 use super::Mode;
+use airstrike_core::programs::catalog;
+use airstrike_model::{AgentRole, Definition, LaunchScope, Origin, ProgramKind};
+use merge::merge;
+use scope::Scope;
+use serde::Deserialize;
+
+pub(super) struct Outcome {
+    pub answer: String,
+    pub changes: Option<Definition>,
+    pub launch: Option<LaunchScope>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proposal {
+    answer: String,
+    #[serde(default)]
+    changes: Definition,
+    #[serde(default)]
+    remove: Removals,
+    launch: Option<LaunchScope>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Removals {
+    actions: Vec<String>,
+    behaviors: Vec<String>,
+    cases: Vec<String>,
+}
+
+/// This is a proposal against one snapshot. The controller must separately
+/// verify caller grants, validate the complete graph and compare revisions.
+pub(super) fn parse(
+    role: AgentRole,
+    mode: Mode,
+    reply: &str,
+    current: &Definition,
+) -> Result<Outcome, String> {
+    if reply.trim().is_empty() || reply.contains('\0') {
+        return Err("The Agent returned an empty or invalid answer.".into());
+    }
+    if matches!(mode, Mode::Chat | Mode::Review) {
+        return Ok(Outcome {
+            answer: reply.trim().into(),
+            changes: None,
+            launch: None,
+        });
+    }
+    let scope =
+        Scope::for_request(role, mode).ok_or("This role cannot author the requested change.")?;
+    let Proposal {
+        answer,
+        mut changes,
+        remove,
+        launch,
+    } = serde_json::from_str(reply)
+        .map_err(|_| "The Agent returned an invalid proposal. No changes were made.")?;
+    if answer.trim().is_empty() || answer.contains('\0') {
+        return Err("A proposal needs an explanation.".into());
+    }
+    if launch.is_some() && !scope.launch {
+        return Err("Only a Coordinator responding to /run can start a run.".into());
+    }
+    scope.check(&changes)?;
+    if !(scope.delete && scope.matrix)
+        && (!remove.actions.is_empty() || !remove.behaviors.is_empty())
+        || !(scope.delete && scope.cases) && !remove.cases.is_empty()
+    {
+        return Err("The proposed removals exceed this Agent's role or request.".into());
+    }
+    validate_changes(&mut changes, current)?;
+
+    // Unattributed collections can only gain new entries. Existing instances
+    // may be user decisions even when their names look machine-generated.
+    let next = Definition {
+        actions: merge(
+            &current.actions,
+            changes.actions,
+            &remove.actions,
+            |v| &v.key,
+            |v| scope.editable(v.origin),
+        )?,
+        behaviors: merge(
+            &current.behaviors,
+            changes.behaviors,
+            &remove.behaviors,
+            |v| &v.key,
+            |v| scope.editable(v.origin),
+        )?,
+        cases: merge(
+            &current.cases,
+            changes.cases,
+            &remove.cases,
+            |v| &v.key,
+            |v| scope.editable(v.origin),
+        )?,
+        dimensions: merge(
+            &current.dimensions,
+            changes.dimensions,
+            &[],
+            |v| &v.key,
+            |_| false,
+        )?,
+        campaigns: merge(
+            &current.campaigns,
+            changes.campaigns,
+            &[],
+            |v| &v.key,
+            |_| false,
+        )?,
+        hosts: merge(&current.hosts, changes.hosts, &[], |v| &v.key, |_| false)?,
+        resources: merge(
+            &current.resources,
+            changes.resources,
+            &[],
+            |v| &v.key,
+            |_| false,
+        )?,
+        programs: merge(
+            &current.programs,
+            changes.programs,
+            &[],
+            |v| &v.key,
+            |_| false,
+        )?,
+        agents: current.agents.clone(),
+        exclusions: current.exclusions.clone(),
+    };
+    Ok(Outcome {
+        answer: answer.trim().into(),
+        changes: (&next != current).then_some(next),
+        launch,
+    })
+}
+
+fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<(), String> {
+    for (origin, source) in changes
+        .actions
+        .iter_mut()
+        .map(|v| (&mut v.origin, &v.source))
+        .chain(
+            changes
+                .behaviors
+                .iter_mut()
+                .map(|v| (&mut v.origin, &v.source)),
+        )
+        .chain(changes.cases.iter_mut().map(|v| (&mut v.origin, &v.source)))
+    {
+        if *origin == Origin::Approved || source.trim().is_empty() {
+            return Err(
+                "Agent-authored entries require a source and cannot claim approval.".into(),
+            );
+        }
+        // Omitted origin defaults to Manual on the general API only.
+        *origin = Origin::Inferred;
+    }
+    if changes.hosts.iter().any(|h| !h.binding.is_empty())
+        || changes.resources.iter().any(|r| !r.disabled)
+    {
+        return Err("Agents may add unbound Hosts and disabled resource requirements only.".into());
+    }
+    if !changes.programs.is_empty() {
+        let roles = catalog().roles;
+        for p in &changes.programs {
+            let from_release = roles
+                .iter()
+                .any(|r| r.key == p.parent && r.kind == p.kind.to_string());
+            let from_target = current
+                .programs
+                .iter()
+                .any(|r| r.key == p.parent && r.kind == p.kind);
+            if roles.iter().any(|r| r.key == p.key)
+                || !(from_release || from_target)
+                || (p.kind == ProgramKind::Recovery && p.active)
+            {
+                return Err("Clone a compatible extension under a new key. Recovery activation requires a human.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
