@@ -210,3 +210,29 @@ async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Res
     scope.release_lease().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn simultaneous_wakes_dispatch_one_terminal_receipt() -> anyhow::Result<()> {
+    let Some(f) = launch(50).await? else {
+        return Ok(());
+    };
+    for _ in 0..8 {
+        f.dispatcher.spawn(f.scope.clone());
+    }
+    let completed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let run = f.scope.run(f.run.id).await?;
+            if run.status.terminal() {
+                return Result::Ok(run);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await??;
+    f.dispatcher.shutdown().await;
+    assert_eq!(completed.assessment.verdict, airstrike_model::Verdict::Pass);
+    let attempts = &completed.jobs[0].trials[0].attempts;
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].observations.len(), 1);
+    Ok(())
+}

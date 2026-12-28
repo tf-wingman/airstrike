@@ -1,0 +1,132 @@
+//! Each server has one local supervisor per active Target. PostgreSQL chooses
+//! which supervisor can admit work and accept results across all servers.
+
+use super::{Dispatcher, LEASE_SECONDS, Runtime, roster::Roster};
+use airstrike_core::execution::Work;
+use airstrike_model::{Access, Observation};
+use airstrike_storage::{Error, Result, Scope};
+use std::{collections::HashMap, time::Duration};
+use tokio::{
+    sync::watch,
+    task::JoinSet,
+    time::{sleep, timeout},
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+type Operations = JoinSet<(Work, Result<Observation>)>;
+
+// Bound concurrent step supervision. Host and inventory capacity can further
+// restrict admission. Queued steps remain in storage until a slot is free.
+const MAX_ACTIVE: usize = 32;
+
+impl Dispatcher {
+    /// Signal only after committing a launch or control, and once at startup.
+    pub fn spawn(&self, scope: Scope) {
+        let runtime = self.runtime.clone();
+        self.wakeups
+            .signal(scope.target_id(), scope, move |rx| runtime.serve(rx));
+    }
+}
+
+async fn heartbeat(scope: &Scope) -> Error {
+    let interval = Duration::from_secs(LEASE_SECONDS as u64 / 3);
+    loop {
+        sleep(interval).await;
+        match timeout(interval, scope.renew_lease(LEASE_SECONDS)).await {
+            Ok(Ok(())) => (),
+            Ok(Err(error)) => return error,
+            Err(_) => return Error::Conflict("Lease renewal timed out".into()),
+        }
+    }
+}
+
+impl Runtime {
+    async fn serve(self, mut rx: watch::Receiver<Scope>) {
+        let holder = Uuid::now_v7();
+        while rx.has_changed().is_ok() {
+            let scope = rx.borrow_and_update().clone();
+            let result = match scope.acquire_lease(holder, LEASE_SECONDS).await {
+                Ok(Some(lease)) => {
+                    let leased = scope.with_lease(lease);
+                    let result = self.hold(&leased, &mut rx).await;
+                    let _ = leased.release_lease().await;
+                    result
+                }
+                Ok(None) => Ok(false),
+                Err(error) => Err(error),
+            };
+            let idle = match result {
+                Ok(idle) => idle,
+                Err(Error::Forbidden | Error::NotFound) => true,
+                Err(_) => {
+                    tracing::warn!(target_id = %scope.target_id(), "Scheduler paused pending reconciliation");
+                    scope
+                        .authorize(Access::Operator)
+                        .await
+                        .is_ok_and(|t| t.archived)
+                }
+            };
+            tokio::select! {
+                _ = rx.changed() => (),
+                _ = sleep(Duration::from_secs(1)), if !idle => (),
+            }
+        }
+    }
+
+    async fn hold(&self, scope: &Scope, rx: &mut watch::Receiver<Scope>) -> Result<bool> {
+        let cancelled = CancellationToken::new();
+        let mut tasks = JoinSet::new();
+        let result = tokio::select! {
+            result = self.schedule(scope, rx, &cancelled, &mut tasks) => result,
+            error = heartbeat(scope) => Err(error),
+        };
+        // Never drop worker futures on loss of authority. Allow their cleanup
+        // to complete and the independent worker journals to retain receipts.
+        cancelled.cancel();
+        while tasks.join_next().await.is_some() {}
+        result.map(|()| true)
+    }
+
+    async fn schedule(
+        &self,
+        scope: &Scope,
+        rx: &mut watch::Receiver<Scope>,
+        cancelled: &CancellationToken,
+        tasks: &mut Operations,
+    ) -> Result<()> {
+        let mut jobs = Roster::restore(scope, self).await?;
+        let mut active = HashMap::new();
+        let mut scan = true;
+        loop {
+            while scan && tasks.len() < MAX_ACTIVE && rx.has_changed().is_ok() {
+                let Some((work, plan)) = jobs.admit(scope).await? else {
+                    scan = false;
+                    break;
+                };
+                let token = cancelled.child_token();
+                active.insert(work.job_id, token.clone());
+                let runtime = self.clone();
+                let scope = scope.clone();
+                tasks.spawn(async move {
+                    let result = runtime.perform(&scope, &plan, &work, token).await;
+                    (work, result)
+                });
+            }
+            if tasks.is_empty() {
+                return Ok(());
+            }
+            tokio::select! {
+                Some(done) = tasks.join_next() => {
+                    let (work, result) = done.map_err(|error| Error::Internal(error.into()))?;
+                    active.remove(&work.job_id);
+                    jobs.record(self, scope, &work, result?).await?;
+                    scan = true;
+                }
+                _ = rx.changed(), if rx.has_changed().is_ok() => (),
+                _ = sleep(Duration::from_millis(250)) => (),
+            }
+            scan |= jobs.refresh(scope, &active).await?;
+        }
+    }
+}
