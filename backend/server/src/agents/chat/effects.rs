@@ -9,7 +9,7 @@ use super::{Pending, outcome::Completion, provider::Failure};
 use crate::{
     agents::{Agents, Mode},
     dispatcher::Dispatcher,
-    prepare_run, validate_edit,
+    prepare_run_with_bindings, validate_edit,
 };
 
 pub(super) struct Staged {
@@ -72,9 +72,14 @@ impl Pending {
         detail: &TargetDetail,
         selection: &airstrike_model::LaunchScope,
     ) -> Result<Run> {
-        service.capabilities(detail).map_err(Error::Conflict)?;
+        let bindings: Vec<_> = service
+            .capabilities(detail)
+            .map_err(Error::Conflict)?
+            .into_values()
+            .cloned()
+            .collect();
         let actor = format!("{} for {}", self.agent.key, self.message.actor);
-        prepare_run(detail, selection, None, &actor)
+        prepare_run_with_bindings(detail, selection, None, &actor, &bindings)
     }
 }
 
@@ -240,5 +245,21 @@ mod tests {
         assert_eq!(plan.revision, 4);
         assert_eq!(plan.definition, save.definition);
         assert_eq!(plan.scope.campaign, "viewer");
+        let mut unsupported = request("viewer");
+        for case in &mut unsupported.changes.as_mut().unwrap().cases {
+            for step in &mut case.steps {
+                step.task = airstrike_model::Task::Command {
+                    command: "unavailable".into(),
+                };
+            }
+        }
+        let blocked = pending.stage(&service, unsupported).unwrap().run.unwrap();
+        assert!(
+            blocked
+                .plan
+                .assignments
+                .iter()
+                .all(|a| !a.blocked.is_empty())
+        );
     }
 }
