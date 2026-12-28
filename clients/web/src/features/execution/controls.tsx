@@ -100,9 +100,11 @@ export function Controls({ run, job, onUpdate, stale }: Props) {
   const changed = run.plan.revision !== target.revision
   const blocked = stale
     ? 'Refresh the run before sending commands.'
-    : !canWrite
-      ? 'Operator access is required.'
-      : ''
+    : target.archived
+      ? 'An owner must restore this archived Target before work can resume.'
+      : !canWrite
+        ? 'Operator access is required.'
+        : ''
   const actions = commands
     .filter((command) => job || command !== 'start')
     .map((command) => ({

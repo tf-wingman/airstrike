@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Job, Run } from '../../generated'
 import { WorkspaceContext, type Workspace } from '../../workspace'
 import { Controls } from './controls'
+import { sample, workspace } from './tests/sample'
 
 const baseRun = { id: 'run', revision: 5, plan: { revision: 2 }, status: 'running' } as Run
 const job = { id: 'job', status: 'running' } as Job
@@ -82,6 +83,18 @@ describe('scoped execution commands', () => {
     click('Run controls')
     fireEvent.click(confirm('Abort run'))
     expect(screen.getByText('Operator access is required.')).toBeTruthy()
+    expect(control).not.toHaveBeenCalled()
+  })
+
+  it('identifies an archived Target separately from missing operator access', () => {
+    const { target } = workspace(sample())
+    const { control } = setup({ ...baseRun, status: 'finished' }, undefined, {
+      target: { ...target, archived: true, access: 'owner' },
+      canWrite: false,
+    })
+    click('Run controls')
+    fireEvent.click(confirm('Run again'))
+    expect(screen.getByText(/restore this archived Target/)).toBeTruthy()
     expect(control).not.toHaveBeenCalled()
   })
 
