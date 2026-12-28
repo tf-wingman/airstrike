@@ -1,6 +1,9 @@
 mod common;
 
-use airstrike_model::{Attempt, LogEntry, Observation, Run, RunSummary, SaveDefinition, State};
+use airstrike_model::{
+    Attempt, Incident, IncidentStatus, LogEntry, Observation, Run, RunSummary, SaveDefinition,
+    State, digest,
+};
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
 use uuid::Uuid;
@@ -12,6 +15,87 @@ fn fresh(run: &Run) -> Run {
     next.jobs[0].trials[0].id = Uuid::now_v7();
     next.jobs[0].trials[0].attempts[0].id = Uuid::now_v7();
     next
+}
+
+#[tokio::test]
+async fn resolved_quarantines_release_only_the_verified_jobs() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let first = common::run(&store, &actor, &target).await?;
+    let mut held = fresh(&first);
+    let mut second = held.plan.assignments[0].clone();
+    second.key = "second".into();
+    let mut job = fresh(&first).jobs.remove(0);
+    job.assignment_key = second.key.clone();
+    held.jobs.push(job);
+    held.plan.assignments.push(second);
+    held.plan.digest.clear();
+    held.plan.digest = digest(&held.plan);
+    for job in &mut held.jobs {
+        job.quarantined = true;
+        job.status = State::Error;
+        job.trials[0].attempts[0].status = State::Error;
+    }
+    let start = Command::new("runs", Uuid::now_v7(), &held.plan.digest)?;
+    scope.create_run(&start, target.revision, &held).await?;
+    let verified = |job_id| Incident {
+        id: Uuid::now_v7(),
+        target_id: target.id,
+        revision: 1,
+        run_id: held.id,
+        job_id,
+        status: IncidentStatus::Resolved,
+        resolution: "Verified restoration".into(),
+        ..Default::default()
+    };
+    scope.create_incident(&verified(None)).await?;
+    assert_eq!(scope.active_run(held.id).await?, held);
+    scope
+        .create_incident(&verified(Some(held.jobs[0].id)))
+        .await?;
+
+    let lease = scope.acquire_lease(Uuid::now_v7(), 60).await?.unwrap();
+    let scheduler = scope.with_lease(lease);
+    let projected = scheduler
+        .update_run(held.id, None, |run| {
+            assert!(!run.jobs[0].quarantined);
+            assert!(run.jobs[1].quarantined);
+            run.status = State::Error;
+            run.finished_at = Some(Utc::now());
+            Ok(None)
+        })
+        .await?;
+    assert_eq!(scheduler.active_run(held.id).await?, projected);
+    let historical = scope.run(held.id).await?;
+    assert!(historical.jobs.iter().all(|job| job.quarantined));
+    assert_eq!(
+        scope.work().await?,
+        [RunSummary::from(&first), RunSummary::from(&historical)]
+    );
+
+    scope
+        .create_incident(&verified(Some(held.jobs[1].id)))
+        .await?;
+    assert_eq!(scope.work().await?, [RunSummary::from(&first)]);
+    assert!(
+        scope
+            .active_run(held.id)
+            .await?
+            .jobs
+            .iter()
+            .all(|job| !job.quarantined)
+    );
+    assert_eq!(scope.run(held.id).await?, historical);
+    scheduler.release_lease().await?;
+    assert!(matches!(
+        scheduler
+            .update_run(first.id, None, |_| panic!("stale lease was admitted"))
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    Ok(())
 }
 
 #[tokio::test]
