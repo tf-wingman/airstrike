@@ -6,6 +6,7 @@ mod launch;
 mod lifecycle;
 mod placement;
 mod receipt;
+mod retry;
 mod work;
 
 pub use admission::admit;

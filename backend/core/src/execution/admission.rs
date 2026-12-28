@@ -56,12 +56,19 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
                     .ok_or("No remaining trial for this job")?;
                 match trial.attempts.last().map(|a| a.status) {
                     Some(State::Queued) => (),
-                    None => trial.attempts.push(Attempt {
-                        id: Uuid::now_v7(),
-                        ordinal: trial.attempts.len() as u32 + 1,
-                        started_at: now,
-                        ..Default::default()
-                    }),
+                    None | Some(State::Error) => {
+                        if !trial.attempts.is_empty()
+                            && !super::retry::authorized(&run.plan, &job.assignment_key, trial)
+                        {
+                            return Err("The frozen policy does not permit another attempt".into());
+                        }
+                        trial.attempts.push(Attempt {
+                            id: Uuid::now_v7(),
+                            ordinal: trial.attempts.len() as u32 + 1,
+                            started_at: now,
+                            ..Default::default()
+                        });
+                    }
                     _ => return Err("Attempt is not eligible for dispatch".into()),
                 }
                 transition(job, State::Running, "");

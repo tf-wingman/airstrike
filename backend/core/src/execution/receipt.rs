@@ -49,7 +49,16 @@ pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<()
         .ok_or("Missing admitted attempt")?;
     attempt.observations.push(observation);
     if let Some((state, reason)) = status {
+        let may_retry = state == State::Error && job.status == State::Running && !job.quarantined;
         transition(job, state, &reason);
+        if may_retry && super::retry::authorized(&run.plan, &job.assignment_key, &job.trials[trial])
+        {
+            transition(
+                job,
+                State::Queued,
+                "Retry authorized by the accepted recovery procedure",
+            );
+        }
     } else {
         advance(&run.plan, job, trial)?;
     }
