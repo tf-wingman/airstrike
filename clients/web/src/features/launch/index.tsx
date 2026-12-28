@@ -28,10 +28,12 @@ function initialScope(selection: Selection): LaunchScope {
 function Filters({
   draft,
   definition,
+  invalid,
   change,
 }: {
   draft: LaunchScope
   definition: Definition
+  invalid: string
   change: (update: Partial<LaunchScope>) => void
 }) {
   const campaigns = definition.campaigns.filter((c) => !c.retired)
@@ -84,19 +86,18 @@ function Filters({
           </select>
         </Field>
       </div>
-      <p className="small-text muted">{policyHints[policy]}</p>
+      {invalid ? (
+        <Notice tone="danger">{invalid}</Notice>
+      ) : (
+        <p className="small-text muted">{policyHints[policy]}</p>
+      )}
       <details className="launch-filters inventory-form">
         <summary>
           Cases and filters
           {total > 0 && (
             <span className="muted"> · {draft.cases.length ? caseLabel : `${total} selected`}</span>
           )}
-          {draft.slice && (
-            <span>
-              {' '}
-              · {invalidScope(draft, definition) ? 'Check slice' : sliceLabel(draft.slice)}
-            </span>
-          )}
+          {draft.slice && <span> · {invalid ? 'Check slice' : sliceLabel(draft.slice)}</span>}
         </summary>
         <div className="stack">
           <SliceFields
@@ -280,16 +281,19 @@ export function LaunchDialog({
     >
       <div className="stack">
         <fieldset className="launch-scope stack" disabled={busy}>
-          <Filters draft={draft} definition={snapshot.definition} change={change} />
+          <Filters
+            draft={draft}
+            definition={snapshot.definition}
+            invalid={invalid}
+            change={change}
+          />
         </fieldset>
         {!canWrite && (
           <Notice tone="warning">
             Starting a run requires a connected, active Target and operator access.
           </Notice>
         )}
-        {invalid ? (
-          <Notice tone="danger">{invalid}</Notice>
-        ) : !current ? (
+        {invalid ? null : !current ? (
           <div role="status" className="row muted">
             <LoaderCircle size={16} aria-hidden className="spin" />
             Preparing plan…

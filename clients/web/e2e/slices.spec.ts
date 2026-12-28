@@ -50,7 +50,7 @@ test('review a single slice of a million-row grid while retaining the campaign a
   await expect(start).toBeInViewport({ ratio: 1 })
   await capture('360-slice')
   await dialog.getByLabel('Coverage').selectOption('pairwise')
-  await expect(dialog.getByText(/Pairwise coverage needs/)).toBeVisible()
+  await expect(dialog.getByText(/Pairwise coverage needs/)).toBeInViewport({ ratio: 1 })
   await expect(dialog.getByRole('button', { name: 'Start slice' })).toBeDisabled()
   await dialog.getByLabel('Coverage').selectOption('')
   await expect(number).toHaveValue('16384')
