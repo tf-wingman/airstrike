@@ -3,7 +3,9 @@ mod hybrid;
 use super::*;
 use airstrike_model::{Host, Run, SaveDefinition, State, Verdict};
 use airstrike_workers::{Worker, WorkerProfile};
+use axum::{Router, routing::get};
 use std::{collections::BTreeMap, sync::Arc};
+use tokio::net::TcpListener;
 
 impl Chat {
     async fn enable_worker(&mut self, allowed_origins: Vec<String>) -> anyhow::Result<()> {
@@ -61,6 +63,18 @@ impl Chat {
         })
         .await?
     }
+
+    async fn serve_until_finished(
+        &self,
+        id: Uuid,
+        listener: TcpListener,
+        app: Router,
+    ) -> anyhow::Result<Run> {
+        tokio::select! {
+            result = axum::serve(listener, app) => anyhow::bail!("Fixture server stopped: {result:?}"),
+            result = self.finished(id) => result,
+        }
+    }
 }
 
 #[tokio::test]
@@ -68,7 +82,9 @@ async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> 
     let Some(mut chat) = Chat::new().await? else {
         return Ok(());
     };
-    chat.enable_worker(vec![]).await?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    chat.enable_worker(vec![origin.clone()]).await?;
     let proposal = serde_json::json!({
         "answer":"Run the greeting smoke test.",
         "changes":{
@@ -79,28 +95,32 @@ async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> 
             }],
             "cases":[{
                 "key":"greeting","name":"Greeting","source":"User request",
-                "steps":[{"key":"say","action":"greet","behaviors":["greeted"],
-                          "task":{"kind":"echo","text":"Hello"}}]
+                "steps":[{"key":"fetch","action":"greet","behaviors":["greeted"],
+                          "task":{"kind":"http","url":format!("{origin}/greeting"),"method":"GET"}}]
             }]
         },
         "launch":{"cases":["greeting"],"host":"test"}
     });
     chat.simulator.answer(&proposal.to_string())?;
     let key = Uuid::now_v7();
-    let question = "/run Exercise greeting with a synthetic Hello echo on the test host";
+    let question = "/run Check that the greeting endpoint returns Hello on the test host";
     let request = chat.send(key, question).await?;
     let sent = chat.settled(request.id).await?;
     assert_eq!(sent.status, MessageStatus::Completed, "{}", sent.error);
     let runs = chat.scope.runs().await?;
     assert_eq!(runs.len(), 1);
     let run_id = runs[0].id;
-    let frozen = chat.finished(run_id).await?;
+    let app = Router::new().route("/greeting", get(|| async { "Hello from the fixture" }));
+    let frozen = chat.serve_until_finished(run_id, listener, app).await?;
     assert_eq!(frozen.status, State::Finished);
     assert_eq!(frozen.assessment.verdict, Verdict::Pass);
     assert_eq!(frozen.plan.scope.cases, ["greeting"]);
     assert_eq!(frozen.plan.scope.host, "test");
     assert_eq!(frozen.jobs.len(), 1);
     assert_eq!(frozen.jobs[0].trials[0].attempts.len(), 1);
+    let response = &frozen.jobs[0].trials[0].attempts[0].observations[0];
+    assert_eq!(response.http_status, Some(200));
+    assert_eq!(response.stdout, "Hello from the fixture");
     assert_eq!(chat.send(key, question).await?.id, request.id);
     assert_eq!(chat.scope.runs().await?.len(), 1);
     chat.dispatcher.shutdown().await;
