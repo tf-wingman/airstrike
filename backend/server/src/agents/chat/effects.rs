@@ -15,7 +15,8 @@ use crate::{
 pub(super) struct Staged {
     reply: Message,
     save: Option<SaveDefinition>,
-    run: Option<Run>,
+    pub(super) run: Option<Run>,
+    grants: Option<String>,
 }
 
 impl Pending {
@@ -56,14 +57,22 @@ impl Pending {
             None
         };
         let run = if let Some(selection) = launch {
-            if self.mode != Mode::Run || self.agent.role != AgentRole::Coordinator {
+            if !self.mode.launches() || self.agent.role != AgentRole::Coordinator {
                 return Err(Error::Forbidden);
             }
             Some(self.plan(service, &candidate, &selection)?)
         } else {
             None
         };
-        Ok(Staged { reply, save, run })
+        let grants = (self.mode == Mode::Iterate && run.is_some())
+            .then(|| self.iteration_grants(service))
+            .transpose()?;
+        Ok(Staged {
+            reply,
+            save,
+            run,
+            grants,
+        })
     }
 
     fn plan(
@@ -96,13 +105,22 @@ impl Staged {
         request.authorized(scope).await?;
         check_stop(cancel)?;
         let id = request.message.id;
+        let followup = self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.parent_run_id.is_some());
         let mut saved = None;
         if let Some(change) = self.save {
             // A later scan can reproduce old findings, even when the model
             // has never seen the human's removal in its conversation.
             scope.prevent_reintroduction(&change.definition).await?;
             check_stop(cancel)?;
-            let command = Command::new("chat.definition", id, &change)?;
+            let operation = if followup {
+                "chat.refine"
+            } else {
+                "chat.definition"
+            };
+            let command = Command::new(operation, id, &change)?;
             let accepted = scope
                 .save_definition(&command, &change)
                 .await
@@ -117,11 +135,21 @@ impl Staged {
             let launch = async {
                 scope.check_bindings(&run.plan.definition).await?;
                 check_stop(cancel)?;
-                let command = Command::new("chat.launch", id, &run.plan.digest)?;
-                let accepted = scope
-                    .create_run(&command, run.plan.revision, &run)
-                    .await
-                    .map_err(settle)?;
+                let operation = if followup {
+                    "chat.repeat"
+                } else {
+                    "chat.launch"
+                };
+                let command = Command::new(operation, id, &run.plan.digest)?;
+                let accepted = match self.grants {
+                    Some(grants) => {
+                        scope
+                            .create_iteration_run(&command, run.plan.revision, &run, id, &grants)
+                            .await
+                    }
+                    None => scope.create_run(&command, run.plan.revision, &run).await,
+                }
+                .map_err(settle)?;
                 dispatcher.spawn(scope.clone());
                 Ok::<_, Failure>(accepted.id)
             }
