@@ -53,6 +53,8 @@ mod incident;
 pub use incident::*;
 mod run;
 pub use run::*;
+mod strict_json;
+pub use strict_json::strict_json;
 
 #[cfg(test)]
 mod tests {
