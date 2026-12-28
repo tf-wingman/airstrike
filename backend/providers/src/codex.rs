@@ -8,6 +8,7 @@ use std::{
     collections::HashSet,
     path::{Path, PathBuf},
     process::Stdio,
+    time::Duration,
 };
 use tokio::{
     fs,
@@ -20,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 const PROVIDER: &str = "codex";
 
 pub(super) struct Client {
-    _process: Child,
+    process: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     line: Vec<u8>,
@@ -143,7 +144,7 @@ impl Client {
         let mut client = Self {
             input: process.stdin.take().ok_or(Error::Unavailable)?,
             output: BufReader::new(process.stdout.take().ok_or(Error::Unavailable)?),
-            _process: process,
+            process,
             sequence: 0,
             line: Vec::new(),
             work,
@@ -193,6 +194,18 @@ impl Client {
         };
         client.identity = json!([state, binary, account]).to_string();
         Ok(client)
+    }
+
+    /// Let the server flush thread history before the next resume. Dropping
+    /// the future during shutdown still kills the child via kill_on_drop.
+    pub async fn close(mut self) {
+        drop(self.input);
+        if timeout(Duration::from_secs(1), self.process.wait())
+            .await
+            .is_err()
+        {
+            let _ = self.process.kill().await;
+        }
     }
 
     async fn write(&mut self, message: Value) -> Result<(), Error> {

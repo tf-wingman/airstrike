@@ -41,10 +41,10 @@ impl Connection {
         timeout(REQUEST_TIMEOUT, async {
             match self {
                 Self::Codex { binary, state_dir } => {
-                    codex::Client::connect(binary, state_dir)
-                        .await?
-                        .catalog()
-                        .await
+                    let mut client = codex::Client::connect(binary, state_dir).await?;
+                    let catalog = client.catalog().await;
+                    client.close().await;
+                    catalog
                 }
                 Self::OpenCode { endpoint, password } => {
                     opencode::Client::connect(endpoint, password.as_deref(), None)
@@ -71,7 +71,9 @@ impl Connection {
             Self::Codex { binary, state_dir } => {
                 let mut client =
                     prepare(&cancel, codex::Client::connect(binary, state_dir)).await?;
-                client.turn(request, &cancel, &events).await
+                let result = client.turn(request, &cancel, &events).await;
+                client.close().await;
+                result
             }
             Self::OpenCode { endpoint, password } => {
                 let client = prepare(

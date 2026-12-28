@@ -153,6 +153,23 @@ async fn creates_and_resumes_a_thread_rejecting_tools_and_filtering_visible_outp
 }
 
 #[tokio::test]
+async fn closes_stdio_and_waits_for_the_server_to_flush_thread_history() {
+    let script = [
+        SERVER,
+        START,
+        SUCCESS,
+        "cat > /dev/null\n: > \"$HOME/flushed\"\n",
+    ]
+    .concat();
+    let (directory, connection) = setup(&script);
+    connection
+        .turn(request(), CancellationToken::new(), None)
+        .await
+        .unwrap();
+    assert!(directory.path().join("target/home/flushed").is_file());
+}
+
+#[tokio::test]
 async fn rechecks_availability_and_effective_choices_before_submitting() {
     let (directory, connection) = setup(SERVER);
     let mut turn = request();
