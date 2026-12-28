@@ -1,0 +1,98 @@
+mod support;
+
+use airstrike_sdk::{Client, model::CreateTarget};
+use support::{ok, server};
+use uuid::Uuid;
+
+#[test]
+fn credentials_are_kept_out_of_urls_and_diagnostics() {
+    for url in [
+        "http://localhost:8484",
+        "http://[::1]:8484",
+        "https://example.org/airstrike/",
+    ] {
+        let client = Client::new(url, "sensitive").unwrap();
+        assert!(!format!("{client:?}").contains("sensitive"));
+    }
+    for url in [
+        "http://example.org",
+        "http://localhost.example.org",
+        "http://127.0.0.1@sensitive.example.org",
+        "https://sensitive@example.org",
+        "https://example.org?sensitive",
+        "https://example.org/#sensitive",
+        "file:///sensitive",
+    ] {
+        let error = Client::new(url, "sensitive").unwrap_err();
+        assert!(!format!("{error:?} {error}").contains("sensitive"));
+    }
+}
+
+#[tokio::test]
+async fn authenticate_and_replay_only_the_requested_write() {
+    let (url, requests) =
+        server([ok(r#"{"name":"Ada"}"#), String::new(), ok("{}"), ok("{}")]).await;
+    let client = Client::new(&format!("{url}/subpath/"), "sensitive").unwrap();
+    assert_eq!(client.me().await.unwrap().name, "Ada");
+    let target = CreateTarget {
+        name: "demo".into(),
+        ..Default::default()
+    };
+    let error = client.create_target(&target).await.unwrap_err();
+    assert!(error.is_uncertain());
+    let key = error.request_key().unwrap();
+    client.with_key(key).create_target(&target).await.unwrap();
+    client.create_target(&target).await.unwrap();
+
+    let requests = requests.await.unwrap();
+    assert_eq!(requests[0].line, "GET /subpath/api/v1/me HTTP/1.1");
+    assert_eq!(requests[0].headers["authorization"], "Bearer sensitive");
+    assert!(!requests[0].headers.contains_key("idempotency-key"));
+    assert_eq!(requests[1].line, "POST /subpath/api/v1/targets HTTP/1.1");
+    assert_eq!(requests[1].body, serde_json::to_string(&target).unwrap());
+    assert_eq!(requests[1].body, requests[2].body);
+    let sent_key = |i: usize| Uuid::parse_str(&requests[i].headers["idempotency-key"]).unwrap();
+    assert_eq!(sent_key(1), key);
+    assert_eq!(sent_key(2), key);
+    assert_ne!(sent_key(3), key);
+}
+
+#[tokio::test]
+async fn never_follow_redirects_or_render_html_errors() {
+    let (url, _) = server([
+        "HTTP/1.1 302 Found\r\nLocation: /redirect\r\nContent-Length: 0\r\n\r\n".into(),
+        "HTTP/1.1 401 Unauthorized\r\n\r\n<html>private</html>".into(),
+        "HTTP/1.1 403 Forbidden\r\n\r\n".into(),
+    ])
+    .await;
+    let client = Client::new(&url, "sensitive").unwrap();
+    assert_eq!(client.me().await.unwrap_err().status(), Some(302));
+    let error = client.me().await.unwrap_err();
+    assert!(error.is_unauthorized());
+    assert!(!format!("{error:?}").contains("private"));
+    assert!(client.me().await.unwrap_err().is_forbidden());
+}
+
+#[tokio::test]
+async fn rejected_unknown_and_corrupt_write_outcomes_are_distinct() {
+    let (url, _) = server([
+        "HTTP/1.1 409 Conflict\r\n\r\n{\"code\":\"stale\",\"message\":\"sensitive\\u001b[2J\"}"
+            .into(),
+        "HTTP/1.1 502 Bad Gateway\r\n\r\n".into(),
+        ok("not JSON"),
+        "HTTP/1.1 200 OK\r\nContent-Length: 80000000\r\n\r\n".into(),
+    ])
+    .await;
+    let client = Client::new(&url, "sensitive").unwrap();
+    let target = CreateTarget::default();
+    let error = client.create_target(&target).await.unwrap_err();
+    assert_eq!(error.code(), "stale");
+    assert!(error.is_conflict() && !error.is_uncertain());
+    assert_eq!(error.message(), "[redacted]�[2J");
+    for code in ["http_502", "protocol", "response_size"] {
+        let error = client.create_target(&target).await.unwrap_err();
+        assert_eq!(error.code(), code);
+        assert!(error.is_uncertain());
+        assert!(error.request_key().is_some());
+    }
+}

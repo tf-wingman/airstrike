@@ -13,3 +13,5 @@ mod error;
 pub use error::Error;
 mod credentials;
 pub use credentials::token_from_env;
+mod client;
+pub use client::{Client, DEFAULT_URL};
