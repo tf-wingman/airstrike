@@ -1,4 +1,4 @@
-use super::lifecycle::{settle, transition};
+use super::lifecycle::{CUTOFF, settle, transition};
 use super::work::{BUILD, FIXTURE, Work, active, intent, step_at};
 use crate::evaluator;
 use airstrike_model::{
@@ -111,7 +111,10 @@ fn advance(plan: &Plan, job: &mut Job, trial: usize) -> Result<(), String> {
             return Ok(());
         }
     }
-    if job.status == State::Stopping {
+    if job.status == State::Stopping && job.reason.starts_with(CUTOFF) {
+        let reason = job.reason.clone();
+        transition(job, State::Blocked, &reason);
+    } else if job.status == State::Stopping {
         transition(job, State::Stopped, "Stopped at a step boundary");
     } else {
         transition(job, State::Queued, "");

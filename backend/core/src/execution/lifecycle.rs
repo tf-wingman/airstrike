@@ -45,6 +45,31 @@ pub(super) fn settle(run: &mut Run) {
     run.assessment = crate::evaluator::assess(run);
 }
 
+// An in-flight step must retain its intent until the receipt arrives. Only
+// controller transitions supply a reason while the attempt is stopping.
+pub(super) const CUTOFF: &str = "No further dispatches. ";
+
+/// Close admission permanently at a resource or evidence cutoff. Allow
+/// already admitted work to return receipts without launching another step.
+pub fn block_remaining(run: &mut Run, reason: &str) -> Result<(), String> {
+    if reason.trim().is_empty() || reason.len() > 1024 {
+        return Err("A concise reason is required for closing admission".into());
+    }
+    if run.status.terminal() {
+        return Ok(());
+    }
+    let detail = format!("{CUTOFF}{reason}");
+    for job in &mut run.jobs {
+        match job.status {
+            State::Running | State::Stopping => transition(job, State::Stopping, &detail),
+            State::Queued | State::Stopped => transition(job, State::Blocked, &detail),
+            _ => (),
+        }
+    }
+    settle(run);
+    Ok(())
+}
+
 /// Fence unreconciled intents after a scheduler takeover. The new holder
 /// should submit any verified receipts before calling this function.
 pub fn recover(run: &mut Run) -> Result<(), String> {
@@ -138,5 +163,30 @@ mod tests {
         recover(&mut run).unwrap();
         assert_eq!(run.assessment.checks[0].verdict, Verdict::Error);
         assert_eq!(run.assessment, crate::evaluator::assess(&run));
+    }
+
+    #[test]
+    fn cutoff_preserves_the_current_receipt_and_blocks_remaining_steps() {
+        use crate::execution::{admit, record};
+        let mut run = example(&["one", "two"], 2, 1);
+        let work = admit(&mut run, &[]).unwrap().unwrap();
+        block_remaining(&mut run, "Evidence storage unavailable").unwrap();
+        assert_eq!(run.jobs[1].status, State::Blocked);
+        assert_eq!(run.jobs[0].status, State::Stopping);
+        assert!(admit(&mut run, &[]).unwrap().is_none());
+        record(
+            &mut run,
+            &work,
+            Observation {
+                step: "one".into(),
+                exit_code: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(run.status, State::Blocked);
+        assert_eq!(run.jobs[0].trials[0].attempts[0].observations.len(), 1);
+        assert!(run.jobs[0].reason.contains("Evidence storage unavailable"));
+        assert!(admit(&mut run, &[]).unwrap().is_none());
     }
 }
