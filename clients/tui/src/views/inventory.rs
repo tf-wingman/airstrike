@@ -1,0 +1,616 @@
+use super::*;
+use serde_json::Value;
+
+fn title(section: Section) -> &'static str {
+    match section {
+        Section::Hosts => "Hosts & resources",
+        Section::Resources => "Resources",
+        Section::Cases => "Cases",
+        Section::Campaigns => "Campaigns",
+        Section::Actions => "Actions",
+        Section::Behaviors => "Behaviors",
+        Section::Dimensions => "Dimensions",
+        Section::Exclusions => "Exclusions",
+        Section::Agents => "Agents",
+        Section::Programs => "Deterministic Programs",
+    }
+}
+
+fn scope(section: Section, key: &str) -> Option<LaunchScope> {
+    let mut scope = LaunchScope::default();
+    match section {
+        Section::Hosts => scope.host = key.into(),
+        Section::Cases => scope.cases.push(key.into()),
+        Section::Campaigns => scope.campaign = key.into(),
+        Section::Behaviors => scope.behaviors.push(key.into()),
+        _ => return None,
+    }
+    Some(scope)
+}
+
+impl Context<'_> {
+    pub(super) fn write_entry(&self, section: Section, button: Button) -> Button {
+        self.operator(button.require(
+            section.allowed(self.detail.target.access),
+            if matches!(section, Section::Hosts | Section::Resources) {
+                "Owner access required"
+            } else {
+                "Operator access required"
+            },
+        ))
+    }
+
+    pub(super) fn entry_buttons(&self, section: Section, key: &str) -> Vec<Button> {
+        let mut commands = vec![];
+        if let Some(selection) = scope(section, key) {
+            commands.push(Button::new(
+                's',
+                "Preview run",
+                Cmd::preview(selection.clone()),
+            ));
+            commands.push(Button::new('S', "Narrow scope", Cmd::scope(selection)));
+        }
+        if section == Section::Hosts {
+            commands.push(self.operator(Button::new(
+                'v',
+                "Verify Host",
+                Cmd::Probe(key.to_owned()),
+            )));
+        }
+        commands.extend([
+            self.write_entry(
+                section,
+                Button::new('e', "Edit", Cmd::Edit(section, key.to_owned(), false)),
+            ),
+            self.write_entry(
+                section,
+                Button::new('E', "Edit JSON", Cmd::Edit(section, key.to_owned(), true)),
+            ),
+            self.write_entry(
+                section,
+                Button::new('y', "Duplicate", Cmd::Duplicate(section, key.to_owned())),
+            ),
+            self.operator(Button::new(
+                'C',
+                "Ask Coordinator",
+                Cmd::Compose(
+                    "coordinator".into(),
+                    format!(
+                        "Review {} {key} at Target revision {}. ",
+                        section.label(),
+                        self.detail.target.revision
+                    ),
+                ),
+            )),
+            self.write_entry(
+                section,
+                Button::new('D', "Remove", Cmd::Remove(section, key.to_owned())),
+            ),
+        ]);
+        commands
+    }
+
+    pub(super) fn record(
+        &self,
+        section: Section,
+        key: &str,
+        title: &str,
+        note: impl Into<String>,
+        value: &impl Serialize,
+    ) -> Row {
+        let mut row = Row::new(key, name(key, title), note)
+            .detail(json(value))
+            .open("Details", Cmd::Go(Page::Detail(section, key.into())));
+        row.actions.extend(self.entry_buttons(section, key));
+        row
+    }
+
+    pub fn bindings(&self) -> Sheet {
+        let mut page = Sheet::new(
+            "Trusted Host bindings",
+            "Managed by the server operator. Register a Host to use a profile.",
+            "The operator has exposed no binding profiles.",
+        );
+        for binding in &self.store.bindings {
+            let mut seed = Section::Hosts.blank();
+            seed["binding"] = Value::from(binding.key.clone());
+            seed["name"] = Value::from(binding.name.clone());
+            seed["transport"] = Value::from(binding.transport.to_string());
+            seed["platform"] = Value::from(binding.platform.clone());
+            seed["architecture"] = Value::from(binding.architecture.clone());
+            let assigned = self
+                .detail
+                .definition
+                .hosts
+                .iter()
+                .find(|h| h.binding == binding.key);
+            let (tone, status) = if !binding.enabled {
+                (Tone::Warn, "Disabled")
+            } else if assigned.is_some() {
+                (Tone::Muted, "Bound")
+            } else {
+                (Tone::Accent, "Available")
+            };
+            let mut row = Row::new(
+                &binding.key,
+                name(&binding.key, &binding.name),
+                format!(
+                    "{} · {} {}",
+                    binding.transport, binding.platform, binding.architecture
+                ),
+            )
+            .badge(tone, status)
+            .detail(json(binding))
+            .button(
+                self.write_entry(
+                    Section::Hosts,
+                    Button::new('a', "Register Host", Cmd::Add(Section::Hosts, Some(seed)))
+                        .require(assigned.is_none(), "Already linked to a Host")
+                        .require(binding.enabled, "Binding disabled"),
+                ),
+            );
+            if let Some(host) = assigned {
+                row = row.open(
+                    "Host",
+                    Cmd::Go(Page::Detail(Section::Hosts, host.key.clone())),
+                );
+            }
+            page.push(row);
+        }
+        page
+    }
+
+    pub fn inventory(&self, section: Section) -> Sheet {
+        let def = &self.detail.definition;
+        let mut page = Sheet::new(
+            title(section),
+            format!(
+                "Working r{} · edits apply to future plans",
+                self.detail.target.revision
+            ),
+            format!("No {} yet. Use a to add one.", section.collection()),
+        );
+        page.actions.push(self.write_entry(
+            section,
+            Button::new(
+                'a',
+                format!("Add {}", section.label()),
+                Cmd::Add(section, None),
+            ),
+        ));
+        match section {
+            Section::Hosts => {
+                page.action('b', "Bindings", Cmd::Go(Page::Bindings));
+                page.action(
+                    'x',
+                    "Resources",
+                    Cmd::Go(Page::Collection(Section::Resources)),
+                );
+                for host in &def.hosts {
+                    let probe = self.store.probes.get(&host.key);
+                    let status = if host.disabled {
+                        (Tone::Muted, "Disabled")
+                    } else if host.binding.is_empty() {
+                        (Tone::Warn, "Unbound")
+                    } else if let Some(p) = probe {
+                        if p.available {
+                            (Tone::Good, "Verified")
+                        } else {
+                            (Tone::Warn, "Unavailable")
+                        }
+                    } else {
+                        (Tone::Idle, "Unverified")
+                    };
+                    let note = format!(
+                        "{} · {} {} · {} slots",
+                        host.transport,
+                        host.platform,
+                        host.architecture,
+                        host.parallelism.max(1)
+                    );
+                    let mut row = self
+                        .record(section, &host.key, &host.name, note, host)
+                        .badge(status.0, status.1);
+                    let resources = def
+                        .resources
+                        .iter()
+                        .filter(|r| r.hosts.is_empty() || r.hosts.contains(&host.key))
+                        .map(|r| r.key.clone())
+                        .collect::<Vec<_>>();
+                    row.detail = format!(
+                        "Resources  {}\n{}\n{}",
+                        join(&resources, "None"),
+                        probe
+                            .map(|p| format!("{} · {}", p.observed_at, p.message))
+                            .unwrap_or_default(),
+                        row.detail
+                    );
+                    page.push(row);
+                }
+            }
+            Section::Resources => {
+                page.action('b', "Host tree", Cmd::Go(Page::Collection(Section::Hosts)));
+                for resource in &def.resources {
+                    let mut row = self.record(
+                        section,
+                        &resource.key,
+                        &resource.name,
+                        join(&resource.hosts, "All Hosts"),
+                        resource,
+                    );
+                    row = if resource.disabled {
+                        row.badge(Tone::Muted, "Disabled")
+                    } else {
+                        row.badge(
+                            Tone::Accent,
+                            format!("{} {}", resource.capacity, resource.unit),
+                        )
+                    };
+                    page.push(row);
+                }
+            }
+            Section::Actions => {
+                for action in &def.actions {
+                    let count = def
+                        .behaviors
+                        .iter()
+                        .filter(|b| b.action == action.key)
+                        .count();
+                    page.push(
+                        self.record(
+                            section,
+                            &action.key,
+                            &action.name,
+                            format!("{count} behaviors"),
+                            action,
+                        )
+                        .badge(Tone::Muted, action.origin.to_string()),
+                    );
+                }
+            }
+            Section::Behaviors => {
+                for behavior in &def.behaviors {
+                    let cases = def
+                        .cases
+                        .iter()
+                        .filter(|case| {
+                            case.steps
+                                .iter()
+                                .any(|step| step.behaviors.contains(&behavior.key))
+                        })
+                        .count();
+                    page.push(
+                        self.record(
+                            section,
+                            &behavior.key,
+                            &behavior.name,
+                            format!("{} · {cases} cases", behavior.action),
+                            behavior,
+                        )
+                        .badge(Tone::Accent, behavior.expectation.to_string()),
+                    );
+                }
+            }
+            Section::Dimensions => {
+                for dimension in &def.dimensions {
+                    page.push(self.record(
+                        section,
+                        &dimension.key,
+                        &dimension.name,
+                        dimension.values.join(", "),
+                        dimension,
+                    ));
+                }
+            }
+            Section::Exclusions => {
+                for exception in &def.exclusions {
+                    page.push(
+                        self.record(section, &exception.key, "", &exception.reason, exception)
+                            .badge(
+                                Tone::Muted,
+                                if exception.invalid {
+                                    "Invalid"
+                                } else {
+                                    "Excluded"
+                                },
+                            ),
+                    );
+                }
+            }
+            Section::Cases => {
+                for case in &def.cases {
+                    let history = self
+                        .store
+                        .summaries
+                        .iter()
+                        .filter(|run| run.cases.contains(&case.key))
+                        .count();
+                    let note = format!("{} steps · {} runs", case.steps.len(), history);
+                    page.push(
+                        self.record(section, &case.key, &case.name, note, case)
+                            .badge(
+                                Tone::Muted,
+                                if case.disabled {
+                                    "Disabled".into()
+                                } else {
+                                    case.origin.to_string()
+                                },
+                            ),
+                    );
+                }
+            }
+            Section::Campaigns => {
+                for campaign in &def.campaigns {
+                    let note = join(&campaign.cases, "All matching cases");
+                    page.push(
+                        self.record(section, &campaign.key, &campaign.name, note, campaign)
+                            .badge(
+                                Tone::Muted,
+                                if campaign.retired {
+                                    "Retired".into()
+                                } else {
+                                    campaign.policy.to_string()
+                                },
+                            ),
+                    );
+                }
+            }
+            Section::Agents | Section::Programs => unreachable!("separate Program dashboards"),
+        }
+        if matches!(
+            section,
+            Section::Actions | Section::Behaviors | Section::Dimensions | Section::Exclusions
+        ) {
+            rule_actions(&mut page);
+        }
+        page
+    }
+
+    pub fn detail(&self, section: Section, key: &str) -> Sheet {
+        let def = &self.detail.definition;
+        let mut page = Sheet::new(
+            format!("{} · {key}", section.label()),
+            "Working definition and related records",
+            "This record has been removed from the working definition.",
+        );
+        let Some(value) = section.find(def, key) else {
+            return page;
+        };
+        page.actions.extend(self.entry_buttons(section, key));
+        page.push(
+            Row::new(
+                "definition",
+                "Definition",
+                format!("r{}", self.detail.target.revision),
+            )
+            .detail(json(&value))
+            .open("Inspect", Cmd::Inspect),
+        );
+        let link = |section: Section, key: &str, title: &str, note: String| {
+            Row::new(
+                format!("{}-{key}", section.collection()),
+                name(key, title),
+                note,
+            )
+            .open(section.label(), Cmd::Go(Page::Detail(section, key.into())))
+        };
+        match section {
+            Section::Hosts => {
+                if let Some(result) = self.store.probes.get(key) {
+                    page.push(
+                        Row::new("probe", "Last verification", result.observed_at.to_string())
+                            .badge(
+                                if result.available {
+                                    Tone::Good
+                                } else {
+                                    Tone::Warn
+                                },
+                                if result.available {
+                                    "Available"
+                                } else {
+                                    "Unavailable"
+                                },
+                            )
+                            .detail(json(result))
+                            .open("Inspect", Cmd::Inspect),
+                    );
+                }
+                page.action('b', "Bindings", Cmd::Go(Page::Bindings));
+                let mut seed = Section::Resources.blank();
+                seed["hosts"] = serde_json::json!([key]);
+                page.actions.push(self.write_entry(
+                    Section::Resources,
+                    Button::new(
+                        'a',
+                        "Attach resource",
+                        Cmd::Add(Section::Resources, Some(seed)),
+                    ),
+                ));
+                for r in def
+                    .resources
+                    .iter()
+                    .filter(|r| r.hosts.is_empty() || r.hosts.iter().any(|k| k == key))
+                {
+                    page.push(
+                        link(
+                            Section::Resources,
+                            &r.key,
+                            &r.name,
+                            format!("{} {}", r.capacity, r.unit),
+                        )
+                        .detail(json(r)),
+                    );
+                }
+            }
+            Section::Resources => {
+                let resource = &value["hosts"];
+                for host in &def.hosts {
+                    if resource
+                        .as_array()
+                        .is_some_and(|ids| ids.is_empty() || ids.iter().any(|id| *id == host.key))
+                    {
+                        page.push(
+                            link(
+                                Section::Hosts,
+                                &host.key,
+                                &host.name,
+                                format!("{} · {}", host.transport, host.platform),
+                            )
+                            .detail(json(host)),
+                        );
+                    }
+                }
+            }
+            Section::Cases => {
+                if let Some(case) = def.cases.iter().find(|c| c.key == key) {
+                    for (index, step) in case.steps.iter().enumerate() {
+                        let mut text = json(step);
+                        for b in def
+                            .behaviors
+                            .iter()
+                            .filter(|b| step.behaviors.contains(&b.key))
+                        {
+                            text.push_str(&format!(
+                                "\n\n{} · {}\n{}",
+                                b.key,
+                                b.expectation,
+                                json(&b.check)
+                            ));
+                        }
+                        page.push(
+                            Row::new(
+                                format!("step-{}", step.key),
+                                format!("{}. {}", index + 1, name(&step.key, &step.name)),
+                                &step.action,
+                            )
+                            .detail(text)
+                            .open("Inspect", Cmd::Inspect),
+                        );
+                    }
+                }
+            }
+            Section::Campaigns => {
+                if let Some(campaign) = def.campaigns.iter().find(|c| c.key == key) {
+                    for case in def
+                        .cases
+                        .iter()
+                        .filter(|c| campaign.cases.is_empty() || campaign.cases.contains(&c.key))
+                    {
+                        page.push(
+                            link(
+                                Section::Cases,
+                                &case.key,
+                                &case.name,
+                                "Candidate · preview to verify".into(),
+                            )
+                            .detail(json(case)),
+                        );
+                    }
+                }
+            }
+            Section::Actions => {
+                let mut seed = Section::Behaviors.blank();
+                seed["action"] = Value::from(key);
+                page.actions.push(self.operator(Button::new(
+                    'a',
+                    "Add behavior",
+                    Cmd::Add(Section::Behaviors, Some(seed)),
+                )));
+                for b in def.behaviors.iter().filter(|b| b.action == key) {
+                    page.push(
+                        link(
+                            Section::Behaviors,
+                            &b.key,
+                            &b.name,
+                            b.expectation.to_string(),
+                        )
+                        .detail(json(b)),
+                    );
+                }
+            }
+            Section::Behaviors => {
+                for case in def
+                    .cases
+                    .iter()
+                    .filter(|c| c.steps.iter().any(|s| s.behaviors.iter().any(|b| b == key)))
+                {
+                    page.push(
+                        link(Section::Cases, &case.key, &case.name, "Mapped case".into())
+                            .detail(json(case)),
+                    );
+                }
+                let mut seed = Section::Cases.blank();
+                seed["steps"][0]["action"] = value["action"].clone();
+                seed["steps"][0]["behaviors"] = serde_json::json!([key]);
+                page.actions.push(self.operator(Button::new(
+                    'a',
+                    "Add case",
+                    Cmd::Add(Section::Cases, Some(seed)),
+                )));
+            }
+            _ => {}
+        }
+        for run in &self.store.summaries {
+            let related = match section {
+                Section::Hosts => run.scope.host == key || run.hosts.iter().any(|h| h == key),
+                Section::Cases => run.cases.iter().any(|c| c == key),
+                Section::Campaigns => run.scope.campaign == key,
+                _ => false,
+            };
+            if related {
+                page.push(run_row(run));
+            }
+        }
+        page
+    }
+}
+
+pub(super) fn rule_actions(page: &mut Sheet) {
+    for (key, section) in [
+        ('A', Section::Actions),
+        ('B', Section::Behaviors),
+        ('X', Section::Dimensions),
+        ('Z', Section::Exclusions),
+    ] {
+        page.action(key, title(section), Cmd::Go(Page::Collection(section)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_launch_is_pinned_and_case_history_keeps_the_run_link() {
+        let session = Session::default();
+        let mut detail = TargetDetail::default();
+        detail.definition.hosts.push(Host {
+            key: "primary".into(),
+            ..Host::default()
+        });
+        detail.definition.cases.push(TestCase {
+            key: "happy".into(),
+            ..TestCase::default()
+        });
+        let mut store = Store::default();
+        let id = Uuid::new_v4();
+        store.summaries.push(RunSummary {
+            id,
+            cases: vec!["happy".into()],
+            ..RunSummary::default()
+        });
+        let ctx = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        };
+        let hosts = ctx.inventory(Section::Hosts);
+        let button = |key| hosts.rows[0].actions.iter().find(|b| b.key == key).unwrap();
+        assert!(matches!(&button('s').action,Cmd::Preview(scope) if scope.host == "primary"));
+        assert!(button('v').disabled.is_some());
+        let history = ctx.detail(Section::Cases, "happy");
+        assert!(
+            matches!(history.rows.last().unwrap().actions[0].action, Cmd::Go(Page::Run(run)) if run == id)
+        );
+    }
+}

@@ -523,3 +523,4 @@ mod tests {
         assert!(context.overview().rows[0].detail.contains("+2 failed"));
     }
 }
+mod inventory;
