@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
 mod command;
+mod discovery;
 mod enrollment;
 mod evidence;
 mod history;
