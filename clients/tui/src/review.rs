@@ -1,7 +1,7 @@
 //! Human references belong to one attempt of a provisional Judge check.
 //! Keep their identities separate from the current row and job selection.
 
-use airstrike_model::{Calibration, CheckResult, JudgeReference, Run, Verdict};
+use airstrike_model::{Calibration, CheckResult, JudgeReference, ReferenceInput, Run, Verdict};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -20,6 +20,23 @@ pub struct Subject {
 }
 
 impl Subject {
+    pub fn row_id(&self) -> String {
+        format!("check:{}:{}:{}", self.trial, self.attempt, self.key)
+    }
+
+    /// Only the human verdict and reason come from editable fields.
+    pub fn input(&self, verdict: Verdict, reason: &str) -> ReferenceInput {
+        ReferenceInput {
+            assessment_digest: self.digest.clone(),
+            key: self.key.clone(),
+            trial_id: self.trial,
+            attempt_id: self.attempt,
+            previous_id: self.previous,
+            verdict,
+            reason: reason.into(),
+        }
+    }
+
     /// Earlier corrections share the subject but have distinct reference IDs.
     pub fn matches(&self, item: &JudgeReference) -> bool {
         item.target_id == self.target

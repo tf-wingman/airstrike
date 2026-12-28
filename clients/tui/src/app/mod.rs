@@ -3,6 +3,7 @@
 
 mod commands;
 mod render;
+mod review;
 
 use crate::{
     draft::{Draft, StepDraft},
@@ -36,6 +37,7 @@ enum Purpose {
     FindRun,
     Chat(String),
     Incident(Box<Incident>, IncidentCommand),
+    Review(Box<crate::review::Subject>),
     ExportReport(Uuid, ReportFormat),
     ExportArtifact(Uuid, Uuid),
 }
@@ -443,7 +445,7 @@ impl App {
             && let Overlay::Confirm { approval, .. } = overlay
         {
             let result = match approval {
-                Approval::Submit(change) => self.work.queue.write(*change),
+                Approval::Submit(change) => self.submit_confirmed(*change),
                 Approval::Reconcile => self.work.queue.reconcile(),
                 Approval::Quit => {
                     self.quit = true;

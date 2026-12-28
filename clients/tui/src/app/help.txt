@@ -40,6 +40,8 @@ l Logs    f Pause or follow    p Earlier page    n Next page
 v Report    b Replay    M Results matrix    g Matrix grid
 K on a completed run with provisional decisions opens Judge review.
 H shows a trial's review history. End jumps to comparison counts.
+e records or corrects a human verdict. F2 previews, y confirms.
+Review calls no model and leaves run results unchanged.
 
 Chat
 a composes a prompt. Plain chat is read-only.

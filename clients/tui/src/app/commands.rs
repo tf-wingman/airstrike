@@ -46,7 +46,7 @@ impl App {
             .context("Open a Target first")
     }
 
-    fn edit(&mut self, purpose: Purpose, form: Form) {
+    pub(super) fn edit(&mut self, purpose: Purpose, form: Form) {
         self.dialog = Some(Dialog {
             purpose,
             form,
@@ -77,6 +77,7 @@ impl App {
     pub(super) fn act(&mut self, command: Command) -> Result<()> {
         match command {
             Command::Go(page) => self.work.open(page),
+            Command::Review(subject) => self.open_review(subject)?,
             Command::Target(id) => self.work.switch(Some(id)).map_err(anyhow::Error::msg)?,
             Command::NewTarget => self.edit(Purpose::NewTarget, draft::target_form(None)),
             Command::EditTarget => {
@@ -445,6 +446,7 @@ impl App {
                 return Ok(());
             }
             Purpose::NewTarget => Change::Create(serde_json::from_value(value)?),
+            Purpose::Review(subject) => return self.confirm_review(subject, value),
             Purpose::UpdateTarget => {
                 let target: UpdateTarget = serde_json::from_value(value)?;
                 if target.archived {

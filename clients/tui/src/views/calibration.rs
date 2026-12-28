@@ -78,12 +78,18 @@ impl Context<'_> {
                     "No human reference yet.".into(),
                 ),
             };
+            let action = if decision.reference.is_some() {
+                "Correct"
+            } else {
+                "Review"
+            };
             let mut row = Row::new(
-                format!("check:{}:{}:{}", s.trial, s.attempt, s.key),
+                s.row_id(),
                 &check.behavior,
                 format!("Judge {} · {}", check.verdict, short(s.trial)),
             )
             .badge(tone, label)
+            .button(self.operator(Button::new('e', action, Cmd::Review(Box::new(s.clone())))))
             .detail(format!(
                 "{}\n\n{}\n\nCheck  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
                 run::check_text(check),

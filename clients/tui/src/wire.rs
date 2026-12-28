@@ -57,6 +57,7 @@ pub enum Change {
     Membership(Uuid, ChangeMembership),
     Start(StartRun),
     Control(Uuid, Control),
+    Reference(Box<Subject>, Verdict, String),
     Incident(Uuid, IncidentAction),
     Message(SendMessage),
     Interrupt(String),
@@ -107,6 +108,7 @@ pub enum Reply {
     Probe(ProbeResult),
     Started(Box<Run>),
     Controlled(Uuid, Box<Run>),
+    ReferenceRecorded,
     Incident(Incident),
     Sent(Message),
     Interrupted,
@@ -254,6 +256,12 @@ impl Write {
             Change::Start(body) => Reply::Started(Box::new(client.start_run(id(), body).await?)),
             Change::Control(run, body) => {
                 Reply::Controlled(*run, Box::new(client.control(id(), *run, body).await?))
+            }
+            Change::Reference(subject, verdict, reason) => {
+                client
+                    .record_reference(id(), subject.run, &subject.input(*verdict, reason))
+                    .await?;
+                Reply::ReferenceRecorded
             }
             Change::Incident(incident, body) => {
                 Reply::Incident(client.incident_action(id(), *incident, body).await?)

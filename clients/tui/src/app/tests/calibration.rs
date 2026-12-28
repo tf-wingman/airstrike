@@ -134,3 +134,131 @@ fn deterministic_and_running_results_have_no_judge_review_actions() {
         }
     }
 }
+
+fn key(app: &mut App, code: KeyCode) {
+    app.key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+#[test]
+fn submitting_an_abstention_review_preserves_frozen_ids_and_waits_for_acknowledgment() {
+    let mut app = ready(Access::Operator);
+    let (run, report) = graded(&mut app);
+    open_review(&mut app, &report);
+    let check = &run.assessment.checks[1];
+    press(&mut app, 'j');
+    press(&mut app, 'e');
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 25).contains("Reason is required"));
+    app.paste(&"é".repeat(513));
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 25).contains("1024 UTF-8 bytes"));
+    assert!(app.overlay.is_none());
+    app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    let reason = "é".repeat(512);
+    app.paste(&reason);
+    key(&mut app, KeyCode::F(2));
+    assert!(!app.work.queue.busy());
+    assert!(matches!(app.overlay, Some(Overlay::Confirm { .. })));
+    press(&mut app, 'y');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = &request.operation else {
+        panic!()
+    };
+    let Change::Reference(subject, verdict, note) = &write.change else {
+        panic!()
+    };
+    let input = subject.input(*verdict, note);
+    assert_eq!(request.target, Some(run.target_id));
+    assert_eq!(subject.run, run.id);
+    assert_eq!(input.assessment_digest, run.assessment.digest);
+    assert_eq!(input.key, check.key);
+    assert_eq!(input.trial_id, check.trial_id);
+    assert_eq!(Some(input.attempt_id), check.attempt_id);
+    assert_eq!(input.previous_id, None);
+    assert_eq!(input.reason, reason);
+    assert_eq!(input.verdict, Verdict::Pass);
+    assert_eq!(app.work.sheet.rows[1].status, "Unreviewed");
+    response(&mut app, request, Reply::ReferenceRecorded);
+    assert!(app.dialog.is_none());
+    assert!(app.work.store.calibration.is_none());
+    assert_eq!(app.work.store.run(run.id), Some(&run));
+    assert!(
+        matches!(app.work.queue.outgoing.back().unwrap().operation, Operation::Read(Fetch::Calibration(id)) if id == run.id)
+    );
+}
+
+#[test]
+fn correction_prefills_the_previous_human_decision_and_pins_its_id() {
+    let mut app = ready(Access::Owner);
+    let (_, report) = graded(&mut app);
+    open_review(&mut app, &report);
+    press(&mut app, 'e');
+    let values = app.dialog.as_mut().unwrap().form.values().unwrap();
+    assert_eq!(
+        values,
+        json!({"verdict":"fail","reason":"Promised a refund"})
+    );
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    press(&mut app, 'n');
+    assert!(!app.work.queue.busy());
+    key(&mut app, KeyCode::F(2));
+    press(&mut app, 'y');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = request.operation else {
+        panic!()
+    };
+    let Change::Reference(subject, verdict, note) = &write.change else {
+        panic!()
+    };
+    let input = subject.input(*verdict, note);
+    assert_eq!(input.verdict, Verdict::Inconclusive);
+    assert_eq!(input.previous_id, Some(report.references[0].id));
+    assert_eq!(input.trial_id, report.references[0].trial_id);
+}
+
+#[test]
+fn stale_review_or_changed_selection_cannot_submit_after_confirmation() {
+    for change in 0..4 {
+        let mut app = ready(Access::Operator);
+        let (mut run, report) = graded(&mut app);
+        open_review(&mut app, &report);
+        press(&mut app, 'e');
+        key(&mut app, KeyCode::Right);
+        key(&mut app, KeyCode::F(2));
+        assert!(matches!(app.overlay, Some(Overlay::Confirm { .. })));
+        match change {
+            0 => app.work.store.calibration.as_mut().unwrap().references[0].id = Uuid::new_v4(),
+            1 => app.work.store.detail.as_mut().unwrap().target.archived = true,
+            2 => app
+                .work
+                .route
+                .position
+                .cursor
+                .select(app.work.sheet.rows[1].id.clone()),
+            _ => {
+                run.assessment.digest = "updated".into();
+                app.work.store.put_run(Box::new(run));
+            }
+        }
+        press(&mut app, 'y');
+        assert!(!app.work.queue.busy());
+        assert!(app.dialog.is_some());
+    }
+}
+
+#[test]
+fn archived_targets_and_viewers_can_read_but_cannot_review() {
+    for access in [Access::Owner, Access::Viewer] {
+        let mut app = ready(access);
+        app.work.store.detail.as_mut().unwrap().target.archived = access == Access::Owner;
+        let (_, report) = graded(&mut app);
+        open_review(&mut app, &report);
+        assert_eq!(app.work.sheet.rows[0].status, "Human fail");
+        press(&mut app, 'e');
+        assert!(app.dialog.is_none());
+        assert!(!app.work.queue.busy());
+    }
+}

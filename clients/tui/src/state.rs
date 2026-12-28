@@ -154,6 +154,7 @@ pub enum Command {
     Preview(Box<LaunchScope>),
     Start,
     Control(Uuid, Option<Uuid>, CommandKind),
+    Review(Box<Subject>),
     ExportReport(Uuid, ReportFormat),
     ExportArtifact(Uuid, Uuid),
     Follow,

@@ -355,6 +355,12 @@ impl Workbench {
             return Update::Ignored;
         }
         let write = matches!(done.request.operation, Operation::Write(_));
+        if matches!(&done.request.operation, Operation::Write(w) if matches!(w.change, crate::wire::Change::Reference(..)))
+        {
+            // A conflict or uncertain receipt can also mean the head changed.
+            self.store.calibration = None;
+            self.store.reference_history = None;
+        }
         let response = match done.result {
             Ok(reply) => reply,
             Err(error) => {
@@ -650,6 +656,10 @@ impl Workbench {
                     self.open(Page::Run(id));
                 }
             }
+            Reply::ReferenceRecorded => self.notify(
+                Tone::Good,
+                "Human reference recorded. Run results are unchanged.",
+            ),
             Reply::Incident(incident) => {
                 if let Some(prior) = self
                     .store
