@@ -62,6 +62,16 @@ impl Verdict {
     }
 }
 
+record!(
+    /// One-based page of configurations after Campaign, Host and dimension filters.
+    ConfigurationSlice { number: u32, rows: u32 }
+);
+record!(
+    /// Inclusive row numbers in the filtered grid, before checking applicability.
+    /// The planner bounds slices and rows so these values are exact in JavaScript.
+    ConfigurationRange { first: u64, last: u64, total: u64, slices: u32 }
+);
+
 record!(LaunchScope {
     campaign: String, host: String, cases: Vec<String>, behaviors: Vec<String>,
     when: Filters, policy: Option<Coverage>, seed: u32

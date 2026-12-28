@@ -72,6 +72,8 @@ fn generate() -> String {
         Verdict,
         CommandKind,
         ObservationState,
+        ConfigurationSlice,
+        ConfigurationRange,
         LaunchScope,
         StartRun,
         Control,
