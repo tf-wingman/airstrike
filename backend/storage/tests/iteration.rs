@@ -207,3 +207,36 @@ async fn revision_changes_and_terminal_messages_block_review_after_restart() -> 
     assert!(scope.claim_iteration(id).await?.is_none());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_claimed_review_cannot_launch_after_role_change_or_interruption() -> anyhow::Result<()> {
+    let Some((store, owner, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let admin = store.scope(owner.id, target.id);
+    let actor = common::actor(&store).await?;
+    grant(&admin, actor.id, Access::Operator).await?;
+    let scope = store.scope(actor.id, target.id);
+    let id = request(&scope).await?;
+    let mut run = common::draft(&store, &actor, &target).await?;
+    finished(&mut run);
+    let first = Command::new("iteration/first", id, &run.plan.digest)?;
+    scope
+        .create_iteration_run(&first, target.revision, &run, id, "grants")
+        .await?;
+    assert!(scope.claim_iteration(id).await?.is_some());
+    let next = advance(&scope, target.revision).await?;
+    let mut child = common::draft(&store, &actor, &next).await?;
+    child.parent_run_id = Some(run.id);
+    let second = Command::new("iteration/child", id, &child.plan.digest)?;
+    let submit = || scope.create_iteration_run(&second, next.revision, &child, id, "grants");
+    grant(&admin, actor.id, Access::Owner).await?;
+    assert!(matches!(submit().await, Err(Error::Conflict(_))));
+    grant(&admin, actor.id, Access::Operator).await?;
+    scope.interrupt_iteration(id).await?;
+    assert!(matches!(submit().await, Err(Error::Conflict(_))));
+    assert!(scope.lookup::<Run>(&second).await?.is_none());
+    assert_eq!(scope.runs().await?.len(), 1);
+    assert_eq!(scope.run(run.id).await?, run);
+    Ok(())
+}
