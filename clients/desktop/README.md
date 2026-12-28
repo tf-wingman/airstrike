@@ -77,10 +77,14 @@ session. Ctrl+Q or Command+Q closes the window.
   inactive. Changes apply to future plans.
 - **Agents** shows provider availability, model choices and reasoning settings
   supplied by the server. **Chat** opens the selected Agent's thread.
-  Ctrl+Enter or Command+Enter sends the composer. Plain conversation and
+  Ctrl+Enter or Command+Enter sends read-only messages. Plain conversation and
   `/review` request read-only analysis. Depending on the role, `/discover`
   and `/edit` can change the definition, and a Coordinator's `/run` can
-  create work and launch tests. Review the send button before submitting.
+  create work and launch one run. For fixtures that are safe to repeat,
+  `/iterate` with an optional goal authorizes a first run, an evidence review
+  and up to one additional run with new checks. Interrupting the Agent stops
+  iteration. Use **Runs & jobs** for work the server already accepted.
+  Changes and launches require the explicit button in the composer.
   Use `/approve action KEY`, `/approve behavior KEY` or `/approve case KEY`
   with the Coordinator to endorse an entry at the displayed revision.
 - **Incidents** keeps its own timeline. Investigation and review can invoke

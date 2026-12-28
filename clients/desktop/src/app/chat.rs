@@ -22,6 +22,67 @@ impl Composer {
         }
         text
     }
+
+    fn intent(&self, role: AgentRole) -> Intent {
+        let mut words = self.text.split_whitespace();
+        let command = words.next().unwrap_or_default();
+        let coordinator = role == AgentRole::Coordinator;
+        let (label, hint, allowed) = match command {
+            "/iterate" => (
+                "Authorize iteration",
+                "Use repeat-safe fixtures. The Coordinator can launch a run, add checks and run the same steps once more. Interrupt stops iteration. Manage accepted runs in Runs & jobs.",
+                coordinator,
+            ),
+            "/run" => (
+                "Authorize run",
+                "The Coordinator can edit the suite and launch one test run.",
+                coordinator,
+            ),
+            "/edit" | "/discover" => (
+                "Send change",
+                "This request can change the working definition.",
+                if command == "/discover" {
+                    coordinator || role == AgentRole::Discovery
+                } else {
+                    conversational(role) && role != AgentRole::Analyst
+                },
+            ),
+            "/approve" => (
+                "Approve entry",
+                "Endorse an action, behavior or case at this revision without a model call.",
+                coordinator,
+            ),
+            _ => (
+                "Send",
+                "Read-only request. Use /approve case KEY with the Coordinator to endorse a case.",
+                conversational(role),
+            ),
+        };
+        let denial = if !allowed {
+            Some("Select an Agent with authority for this command.")
+        } else if command.is_empty() {
+            Some("Enter a message.")
+        } else if matches!(command, "/run" | "/edit" | "/discover" | "/review")
+            && words.next().is_none()
+        {
+            Some("Add a request after the command.")
+        } else {
+            None
+        };
+        Intent {
+            label,
+            hint,
+            denial,
+            shortcut: !command.starts_with('/') || command == "/review",
+        }
+    }
+}
+
+struct Intent {
+    label: &'static str,
+    hint: &'static str,
+    denial: Option<&'static str>,
+    shortcut: bool,
 }
 
 #[derive(Default)]
@@ -219,6 +280,7 @@ impl Session {
                 ("Discover","/discover Inspect the authorized project source and infer resources, actions and behaviors.",matches!(agent.role,AgentRole::Coordinator|AgentRole::Discovery)),
                 ("Edit","/edit ",agent.role != AgentRole::Analyst),
                 ("Plan and run","/run ",agent.role == AgentRole::Coordinator),
+                ("Iterate","/iterate ",agent.role == AgentRole::Coordinator),
             ] {
                 if allowed && action(ui,caption,empty) { draft.text = prompt.to_string(); }
             }
@@ -231,33 +293,16 @@ impl Session {
         );
         let shortcut = input.has_focus()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-        let command = draft.text.split_whitespace().next().unwrap_or_default();
-        let (label, hint) = match command {
-            "/run" => (
-                "Authorize run",
-                "The Coordinator can edit the suite and launch a test run.",
-            ),
-            "/edit" | "/discover" => (
-                "Send change",
-                "This request can change the working definition.",
-            ),
-            "/approve" => (
-                "Approve entry",
-                "Endorse a specific action, behavior or case at this revision without a model call.",
-            ),
-            _ => (
-                "Send",
-                "Read-only request. Use /approve case KEY to endorse a case.",
-            ),
-        };
+        let intent = draft.intent(agent.role);
         let denial = no_rights
             .or(agent.disabled.then_some("The Agent is disabled."))
             .or(busy.then_some("Wait for the active turn or interrupt it."))
-            .or(draft.text.trim().is_empty().then_some("Enter a message."));
+            .or(intent.denial);
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
-            send = call(ui, label, denial) || (shortcut && denial.is_none() && label == "Send");
-            ui.weak(hint);
+            send =
+                call(ui, intent.label, denial) || (shortcut && denial.is_none() && intent.shortcut);
+            ui.weak(intent.hint);
         });
         if send {
             let request = SendMessage {
@@ -290,6 +335,31 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iteration_needs_explicit_coordinator_submission_and_ignores_attached_commands() {
+        let mut draft = Composer {
+            context: "/iterate".into(),
+            text: "Give me a summary".into(),
+            ..Default::default()
+        };
+        assert!(draft.intent(AgentRole::Coordinator).shortcut);
+        for request in [
+            "/iterate",
+            "/iterate smoke",
+            "/run smoke",
+            "/edit tests",
+            "/approve action save",
+        ] {
+            draft.text = request.into();
+            let intent = draft.intent(AgentRole::Coordinator);
+            assert!(!intent.shortcut);
+            assert!(intent.denial.is_none());
+            assert!(draft.intent(AgentRole::Analyst).denial.is_some());
+        }
+        draft.text = "/run ".into();
+        assert!(draft.intent(AgentRole::Coordinator).denial.is_some());
+    }
     #[test]
     fn context_is_separate_and_approval_pins_the_visible_revision() {
         let draft = Composer {
