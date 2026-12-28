@@ -11,6 +11,7 @@ import {
   summarize,
   type Axis,
   type Fact,
+  type GridView,
   type Marker,
   type Selection,
 } from './projection'
@@ -128,18 +129,20 @@ export function MatrixGrid({
   facts,
   frozen,
   inspect,
+  initial,
 }: {
   definition: Definition
   facts: Fact[]
   frozen: boolean
   inspect: (selection: Selection) => void
+  initial?: GridView
 }) {
-  const [axis, setAxis] = useState<Axis>('action')
-  const [dimension, setDimension] = useState('')
-  const [query, setQuery] = useState('')
-  const [state, setState] = useState('')
-  const [page, setPage] = useState(0)
-  const [columnPage, setColumnPage] = useState(0)
+  const [axis, setAxis] = useState<Axis>(initial?.axis ?? 'action')
+  const [dimension, setDimension] = useState(initial?.dimension ?? '')
+  const [query, setQuery] = useState(initial?.query ?? '')
+  const [state, setState] = useState(initial?.state ?? '')
+  const [page, setPage] = useState(initial?.page ?? 0)
+  const [columnPage, setColumnPage] = useState(initial?.columnPage ?? 0)
   const [focus, setFocus] = useState('')
   const [focused, setFocused] = useState(false)
   let description = ''
@@ -180,6 +183,11 @@ export function MatrixGrid({
     visibleColumns.filter((col) => row.columns.has(col.key)).map((col) => row.key + col.key),
   )
   const tabStop = keys.includes(focus) ? focus : keys[0]
+  function open(selection: Selection) {
+    const view = { axis, dimension: groupBy, query, state, page: rowIndex, columnPage: columnIndex }
+    const changed = axis !== 'action' || groupBy || query || state || rowIndex || columnIndex
+    inspect(changed ? { ...selection, view } : selection)
+  }
   return (
     <section className="matrix-grid" aria-label="Action matrix">
       <div className="toolbar matrix-controls">
@@ -266,7 +274,7 @@ export function MatrixGrid({
                     <th scope="col" key={col.key}>
                       <button
                         type="button"
-                        onClick={() => inspect(col.selection)}
+                        onClick={() => open(col.selection)}
                         title={`Inspect ${col.name} across all configurations`}
                       >
                         {col.group && <span className="muted small-text">{col.group}</span>}
@@ -334,7 +342,7 @@ export function MatrixGrid({
                               setFocused(true)
                             }}
                             onBlur={() => setFocused(false)}
-                            onClick={() => inspect({ ...col.selection, configuration: row.config })}
+                            onClick={() => open({ ...col.selection, configuration: row.config })}
                           >
                             <span className="row">
                               <Light state={summary.state} />

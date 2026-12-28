@@ -1,17 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Grid2X2, MessageSquare, Plus } from 'lucide-react'
-import type { Plan } from '../../generated'
-import {
-  Button,
-  Empty,
-  Notice,
-  PageHeader,
-  Status,
-  errorMessage,
-  humanize,
-  shortId,
-  timestamp,
-} from '../../ui'
+import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { useRun } from '../execution/run-data'
 import { scopeLabel } from '../execution/summary'
@@ -19,62 +8,14 @@ import { count } from '../resources/shared'
 import { blankEntries, newBehavior, sections } from './declarations'
 import { MatrixGrid } from './Grid'
 import { Inspector } from './Inspector'
-import { attachResults, readSelection, summarize, type Selection } from './projection'
+import { attachResults, summarize, type Selection } from './projection'
+import { readLink, ScopeButton, usePreview } from './Scope'
 import { RuleEditor, type RuleEdit } from './RuleEditor'
 import { Rules, ruleHints } from './Rules'
 import './matrix.css'
 
 const tabs = ['matrix', 'actions', 'behaviors', 'dimensions', 'exclusions'] as const
 type Tab = (typeof tabs)[number]
-
-function usePreview(enabled: boolean) {
-  const { api, target, revision } = useWorkspace()
-  const [retry, setRetry] = useState(0)
-  const [result, setResult] = useState<{
-    target: string
-    revision: number
-    plan?: Plan
-    error?: string
-  }>()
-  useEffect(() => {
-    if (!enabled) return
-    const controller = new AbortController()
-    const current = { target: target.id, revision }
-    async function read() {
-      try {
-        const plan = await api.preview(
-          {
-            campaign: '',
-            host: '',
-            cases: [],
-            behaviors: [],
-            when: {},
-            policy: 'exhaustive',
-            seed: 0,
-          },
-          controller.signal,
-        )
-        if (plan.target_id !== target.id || plan.revision !== revision)
-          throw new Error('This target changed. Refresh to inspect the latest matrix.')
-        if (!controller.signal.aborted) setResult({ ...current, plan })
-      } catch (error) {
-        if (!controller.signal.aborted) setResult({ ...current, error: errorMessage(error) })
-      }
-    }
-    void read()
-    return () => controller.abort()
-  }, [api, target.id, revision, enabled, retry])
-  const current =
-    enabled && result?.target === target.id && result.revision === revision ? result : undefined
-  return {
-    plan: current?.plan,
-    error: current?.error,
-    reload: () => {
-      setResult(undefined)
-      setRetry((n) => n + 1)
-    },
-  }
-}
 
 export function MatrixPage() {
   const { snapshot, revision, route, canWrite, runs, navigate, ask, notice, stale } = useWorkspace()
@@ -84,7 +25,10 @@ export function MatrixPage() {
   const history = useRun(route.id)
   const { run } = history
   const definition = frozen ? run?.plan.definition : snapshot.definition
-  const preview = usePreview(!frozen && !!definition?.actions.length)
+  const link = useMemo(() => readLink(route.sub), [route.sub])
+  const selection = link?.selection
+  const scope = !frozen ? link?.scope : undefined
+  const preview = usePreview(!frozen && !!link && !!definition?.actions.length, scope)
   const plan = frozen ? run?.plan : preview.plan
   const error = frozen ? history.error : preview.error
   const facts = useMemo(
@@ -94,7 +38,7 @@ export function MatrixPage() {
   const summary = useMemo(() => summarize(facts, frozen), [facts, frozen])
   const editable = !frozen && canWrite
   const latest = runs[0]
-  const activeTab = route.sub ? 'matrix' : tab
+  const activeTab = selection ? 'matrix' : tab
   const hasAction = !!definition?.actions.length
   const next =
     activeTab === 'matrix'
@@ -113,8 +57,18 @@ export function MatrixPage() {
     else setEdit({ section, value: blankEntries.exclusions, creating: true })
   }
   function inspect(selection: Selection) {
-    navigate('matrix', route.id, JSON.stringify(selection))
+    navigate('matrix', route.id, JSON.stringify({ ...selection, scope }))
   }
+  function closeSelection() {
+    navigate('matrix', route.id, scope ? JSON.stringify({ scope }) : undefined)
+  }
+  if (!link || (frozen && link.scope))
+    return (
+      <Empty
+        title="Invalid matrix link"
+        action={<Button onClick={() => navigate('matrix', route.id)}>Reset view</Button>}
+      />
+    )
   const showAdd =
     definition &&
     (activeTab === 'matrix' ? !!definition.actions.length : !!definition[activeTab].length)
@@ -122,7 +76,7 @@ export function MatrixPage() {
     ? `Frozen revision ${run.plan.revision} · ${scopeLabel(run.plan.scope)}`
     : frozen
       ? 'Frozen run'
-      : 'Working revision ' + revision
+      : 'Working revision ' + revision + (scope && plan ? ' · ' + scopeLabel(plan.scope) : '')
   const reason = stale
     ? 'Reconnect to edit this matrix.'
     : !canWrite
@@ -164,6 +118,9 @@ export function MatrixPage() {
               <Button onClick={() => navigate('runs', route.id)}>Open run</Button>
             ) : (
               <>
+                {activeTab === 'matrix' && !!definition?.actions.length && (
+                  <ScopeButton scope={scope} />
+                )}
                 {latest && (
                   <Button onClick={() => navigate('matrix', latest.id)}>Latest run</Button>
                 )}
@@ -204,7 +161,7 @@ export function MatrixPage() {
                 aria-pressed={item === activeTab}
                 onClick={() => {
                   setTab(item)
-                  if (route.sub) navigate('matrix', route.id)
+                  if (selection) closeSelection()
                 }}
               >
                 {humanize(item)}{' '}
@@ -308,18 +265,19 @@ export function MatrixPage() {
                   key={route.id ?? 'working'}
                   definition={definition}
                   facts={facts}
+                  initial={selection?.view}
                   frozen={frozen}
                   inspect={inspect}
                 />
               )}
-              {plan && route.sub && !edit && (
+              {plan && selection && !edit && (
                 <Inspector
                   key={route.sub}
-                  selection={readSelection(route.sub)}
+                  selection={selection}
                   plan={plan}
                   run={run}
                   facts={facts}
-                  close={() => navigate('matrix', route.id)}
+                  close={closeSelection}
                   edit={setEdit}
                 />
               )}
@@ -331,7 +289,7 @@ export function MatrixPage() {
               onClose={() => setEdit(undefined)}
               onSaved={(item) => {
                 notice(humanize(sections[edit.section]) + (item ? ' saved.' : ' removed.'))
-                if (!item && route.sub) navigate('matrix')
+                if (!item && selection) closeSelection()
                 setEdit(undefined)
               }}
             />

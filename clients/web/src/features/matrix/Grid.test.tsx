@@ -87,9 +87,17 @@ describe('action matrix grid', () => {
     await user.selectOptions(screen.getByLabelText('Group columns'), 'behavior')
     await user.click(screen.getByRole('button', { name: /Read name · os=linux · Fail/ }))
     await user.keyboard('{End}{Enter}')
-    expect(inspect).toHaveBeenLastCalledWith({ behavior: 'file', configuration: { os: 'linux' } })
+    expect(inspect).toHaveBeenLastCalledWith({
+      behavior: 'file',
+      configuration: { os: 'linux' },
+      view: expect.objectContaining({ axis: 'behavior', dimension: 'os' }),
+    })
     await user.keyboard('{Home}{Enter}')
-    expect(inspect).toHaveBeenLastCalledWith({ behavior: 'name', configuration: { os: 'linux' } })
+    expect(inspect).toHaveBeenLastCalledWith({
+      behavior: 'name',
+      configuration: { os: 'linux' },
+      view: expect.objectContaining({ axis: 'behavior', dimension: 'os' }),
+    })
   })
 
   it('shows mappings on the working view and recovers from an empty search', async () => {
@@ -130,7 +138,11 @@ it('keeps explicit action gaps visible after expanding the behavior axis', async
   await user.click(
     screen.getByRole('button', { name: /Write · No behavior · Default · Unspecified/ }),
   )
-  expect(inspect).toHaveBeenCalledWith({ action: 'write', configuration: {} })
+  expect(inspect).toHaveBeenCalledWith({
+    action: 'write',
+    configuration: {},
+    view: expect.objectContaining({ axis: 'behavior' }),
+  })
   expect(
     screen.getByRole('button', { name: /Read · No behavior · Default · Unspecified/ }),
   ).toBeTruthy()

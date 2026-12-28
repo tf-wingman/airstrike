@@ -85,7 +85,17 @@ export function configLabel(config: Configuration) {
   )
 }
 
+export type GridView = {
+  axis: Axis
+  dimension: string
+  query: string
+  state: string
+  page: number
+  columnPage: number
+}
+
 export type Selection = {
+  view?: GridView
   behavior?: string
   action?: string
   configuration?: Configuration
@@ -98,6 +108,18 @@ export function readSelection(value: string): Selection | null {
     if (data.behavior !== undefined && typeof data.behavior !== 'string') return null
     if (data.action !== undefined && typeof data.action !== 'string') return null
     if (!data.behavior && !data.action) return null
+    const view = data.view
+    if (
+      view !== undefined &&
+      (!view ||
+        !['action', 'behavior'].includes(view.axis) ||
+        typeof view.dimension !== 'string' ||
+        typeof view.query !== 'string' ||
+        (view.state !== '' &&
+          (typeof view.state !== 'string' || !Object.hasOwn(markerLabels, view.state))) ||
+        ![view.page, view.columnPage].every((n) => Number.isSafeInteger(n) && n >= 0))
+    )
+      return null
     const config = data.configuration
     if (
       config !== undefined &&

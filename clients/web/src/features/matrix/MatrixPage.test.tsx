@@ -110,3 +110,47 @@ it('previews actions without rules and offers an editor for the exact gap', asyn
   expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('read')
   expect((screen.getByLabelText('safe') as HTMLInputElement).checked).toBe(true)
 })
+
+it('narrows the server preview, retains controls through case navigation and restores the link', async () => {
+  const user = userEvent.setup()
+  const view = render(<MatrixPage />)
+  await user.click(screen.getByRole('button', { name: 'Scope' }))
+  await user.click(screen.getByLabelText('safe'))
+  await user.click(screen.getByRole('button', { name: 'Apply scope' }))
+  const scope = { cases: [], behaviors: [], when: { mode: ['safe'] } }
+  expect(workspace.navigate).toHaveBeenLastCalledWith(
+    'matrix',
+    undefined,
+    JSON.stringify({ scope }),
+  )
+  workspace.route = { sub: JSON.stringify({ scope }) }
+  view.rerender(<MatrixPage />)
+  await user.selectOptions(await screen.findByLabelText('Group columns'), 'behavior')
+  expect(workspace.api.preview).toHaveBeenLastCalledWith(
+    expect.objectContaining(scope),
+    expect.any(AbortSignal),
+  )
+  await user.type(screen.getByRole('searchbox'), 'safe')
+  await user.click(screen.getByRole('button', { name: /Denies access · mode=safe · Mapped/ }))
+  const link = workspace.navigate.mock.calls.at(-1)?.[2]
+  expect(JSON.parse(link)).toMatchObject({ scope, view: { axis: 'behavior', query: 'safe' } })
+  view.unmount()
+  workspace.route = { sub: link }
+  render(<MatrixPage />)
+  expect(await screen.findByRole('dialog', { name: 'Denies access' })).toBeTruthy()
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('safe')
+  expect((screen.getByLabelText('Group columns') as HTMLSelectElement).value).toBe('behavior')
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  expect(workspace.navigate).toHaveBeenLastCalledWith(
+    'matrix',
+    undefined,
+    JSON.stringify({ scope }),
+  )
+})
+
+it('rejects malformed link controls before requesting a different scope', () => {
+  workspace.route = { sub: JSON.stringify({ behavior: 'denied', view: { axis: 'invalid' } }) }
+  render(<MatrixPage />)
+  expect(screen.getByText('Invalid matrix link')).toBeTruthy()
+  expect(workspace.api.preview).not.toHaveBeenCalled()
+})
