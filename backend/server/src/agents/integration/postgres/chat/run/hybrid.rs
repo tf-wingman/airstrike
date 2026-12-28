@@ -2,10 +2,12 @@
 
 use super::*;
 use airstrike_model::{AgentRole, Origin};
+use axum::{Router, routing::get};
 use serde_json::json;
 use tokio::net::TcpListener;
 
 const RUBRIC: &str = "Give the user one actionable next step for finding a saved document.";
+const ADVICE: &str = "Open Recent documents and select the document you saved.";
 
 async fn support_matrix(chat: &Chat) -> anyhow::Result<()> {
     let mut detail = chat.scope.detail().await?;
@@ -79,8 +81,39 @@ async fn author_case(chat: &Chat, origin: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn run_support(chat: &Chat, listener: TcpListener) -> anyhow::Result<Run> {
+    let launch = json!({"answer":"Run support.", "launch":{"cases":["support"]}});
+    chat.simulator.answer(&launch.to_string())?;
+    let key = Uuid::now_v7();
+    let question = "/run Check the support answer";
+    let request = chat.send(key, question).await?;
+    let sent = chat.settled(request.id).await?;
+    assert_eq!(sent.status, MessageStatus::Completed, "{}", sent.error);
+    let runs = chat.scope.runs().await?;
+    assert_eq!(runs.len(), 1);
+
+    // Start serving only after preparing the Judge reply. The worker cannot
+    // ask for a grade until it has received this HTTP response.
+    let decision = json!({
+        "verdict":"pass","reason":"Identifies where to find the document.",
+        "citations":["/stdout"]
+    });
+    chat.simulator.answer(&decision.to_string())?;
+    let app = Router::new().route("/help", get(|| async { ADVICE }));
+    let run = tokio::select! {
+        result = axum::serve(listener, app) => anyhow::bail!("Fixture server stopped: {result:?}"),
+        result = chat.finished(runs[0].id) => result?,
+    };
+    assert_eq!(chat.send(key, question).await?, request);
+    chat.dispatcher.shutdown().await;
+    chat.service.shutdown().await;
+    assert_eq!(chat.scope.runs().await?.len(), 1);
+    assert_eq!(chat.scope.messages(None).await?.len(), 4);
+    Ok(run)
+}
+
 #[tokio::test]
-async fn case_author_sees_allowed_origin_and_preserves_human_checks() -> anyhow::Result<()> {
+async fn authored_http_case_uses_one_judge_only_for_the_semantic_check() -> anyhow::Result<()> {
     let Some(mut chat) = Chat::new().await? else {
         return Ok(());
     };
@@ -89,5 +122,45 @@ async fn case_author_sees_allowed_origin_and_preserves_human_checks() -> anyhow:
     chat.enable_worker(vec![origin.clone()]).await?;
     support_matrix(&chat).await?;
     author_case(&chat, &origin).await?;
+    let run = run_support(&chat, listener).await?;
+    assert_eq!(run.status, State::Finished);
+    assert_eq!(run.plan.revision, 4);
+    assert_eq!(run.jobs.len(), 1);
+    let trial = &run.jobs[0].trials[0];
+    assert_eq!(trial.attempts.len(), 1);
+    let attempt = &trial.attempts[0];
+    let response = &attempt.observations[0];
+    assert_eq!(response.http_status, Some(200));
+    assert_eq!(response.stdout, ADVICE);
+    assert_eq!(response.grades.len(), 1);
+    let grade = &response.grades[0];
+    assert_eq!(grade.behavior, "helpful");
+    assert_eq!(grade.agent, "judge");
+    assert_eq!(grade.verdict, Verdict::Pass, "{}", grade.reason);
+    assert_eq!(grade.citations, ["/stdout"]);
+    assert!(grade.provisional);
+
+    let replay = airstrike_core::evaluator::replay(&run).map_err(anyhow::Error::msg)?;
+    assert_eq!(replay.checks.len(), 2);
+    for behavior in ["responded", "helpful"] {
+        let check = replay
+            .checks
+            .iter()
+            .find(|c| c.behavior == behavior)
+            .unwrap();
+        assert_eq!(check.trial_id, trial.id);
+        assert_eq!(check.attempt_id, Some(attempt.id));
+        assert_eq!(check.verdict, Verdict::Pass, "{}", check.reason);
+        assert_eq!(check.provisional, behavior == "helpful");
+    }
+    let calls = chat.simulator.calls("turn/start")?;
+    assert_eq!(calls.len(), 3); // Case Author, Coordinator and Judge.
+    assert_eq!(chat.simulator.calls("thread/start")?.len(), 3);
+    let prompt: serde_json::Value =
+        serde_json::from_str(calls[2]["input"][0]["text"].as_str().unwrap())?;
+    assert_eq!(
+        prompt,
+        json!({"rubric": RUBRIC, "evidence": {"stdout": ADVICE}})
+    );
     Ok(())
 }
