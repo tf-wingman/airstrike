@@ -2,11 +2,12 @@
 
 mod filters;
 mod inventory;
+mod matchers;
 pub use filters::validate_filters;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_model::Definition;
+use airstrike_model::{Definition, Expectation, Labels};
 use regex::{Regex, RegexBuilder};
 
 /// Validate a working revision without requiring online workers or providers.
@@ -32,6 +33,13 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
         return Err("At most 4096 Programs are supported per Target".into());
     }
     let domains = filters::Domains::new(&definition.dimensions)?;
+    // Check placeholder names and grammar without enumerating the matrix.
+    // The planner rechecks expansion with the actual values at selection.
+    let sample: Labels = definition
+        .dimensions
+        .iter()
+        .map(|d| (d.key.clone(), "1".into()))
+        .collect();
     for behavior in &definition.behaviors {
         if !actions.contains_key(behavior.action.as_str()) {
             return Err(format!("Unknown action in behavior '{}'", behavior.key));
@@ -39,6 +47,13 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
         domains
             .check(&behavior.when)
             .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
+        if matches!(
+            behavior.expectation,
+            Expectation::Allow | Expectation::Refuse
+        ) {
+            matchers::check(&behavior.check, &sample)
+                .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
+        }
     }
     for campaign in &definition.campaigns {
         domains
@@ -123,7 +138,7 @@ pub fn pattern(value: &str) -> Result<Regex, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_model::{Action, Behavior, Campaign, Exclusion, Expectation};
+    use airstrike_model::{Action, Behavior, Campaign, Exclusion};
 
     #[test]
     fn allow_unimplemented_promises_but_reject_dangling_links() {
