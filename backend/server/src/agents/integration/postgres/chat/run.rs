@@ -104,8 +104,31 @@ async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> 
     assert_eq!(chat.send(key, question).await?.id, request.id);
     assert_eq!(chat.scope.runs().await?.len(), 1);
     chat.dispatcher.shutdown().await;
-    chat.service.shutdown().await;
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
-    assert_eq!(chat.scope.messages(None).await?.len(), 2);
+    let messages = chat.scope.messages(None).await?;
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].content.contains(&run_id.to_string()));
+
+    chat.simulator.answer("One greeting check passed.")?;
+    let review = chat
+        .send(Uuid::now_v7(), &format!("Summarize run {run_id}"))
+        .await?;
+    let done = chat.settled(review.id).await?;
+    assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    chat.service.shutdown().await;
+    let messages = chat.scope.messages(None).await?;
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[3].content, "One greeting check passed.");
+    let calls = chat.simulator.calls("turn/start")?;
+    assert_eq!(calls.len(), 2);
+    let prompt: serde_json::Value =
+        serde_json::from_str(calls[1]["input"][0]["text"].as_str().unwrap())?;
+    let report = &prompt["untrusted_context"]["history"]["reviewed_run"];
+    assert_eq!(report["id"], run_id.to_string());
+    assert_eq!(report["digest"], frozen.plan.digest);
+    assert_eq!(report["total_checks"], 1);
+    assert_eq!(report["check_sample"][0]["behavior"], "greeted");
+    assert_eq!(report["check_sample"][0]["verdict"], "pass");
+    assert!(report.get("jobs").is_none());
     Ok(())
 }
