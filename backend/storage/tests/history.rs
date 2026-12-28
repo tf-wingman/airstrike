@@ -88,6 +88,7 @@ async fn incident_retries_append_once_and_require_owner_resolution() -> anyhow::
         command: IncidentCommand::Investigate,
         note: "private-note".into(),
         created_at: now,
+        ..Default::default()
     };
     let command = Command::new("investigate", Uuid::now_v7(), &entry)?;
     let append = |incident: &mut Incident| {
