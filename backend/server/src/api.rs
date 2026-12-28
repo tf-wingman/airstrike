@@ -15,6 +15,7 @@ use serde_json::json;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 mod definitions;
+mod evidence;
 mod hosts;
 mod input;
 mod runs;
@@ -84,6 +85,7 @@ pub fn router(service: Service) -> Router {
         .route("/me", get(current))
         .route("/catalog", get(catalog))
         .merge(targets::routes())
+        .merge(evidence::routes())
         .merge(streams::routes())
         .merge(runs::routes())
         .merge(hosts::routes())
