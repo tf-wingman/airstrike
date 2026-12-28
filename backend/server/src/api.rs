@@ -15,6 +15,7 @@ use serde_json::json;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 mod input;
+mod targets;
 
 struct Failure(StatusCode, &'static str, String);
 type Result<T> = std::result::Result<T, Failure>;
@@ -78,6 +79,7 @@ pub fn router(service: Service) -> Router {
     let protected = Router::new()
         .route("/me", get(current))
         .route("/catalog", get(catalog))
+        .merge(targets::routes())
         .fallback(|| async { Failure::from(Error::NotFound) })
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
