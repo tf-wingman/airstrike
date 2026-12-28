@@ -22,15 +22,20 @@ enum Availability {
 #[derive(Default)]
 struct Pool {
     used: u64,
-    exclusive: bool,
+    exclusive: usize,
     quarantined: bool,
 }
 
 impl Pool {
     fn add(&mut self, amount: u32, exclusive: bool, quarantined: bool) {
         self.used += u64::from(amount);
-        self.exclusive |= exclusive;
+        self.exclusive += usize::from(exclusive);
         self.quarantined |= quarantined;
+    }
+
+    fn remove(&mut self, amount: u32, exclusive: bool) {
+        self.used -= u64::from(amount);
+        self.exclusive -= usize::from(exclusive);
     }
 
     fn check(&self, amount: u32, capacity: u32, exclusive: bool) -> Availability {
@@ -38,7 +43,7 @@ impl Pool {
             Availability::Missing
         } else if self.quarantined {
             Availability::Quarantined
-        } else if self.exclusive
+        } else if self.exclusive != 0
             || (exclusive && self.used > 0)
             || self.used + u64::from(amount) > u64::from(capacity)
         {
@@ -80,7 +85,7 @@ pub(super) struct Reservations {
     claims: HashMap<(String, String), Pool>,
 }
 
-pub(super) fn reserved(job: &Job) -> bool {
+fn reserved(job: &Job) -> bool {
     job.quarantined
         || super::work::active(job.status)
         || job.trials.iter().any(|trial| {
@@ -113,23 +118,42 @@ impl Reservations {
         if job.quarantined {
             self.unresolved.insert(job.assignment_key.clone());
         }
+        self.pools(plan, job, |pool, count, exclusive| {
+            pool.add(count, exclusive, job.quarantined);
+        })
+    }
+
+    /// Exclude a continuation's own claims while choosing a placement.
+    /// Restore them on Wait or Ready. A quarantine can never be discounted.
+    pub(super) fn take_held(&mut self, plan: &Plan, job: &Job) -> Result<bool, String> {
+        if job.quarantined || !reserved(job) {
+            return Ok(false);
+        }
+        self.pools(plan, job, Pool::remove)?;
+        Ok(true)
+    }
+
+    fn pools(
+        &mut self,
+        plan: &Plan,
+        job: &Job,
+        mut update: impl FnMut(&mut Pool, u32, bool),
+    ) -> Result<(), String> {
         let (_, owner) = case_for(plan, job)?;
-        let mut reserve = |host: &str| {
-            self.slots
-                .entry(host.to_owned())
-                .or_default()
-                .add(1, owner.exclusive, job.quarantined)
+        let mut host_slot = |host: &str| {
+            update(
+                self.slots.entry(host.to_owned()).or_default(),
+                1,
+                owner.exclusive,
+            )
         };
-        reserve(&job.host);
+        host_slot(&job.host);
         if !job.build_host.is_empty() && job.build_host != job.host {
-            reserve(&job.build_host);
+            host_slot(&job.build_host);
         }
         for (key, count) in &owner.claims {
             let id = pool(&plan.definition, &job.host, key);
-            self.claims
-                .entry(id)
-                .or_default()
-                .add(*count, owner.exclusive, job.quarantined);
+            update(self.claims.entry(id).or_default(), *count, owner.exclusive);
         }
         Ok(())
     }
@@ -199,24 +223,7 @@ pub fn placement(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, Stri
     Ok(select(&run.plan.definition, job, &usage, assignment, case))
 }
 
-// Evaluate waiting jobs against one snapshot. A job resuming its own
-// reservation must see only other holders when checking spare capacity.
-pub(super) fn candidate(
-    run: &Run,
-    job: &Job,
-    others: &[Run],
-    usage: &Reservations,
-    assignment: &Assignment,
-    case: &TestCase,
-) -> Result<Placement, String> {
-    if reserved(job) {
-        placement(run, job, others)
-    } else {
-        Ok(select(&run.plan.definition, job, usage, assignment, case))
-    }
-}
-
-fn select(
+pub(super) fn select(
     def: &Definition,
     job: &Job,
     usage: &Reservations,

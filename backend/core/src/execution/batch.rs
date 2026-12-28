@@ -95,6 +95,44 @@ fn charge_new_and_resumed_claims_once_across_runs_and_hosts() {
 }
 
 #[test]
+fn continuation_keeps_its_exclusive_claim_until_permanently_blocked() {
+    let mut run = example(&["open", "close"], 2, 1);
+    let def = &mut run.plan.definition;
+    def.hosts[0].parallelism = 2;
+    let mut shared = def.cases[0].clone();
+    shared.key = "shared".into();
+    def.cases.push(shared);
+    def.cases[0].exclusive = true;
+    run.plan.assignments[1].case = "shared".into();
+    let first = admit_many(&mut run, &[], 2).unwrap();
+    assert_eq!(keys(&first), ["job0"]);
+    complete(&mut run, &first);
+    let mut resumed = run.clone();
+    let next = admit_many(&mut resumed, &[], 2).unwrap();
+    assert_eq!(keys(&next), ["job0"]);
+    assert_eq!(next[0].attempt_id, first[0].attempt_id);
+
+    // A newly visible holder prevents an exclusive continuation. The waiting
+    // job must retain its claim against the second, nonexclusive candidate.
+    let mut other = example(&["check"], 1, 1);
+    other.target_id = run.target_id;
+    admit(&mut other, &[]).unwrap().unwrap();
+    assert!(admit_many(&mut run, &[other], 2).unwrap().is_empty());
+    assert_eq!(run.jobs[0].status, State::Queued);
+
+    // The same operation is unresolved on another host. Blocking the
+    // continuation releases this host for the next independent assignment.
+    let mut lost = example(&["check"], 1, 1);
+    lost.target_id = run.target_id;
+    lost.plan.definition.hosts[0].key = "remote".into();
+    lost.plan.assignments[0].hosts = vec!["remote".into()];
+    admit(&mut lost, &[]).unwrap().unwrap();
+    recover(&mut lost).unwrap();
+    assert_eq!(keys(&admit_many(&mut run, &[lost], 2).unwrap()), ["job1"]);
+    assert_eq!(run.jobs[0].status, State::Blocked);
+}
+
+#[test]
 fn stopped_exclusive_build_holds_both_roles_until_abort() {
     let mut run = example(&["test"], 3, 1);
     let def = &mut run.plan.definition;

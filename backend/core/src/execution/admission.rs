@@ -1,5 +1,5 @@
 use super::lifecycle::{settle, transition};
-use super::placement::{Reservations, candidate, reserved};
+use super::placement::{Reservations, select};
 use super::work::intent;
 use super::{Placement, Work};
 use crate::{evaluator, planner};
@@ -54,22 +54,21 @@ pub fn admit_many(run: &mut Run, others: &[Run], limit: usize) -> Result<Vec<Wor
         if job.status != State::Queued || job.held {
             continue;
         }
-        let already_reserved = reserved(job);
+        let already_reserved = roster.reservations.take_held(&run.plan, job)?;
         let decision = if current {
-            roster.eligible(run, job, others)?
+            roster.eligible(run, job)?
         } else {
             Placement::Blocked("The frozen Program versions are no longer available".into())
         };
         match decision {
             Placement::Blocked(reason) => {
                 transition(&mut run.jobs[index], State::Blocked, &reason);
-                if already_reserved && !run.jobs[index].quarantined {
-                    // A blocked continuation releases both Host roles and claims.
-                    roster.reservations = Reservations::snapshot(run, None, others)?;
-                }
                 changed = true;
             }
             Placement::Wait => {
+                if already_reserved {
+                    roster.reservations.reserve(&run.plan, job)?;
+                }
                 let reason = "Waiting for prerequisites or capacity to become available";
                 if job.reason != reason {
                     run.jobs[index].reason = reason.into();
@@ -117,9 +116,7 @@ pub fn admit_many(run: &mut Run, others: &[Run], limit: usize) -> Result<Vec<Wor
                 if work.len() == limit {
                     break;
                 }
-                if !already_reserved {
-                    roster.reservations.reserve(&run.plan, job)?;
-                }
+                roster.reservations.reserve(&run.plan, job)?;
             }
         }
     }
@@ -140,7 +137,7 @@ struct Index<'a> {
 }
 
 impl Index<'_> {
-    fn eligible(&mut self, run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
+    fn eligible(&mut self, run: &Run, job: &Job) -> Result<Placement, String> {
         let assignment = self
             .assignments
             .get(job.assignment_key.as_str())
@@ -169,7 +166,13 @@ impl Index<'_> {
         if waiting {
             Ok(Placement::Wait)
         } else {
-            candidate(run, job, others, &self.reservations, assignment, case)
+            Ok(select(
+                &run.plan.definition,
+                job,
+                &self.reservations,
+                assignment,
+                case,
+            ))
         }
     }
 }
