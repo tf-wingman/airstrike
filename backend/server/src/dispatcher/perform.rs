@@ -43,7 +43,11 @@ impl Runtime {
         {
             return Ok(skipped(Outcome::blocked("Test Driver grant unavailable")));
         }
-        // Probing an SSH worker or resolving a grant may take time. Recheck
+        let inputs = match request.inputs(scope, &self.artifacts).await {
+            Ok(inputs) => inputs,
+            Err(reason) => return Ok(skipped(Outcome::blocked(reason))),
+        };
+        // Probes and attachment verification can take time. Recheck
         // the job and lease together immediately before the side effect.
         logs::status(scope, work, format!("Dispatching step {}", work.step.key)).await?;
         if !scope
@@ -65,7 +69,7 @@ impl Runtime {
                 .await
         } else {
             request
-                .invoke_worker(scope, &self.artifacts, cancel.clone())
+                .invoke_worker(scope, &self.artifacts, inputs, cancel.clone())
                 .await
         };
         receipt::process(&plan.definition, &request.step, &mut obs);

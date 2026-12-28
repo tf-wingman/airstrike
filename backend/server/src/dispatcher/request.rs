@@ -3,7 +3,7 @@
 use super::check_host;
 use airstrike_core::{execution::Work, planner};
 use airstrike_model::{Assignment, Host, Labels, Plan, Step, Task};
-use airstrike_workers::{Invocation, Worker};
+use airstrike_workers::{Invocation, Worker, WorkerFile};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -71,14 +71,14 @@ impl<'a> Request<'a> {
         }
     }
 
-    pub fn invocation(&self) -> Invocation {
+    pub fn invocation(&self, inputs: Vec<WorkerFile>) -> Invocation {
         Invocation {
             target_id: self.plan.target_id,
             attempt_id: self.work.attempt_id,
             step_id: self.step.key.clone(),
             task: self.step.task.clone(),
             timeout_ms: self.step.timeout_ms.into(),
-            inputs: vec![],
+            inputs,
         }
     }
 }
@@ -218,7 +218,7 @@ mod tests {
         let delivery = prepare();
         delivery.verify().await.unwrap();
         let frozen = digest(&work.step);
-        let invocation = delivery.invocation();
+        let invocation = delivery.invocation(vec![]);
         assert_eq!(
             invocation.task,
             Task::Echo {
@@ -227,14 +227,14 @@ mod tests {
             }
         );
         assert_eq!(invocation.attempt_id, work.attempt_id);
-        assert_eq!(digest(&invocation), digest(&prepare().invocation()));
+        assert_eq!(digest(&invocation), digest(&prepare().invocation(vec![])));
         assert_eq!(frozen, digest(&work.step));
-        assert!(prepare().lookup().await.is_none());
+        assert!(prepare().lookup(vec![]).await.is_none());
         let outcome = delivery
             .worker
             .invoke(invocation, CancellationToken::new(), None)
             .await;
         assert_eq!(outcome.stdout, "fr");
-        assert_eq!(prepare().lookup().await, Some(outcome));
+        assert_eq!(prepare().lookup(vec![]).await, Some(outcome));
     }
 }

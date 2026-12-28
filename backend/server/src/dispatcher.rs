@@ -96,7 +96,7 @@ impl Runtime {
         let Ok(request) = Request::prepare(plan, work, &self.workers, &self.grants) else {
             return Ok(None);
         };
-        let Some(outcome) = request.verified_receipt(scope).await? else {
+        let Some(outcome) = request.verified_receipt(scope, &self.artifacts).await? else {
             return Ok(None);
         };
         let mut obs = request.ingest(scope, &self.artifacts, outcome).await;

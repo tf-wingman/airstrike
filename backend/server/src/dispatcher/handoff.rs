@@ -1,8 +1,11 @@
 //! Handoff files are fixed, opaque outputs of the two preparation phases.
 //! The operator's enrolled command decides which files are permitted.
 
-use airstrike_model::{Step, Task};
-use airstrike_workers::{MAX_INPUT_BYTES, Outcome, OutcomeState, WorkerProfile};
+use super::request::Request;
+use crate::artifacts::ArtifactStore;
+use airstrike_model::{Artifact, Step, Task};
+use airstrike_storage::Scope;
+use airstrike_workers::{MAX_INPUT_BYTES, Outcome, OutcomeState, WorkerFile, WorkerProfile};
 
 const BUILD: &str = "build.bin";
 const FIXTURE: &str = "fixture.bin";
@@ -13,6 +16,63 @@ fn publication(step: &str) -> Option<&'static str> {
         "_build" => Some(BUILD),
         "_fixture" => Some(FIXTURE),
         _ => None,
+    }
+}
+
+fn source<'a>(
+    step: &str,
+    name: &str,
+    available: &'a [Artifact],
+) -> Result<(&'static str, &'a Artifact), &'static str> {
+    let phase = match (step, name) {
+        ("_build", _) | ("_fixture", FIXTURE) => return Err("Invalid preparation order"),
+        (_, BUILD) => "_build",
+        (_, FIXTURE) => "_fixture",
+        _ => return Err("Unrecognized preparation input"),
+    };
+    let mut matching = available.iter().filter(|file| file.name == name);
+    let file = matching
+        .next()
+        .ok_or("Required preparation output is missing")?;
+    if matching.next().is_some()
+        || file.media_type != BINARY
+        || !(1..=MAX_INPUT_BYTES as u64).contains(&file.bytes)
+    {
+        return Err("Ambiguous or invalid preparation output");
+    }
+    Ok((phase, file))
+}
+
+impl Request<'_> {
+    /// Load only the files requested by this command and preserve their
+    /// declared order. Journal lookup must reconstruct the identical payload.
+    pub(super) async fn inputs(
+        &self,
+        scope: &Scope,
+        artifacts: &ArtifactStore,
+    ) -> Result<Vec<WorkerFile>, &'static str> {
+        let Task::Command { command } = &self.step.task else {
+            return Ok(Vec::new());
+        };
+        let spec = self
+            .worker
+            .profile()
+            .commands
+            .get(command)
+            .ok_or("Command is no longer enrolled")?;
+        if spec.publish && publication(&self.step.key).is_none() {
+            return Err("Only preparation commands can publish");
+        }
+        let mut inputs = Vec::new();
+        for name in &spec.inputs {
+            let (phase, file) = source(&self.step.key, name, &self.work.attachments)?;
+            let input = artifacts
+                .get_step(scope, self.work, phase, file)
+                .await
+                .map_err(|_| "Preparation output could not be verified")?;
+            inputs.push(input);
+        }
+        Ok(inputs)
     }
 }
 
@@ -62,7 +122,32 @@ pub(super) fn validate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_workers::{CommandSpec, WorkerFile};
+    use airstrike_workers::CommandSpec;
+
+    #[test]
+    fn a_consumer_needs_one_distinct_earlier_source_per_requested_file() {
+        let build = Artifact {
+            name: BUILD.into(),
+            media_type: BINARY.into(),
+            bytes: 1,
+            ..Default::default()
+        };
+        let fixture = Artifact {
+            name: FIXTURE.into(),
+            ..build.clone()
+        };
+        let sources = [build.clone(), fixture.clone()];
+        assert_eq!(source("_fixture", BUILD, &sources), Ok(("_build", &build)));
+        assert_eq!(
+            source("test", FIXTURE, &sources),
+            Ok(("_fixture", &fixture))
+        );
+        assert!(source("_build", BUILD, &sources).is_err());
+        assert!(source("_fixture", FIXTURE, &sources).is_err());
+        assert!(source("test", "../build.bin", &sources).is_err());
+        assert!(source("test", BUILD, &[]).is_err());
+        assert!(source("test", BUILD, &[build.clone(), build]).is_err());
+    }
 
     #[test]
     fn publication_requires_one_matching_file_from_a_successful_enrolled_phase() {
