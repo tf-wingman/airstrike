@@ -6,6 +6,9 @@ pub use catalog::{catalog, catalog_digest, starter_instructions};
 mod collector;
 pub use collector::collect;
 
+mod parser;
+pub use parser::parse;
+
 mod recovery;
 pub use recovery::retry_limit;
 
