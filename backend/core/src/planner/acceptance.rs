@@ -164,3 +164,43 @@ fn wide_labels_can_exceed_the_byte_budget_before_the_row_limit() {
     assert!(!slice.warnings.is_empty());
     assert_eq!(slice.assignments.len(), 4);
 }
+
+#[test]
+fn reordered_declarations_keep_identity_and_only_changed_promises_get_new_digests() {
+    let mut detail = documents();
+    let scope = LaunchScope::default();
+    let baseline = compile(&detail, &scope).unwrap();
+    detail.definition.hosts.reverse();
+    detail.definition.behaviors.reverse();
+    detail.definition.dimensions.reverse();
+    detail.definition.cases[0].steps[0].behaviors.reverse();
+    let reordered = compile(&detail, &scope).unwrap();
+    assert_eq!(reordered.definition, detail.definition);
+    assert_ne!(reordered.definition, baseline.definition);
+    assert_eq!(reordered.digest, baseline.digest);
+    assert_eq!(reordered.obligations, baseline.obligations);
+    assert_eq!(reordered.assignments, baseline.assignments);
+
+    let refusal = detail
+        .definition
+        .behaviors
+        .iter_mut()
+        .find(|b| b.key == "deny")
+        .unwrap();
+    refusal.check.value = "401".into();
+    let changed = compile(&detail, &scope).unwrap();
+    assert_ne!(changed.digest, baseline.digest);
+    let mut revisions = 0;
+    for (before, after) in baseline.assignments.iter().zip(&changed.assignments) {
+        assert_eq!(before.key, after.key);
+        for (old, new) in before.checks.iter().zip(&after.checks) {
+            assert_eq!(old.key, new.key);
+            assert_eq!(old.obligation, new.obligation);
+            if old.digest != new.digest {
+                assert_eq!(new.behavior, "deny");
+                revisions += 1;
+            }
+        }
+    }
+    assert_eq!(revisions, 2);
+}
