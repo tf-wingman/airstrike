@@ -34,7 +34,7 @@ impl Pending {
                 .checked_add(1)
                 .ok_or_else(|| Error::Conflict("Target revision exhausted.".into()))?;
             candidate.definition = definition.clone();
-            let reason = if reply.model.is_empty() {
+            let attribution = if reply.model.is_empty() {
                 format!("User endorsement in message {}", self.message.id)
             } else {
                 format!(
@@ -42,10 +42,15 @@ impl Pending {
                     self.agent.key, self.message.id
                 )
             };
+            // The full explanation stays with the linked chat reply. The
+            // revision list needs a readable reason even when chat is closed.
+            let explanation = reply.content.lines().next().unwrap_or_default();
+            let end = explanation.floor_char_boundary(512);
+            let suffix = if explanation.len() > end { "…" } else { "" };
             Some(SaveDefinition {
                 revision,
                 definition,
-                reason,
+                reason: format!("{attribution}. {}{suffix}", &explanation[..end]),
             })
         } else {
             None
@@ -199,6 +204,10 @@ mod tests {
             Completion {
                 reply: Message {
                     model: "model".into(),
+                    content: format!(
+                        "Record the new behavior. {}\nPrivate details",
+                        "ế".repeat(300)
+                    ),
                     ..Default::default()
                 },
                 changes: Some(revision),
@@ -224,6 +233,10 @@ mod tests {
         let save = staged.save.unwrap();
         let plan = staged.run.unwrap().plan;
         assert_eq!(save.revision, 3);
+        assert!(save.reason.contains(&pending.message.id.to_string()));
+        assert!(save.reason.contains("Record the new behavior."));
+        assert!(save.reason.ends_with('…'));
+        assert!(!save.reason.contains("Private details"));
         assert_eq!(plan.revision, 4);
         assert_eq!(plan.definition, save.definition);
         assert_eq!(plan.scope.campaign, "viewer");
