@@ -2,7 +2,9 @@
 //! changes. Storage rechecks membership and revision under its write lock.
 
 use airstrike_core::planner;
-use airstrike_model::{AgentRole, Message, Plan, Run, SaveDefinition, TargetDetail, Task};
+use airstrike_model::{
+    Access, AgentRole, Definition, Message, Plan, Run, SaveDefinition, TargetDetail, Task,
+};
 use airstrike_storage::{Command, Error, Result, Scope};
 use tokio_util::sync::CancellationToken;
 
@@ -15,9 +17,25 @@ use crate::{
 
 pub(super) struct Staged {
     reply: Message,
-    save: Option<SaveDefinition>,
+    save: Option<(SaveDefinition, Access)>,
     pub(super) run: Option<Run>,
     grants: Option<String>,
+}
+
+/// Authoring appends additions and preserves every untouched row in place.
+/// Operators may add planning records and extensions. Only an owner can
+/// revise, endorse or remove existing ones through the Coordinator.
+fn minimum_access(current: &Definition, next: &Definition) -> Access {
+    if current.hosts != next.hosts
+        || current.resources != next.resources
+        || !next.dimensions.starts_with(&current.dimensions)
+        || !next.campaigns.starts_with(&current.campaigns)
+        || !next.programs.starts_with(&current.programs)
+    {
+        Access::Owner
+    } else {
+        Access::Operator
+    }
 }
 
 impl Pending {
@@ -30,6 +48,10 @@ impl Pending {
         let mut candidate = std::borrow::Cow::Borrowed(&self.detail);
         let save = if let Some(definition) = changes {
             let candidate = candidate.to_mut();
+            let minimum = minimum_access(&candidate.definition, &definition);
+            if candidate.target.access < minimum {
+                return Err(Error::Forbidden);
+            }
             validate_edit(candidate.target.access, &candidate.definition, &definition)?;
             let revision = candidate.target.revision;
             candidate.target.revision = revision
@@ -49,11 +71,14 @@ impl Pending {
             let explanation = reply.content.lines().next().unwrap_or_default();
             let end = explanation.floor_char_boundary(512);
             let suffix = if explanation.len() > end { "…" } else { "" };
-            Some(SaveDefinition {
-                revision,
-                definition,
-                reason: format!("{attribution}. {}{suffix}", &explanation[..end]),
-            })
+            Some((
+                SaveDefinition {
+                    revision,
+                    definition,
+                    reason: format!("{attribution}. {}{suffix}", &explanation[..end]),
+                },
+                minimum,
+            ))
         } else {
             None
         };
@@ -135,7 +160,7 @@ impl Staged {
             .as_ref()
             .is_some_and(|run| run.parent_run_id.is_some());
         let mut saved = None;
-        if let Some(change) = self.save {
+        if let Some((change, minimum)) = self.save {
             // A later scan can reproduce old findings, even when the model
             // has never seen the human's removal in its conversation.
             scope.prevent_reintroduction(&change.definition).await?;
@@ -147,7 +172,7 @@ impl Staged {
             };
             let command = Command::new(operation, id, &change)?;
             let accepted = scope
-                .save_definition(&command, &change)
+                .save_definition_as(&command, &change, minimum)
                 .await
                 .map_err(settle)?;
             let revision = accepted.target.revision;
@@ -220,8 +245,32 @@ mod tests {
     use std::{collections::BTreeMap, sync::Arc};
 
     use super::*;
-    use airstrike_model::{Access, Binding, LaunchScope, SendMessage};
+    use airstrike_model::{Binding, LaunchScope, SendMessage};
     use uuid::Uuid;
+
+    #[test]
+    fn corrections_require_owner_access_before_the_write_and_under_the_lock() {
+        let mut current = Definition::default();
+        current.dimensions.push(Default::default());
+        current.campaigns.push(Default::default());
+        current.programs.push(Default::default());
+        let mut next = current.clone();
+        next.dimensions.push(Default::default());
+        next.campaigns.push(Default::default());
+        next.programs.push(Default::default());
+        assert_eq!(minimum_access(&current, &next), Access::Operator);
+        for change in [
+            |next: &mut Definition| next.dimensions.clear(),
+            |next: &mut Definition| next.campaigns[0].name = "Revised".into(),
+            |next: &mut Definition| next.programs[0].content = "Revised".into(),
+            |next: &mut Definition| next.hosts.push(Default::default()),
+            |next: &mut Definition| next.resources.push(Default::default()),
+        ] {
+            let mut next = current.clone();
+            change(&mut next);
+            assert_eq!(minimum_access(&current, &next), Access::Owner);
+        }
+    }
 
     #[test]
     fn a_lost_database_reply_cannot_be_reported_as_a_safe_retry() {
@@ -336,7 +385,8 @@ mod tests {
         );
         assert!(pending.stage(&service, request("unknown")).is_err());
         let staged = pending.stage(&service, request("viewer")).unwrap();
-        let save = staged.save.unwrap();
+        let (save, minimum) = staged.save.unwrap();
+        assert_eq!(minimum, Access::Operator);
         let plan = staged.run.unwrap().plan;
         assert_eq!(save.revision, 3);
         assert!(save.reason.contains(&pending.message.id.to_string()));
