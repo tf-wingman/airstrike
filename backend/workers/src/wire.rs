@@ -1,0 +1,154 @@
+//! Only these worker protocol values cross a host boundary. An invocation
+//! contains no command line, environment, credentials, or worker configuration.
+
+use airstrike_model::Task;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Probe {
+    pub identity: String,
+    pub os: String,
+    pub arch: String,
+    pub cpu_count: u32,
+    pub commands: Vec<String>,
+    pub browser: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Invocation {
+    pub target_id: Uuid,
+    pub attempt_id: Uuid,
+    pub step_id: String,
+    pub task: Task,
+    pub timeout_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerLog {
+    pub stream: String,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OutcomeState {
+    /// Observed a complete response. Only the case matcher can score it.
+    Completed,
+    /// A policy or missing capability prevented dispatch.
+    Blocked,
+    Error,
+    Aborted,
+    /// Reconcile effects and ownership before releasing or retrying this job.
+    Uncertain,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Outcome {
+    pub state: OutcomeState,
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub http_status: Option<u16>,
+    pub data: serde_json::Value,
+    pub message: String,
+    pub duration_ms: u64,
+    pub files: Vec<WorkerFile>,
+}
+
+impl Outcome {
+    fn new(state: OutcomeState, message: &str) -> Self {
+        Self {
+            state,
+            exit_code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            http_status: None,
+            data: serde_json::Value::Null,
+            message: message.into(),
+            duration_ms: 0,
+            files: vec![],
+        }
+    }
+
+    pub fn completed() -> Self {
+        Self::new(OutcomeState::Completed, "")
+    }
+
+    pub fn blocked(message: &str) -> Self {
+        Self::new(OutcomeState::Blocked, message)
+    }
+
+    pub fn error(message: &str) -> Self {
+        Self::new(OutcomeState::Error, message)
+    }
+
+    pub fn uncertain(message: &str) -> Self {
+        Self::new(OutcomeState::Uncertain, message)
+    }
+
+    pub fn aborted(message: &str) -> Self {
+        Self::new(OutcomeState::Aborted, message)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerFile {
+    pub name: String,
+    pub media_type: String,
+    #[serde(with = "binary")]
+    pub data: Vec<u8>,
+}
+
+mod binary {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(data: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&STANDARD.encode(data))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        let encoded = String::deserialize(d)?;
+        STANDARD.decode(encoded).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn receipts_preserve_product_refusals_and_binary_evidence() {
+        let mut result = Outcome::completed();
+        result.exit_code = Some(1);
+        result.files.push(WorkerFile {
+            name: "browser.png".into(),
+            media_type: "image/png".into(),
+            data: vec![0, 1, 255],
+        });
+        let mut encoded = to_value(&result).unwrap();
+        assert_eq!(encoded["state"], "completed");
+        assert_eq!(encoded["files"][0]["data"], "AAH/");
+        assert_eq!(from_value::<Outcome>(encoded.clone()).unwrap(), result);
+        encoded["files"][0]["data"] = json!("??");
+        assert!(from_value::<Outcome>(encoded).is_err());
+    }
+
+    #[test]
+    fn protocol_rejects_attempts_to_supply_command_arguments() {
+        let mut invocation = json!({
+            "attempt_id":Uuid::new_v4(), "target_id":Uuid::new_v4(),
+            "step_id":"check", "timeout_ms":500, "task":{"kind":"command", "command":"test"}
+        });
+        assert!(from_value::<Invocation>(invocation.clone()).is_ok());
+        invocation["task"]["args"] = json!(["--help"]);
+        assert!(from_value::<Invocation>(invocation).is_err());
+    }
+}
