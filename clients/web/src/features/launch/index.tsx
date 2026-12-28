@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { LoaderCircle, Play, RefreshCw } from 'lucide-react'
 import type { Coverage, Definition, LaunchScope, Plan } from '../../generated'
-import { Button, Dialog, Field, Notice, errorMessage, humanize } from '../../ui'
+import { Button, Dialog, Field, Notice, errorMessage } from '../../ui'
 import { useWorkspace, type Selection } from '../../workspace'
 import { Selection as Filter } from '../resources/editor'
+import { policyHints, policyNames } from '../resources/records'
 import { PlanPreview } from './plan'
 import './launch.css'
 
-const policies: Coverage[] = ['exhaustive', 'pairwise', 'boundary', 'regression', 'risk', 'change']
+const policies = Object.keys(policyNames) as Coverage[]
 
 function initialScope(selection: Selection): LaunchScope {
   return {
@@ -33,9 +34,12 @@ function Filters({
   const campaigns = definition.campaigns.filter((c) => !c.retired)
   const testHosts = definition.hosts.filter((h) => h.test && !h.disabled)
   const selectedCampaign = campaigns.find((c) => c.key === draft.campaign)
+  const defaultPolicy = selectedCampaign?.policy ?? 'exhaustive'
   const selectedCases = definition.cases.filter((c) => draft.cases.includes(c.key))
   const caseLabel =
-    selectedCases.length === 1 ? selectedCases[0].name : `${selectedCases.length} cases`
+    selectedCases.length === 1
+      ? selectedCases[0].name || selectedCases[0].key
+      : `${selectedCases.length} cases`
   const total = draft.cases.length + draft.behaviors.length + Object.keys(draft.when).length
   return (
     <>
@@ -45,7 +49,7 @@ function Filters({
             <option value="">Entire Target</option>
             {campaigns.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.name}
+                {c.name || c.key}
               </option>
             ))}
           </select>
@@ -55,7 +59,7 @@ function Filters({
             <option value="">Any eligible Host</option>
             {testHosts.map((h) => (
               <option key={h.key} value={h.key}>
-                {h.name}
+                {h.name || h.key}
               </option>
             ))}
           </select>
@@ -66,18 +70,17 @@ function Filters({
             onChange={(e) => change({ policy: (e.target.value || null) as Coverage | null })}
           >
             <option value="">
-              {selectedCampaign
-                ? `Campaign · ${humanize(selectedCampaign.policy)}`
-                : 'Target default'}
+              {selectedCampaign ? 'Campaign' : 'Target'} · {policyNames[defaultPolicy]}
             </option>
             {policies.map((p) => (
               <option key={p} value={p}>
-                {humanize(p)}
+                {policyNames[p]}
               </option>
             ))}
           </select>
         </Field>
       </div>
+      <p className="small-text muted">{policyHints[draft.policy ?? defaultPolicy]}</p>
       <details className="launch-filters inventory-form">
         <summary>
           Cases and filters
@@ -109,7 +112,7 @@ function Filters({
             {definition.dimensions.map((d) => (
               <Filter
                 key={d.key}
-                label={d.name}
+                label={d.name || d.key}
                 items={d.values.map((value) => ({ key: value, name: value }))}
                 selected={Object.hasOwn(draft.when, d.key) ? (draft.when[d.key] ?? []) : []}
                 all="All matching values"

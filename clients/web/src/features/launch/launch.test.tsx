@@ -84,3 +84,13 @@ it.each(['stale', 'empty', 'truncated'])('prevents launching a %s plan', async (
   )
   expect(state.api.start).not.toHaveBeenCalled()
 })
+
+it('explains the effective Campaign policy and any one-off override', async () => {
+  const user = userEvent.setup()
+  mount(sample().plan, { campaign_id: 'smoke' })
+  expect(screen.getByText('Select critical behaviors and cases tagged “risk”.')).toBeTruthy()
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Coverage' }), 'pairwise')
+  expect(
+    screen.getByText('Cover feasible pairs of dimension values for each behavior.'),
+  ).toBeTruthy()
+})
