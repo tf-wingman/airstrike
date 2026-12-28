@@ -33,6 +33,9 @@ Run
 G on the run list opens a full run ID in this Target.
 Filters apply to loaded rows, including each added page.
 s previews the selected scope. S lets you narrow it first.
+In S, Shift+Tab twice reaches Slice number. Start at 1.
+Rows per slice defaults to 64. Leave both blank for the full grid.
+Pairwise requires the full grid. e edits a preview, p recomputes.
 Review placements and blockers. Press s on the preview to start.
 Open a run for run controls. Open a job to affect that job only.
 s Start job   o Stop   u Resume   x Abort   y Retry   Y Rerun

@@ -455,9 +455,14 @@ pub fn target_form(existing: Option<&Target>) -> Form {
 pub fn scope_form(scope: &LaunchScope) -> Form {
     let mut policies = vec![String::new()];
     policies.extend(Coverage::ALL.iter().map(ToString::to_string));
+    let mut initial = json!(scope);
+    initial["slice"] = json!({
+        "number": scope.slice.as_ref().map(|s| s.number.to_string()).unwrap_or_default(),
+        "rows": scope.slice.as_ref().map(|s| s.rows.to_string()).unwrap_or_default(),
+    });
     Form::new(
         "Preview scope",
-        json!(scope),
+        initial,
         vec![
             Entry::new("campaign", "Campaign key", Kind::Text)
                 .help("Leave blank for the whole Target"),
@@ -466,8 +471,13 @@ pub fn scope_form(scope: &LaunchScope) -> Form {
             Entry::new("cases", "Case keys", Kind::List),
             Entry::new("behaviors", "Behavior keys", Kind::List),
             Entry::new("when", "Dimensions", Kind::Json),
-            Entry::new("policy", "Coverage", Kind::Choice(policies)),
+            Entry::new("policy", "Coverage", Kind::Choice(policies))
+                .help("Automatic inherits Campaign policy. Pairwise needs the full grid."),
             Entry::new("seed", "Seed", Kind::Number),
+            Entry::new("slice.number", "Slice number", Kind::Text)
+                .help("Start at 1. Leave both slice fields empty for the full filtered grid."),
+            Entry::new("slice.rows", "Rows per slice", Kind::Text)
+                .help("1–16384 filtered configurations before exclusions. Blank uses 64."),
         ],
     )
     .submit_label("Preview")

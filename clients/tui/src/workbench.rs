@@ -111,6 +111,12 @@ impl Workbench {
         if self.queue.previewing() || self.queue.busy() {
             return Err("Wait for the current preview or request to finish");
         }
+        let detail = self
+            .store
+            .detail
+            .as_ref()
+            .ok_or("Wait for the Target to open")?;
+        crate::scope::compatible(&scope, &detail.definition)?;
         self.queue.read(Fetch::Plan(scope.clone()));
         // Keep the selection editable on rejection. The previous plan can no
         // longer be launched while waiting for a narrower one.

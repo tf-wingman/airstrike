@@ -50,6 +50,14 @@ When creating a case, press F2 to move from its metadata to the first step. Sele
 
 Open an entry to see whether it is manual, inferred or approved. Saving direct edits to an inferred or approved Host, resource, dimension, action, behavior, case, Campaign or Program marks the changed entry as manual unless you explicitly change its origin. This includes adding, editing or removing case steps. Unchanged entries retain their origin. Duplicates start as manual entries.
 
+## Preview one configuration slice
+
+For a large grid, press `S` on Overview, a Host or a Campaign. Set the Campaign, Host and dimension filters, then enter **Slice number** (1–4294967295) and **Rows per slice** (1–16384, default 64). Shift+Tab twice from the first field jumps to the slice number. Leave both fields blank for an ordinary preview. Pairwise coverage needs the full grid, including when inherited from a Campaign.
+
+Press F2 to preview. `Slice 3/3 · rows 129–141 of 141` means the last slice of a filtered grid with 64 rows per slice. Row numbers include both endpoints and precede exclusions and applicability checks. Results and coverage describe the displayed slice. If a preview is truncated, reduce its size or narrow the filters.
+
+Use `e` to edit the requested scope or `p` to recompute it. Press `s`, then `y`, to launch just the reviewed slice. Other slices require separate previews and launches. Retrying a run reuses its frozen slice. Retrying one job narrows the linked run to that job and its original prerequisites.
+
 ## Matrix and evidence
 
 Workspace `5` loads the 50 newest runs and every unfinished run, including stopped work. Press `n` to add 50 older runs at a time. The same shortcut expands history on Host, case and Campaign detail pages. Filters and comparison views use the runs loaded so far. A count labeled “loaded” excludes unseen history. Refresh keeps earlier pages and the selected row. Opening Activity with `g` on Overview reads a recent window of event sequences. Live updates start at the cursor captured before the workspace opened.

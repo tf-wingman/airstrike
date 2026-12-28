@@ -1,5 +1,5 @@
 use super::*;
-use airstrike_model::{ConfigurationRange, ConfigurationSlice, LaunchScope};
+use airstrike_model::{Campaign, ConfigurationRange, ConfigurationSlice, Coverage, LaunchScope};
 
 const FINAL_ROWS: &str = "Slice 3/3 · rows 129–141 of 141";
 
@@ -29,6 +29,136 @@ fn plan(app: &App, scope: LaunchScope) -> Plan {
         }),
         scope,
         ..Default::default()
+    }
+}
+
+fn key(app: &mut App, code: KeyCode) {
+    app.key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn scope_editor(app: &mut App) {
+    press(app, 'S');
+    key(app, KeyCode::BackTab);
+    key(app, KeyCode::BackTab);
+    assert!(render(app, 100, 25).contains("Slice number"));
+}
+
+#[test]
+fn advanced_slices_preserve_target_host_or_campaign_selections_on_reopen() {
+    for workspace in ['1', 'h', '4'] {
+        let mut app = ready(Access::Operator);
+        app.work
+            .store
+            .detail
+            .as_mut()
+            .unwrap()
+            .definition
+            .campaigns
+            .push(Campaign {
+                key: "smoke".into(),
+                ..Default::default()
+            });
+        press(&mut app, workspace);
+        scope_editor(&mut app);
+        app.paste("3");
+        key(&mut app, KeyCode::F(2));
+        let first = app.work.queue.outgoing.pop_back().unwrap();
+        let Operation::Read(Fetch::Plan(scope)) = &first.operation else {
+            panic!()
+        };
+        assert_eq!(scope.slice, sliced().slice);
+        assert_eq!(scope.campaign, if workspace == '4' { "smoke" } else { "" });
+        assert_eq!(scope.host, if workspace == 'h' { "primary" } else { "" });
+        let expected = scope.clone();
+        let preview = plan(&app, expected.clone());
+        response(&mut app, first, Reply::Plan(Box::new(preview)));
+        press(&mut app, 'e');
+        key(&mut app, KeyCode::F(2));
+        let retry = app.work.queue.outgoing.pop_back().unwrap();
+        assert!(
+            matches!(retry.operation, Operation::Read(Fetch::Plan(scope)) if scope == expected)
+        );
+    }
+}
+
+#[test]
+fn pairwise_requires_an_explicit_compatible_policy_or_an_unsliced_scope() {
+    let mut app = ready(Access::Operator);
+    app.work
+        .store
+        .detail
+        .as_mut()
+        .unwrap()
+        .definition
+        .campaigns
+        .push(Campaign {
+            key: "smoke".into(),
+            policy: Coverage::Pairwise,
+            ..Default::default()
+        });
+    let mut direct = sliced();
+    direct.campaign.clear();
+    direct.policy = Some(Coverage::Pairwise);
+    assert!(app.work.preview(direct).is_err());
+    press(&mut app, '4');
+    scope_editor(&mut app);
+    app.paste("2");
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 25).contains("Pairwise needs the full grid"));
+    assert!(!app.work.queue.previewing());
+    key(&mut app, KeyCode::BackTab);
+    key(&mut app, KeyCode::BackTab);
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Read(Fetch::Plan(scope)) = request.operation else {
+        panic!()
+    };
+    assert_eq!(scope.policy, Some(Coverage::Exhaustive));
+    assert_eq!(scope.slice.unwrap().number, 2);
+}
+
+#[test]
+fn slice_form_handles_exact_bounds_and_preserves_dimension_filters() {
+    let mut selection = sliced();
+    selection
+        .when
+        .insert("mode".into(), vec!["first".into(), "other".into()]);
+    let parse = |number: &str, rows: &str| {
+        let mut form = crate::draft::scope_form(&selection);
+        let mut value = form.values().unwrap();
+        value["slice"] = json!({"number":number,"rows":rows});
+        crate::scope::from_form(value)
+    };
+    let largest = parse("4294967295", "16384").unwrap();
+    assert_eq!(largest.when, selection.when);
+    assert_eq!(
+        largest.slice,
+        Some(ConfigurationSlice {
+            number: u32::MAX,
+            rows: 16384
+        })
+    );
+    assert_eq!(
+        parse("1", "1").unwrap().slice,
+        Some(ConfigurationSlice { number: 1, rows: 1 })
+    );
+    assert_eq!(parse("3", "").unwrap(), selection);
+    let full = parse("", "").unwrap();
+    assert!(full.slice.is_none());
+    assert!(json!(full).get("slice").is_none());
+    assert_eq!(full.when, selection.when);
+    for (number, rows) in [
+        ("0", "1"),
+        ("4294967296", "1"),
+        ("-1", "2"),
+        ("1.5", "2"),
+        ("", "32"),
+        ("1", "0"),
+        ("1", "16385"),
+        ("1", "x"),
+    ] {
+        assert!(parse(number, rows).is_err());
     }
 }
 

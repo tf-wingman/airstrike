@@ -501,7 +501,7 @@ impl App {
             }
             Purpose::Scope => {
                 self.work
-                    .preview(serde_json::from_value(value)?)
+                    .preview(crate::scope::from_form(value)?)
                     .map_err(anyhow::Error::msg)?;
                 return Ok(());
             }
