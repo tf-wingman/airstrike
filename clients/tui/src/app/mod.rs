@@ -304,7 +304,11 @@ impl App {
             KeyCode::Char('!') => {
                 self.overlay = Some(Overlay::Reader {
                     title: "Last notification".into(),
-                    text: self.work.notice.1.clone(),
+                    text: if self.work.notice.1.is_empty() {
+                        "No notifications for this workspace yet.".into()
+                    } else {
+                        self.work.notice.1.clone()
+                    },
                     offset: 0,
                 })
             }
@@ -417,8 +421,8 @@ impl App {
                 button.hint(),
                 button.disabled.unwrap_or_default(),
             );
-            if let Some(reason) = button.disabled {
-                row = row.badge(Tone::Muted, "Disabled").detail(reason);
+            if button.disabled.is_some() {
+                row = row.badge(Tone::Muted, "Disabled");
             } else {
                 row = row.detail("Press Enter or the shortcut to select this action.");
             }

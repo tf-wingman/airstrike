@@ -246,8 +246,8 @@ impl App {
                 Tone::Live,
                 "Downloading evidence… Switching Targets cancels the download.",
             )
-        } else if !self.work.notice.1.is_empty() {
-            (self.work.notice.0, self.work.notice.1.as_str())
+        } else if let Some(notice) = self.work.visible_notice() {
+            notice
         } else if self.dialog.is_some() {
             (Tone::Muted, "Only the theme is stored on this device.")
         } else if self

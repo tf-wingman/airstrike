@@ -11,7 +11,10 @@ use crate::{
 use airstrike_model::Access;
 use airstrike_sdk::display_text;
 use crossterm::event::KeyCode;
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 #[derive(Debug, PartialEq)]
@@ -33,6 +36,7 @@ pub struct Workbench {
     pub route: Route,
     pub sheet: Sheet,
     pub notice: (Tone, String),
+    notified_at: Instant,
     history: Vec<Route>,
     requested: Option<Uuid>,
 }
@@ -48,12 +52,19 @@ impl Workbench {
             route: Route::new(Page::Targets),
             history: vec![],
             notice: (Tone::Muted, String::new()),
+            notified_at: Instant::now(),
             requested,
         }
     }
 
     pub fn notify(&mut self, tone: Tone, message: impl Into<String>) {
         self.notice = (tone, display_text(&message.into()));
+        self.notified_at = Instant::now();
+    }
+
+    pub fn visible_notice(&self) -> Option<(Tone, &str)> {
+        (!self.notice.1.is_empty() && self.notified_at.elapsed() < Duration::from_secs(8))
+            .then_some((self.notice.0, &self.notice.1))
     }
 
     pub fn switch(&mut self, target: Option<Uuid>) -> Result<(), &'static str> {
@@ -585,6 +596,18 @@ impl Workbench {
 mod tests {
     use super::*;
     use airstrike_model::{Message, TargetDetail};
+
+    #[test]
+    fn notices_yield_to_shortcut_hints_and_remain_readable_until_switching_targets() {
+        let mut work = Workbench::new(None);
+        work.notify(Tone::Good, "Saved.");
+        assert!(work.visible_notice().is_some());
+        work.notified_at -= Duration::from_secs(9);
+        assert!(work.visible_notice().is_none());
+        assert_eq!(work.notice.1, "Saved.");
+        work.switch(Some(Uuid::new_v4())).unwrap();
+        assert!(work.notice.1.is_empty());
+    }
 
     fn target(work: &mut Workbench, id: Uuid) {
         work.session.me = Some(Default::default());
