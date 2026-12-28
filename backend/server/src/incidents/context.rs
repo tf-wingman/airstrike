@@ -4,7 +4,7 @@
 use super::{
     consultation::Ticket,
     diagnostics::{diagnosis, excerpt, receipts},
-    review::occurrences,
+    review,
 };
 use airstrike_model::{Incident, IncidentAction, IncidentCommand as Action};
 use airstrike_storage::{Result, Scope};
@@ -31,11 +31,18 @@ impl Context {
             .logs(incident.run_id, incident.job_id, None, 0, 64)
             .await?;
         let mut evidence = receipts(incident, &run, &logs)?;
+        let mut summary = diagnosis(incident, &run)?;
         if input.command == Action::Review {
-            evidence["recurrence"] =
-                occurrences(incident, &scope.incidents().await?, &scope.runs().await?);
+            let (impact, recurrence) = review::evidence(
+                incident,
+                &run,
+                &scope.incidents().await?,
+                &scope.runs().await?,
+            )?;
+            summary.push('\n');
+            summary.push_str(&impact);
+            evidence["recurrence"] = recurrence;
         }
-        let summary = diagnosis(incident, &run)?;
         Ok(Some(Self::build(
             incident, input, revision, summary, evidence,
         )))
