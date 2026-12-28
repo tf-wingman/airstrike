@@ -39,6 +39,14 @@ async fn exercise(
     propose: impl FnOnce(&Value) -> Value,
     intervene: impl AsyncFnOnce(&mut Chat) -> anyhow::Result<()>,
 ) -> anyhow::Result<Option<Cycle>> {
+    with_review_control(propose, intervene, async |_, _| Ok(())).await
+}
+
+async fn with_review_control(
+    propose: impl FnOnce(&Value) -> Value,
+    intervene: impl AsyncFnOnce(&mut Chat) -> anyhow::Result<()>,
+    after_response: impl AsyncFnOnce(&mut Chat, Uuid) -> anyhow::Result<()>,
+) -> anyhow::Result<Option<Cycle>> {
     let Some(mut chat) = Chat::new().await? else {
         return Ok(None);
     };
@@ -86,6 +94,7 @@ async fn exercise(
         chat.simulator.answer(&propose(&first).to_string())?;
         timeout(Duration::from_secs(5), intervene(&mut chat)).await??;
         release.add_permits(1);
+        after_response(&mut chat, original).await?;
 
         let settled = chat.settled(request.id).await?;
         assert_eq!(chat.send(key, REQUEST).await?, request);

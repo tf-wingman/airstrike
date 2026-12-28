@@ -31,6 +31,36 @@ async fn interrupt_while_waiting_leaves_the_accepted_run_alone() -> anyhow::Resu
 }
 
 #[tokio::test]
+async fn interrupt_during_review_cancels_the_provider_and_prevents_a_child() -> anyhow::Result<()> {
+    let Some(cycle) = with_review_control(
+        improve,
+        async |chat| chat.simulator.hold(),
+        async |chat, _| {
+            chat.simulator.wait_for_start().await?;
+            let turns = chat.scope.active_messages().await?;
+            assert_eq!(turns.len(), 1);
+            // Once the provider is contacted, the old wait cannot be resumed.
+            assert!(chat.scope.waiting_iteration(turns[0].id).await?.is_none());
+            chat.service.interrupt(&chat.scope, "coordinator").await?;
+            Ok(())
+        },
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    assert_eq!(cycle.settled.status, MessageStatus::Interrupted);
+    assert_eq!(cycle.runs.len(), 1);
+    assert_eq!(cycle.chat.scope.detail().await?.target.revision, 3);
+    let turns = cycle.chat.simulator.calls("turn/start")?;
+    let interrupts = cycle.chat.simulator.calls("turn/interrupt")?;
+    assert_eq!(turns.len(), 2);
+    assert_eq!(interrupts.len(), 1);
+    assert_eq!(interrupts[0]["threadId"], turns[1]["threadId"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_new_working_revision_cancels_review_before_resuming_the_thread() -> anyhow::Result<()> {
     let Some(cycle) = exercise(improve, async |chat| {
         let mut current = chat.scope.detail().await?;
