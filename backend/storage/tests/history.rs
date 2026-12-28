@@ -7,7 +7,69 @@ use airstrike_model::{
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
 use serde_json::json;
+use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
+
+#[tokio::test]
+async fn newer_decision_fields_never_rewrite_old_incident_entries() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let run = common::run(&store, &actor, &target).await?;
+    // Seed the earlier receipt shape under the restricted runtime role. The
+    // database compares every original action exactly on subsequent updates.
+    let id = Uuid::now_v7();
+    let legacy = json!({
+        "id": id, "target_id": target.id, "run_id": run.id, "job_id": null,
+        "revision": 1, "status": "open", "actions": [{
+            "actor": actor.name, "command": "note", "note": "Earlier entry",
+            "created_at": Utc::now()
+        }]
+    });
+    let mut db = PgConnection::connect(&std::env::var("AIRSTRIKE_TEST_DATABASE_URL")?).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "SELECT set_config('airstrike.actor_id', $1, true),
+                set_config('airstrike.target_id', $2, true)",
+    )
+    .bind(actor.id.to_string())
+    .bind(target.id.to_string())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO recovery.incident (id, target_id, run_id, revision, status, data)
+         VALUES ($1, $2, $3, 1, 'open', $4)",
+    )
+    .bind(id)
+    .bind(target.id)
+    .bind(run.id)
+    .bind(legacy)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let entry = IncidentEntry {
+        actor: actor.name,
+        note: "Additional evidence".into(),
+        target_revision: target.revision,
+        request_id: Some(Uuid::now_v7()),
+        created_at: Utc::now(),
+        ..Default::default()
+    };
+    let cmd = Command::new("note", Uuid::now_v7(), &entry)?;
+    scope
+        .update_incident(id, &cmd, |issue| {
+            issue.actions.push(entry.clone());
+            Ok(())
+        })
+        .await?;
+    let updated = scope.incident(id).await?;
+    assert_eq!(updated.actions.len(), 2);
+    assert_eq!(updated.actions[0].note, "Earlier entry");
+    assert_eq!(updated.actions[1], entry);
+    Ok(())
+}
 
 #[tokio::test]
 async fn stale_target_revision_blocks_new_approvals_but_preserves_replays() -> anyhow::Result<()> {

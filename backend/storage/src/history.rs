@@ -275,8 +275,12 @@ impl Scope {
         let revision = next_incident_revision(&before, &incident, target.access)?;
         incident.revision = revision;
         incident.updated_at = Utc::now();
+        // Deserializing an earlier action fills newly introduced defaults.
+        // Keep its original JSON intact and append only the new entries.
+        let appended = &incident.actions[before.actions.len()..];
         let result = sqlx::query(
-            "UPDATE recovery.incident SET revision = $4, status = $5, data = $6
+            "UPDATE recovery.incident SET revision = $4, status = $5,
+                 data = jsonb_set($6::jsonb, '{actions}', (data -> 'actions') || $7::jsonb)
              WHERE target_id = $1 AND id = $2 AND revision = $3",
         )
         .bind(self.target)
@@ -285,6 +289,7 @@ impl Scope {
         .bind(revision)
         .bind(incident.status.to_string())
         .bind(Json(&incident))
+        .bind(Json(appended))
         .execute(&mut *tx)
         .await?;
         if result.rows_affected() != 1 {
