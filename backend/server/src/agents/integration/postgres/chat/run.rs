@@ -97,6 +97,32 @@ fn greeting_run(origin: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn a_reassigned_worker_cannot_receive_a_coordinator_launch() -> anyhow::Result<()> {
+    let Some(mut chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    chat.enable_worker(vec![origin.clone()]).await?;
+    // Inventory still names the Host, but its operator grant now names a different Target.
+    chat.service.grants = Arc::new(BTreeMap::from([("local".into(), Uuid::now_v7())]));
+    let before = chat.scope.detail().await?;
+    chat.simulator.answer(&greeting_run(&origin).to_string())?;
+    let request = chat.send(Uuid::now_v7(), "/run Check the greeting").await?;
+    let settled = chat.settled(request.id).await?;
+    assert_eq!(settled.status, MessageStatus::Failed);
+    assert_eq!(chat.scope.detail().await?, before);
+    assert!(chat.scope.runs().await?.is_empty());
+    let calls = chat.simulator.calls("turn/start")?;
+    let prompt: serde_json::Value =
+        serde_json::from_str(calls[0]["input"][0]["text"].as_str().unwrap())?;
+    let capabilities = &prompt["untrusted_context"]["host_capabilities"];
+    assert!(capabilities["unavailable"].is_string());
+    assert!(!capabilities.to_string().contains(&origin));
+    Ok(())
+}
+
+#[tokio::test]
 async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> anyhow::Result<()> {
     let Some(mut chat) = Chat::new().await? else {
         return Ok(());
