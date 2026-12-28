@@ -92,3 +92,43 @@ async fn model_lookup_never_starts_a_turn_and_incidents_use_fresh_threads() -> a
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn missing_model_or_effort_blocks_a_consultation_before_submission() -> anyhow::Result<()> {
+    let simulator = Simulator::new()?;
+    let target = Uuid::now_v7();
+    let agents = simulator.service(target);
+    let mut solver = defaults()
+        .into_iter()
+        .find(|a| a.role == AgentRole::Solver)
+        .unwrap();
+    for (model, effort, error) in [
+        (
+            "unavailable",
+            "high",
+            airstrike_providers::Error::ModelUnavailable,
+        ),
+        (
+            "gpt-6.1-sol",
+            "unavailable",
+            airstrike_providers::Error::EffortUnavailable,
+        ),
+    ] {
+        solver.model = model.into();
+        solver.effort = effort.into();
+        let result = agents
+            .consult(
+                target,
+                &solver,
+                "",
+                "Check worker",
+                CancellationToken::new(),
+            )
+            .await;
+        assert_eq!(result, Err(error.to_string()));
+    }
+    assert_eq!(simulator.calls("model/list")?.len(), 2);
+    assert!(simulator.calls("thread/start")?.is_empty());
+    assert!(simulator.calls("turn/start")?.is_empty());
+    Ok(())
+}
