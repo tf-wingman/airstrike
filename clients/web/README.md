@@ -62,6 +62,23 @@ identical retry, including after a reload if session storage is available.
 Only the pending key and a request fingerprint are saved. Closing the tab
 leaves accepted runs on the server.
 
+## Work with the Coordinator
+
+In **Chat**, a starter puts a draft in the composer. Review it before
+choosing **Send**. Use `/run` with a goal for a single launch. Choose
+`/iterate` only when the entire workflow can safely run twice, including
+setup, writes and model calls. The Coordinator may add deterministic checks
+and launch one follow-up after reviewing the first run. **Interrupt** ends
+the conversation turn. Control any accepted jobs separately in **Runs**.
+
+Choose **Approve** to inspect one entry and endorse its current revision
+without calling a model. Operators and owners can approve actions, behaviors
+and cases. Owners can also approve eligible inferred Hosts, resources,
+dimensions, Campaigns and Programs. Approval grants no execution access.
+Directly changing an inferred or approved entry in those five collections
+sets its origin to Manual. See the [Agent guide](../../docs/agents.md)
+for examples and execution limits.
+
 ## Deploy static assets
 
 Copy the contents of `dist/` to an HTTPS site. The client uses relative
