@@ -5,7 +5,7 @@ import { Button, Dialog, Drawer, Notice, Status, errorMessage, shortId, timestam
 import { useWorkspace } from '../../workspace'
 import { capacity, claiming, onHost, type Activity, type Placement } from './activity'
 import { HostEditor, ResourceEditor } from './inventory-editors'
-import { attached, noun, references, remove } from './records'
+import { attached, noun, profileConflict, references, remove } from './records'
 import { count, RunHistory, usePage } from './shared'
 
 type Probe = { revision: number; pending?: boolean; result?: ProbeResult; error?: string }
@@ -44,6 +44,15 @@ export function launchReason(host: Host, canWrite: boolean) {
   return host.disabled ? 'Enable this host first.' : ''
 }
 
+function unavailable(host: Host, profiles: Binding[]) {
+  if (host.disabled) return 'Disabled'
+  if (!host.binding) return 'Unbound'
+  const profile = profiles.find((b) => b.key === host.binding)
+  if (!profile?.enabled) return 'Profile unavailable'
+  if (profileConflict(host, profile)) return 'Profile mismatch'
+  return ''
+}
+
 export function Health({
   host,
   probes,
@@ -57,10 +66,8 @@ export function Health({
   const report = probes.report(host.key)
   if (onHost(activity.entries, host.key).some((p) => p.quarantine !== undefined))
     return <Status status="quarantined" />
-  if (host.disabled) return <Status status="disabled" />
-  if (!host.binding) return <Status status="blocked" label="Unbound" />
-  if (!bindings.find((b) => b.key === host.binding)?.enabled)
-    return <Status status="unavailable" label="Profile unavailable" />
+  const reason = unavailable(host, bindings)
+  if (reason) return <Status status={host.disabled ? 'disabled' : 'blocked'} label={reason} />
   if (report?.pending) return <Status status="running" label="Probing" />
   if (report?.error || report?.result)
     return report.result?.available ? (
@@ -72,7 +79,9 @@ export function Health({
 }
 
 export function Capacity({ item, activity }: { item: Host | Resource; activity: Activity }) {
+  const { bindings } = useWorkspace()
   const host = 'transport' in item
+  const reason = host ? unavailable(item, bindings) : item.disabled ? 'Disabled' : ''
   const total = host ? item.parallelism || 1 : item.capacity
   const units = host ? count(total, 'slot') : (total + ' ' + item.unit).trim()
   const entries = host ? onHost(activity.entries, item.key) : claiming(activity.entries, item.key)
@@ -92,13 +101,7 @@ export function Capacity({ item, activity }: { item: Host | Resource; activity: 
         ) : (
           <>
             {used} reserved ·{' '}
-            {quarantined
-              ? 'Quarantined'
-              : item.disabled
-                ? 'Disabled'
-                : exclusive
-                  ? 'Exclusive'
-                  : free + ' free'}
+            {quarantined ? 'Quarantined' : reason || (exclusive ? 'Exclusive' : free + ' free')}
           </>
         )}
       </span>
@@ -116,7 +119,7 @@ function Connection({ host, binding, probes }: { host: Host; binding?: Binding; 
       ? 'Enable this host before probing.'
       : !binding?.enabled
         ? 'Bind an enabled execution profile to probe this host.'
-        : ''
+        : profileConflict(host, binding)
   return (
     <section>
       <div className="spread">
@@ -272,6 +275,7 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
         )}
         {Object.entries(host.capacity).map(([key, total]) => {
           const { used, free } = capacity(claiming(entries, key, host.key), total, key)
+          const shared = definition.resources.find((r) => r.key === key)
           return (
             <div className="inventory-line" key={'local/' + key}>
               <span>
@@ -280,10 +284,22 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
               </span>
               <span>
                 {total}
-                {!activity.loading && !activity.error && (
+                {shared ? (
                   <span className="inventory-caption">
-                    {used} reserved · {free} free
+                    <button
+                      className="inventory-link"
+                      onClick={() => navigate('hosts', '~resource', key)}
+                    >
+                      {shared.name || shared.key} takes precedence
+                    </button>
                   </span>
+                ) : (
+                  !activity.loading &&
+                  !activity.error && (
+                    <span className="inventory-caption">
+                      {used} reserved · {free} free
+                    </span>
+                  )
                 )}
               </span>
             </div>

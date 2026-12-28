@@ -4,7 +4,7 @@ import type { Host, Resource } from '../../generated'
 import { Button, Field, IconButton, Notice } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Editor, Selection } from './editor'
-import { newHost, newResource } from './records'
+import { newHost, newResource, profileConflict } from './records'
 
 interface Props<T> {
   value?: T
@@ -112,6 +112,8 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
     <Editor initial={value ?? newHost()} creating={!value} onClose={onClose} onSaved={onSaved}>
       {(host, patch, base) => {
         const profile = bindings.find((binding) => binding.key === host.binding)
+        const conflict = profileConflict(host, profile)
+        const shadowed = base.resources.filter((r) => Object.hasOwn(host.capacity, r.key))
         const used = new Set(base.hosts.filter((h) => h.key !== value?.key).map((h) => h.binding))
         return (
           <>
@@ -227,6 +229,7 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
                 />
               </Field>
             </div>
+            {conflict && <Notice tone="warning">{conflict}</Notice>}
             <Attributes
               title="Labels"
               values={host.labels}
@@ -241,6 +244,12 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
                 patch({ capacity: Object.fromEntries(rows.map(([k, v]) => [k, Number(v)])) })
               }
             />
+            {!!shadowed.length && (
+              <Notice tone="warning">
+                Shared resources take precedence over local capacity for{' '}
+                {shadowed.map((r) => r.key).join(', ')}.
+              </Notice>
+            )}
             <Options item={host} patch={patch} />
           </>
         )
@@ -264,6 +273,12 @@ export function ResourceEditor({
     >
       {(item, patch, base) => (
         <>
+          {item.key && base.hosts.some((h) => Object.hasOwn(h.capacity, item.key)) && (
+            <Notice tone="warning">
+              This resource takes precedence over local capacity with the same key, even on
+              unattached hosts.
+            </Notice>
+          )}
           <Field label="Kind">
             <input
               value={item.kind}

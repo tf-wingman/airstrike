@@ -60,6 +60,9 @@ const state = {
       name: 'Linux runner',
       key: 'linux',
       enabled: true,
+      transport: 'local',
+      platform: 'linux',
+      architecture: '',
       commands: ['compile'],
       origins: [],
       browser: true,
@@ -104,6 +107,33 @@ it('keeps key-only imported declarations reachable by keyboard', async () => {
     link.focus()
     await userEvent.setup().keyboard('{Enter}')
     expect(state.navigate).toHaveBeenCalledWith('hosts', 'reader')
+  } finally {
+    state.snapshot = original
+  }
+})
+
+it('identifies drift and links shadowed host capacity to the shared resource', async () => {
+  const original = state.snapshot
+  state.route.id = 'reader'
+  state.snapshot = {
+    definition: {
+      ...definition,
+      hosts: [{ ...hosts[0], platform: 'windows' }],
+      resources: [{ ...volume, key: 'cores', name: 'Shared cores' }],
+    },
+  }
+  try {
+    render(<HostsPage />)
+    const drawer = within(screen.getByRole('dialog'))
+    expect(drawer.getByText('Profile mismatch')).toBeTruthy()
+    expect(drawer.getByText(/profile expects platform linux/)).toBeTruthy()
+    expect((drawer.getByRole('button', { name: 'Probe host' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    await userEvent
+      .setup()
+      .click(drawer.getByRole('button', { name: 'Shared cores takes precedence' }))
+    expect(state.navigate).toHaveBeenCalledWith('hosts', '~resource', 'cores')
   } finally {
     state.snapshot = original
   }

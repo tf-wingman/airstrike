@@ -345,7 +345,11 @@ function ResourceTable({
                   <code>{key}</code>
                 </th>
                 <td>Local capacity</td>
-                <td>Per host</td>
+                <td>
+                  {resources.some((r) => r.key === key)
+                    ? 'Shared resource takes precedence'
+                    : 'Per host'}
+                </td>
                 {columns.visible.map((host) => (
                   <td key={host.key}>
                     {Object.hasOwn(host.capacity, key) ? (

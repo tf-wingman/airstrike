@@ -1,4 +1,4 @@
-import type { Campaign, Coverage, Definition, Host, Resource } from '../../generated'
+import type { Binding, Campaign, Coverage, Definition, Host, Resource } from '../../generated'
 
 export type Entry = Host | Resource | Campaign
 
@@ -75,6 +75,17 @@ export function duplicate(source: Campaign, campaigns: Campaign[]): Campaign {
 
 export function attached(resource: Resource, host: Host) {
   return resource.hosts.length === 0 || resource.hosts.includes(host.key)
+}
+
+// Remote profiles may report their platform only during a live probe.
+export function profileConflict(host: Host, profile: Binding | undefined) {
+  if (!profile) return ''
+  const conflicts = (['transport', 'platform', 'architecture'] as const)
+    .filter((key) => host[key] && profile[key] && host[key] !== profile[key])
+    .map((key) => key + ' ' + profile[key])
+  return conflicts.length
+    ? 'Execution blocked. The profile expects ' + conflicts.join(' and ') + '.'
+    : ''
 }
 
 export function toggle(values: string[], key: string) {
