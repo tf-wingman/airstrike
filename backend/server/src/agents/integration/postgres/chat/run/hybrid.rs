@@ -2,9 +2,7 @@
 
 use super::*;
 use airstrike_model::{AgentRole, Origin};
-use axum::{Router, routing::get};
 use serde_json::json;
-use tokio::net::TcpListener;
 
 const RUBRIC: &str = "Give the user one actionable next step for finding a saved document.";
 const ADVICE: &str = "Open Recent documents and select the document you saved.";
@@ -100,10 +98,7 @@ async fn run_support(chat: &Chat, listener: TcpListener) -> anyhow::Result<Run> 
     });
     chat.simulator.answer(&decision.to_string())?;
     let app = Router::new().route("/help", get(|| async { ADVICE }));
-    let run = tokio::select! {
-        result = axum::serve(listener, app) => anyhow::bail!("Fixture server stopped: {result:?}"),
-        result = chat.finished(runs[0].id) => result?,
-    };
+    let run = chat.serve_until_finished(runs[0].id, listener, app).await?;
     assert_eq!(chat.send(key, question).await?, request);
     chat.dispatcher.shutdown().await;
     chat.service.shutdown().await;
