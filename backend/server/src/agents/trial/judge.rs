@@ -106,29 +106,33 @@ impl Agents {
             .filter(|c| c.step == step.key)
             .map(|c| &c.behavior)
             .collect();
-        let checks = plan.definition.behaviors.iter().filter(|b| {
-            b.check.field == Field::Grade
-                && selected.contains(&b.key)
-                && b.action == step.action
-                && step.behaviors.contains(&b.key)
-                && matches!(b.expectation, Expectation::Allow | Expectation::Refuse)
-        });
-        let mut checks = checks.peekable();
-        if checks.peek().is_none() || !permitted(plan, assignment, step, attempt_id) {
+        let checks: Vec<_> = plan
+            .definition
+            .behaviors
+            .iter()
+            .filter(|b| {
+                b.check.field == Field::Grade
+                    && selected.contains(&b.key)
+                    && b.action == step.action
+                    && step.behaviors.contains(&b.key)
+                    && matches!(b.expectation, Expectation::Allow | Expectation::Refuse)
+            })
+            .collect();
+        if checks.is_empty() || !permitted(plan, assignment, step, attempt_id) {
             return Ok(Vec::new());
         }
         let sample = grading::sample(obs);
         let mut grades = Vec::new();
         for behavior in checks {
             // Preserve even conflicting receipts for deterministic replay.
-            let mut existing = obs
-                .grades
-                .iter()
-                .filter(|g| g.behavior == behavior.key)
-                .peekable();
-            if existing.peek().is_some() {
-                grades.extend(existing.cloned());
-            } else {
+            let count = grades.len();
+            grades.extend(
+                obs.grades
+                    .iter()
+                    .filter(|g| g.behavior == behavior.key)
+                    .cloned(),
+            );
+            if grades.len() == count {
                 let authorized = authorize(&behavior.check.judge).await?;
                 grades.push(
                     self.grade(
