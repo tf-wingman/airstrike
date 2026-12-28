@@ -91,3 +91,68 @@ fn scoped_plan_dispatches_no_unrelated_driver_and_keeps_cleanup() {
     assert_eq!(run.assessment.counts.pass, 1);
     assert_eq!(run.jobs[0].trials[0].attempts[0].observations.len(), 2);
 }
+
+fn prepared() -> Run {
+    let mut plan = super::example(&["check"], 1, 2).plan;
+    plan.definition.hosts.push(Host {
+        key: "builder".into(),
+        binding: "build-worker".into(),
+        build: true,
+        ..Default::default()
+    });
+    plan.definition.cases[0].build = "compile".into();
+    plan.definition.cases[0].fixture = "reset".into();
+    plan.assignments[0].build_hosts.push("builder".into());
+    plan.digest = planner::plan_digest(&plan);
+    create(plan, "author").unwrap()
+}
+
+#[test]
+fn prepare_each_trial_on_the_reserved_builder_and_test_host() {
+    let mut run = prepared();
+    for trial in 0..2 {
+        for (step, host) in [
+            ("_build", "builder"),
+            ("_fixture", "test"),
+            ("check", "test"),
+        ] {
+            let work = admit(&mut run, &[]).unwrap().unwrap();
+            assert_eq!(work.step.key, step);
+            assert_eq!(work.host, host);
+            assert_eq!(work.trial_id, run.jobs[0].trials[trial].id);
+            record(
+                &mut run,
+                &work,
+                Observation {
+                    step: step.into(),
+                    exit_code: Some(0),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(run.jobs[0].trials[trial].attempts[0].observations.len(), 3);
+    }
+    assert_eq!(run.status, State::Finished);
+}
+
+#[test]
+fn preparation_failure_retains_its_receipt_and_blocks_product_dispatch() {
+    let mut run = prepared();
+    let work = admit(&mut run, &[]).unwrap().unwrap();
+    record(
+        &mut run,
+        &work,
+        Observation {
+            step: work.step.key.clone(),
+            exit_code: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(run.status, State::Blocked);
+    assert!(admit(&mut run, &[]).unwrap().is_none());
+    let trials = &run.jobs[0].trials;
+    assert_eq!(trials[0].attempts[0].observations[0].exit_code, Some(1));
+    assert!(trials[1].attempts.is_empty());
+}
