@@ -1,5 +1,7 @@
 //! Explicit, single-attempt data flow from completed step observations.
 use airstrike_model::Labels;
+mod routes;
+pub use routes::step_inputs;
 
 /// Maximum sanitized UTF-8 stdout admitted from one earlier step.
 pub const MAX_STEP_OUTPUT_BYTES: usize = 8 * 1024;

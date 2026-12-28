@@ -20,7 +20,7 @@ mod subset;
 
 use airstrike_model::{Definition, Disposition, LaunchScope, Plan, TargetDetail};
 use configurations::Configurations;
-pub use flow::{MAX_STEP_INPUT_BYTES, MAX_STEP_OUTPUT_BYTES, validate_outputs};
+pub use flow::{MAX_STEP_INPUT_BYTES, MAX_STEP_OUTPUT_BYTES, step_inputs, validate_outputs};
 use hosts::Inventory;
 pub use identity::plan_digest;
 pub use limits::{
