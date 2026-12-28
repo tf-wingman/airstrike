@@ -67,23 +67,27 @@ execution only to independently isolated, operator-approved fixtures.
 
 ## Bind the Host on the server
 
-Set the following fields on the server's operator-owned worker profile.
-This example uses an SSH account named `runner`. The port defaults to 22.
+Add a worker entry to the server's operator TOML file. Replace the sample
+Target UUID with the same ID used on the remote Host. Use a unique binding
+key. This example uses an SSH account named `runner`. The port defaults to 22.
 
-```json
-{
-  "identity": "fixture-host-01",
-  "label": "Linux fixture",
-  "platform": "linux",
-  "architecture": "x86_64",
-  "ssh": {
-    "host": "worker.example.org",
-    "port": 22,
-    "user": "runner",
-    "identity_file": "/etc/airstrike/keys/fixture-01",
-    "known_hosts": "/etc/airstrike/pins/fixture-01"
-  }
-}
+```toml
+[[workers]]
+key = "fixture-ssh"
+target_id = "95fa56fa-a01e-4c45-a481-213201f4038e"
+
+[workers.profile]
+identity = "fixture-host-01"
+label = "Linux fixture"
+platform = "linux"
+architecture = "x86_64"
+
+[workers.profile.ssh]
+host = "worker.example.org"
+port = 22
+user = "runner"
+identity_file = "/etc/airstrike/keys/fixture-01"
+known_hosts = "/etc/airstrike/pins/fixture-01"
 ```
 
 - Use a DNS name or IP address. The server runs `/usr/bin/ssh` without
@@ -96,13 +100,15 @@ This example uses an SSH account named `runner`. The port defaults to 22.
 - Both file paths must be absolute and use only ASCII letters, digits,
   slashes, dots, underscores and hyphens. Protect the key with mode `0600`.
   Keep the pin file and parent directories under operator control.
-- Grant the binding to this Target and probe it before scheduling work.
+- Restart the server, select the `fixture-ssh` binding for the Target's
+  SSH Host and probe it before scheduling work.
   A successful probe checks the reported identity and configured platform
   and architecture. Every invocation also checks the Target UUID at the
   remote worker.
 - Grant task capabilities in both profiles. For a named command, declare
-  its name on the server, for example `"commands":{"verify":{}}`. Set its
-  absolute executable and fixed arguments on the remote Host. Configure
+  its name on the server, for example `commands = { verify = {} }` under
+  `[workers.profile]`. Set its absolute executable and fixed arguments on
+  the remote Host. Configure
   [HTTP](HTTP.md) and [browser](browser/README.md) grants explicitly.
   Keep sensitive configuration on the machine where it is needed.
 
