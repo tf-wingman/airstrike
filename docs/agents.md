@@ -67,6 +67,10 @@ Approval is a direct user operation and makes no model call. It protects
 the entry from later Agent edits. It grants no execution privileges.
 
 Agent additions are working records that you can exercise before approval.
+When correcting a record in the editor, set **Origin** to **Manual** or
+**Approved** to protect the correction. Leaving **Inferred** selected
+allows the Coordinator to keep refining it.
+
 Use the Target editor to change manual or approved items or restore removed
 keys. A later scan cannot reinsert a removed key. A run request can add
 checks, resolve unspecified expectations and repair inferred steps. It
