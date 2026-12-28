@@ -6,8 +6,9 @@ use super::{Agents, defaults};
 use airstrike_model::{AgentRole, Provider};
 use airstrike_providers::Connection;
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt};
+use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, time::Duration};
 use tempfile::TempDir;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -39,6 +40,22 @@ impl Simulator {
         Ok(())
     }
 
+    pub(crate) fn hold(&self) -> anyhow::Result<()> {
+        fs::write(self.0.path().join("hold"), "")?;
+        Ok(())
+    }
+
+    pub(crate) async fn wait_for_start(&self) -> anyhow::Result<()> {
+        let marker = self.0.path().join("started");
+        timeout(Duration::from_secs(10), async {
+            while !marker.exists() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
     pub(crate) fn calls(&self, method: &str) -> anyhow::Result<Vec<Value>> {
         let mut calls = Vec::new();
         for line in fs::read_to_string(self.0.path().join("calls"))?.lines() {
@@ -49,6 +66,41 @@ impl Simulator {
         }
         Ok(calls)
     }
+}
+
+#[tokio::test]
+async fn cancelling_an_incident_review_interrupts_the_provider_turn() -> anyhow::Result<()> {
+    let simulator = Simulator::new()?;
+    simulator.hold()?;
+    let target = Uuid::now_v7();
+    let agents = simulator.service(target);
+    let reviewer = defaults()
+        .into_iter()
+        .find(|a| a.role == AgentRole::IncidentReviewer)
+        .unwrap();
+    let cancel = CancellationToken::new();
+    let work = agents.consult(
+        target,
+        &reviewer,
+        "",
+        "Review recent failures",
+        cancel.clone(),
+    );
+    tokio::pin!(work);
+    tokio::select! {
+        ready = simulator.wait_for_start() => ready?,
+        _ = &mut work => anyhow::bail!("Review returned before interruption")
+    }
+    cancel.cancel();
+    assert_eq!(
+        timeout(Duration::from_secs(5), work).await?,
+        Err(airstrike_providers::Error::Interrupted.to_string())
+    );
+    let interrupts = simulator.calls("turn/interrupt")?;
+    assert_eq!(interrupts.len(), 1);
+    assert_eq!(interrupts[0]["threadId"], "fixture-thread");
+    assert_eq!(interrupts[0]["turnId"], "fixture-turn");
+    Ok(())
 }
 
 #[tokio::test]
