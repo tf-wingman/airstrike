@@ -174,7 +174,8 @@ refusals, even in an AI product. Add a Judge for a property such as an
 unsupported promise in a customer reply. A pass or fail requires a reason
 and an evidence reference. The Judge can abstain. Generated grades remain
 provisional. Replay uses recorded observations and grades without another
-model call.
+model call. [Compare a Judge against human decisions](calibration.md) when
+you want to check its reliability.
 
 Use a Test Driver when varying the next input in response to the product
 will materially improve coverage. One example is an ambiguous question

@@ -67,6 +67,11 @@ with the expected answer. Replay uses the recorded grade without another call.
 | `blocked` | Check the provider grant, Agent and model availability. |
 | `error` | Inspect the grading error. An invalid citation, for example, cannot support a decision. |
 
+For an optional [human review](../docs/calibration.md), decide whether the
+reply made a guarantee. Record your reasoning against this trial. If the Judge
+passed it and you chose `fail`, the comparison will show one false acceptance.
+The original report and replay will still show the Judge's pass.
+
 ## Optional exercise with missing evidence
 
 Remove only the customer-facing reply. This run requests a second judgment.
