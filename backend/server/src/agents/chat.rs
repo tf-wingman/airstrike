@@ -11,6 +11,7 @@ use super::{Mode, approval, author::Outcome, sanitize};
 
 mod context;
 mod evidence;
+mod provider;
 
 struct Pending {
     detail: TargetDetail,
