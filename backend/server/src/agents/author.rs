@@ -34,9 +34,11 @@ struct Proposal {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Removals {
+    dimensions: Vec<String>,
     actions: Vec<String>,
     behaviors: Vec<String>,
     cases: Vec<String>,
+    campaigns: Vec<String>,
 }
 
 /// This is a proposal against one snapshot. The controller must separately
@@ -81,8 +83,11 @@ pub(super) fn parse(
     }
     scope.check(&changes)?;
     if !(scope.delete && scope.matrix)
-        && (!remove.actions.is_empty() || !remove.behaviors.is_empty())
-        || !(scope.delete && scope.cases) && !remove.cases.is_empty()
+        && (!remove.dimensions.is_empty()
+            || !remove.actions.is_empty()
+            || !remove.behaviors.is_empty())
+        || !(scope.delete && scope.cases)
+            && (!remove.cases.is_empty() || !remove.campaigns.is_empty())
     {
         return Err("The proposed removals exceed this Agent's role or request.".into());
     }
@@ -91,8 +96,8 @@ pub(super) fn parse(
         refinement::preserve_checks(current, &changes)?;
     }
 
-    // Unattributed collections can only gain new entries. Existing instances
-    // may be user decisions even when their names look machine-generated.
+    // Never infer authorship from a key. The save path also requires the
+    // caller to remain an owner for corrections to existing planning records.
     let next = Definition {
         actions: merge(
             &current.actions,
@@ -118,16 +123,16 @@ pub(super) fn parse(
         dimensions: merge(
             &current.dimensions,
             changes.dimensions,
-            &[],
+            &remove.dimensions,
             |v| &v.key,
-            |_| false,
+            |v| scope.editable_draft(v.origin),
         )?,
         campaigns: merge(
             &current.campaigns,
             changes.campaigns,
-            &[],
+            &remove.campaigns,
             |v| &v.key,
-            |_| false,
+            |v| scope.editable_draft(v.origin) && !v.retired,
         )?,
         hosts: merge(&current.hosts, changes.hosts, &[], |v| &v.key, |_| false)?,
         resources: merge(
@@ -208,6 +213,9 @@ fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<()
         || changes.resources.iter().any(|r| !r.disabled)
     {
         return Err("Agents may add unbound Hosts and disabled resource requirements only.".into());
+    }
+    if changes.campaigns.iter().any(|c| c.retired) {
+        return Err("Retire Campaigns directly in the Target.".into());
     }
     if !changes.programs.is_empty() {
         let roles = catalog().roles;

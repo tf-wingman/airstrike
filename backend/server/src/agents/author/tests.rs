@@ -3,6 +3,8 @@ use AgentRole::*;
 use Mode::*;
 use airstrike_model::Action;
 
+mod drafts;
+
 #[test]
 fn read_only_turns_never_parse_commands() {
     let message = r#"{"answer":"Done","launch":{}}"#;

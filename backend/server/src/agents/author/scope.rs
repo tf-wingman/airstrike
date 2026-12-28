@@ -38,6 +38,12 @@ impl Scope {
         self.replace && origin == Origin::Inferred
     }
 
+    /// Only an explicit edit can replace or remove a draft. Older records
+    /// without an origin have the same protection as manual entries.
+    pub fn editable_draft(&self, origin: Option<Origin>) -> bool {
+        self.delete && origin == Some(Origin::Inferred)
+    }
+
     pub fn check(&self, changes: &Definition) -> Result<(), String> {
         let Definition {
             hosts,
