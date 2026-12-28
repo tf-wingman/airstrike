@@ -7,6 +7,7 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions, 
 use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
+mod chat;
 mod command;
 mod discovery;
 mod enrollment;
@@ -18,6 +19,7 @@ mod membership;
 mod run;
 mod streams;
 mod target;
+pub use chat::ChatHistory;
 pub use command::Command;
 pub use iteration::Iteration;
 pub use lease::Lease;
