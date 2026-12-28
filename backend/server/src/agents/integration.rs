@@ -17,6 +17,7 @@ impl Simulator {
     pub(crate) fn new() -> anyhow::Result<Self> {
         let dir = tempfile::tempdir()?;
         let binary = dir.path().join("fake-codex");
+        fs::write(dir.path().join("calls"), "")?;
         fs::write(&binary, include_str!("integration/codex.sh"))?;
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o700))?;
         Ok(Self(dir))

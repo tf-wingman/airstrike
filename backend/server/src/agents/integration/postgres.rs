@@ -69,7 +69,7 @@ async fn restart_marks_orphaned_turns_without_resubmission() -> anyhow::Result<(
     assert!(messages.iter().all(|m| !m.error.is_empty()));
     service.recover(&scope).await?;
     assert_eq!(scope.messages(None).await?, messages);
-    assert!(!simulator.0.path().join("calls").exists());
+    assert!(simulator.calls("initialize")?.is_empty());
     Ok(())
 }
 
