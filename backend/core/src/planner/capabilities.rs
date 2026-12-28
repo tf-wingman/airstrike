@@ -131,10 +131,17 @@ impl<'a> Grants<'a> {
                 Task::Agent { .. } | Task::Echo { .. } => {}
             }
         }
+        // Multiple navigations often share an origin. Check each distinct
+        // capability once per candidate Host, retaining the first blocker.
+        if needs.len() > 1 {
+            let mut seen = BTreeSet::new();
+            needs.retain(|need| seen.insert(need.clone()));
+        }
         Ok(needs)
     }
 }
 
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) enum Need<'a> {
     Command(&'static str, &'a str),
     Browser,
@@ -149,6 +156,28 @@ mod placement;
 mod tests {
     use super::*;
     use airstrike_model::Transport;
+
+    #[test]
+    fn repeated_navigations_share_one_origin_requirement() {
+        let case = TestCase {
+            steps: vec![airstrike_model::Step {
+                task: Task::Browser {
+                    url: "https://example.org".into(),
+                    steps: vec![serde_json::json!({"op":"goto","url":"/home"}); 256],
+                    screenshot: false,
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let needs = Grants::new(&[])
+            .unwrap()
+            .test_needs(&case, &Assignment::default())
+            .unwrap();
+        assert!(
+            matches!(needs.as_slice(), [Need::Browser, Need::Origin(origin)] if origin == "https://example.org")
+        );
+    }
 
     #[test]
     fn remote_compatibility_defers_only_missing_probe_details() {
