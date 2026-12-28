@@ -160,6 +160,20 @@ mod tests {
     use airstrike_model::{Action, Behavior, Campaign, Exclusion};
 
     #[test]
+    fn published_definitions_are_valid_imports() {
+        let guide = include_str!("../../../docs/definitions.md");
+        let mut count = 0;
+        for block in guide.split("```json\n").skip(1) {
+            let (json, _) = block.split_once("\n```").expect("closed JSON example");
+            let d: Definition = serde_json::from_str(json).unwrap();
+            validate(&d).unwrap();
+            crate::programs::validate_programs(&d).unwrap();
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+
+    #[test]
     fn allow_unimplemented_promises_but_reject_dangling_links() {
         let mut d = Definition::default();
         d.behaviors.push(Behavior {
