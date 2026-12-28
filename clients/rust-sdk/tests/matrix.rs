@@ -106,3 +106,22 @@ fn grouped_results_count_each_obligation_once_and_link_jobs_by_assignment() {
     assert_eq!(cell.status_label(), "Partial");
     assert_eq!(cell.missing_results, 1);
 }
+
+#[test]
+fn an_action_without_behaviors_has_a_visible_gap_and_no_phantom_links() {
+    let plan = Plan {
+        obligations: vec![Obligation {
+            key: "open-gap".into(),
+            action: "open".into(),
+            disposition: Disposition::Unspecified,
+            reason: "No behavior specified".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let gap = preview_cells(&plan).pop().unwrap();
+    assert!(gap.behaviors.is_empty());
+    assert_eq!(gap.action, "open");
+    assert_eq!(gap.status_label(), "Unspecified");
+    assert_eq!(gap.reasons, ["open · No behavior specified"]);
+}

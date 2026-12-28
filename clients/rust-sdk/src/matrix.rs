@@ -127,12 +127,16 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
                 action: fact.action.clone(),
                 ..Default::default()
             });
-        cell.behaviors.push(fact.behavior.clone());
+        let subject = if fact.behavior.is_empty() {
+            &fact.action
+        } else {
+            cell.behaviors.push(fact.behavior.clone());
+            &fact.behavior
+        };
         cell.obligations.push(fact.key.clone());
         *cell.dispositions.entry(fact.disposition).or_default() += 1;
         if !fact.reason.is_empty() {
-            cell.reasons
-                .push(format!("{} · {}", fact.behavior, fact.reason));
+            cell.reasons.push(format!("{subject} · {}", fact.reason));
         }
         if fact.disposition != Disposition::Selected {
             continue;
@@ -150,13 +154,11 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
         if let Some(result) = results.get(fact.key.as_str()) {
             cell.observe(result);
             if !result.reason.is_empty() {
-                cell.reasons
-                    .push(format!("{} · {}", fact.behavior, result.reason));
+                cell.reasons.push(format!("{subject} · {}", result.reason));
             }
         } else if run.is_some() {
             cell.missing_results += 1;
-            cell.reasons
-                .push(format!("{} · Result unavailable", fact.behavior));
+            cell.reasons.push(format!("{subject} · Result unavailable"));
         }
     }
     cells.into_values().map(MatrixCell::finish).collect()
