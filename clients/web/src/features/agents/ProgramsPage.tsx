@@ -384,7 +384,10 @@ function Programs() {
       <PageHeader
         title="Deterministic Programs"
         description={
-          roles.length + ' roles · ' + definition.programs.length + ' Target implementations'
+          roles.length +
+          (roles.length === 1 ? ' role · ' : ' roles · ') +
+          definition.programs.length +
+          (definition.programs.length === 1 ? ' Target implementation' : ' Target implementations')
         }
         actions={
           <Button
@@ -426,9 +429,9 @@ function Programs() {
               <thead>
                 <tr>
                   <th>Program</th>
-                  <th>Owner</th>
+                  <th className="agents-extra">Owner</th>
                   <th>Binding</th>
-                  <th>Revision</th>
+                  <th className="agents-extra">Revision</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -450,15 +453,16 @@ function Programs() {
                             >
                               {program?.name ?? role.name}
                             </button>
-                            <div className="muted small-text">
+                            <div className="muted small-text agents-extra">
                               {program ? role.name : role.caller}
                             </div>
+                            <div className="muted small-text agents-small">{owner(row)}</div>
                           </div>
                         </div>
                       </th>
-                      <td>{owner(row)}</td>
+                      <td className="agents-extra">{owner(row)}</td>
                       <td>{usage(row, definition)}</td>
-                      <td className="mono small-text muted" title={role.digest}>
+                      <td className="mono small-text muted agents-extra" title={role.digest}>
                         {program ? 'r' + revision : role.digest.slice(0, 8) || '—'}
                       </td>
                       <td>

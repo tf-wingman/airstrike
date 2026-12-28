@@ -219,3 +219,43 @@
 .agents-table tbody + tbody tr:first-child > * {
   border-top: 1px solid var(--line);
 }
+
+.agents-small {
+  display: none;
+}
+
+@media (max-width: 704px) {
+  .agents-table {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .agents-table .agents-extra {
+    display: none;
+  }
+
+  .agents-table .agents-small {
+    display: block;
+  }
+
+  .agents-table .agents-name:not([aria-expanded]) {
+    color: var(--accent-ink);
+    min-height: 25px;
+  }
+
+  .agents-instances td .agents-small {
+    margin-top: 4px;
+  }
+
+  .agents-instances .agents-name.row {
+    gap: 4px;
+  }
+
+  .agents-table .agents-role-details td {
+    padding-left: 10px;
+  }
+
+  .agents-table .agents-incident-summary {
+    max-width: 44vw;
+  }
+}

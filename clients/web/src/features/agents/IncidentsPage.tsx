@@ -409,7 +409,7 @@ function Incidents() {
       <PageHeader
         title="Incidents"
         description={
-          feed.data
+          all.length
             ? active + ' active · ' + waiting + ' awaiting approval · ' + all.length + ' total'
             : 'Recovery and verification'
         }
@@ -420,21 +420,23 @@ function Incidents() {
         }
       />
       <div className="stack">
-        <div className="toolbar">
-          <Search value={search} onChange={setSearch} placeholder="Search incidents and runs…" />
-          <select
-            aria-label="Incident status"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            {statuses.map((status) => (
-              <option value={status} key={status}>
-                {humanize(status)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!!all.length && (
+          <div className="toolbar">
+            <Search value={search} onChange={setSearch} placeholder="Search incidents and runs…" />
+            <select
+              aria-label="Incident status"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              <option value="">All statuses</option>
+              {statuses.map((status) => (
+                <option value={status} key={status}>
+                  {humanize(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {feed.error && (
           <Notice tone="warning">
             {feed.error} {feed.data && 'Showing previous records.'}
@@ -457,9 +459,9 @@ function Incidents() {
                   <tr>
                     <th>Incident</th>
                     <th>Status</th>
-                    <th>Run</th>
-                    <th>Actions</th>
-                    <th>Updated</th>
+                    <th className="agents-extra">Run</th>
+                    <th className="agents-extra">Actions</th>
+                    <th className="agents-extra">Updated</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -480,7 +482,7 @@ function Incidents() {
                       <td>
                         <IncidentState status={item.status} />
                       </td>
-                      <td>
+                      <td className="agents-extra">
                         <button
                           type="button"
                           className="agents-inline mono"
@@ -490,8 +492,8 @@ function Incidents() {
                           {shortId(item.run_id)}
                         </button>
                       </td>
-                      <td>{item.actions.length}</td>
-                      <td className="muted" title={timestamp(item.updated_at)}>
+                      <td className="agents-extra">{item.actions.length}</td>
+                      <td className="muted agents-extra" title={timestamp(item.updated_at)}>
                         {timeAgo(item.updated_at)}
                       </td>
                     </tr>

@@ -360,7 +360,12 @@ function Agents() {
     <>
       <PageHeader
         title="Agents"
-        description={roles.length + ' roles · ' + agents.length + ' configured in this Target'}
+        description={
+          roles.length +
+          (roles.length === 1 ? ' role · ' : ' roles · ') +
+          agents.length +
+          ' configured in this Target'
+        }
         actions={
           <>
             <Button icon={GitFork} onClick={() => setTree(true)}>
@@ -420,14 +425,14 @@ function Agents() {
           />
         ) : (
           <div className="table-wrap">
-            <table className="agents-table" aria-label="Agent instances">
+            <table className="agents-table agents-instances" aria-label="Agent instances">
               <thead>
                 <tr>
                   <th>Role</th>
                   <th>Agent</th>
-                  <th>Provider and model</th>
-                  <th>Availability</th>
-                  <th>Last chat</th>
+                  <th className="agents-extra">Provider and model</th>
+                  <th className="agents-extra">Availability</th>
+                  <th className="agents-extra">Last chat</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -492,15 +497,18 @@ function Agents() {
                               {agent.name}
                             </button>
                             <div className="mono muted small-text">{agent.key}</div>
+                            <div className="agents-small">
+                              <AgentStatus agent={agent} discovery={discovery} />
+                            </div>
                           </td>
-                          <td>
+                          <td className="agents-extra">
                             {providerName[agent.provider]} · {agent.effort || 'default'}
                             <div className="mono muted small-text">{agent.model}</div>
                           </td>
-                          <td>
+                          <td className="agents-extra">
                             <AgentStatus agent={agent} discovery={discovery} />
                           </td>
-                          <td className="muted">
+                          <td className="muted agents-extra">
                             {last ? (
                               <span title={timestamp(last.updated_at)}>
                                 {timeAgo(last.updated_at)} · {last.status}
@@ -520,13 +528,19 @@ function Agents() {
                               <Button
                                 small
                                 variant="quiet"
+                                aria-label="Chat"
+                                title="Open chat"
                                 icon={MessageSquare}
                                 onClick={() => navigate('chat', agent.key)}
                               >
-                                Chat
+                                <span className="agents-extra">Chat</span>
                               </Button>
                             )}
-                            <Button small onClick={() => navigate('agents', agent.key)}>
+                            <Button
+                              className="agents-extra"
+                              small
+                              onClick={() => navigate('agents', agent.key)}
+                            >
                               Inspect
                             </Button>
                           </td>
