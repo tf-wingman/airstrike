@@ -55,6 +55,52 @@ pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) 
 }
 
 impl Session {
+    pub(super) fn ensure_run(&mut self) {
+        if self.work.execution.selected.is_none() {
+            self.work.execution.selected = self.work.runs.first().map(|r| r.id);
+        }
+        if self.work.execution.run.is_none() && !self.net.busy(Slot::Run) {
+            self.load_run();
+        }
+    }
+
+    pub(super) fn run_picker(&mut self, ui: &mut Ui) {
+        if self.work.runs.is_empty() && self.work.execution.run.is_none() {
+            ui.weak("No runs are available yet.");
+            return;
+        }
+        let mut selected = self.work.execution.selected;
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_label("Run")
+                .selected_text(selected.map_or("Choose a run".into(), short))
+                .width(300.)
+                .show_ui(ui, |ui| {
+                    for run in self.work.runs.iter() {
+                        ui.selectable_value(
+                            &mut selected,
+                            Some(run.id),
+                            format!(
+                                "{}   {}   {}",
+                                short(run.id),
+                                run.status,
+                                run.created_at.format("%d %b %H:%M UTC")
+                            ),
+                        );
+                    }
+                });
+            if selected != self.work.execution.selected {
+                self.work.execution.selected = selected;
+                self.work.execution.job = None;
+                self.work.execution.run = None;
+                self.load_run();
+            }
+            if self.net.busy(Slot::Run) {
+                ui.spinner();
+            } else if ui.button("Reload run").clicked() {
+                self.load_run();
+            }
+        });
+    }
     pub(super) fn navigate(&mut self, page: Page) {
         self.work.page = page;
         self.work.execution.confirm = None;
@@ -208,6 +254,9 @@ impl Session {
             ui.label(counts(&run.assessment.counts));
         });
         self.controls(ui, current, &run, None);
+        if ui.button("Action matrix").clicked() {
+            self.frozen_matrix();
+        }
         if ui.button("Run logs").clicked() {
             self.follow(run.id, None, None, String::new());
         }

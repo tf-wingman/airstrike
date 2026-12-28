@@ -139,6 +139,9 @@ impl Session {
             if ui.button("Campaigns").clicked() {
                 self.navigate(Page::Campaigns);
             }
+            if ui.button("Action matrix").clicked() {
+                self.working_matrix();
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }

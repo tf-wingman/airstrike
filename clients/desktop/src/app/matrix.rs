@@ -1,0 +1,523 @@
+use super::{widgets::*, *};
+use airstrike_sdk::{Light, MatrixCell, matrix_cells, preview_cells};
+use std::collections::{BTreeMap, BTreeSet};
+
+const PAGE_ROWS: usize = 40;
+const PAGE_COLUMNS: usize = 12;
+
+#[derive(Default)]
+pub(super) struct Matrix {
+    frozen: bool,
+    rules: bool,
+    transpose: bool,
+    filter: String,
+    page: usize,
+    columns: usize,
+    selection: Option<(Labels, String)>,
+    plan: Option<Arc<Plan>>,
+    working: Arc<Vec<MatrixCell>>,
+    recorded: Option<(Uuid, i32, Arc<Vec<MatrixCell>>)>,
+}
+
+struct Pivot<'a> {
+    rows: Vec<String>,
+    columns: Vec<String>,
+    cells: BTreeMap<(String, String), &'a MatrixCell>,
+}
+
+impl<'a> Pivot<'a> {
+    fn new(cells: &'a [MatrixCell], filter: &str, transpose: bool) -> Self {
+        let mut rows = BTreeSet::new();
+        let mut columns = BTreeSet::new();
+        let mut map = BTreeMap::new();
+        let query = filter.trim().to_lowercase();
+        for cell in cells {
+            // Keep values containing the display separator from merging
+            // otherwise distinct sets of dimension labels.
+            let mut row = if cell.config.is_empty() {
+                cell.row_label()
+            } else {
+                cell.config
+                    .iter()
+                    .map(|(key, value)| {
+                        let value = value.replace('\\', "\\\\").replace('·', "\\·");
+                        format!("{key}={value}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            let mut col = cell.action.clone();
+            if !query.is_empty()
+                && !format!(
+                    "{row} {col} {} {} {}",
+                    cell.status_label(),
+                    cell.behaviors.join(" "),
+                    cell.cases.join(" ")
+                )
+                .to_lowercase()
+                .contains(&query)
+            {
+                continue;
+            }
+            if transpose {
+                std::mem::swap(&mut row, &mut col);
+            }
+            rows.insert(row.clone());
+            columns.insert(col.clone());
+            map.insert((row, col), cell);
+        }
+        Self {
+            rows: rows.into_iter().collect(),
+            columns: columns.into_iter().collect(),
+            cells: map,
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn working_matrix(&mut self) {
+        self.navigate(Page::Matrix);
+        self.work.matrix.frozen = false;
+        let Some(target) = self.selected else { return };
+        self.net.read(
+            Slot::Matrix,
+            move |api| async move {
+                let plan = api.preview(target, &LaunchScope::default()).await?;
+                let cells = preview_cells(&plan);
+                Ok((plan, cells))
+            },
+            |app, (plan, cells)| {
+                if app.selected == Some(plan.target_id) {
+                    app.work.matrix.plan = Some(Arc::new(plan));
+                    app.work.matrix.working = Arc::new(cells);
+                }
+            },
+        );
+    }
+
+    pub(super) fn frozen_matrix(&mut self) {
+        self.navigate(Page::Matrix);
+        self.work.matrix.frozen = true;
+        self.work.matrix.rules = false;
+        self.ensure_run();
+    }
+
+    pub(super) fn matrix(&mut self, ui: &mut Ui, current: &TargetDetail) {
+        ui.horizontal_wrapped(|ui| {
+            title(ui, Page::Matrix.title());
+            if ui
+                .selectable_label(
+                    !self.work.matrix.frozen && !self.work.matrix.rules,
+                    "Working",
+                )
+                .clicked()
+            {
+                self.work.matrix.rules = false;
+                self.working_matrix();
+            }
+            if ui
+                .selectable_label(
+                    self.work.matrix.frozen && !self.work.matrix.rules,
+                    "Run results",
+                )
+                .clicked()
+            {
+                self.frozen_matrix();
+            }
+            if ui
+                .selectable_label(self.work.matrix.rules, "Edit rules")
+                .clicked()
+            {
+                self.work.matrix.rules = true;
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            for signal in [
+                Light::Green,
+                Light::Yellow,
+                Light::Red,
+                Light::White,
+                Light::Blue,
+                Light::Dash,
+            ] {
+                light(ui, self.theme, signal, signal.label());
+            }
+        });
+        ui.separator();
+        if self.work.matrix.rules {
+            self.rules(ui, current);
+            return;
+        }
+        let run = if self.work.matrix.frozen {
+            self.run_picker(ui);
+            let Some(run) = self.work.execution.run.clone() else {
+                return;
+            };
+            Some(run)
+        } else {
+            None
+        };
+        let cells = if let Some(run) = &run {
+            let saved = &mut self.work.matrix.recorded;
+            if saved
+                .as_ref()
+                .is_none_or(|(id, rev, _)| *id != run.id || *rev != run.revision)
+            {
+                *saved = Some((run.id, run.revision, Arc::new(matrix_cells(run))));
+            }
+            let c = &run.assessment.coverage;
+            ui.label(format!("Frozen revision {}    •    {} applicable    •    {} selected    •    {} evaluated    •    {} gaps",
+                run.plan.revision,c.applicable,c.selected,c.evaluated,c.gaps));
+            if c.truncated {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    "Truncated plan. Totals cover the frozen selection.",
+                );
+            }
+            saved.as_ref().unwrap().2.clone()
+        } else {
+            if self.net.busy(Slot::Matrix) {
+                ui.spinner();
+            }
+            if self
+                .work
+                .matrix
+                .plan
+                .as_ref()
+                .is_none_or(|p| p.revision != current.target.revision)
+            {
+                ui.weak("Preview this working revision to inspect coverage.");
+                if !self.net.busy(Slot::Matrix) && ui.button("Preview matrix").clicked() {
+                    self.working_matrix();
+                }
+                return;
+            }
+            ui.weak(format!(
+                "Revision {}   •   Working coverage only. Open Run results for observed verdicts.",
+                current.target.revision
+            ));
+            if self
+                .work
+                .matrix
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.truncated)
+            {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    "This preview is truncated. Narrow the launch scope for complete coverage.",
+                );
+            }
+            self.work.matrix.working.clone()
+        };
+        let state = &mut self.work.matrix;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(
+                    TextEdit::singleline(&mut state.filter)
+                        .desired_width(272.)
+                        .hint_text("Filter action, configuration or status"),
+                )
+                .changed()
+            {
+                state.page = 0;
+                state.columns = 0;
+            }
+            if ui.checkbox(&mut state.transpose, "Transpose").changed() {
+                state.page = 0;
+                state.columns = 0;
+            }
+        });
+        let grid = Pivot::new(&cells, &state.filter, state.transpose);
+        let pages = grid.rows.len().div_ceil(PAGE_ROWS);
+        state.page = state.page.min(pages.saturating_sub(1));
+        let column_pages = grid.columns.len().div_ceil(PAGE_COLUMNS);
+        state.columns = state.columns.min(column_pages.saturating_sub(1));
+        ui.horizontal_wrapped(|ui| {
+            ui.weak(format!(
+                "{} of {} grouped cells   •   {} rows",
+                grid.cells.len(),
+                cells.len(),
+                grid.rows.len()
+            ));
+            if pages > 1 {
+                if action(ui, "Previous", (state.page == 0).then_some("First page.")) {
+                    state.page -= 1;
+                }
+                ui.label(format!("{} of {pages}", state.page + 1));
+                if action(
+                    ui,
+                    "Next",
+                    (state.page + 1 >= pages).then_some("Last page."),
+                ) {
+                    state.page += 1;
+                }
+            }
+            if column_pages > 1 {
+                if action(
+                    ui,
+                    "Previous columns",
+                    (state.columns == 0).then_some("First columns."),
+                ) {
+                    state.columns -= 1;
+                }
+                ui.label(format!("{} of {column_pages}", state.columns + 1));
+                if action(
+                    ui,
+                    "Next columns",
+                    (state.columns + 1 == column_pages).then_some("Last columns."),
+                ) {
+                    state.columns += 1;
+                }
+            }
+        });
+        if grid.rows.is_empty() {
+            ui.weak("No matching cells. Review the rules and case mappings.");
+            return;
+        }
+        let cols = grid
+            .columns
+            .iter()
+            .skip(state.columns * PAGE_COLUMNS)
+            .take(PAGE_COLUMNS);
+        ScrollArea::horizontal().id_salt("cells").show(ui, |ui| {
+            egui::Grid::new(("grid", state.transpose, state.page, state.columns))
+                .striped(true)
+                .spacing([16., 8.])
+                .show(ui, |ui| {
+                    ui.strong(if state.transpose {
+                        "Action"
+                    } else {
+                        "Configuration"
+                    });
+                    for col in cols.clone() {
+                        ui.strong(col);
+                    }
+                    ui.end_row();
+                    for row in grid
+                        .rows
+                        .iter()
+                        .skip(PAGE_ROWS * state.page)
+                        .take(PAGE_ROWS)
+                    {
+                        ui.strong(row);
+                        for col in cols.clone() {
+                            if let Some(&cell) = grid.cells.get(&(row.clone(), col.clone())) {
+                                let key = (cell.config.clone(), cell.action.clone());
+                                let chosen = state.selection.as_ref() == Some(&key);
+                                let result = cell_button(ui, self.theme, cell, chosen);
+                                if result {
+                                    state.selection = Some(key);
+                                }
+                            } else {
+                                ui.weak("–").on_hover_text("No matching obligation");
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+        if let Some((config, action)) = &state.selection
+            && let Some(cell) = grid
+                .cells
+                .values()
+                .find(|c| &c.config == config && &c.action == action)
+        {
+            self.cell(ui, current, cell, run.as_deref());
+        }
+    }
+
+    fn cell(&mut self, ui: &mut Ui, current: &TargetDetail, cell: &MatrixCell, run: Option<&Run>) {
+        section(ui, format!("{}   /   {}", cell.action, cell.row_label()));
+        ui.horizontal_wrapped(|ui| {
+            light(ui, self.theme, cell.light, cell.status_label());
+            ui.label(counts(&cell.counts));
+            if run.is_none() {
+                self.edit_button(ui, current, Kind::Action, &cell.action);
+                if action(ui, "+ Behavior for this cell", self.denial(false)) {
+                    let mut editor = Editor::create(current, Kind::Behavior);
+                    let b = editor.draft.behaviors.last_mut().unwrap();
+                    b.action.clone_from(&cell.action);
+                    b.when = cell
+                        .config
+                        .iter()
+                        .map(|(k, v)| (k.clone(), vec![v.clone()]))
+                        .collect();
+                    self.edit(editor);
+                }
+            }
+        });
+        for reason in &cell.reasons {
+            ui.weak(display_text(reason));
+        }
+        let definition = run.map_or(&current.definition, |r| &r.plan.definition);
+        for behavior in definition
+            .behaviors
+            .iter()
+            .filter(|b| cell.behaviors.contains(&b.key))
+        {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!(
+                    "{}    •    {}    •    {} {} {}",
+                    behavior.name,
+                    behavior.expectation,
+                    behavior.check.field,
+                    behavior.check.comparison,
+                    behavior.check.value
+                ));
+                if run.is_none() {
+                    self.edit_button(ui, current, Kind::Behavior, &behavior.key);
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            for key in &cell.cases {
+                if current.definition.cases.iter().any(|c| &c.key == key) {
+                    if ui.link(format!("Case   {key}")).clicked() {
+                        self.open_case(key);
+                    }
+                } else {
+                    ui.label(format!("Frozen case   {key}"));
+                }
+            }
+        });
+        if let Some(run) = run {
+            for job in run.jobs.iter().filter(|j| cell.jobs.contains(&j.id)) {
+                if ui
+                    .link(format!(
+                        "Job {}    {}    {}",
+                        short(job.id),
+                        job.host,
+                        job.status
+                    ))
+                    .clicked()
+                {
+                    self.open_run(run.id, Some(job.id));
+                }
+                for result in run.assessment.checks.iter().filter(|c| {
+                    c.assignment_key == job.assignment_key && cell.behaviors.contains(&c.behavior)
+                }) {
+                    self.check(ui, run, job, result);
+                }
+            }
+        }
+    }
+
+    fn rules(&mut self, ui: &mut Ui, current: &TargetDetail) {
+        let d = &current.definition;
+        ui.weak("Rules apply to future plans. Existing runs retain the expectations they used.");
+        ui.horizontal_wrapped(|ui| {
+            for kind in [
+                Kind::Action,
+                Kind::Behavior,
+                Kind::Dimension,
+                Kind::Exclusion,
+            ] {
+                self.add_button(ui, current, kind);
+            }
+        });
+        section(ui, "Actions and expected behaviors");
+        for a in &d.actions {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(&a.name);
+                ui.monospace(&a.key);
+                ui.weak(a.origin.to_string());
+                self.edit_button(ui, current, Kind::Action, &a.key);
+            });
+            if !a.precondition.is_empty() {
+                ui.label(&a.precondition);
+            }
+            for b in d.behaviors.iter().filter(|b| b.action == a.key) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(16.);
+                    ui.label(&b.name);
+                    ui.weak(format!("{}   •   {}", b.expectation, b.origin));
+                    self.edit_button(ui, current, Kind::Behavior, &b.key);
+                    self.duplicate_button(ui, current, Kind::Behavior, &b.key);
+                });
+                ui.collapsing(
+                    format!("{}   /   Assertion and applicability", b.key),
+                    |ui| json(ui, b),
+                );
+            }
+            ui.separator();
+        }
+        section(ui, "Dimensions and exceptions");
+        for dimension in &d.dimensions {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(&dimension.name);
+                ui.label(dimension.values.join(", "));
+                self.edit_button(ui, current, Kind::Dimension, &dimension.key);
+            });
+        }
+        for exclusion in &d.exclusions {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(&exclusion.key);
+                ui.label(&exclusion.reason);
+                self.edit_button(ui, current, Kind::Exclusion, &exclusion.key);
+            });
+        }
+    }
+}
+
+fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bool {
+    let label = format!("{} {}", cell.light.symbol(), cell.status_label());
+    let detail = format!(
+        "{}   /   {}\n{}\n{}\n{}",
+        cell.action,
+        cell.row_label(),
+        cell.status_label(),
+        counts(&cell.counts),
+        cell.reasons.join("\n")
+    );
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        let p = theme.palette();
+        let fill = rgb(cell.light.color(p));
+        if cell.light != Light::Dash {
+            let (area, _) = ui.allocate_exact_size(egui::vec2(12., 12.), egui::Sense::hover());
+            ui.painter().circle_filled(area.center(), 5., fill);
+            if cell.light == Light::White {
+                ui.painter()
+                    .circle_stroke(area.center(), 5., egui::Stroke::new(1., rgb(p.muted)));
+            }
+        }
+        let response = ui.selectable_label(chosen, label).on_hover_text(&detail);
+        if response.has_focus() {
+            response.show_tooltip_text(&detail);
+        }
+        clicked = response.clicked();
+        if cell.light == Light::Red && cell.active {
+            ui.colored_label(rgb(p.blue), "▶");
+        }
+        let n = cell.obligations.len();
+        if n > 1 {
+            ui.weak(counts(&cell.counts));
+        }
+    });
+    clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transpose_and_filter_preserve_cell_identity() {
+        let first = MatrixCell {
+            action: "save".into(),
+            config: Labels::from([("role".into(), "editor".into())]),
+            ..Default::default()
+        };
+        let second = MatrixCell {
+            action: "reopen".into(),
+            ..first.clone()
+        };
+        let inputs = [first, second];
+        let normal = Pivot::new(&inputs, "", false);
+        assert_eq!(normal.rows, ["role=editor"]);
+        assert_eq!(normal.columns, ["reopen", "save"]);
+        let rotated = Pivot::new(&inputs, "SAVE", true);
+        assert_eq!(rotated.rows, ["save"]);
+        assert_eq!(rotated.cells.values().copied().next(), Some(&inputs[0]));
+    }
+}
