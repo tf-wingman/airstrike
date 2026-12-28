@@ -61,8 +61,9 @@ session. Ctrl+Q or Command+Q closes the window.
    the plan. The accepted run keeps its own frozen definition.
 5. In **Runs & jobs**, choose a whole run or an individual job. Hover over a
    disabled control to see why it is unavailable. Open a specific attempt or
-   click **Log context** beside a check. **Pause follow** pauses the view
-   while execution continues.
+   click **Log context** beside a check. This finds and holds the first page
+   for the exact step. Choose **Follow** for live output. **Pause follow**
+   pauses the view while execution continues.
 6. In **Action matrix** select **Run results** and click a light or its text
    to inspect checks and jobs. Green means pass, red means fail, yellow needs
    attention, white means no execution yet and blue means running. A dash

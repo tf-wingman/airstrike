@@ -24,6 +24,9 @@ pub(super) struct Feed {
     after: i64,
     prior: Vec<i64>,
     follow: bool,
+    jump: bool,
+    seek_step: bool,
+    exact_step: bool,
     drained: bool,
     poll_at: Option<Instant>,
     search: String,
@@ -53,6 +56,13 @@ impl Feed {
         self.page.entries.extend(page.entries);
         self.page.next = page.next.max(previous);
         self.page.more = page.more && page.next > previous;
+        if self.seek_step
+            && (self.drained || self.page.entries.iter().any(|e| e.step_key == self.step))
+        {
+            // A specific check may live on a page well before the live tail.
+            self.follow = false;
+            self.seek_step = false;
+        }
         self.poll_at = if self.follow {
             Some(Instant::now() + Duration::from_millis(if self.page.more { 20 } else { 1200 }))
         } else {
@@ -61,6 +71,9 @@ impl Feed {
     }
 
     fn matches(&self, entry: &LogEntry) -> bool {
+        if self.exact_step && !self.step.is_empty() && self.step != entry.step_key {
+            return false;
+        }
         [
             (&self.step, entry.step_key.as_str()),
             (&self.origin, entry.source.as_str()),
@@ -70,7 +83,13 @@ impl Feed {
         .into_iter()
         .all(|(pattern, text)| {
             pattern.is_empty() || text.to_lowercase().contains(&pattern.to_lowercase())
-        }) && (self.time.is_empty() || entry.observed_at.to_rfc3339().contains(&self.time))
+        }) && (self.time.is_empty()
+            || entry
+                .observed_at
+                .format("%Y-%m-%d %H:%M:%S%.3fZ")
+                .to_string()
+                .contains(&self.time)
+            || entry.observed_at.to_rfc3339().contains(&self.time))
     }
 }
 
@@ -154,6 +173,9 @@ impl Session {
         self.work.feed = Feed {
             source: Some(Source { run, job, attempt }),
             follow: true,
+            jump: true,
+            seek_step: !step.is_empty(),
+            exact_step: !step.is_empty(),
             step,
             poll_at: Some(Instant::now()),
             ..Default::default()
@@ -202,6 +224,9 @@ impl Session {
         let mut close = false;
         let mut reload = false;
         let mut cancel = false;
+        if std::mem::take(&mut feed.jump) {
+            ui.scroll_to_cursor(Some(Align::Min));
+        }
         section(ui, "Logs");
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("Run {}", short(run.id)));
@@ -219,6 +244,7 @@ impl Session {
                 })
                 .clicked()
             {
+                feed.seek_step = false;
                 feed.follow = !feed.follow;
                 if feed.follow {
                     reload = true;
@@ -234,6 +260,7 @@ impl Session {
             ) && let Some(cursor) = feed.prior.pop()
             {
                 feed.follow = false;
+                feed.seek_step = false;
                 feed.move_to(cursor);
                 reload = true;
             }
@@ -244,6 +271,7 @@ impl Session {
                     .then_some("No later page known. Refresh or follow for new entries."),
             ) {
                 feed.follow = false;
+                feed.seek_step = false;
                 feed.prior.push(feed.after);
                 feed.move_to(feed.page.next);
                 reload = true;
@@ -259,9 +287,23 @@ impl Session {
             }
         });
         ui.horizontal_wrapped(|ui| {
+            ui.add(
+                TextEdit::singleline(&mut feed.search)
+                    .hint_text("Search page")
+                    .desired_width(170.),
+            );
+            let step_changed = ui
+                .add(
+                    TextEdit::singleline(&mut feed.step)
+                        .hint_text("Step")
+                        .desired_width(100.),
+                )
+                .changed();
+            let mode_changed = ui.checkbox(&mut feed.exact_step, "Exact step").changed();
+            if step_changed || mode_changed {
+                feed.seek_step = false;
+            }
             for (field, hint, width) in [
-                (&mut feed.search, "Search page", 170.),
-                (&mut feed.step, "Step", 100.),
                 (&mut feed.origin, "Source / phase", 115.),
                 (&mut feed.level, "Level", 85.),
                 (&mut feed.time, "UTC time", 110.),
@@ -275,8 +317,10 @@ impl Session {
         });
         let matches = feed.page.entries.iter().filter(|e| feed.matches(e));
         let mut output = String::new();
+        let mut visible = 0;
         use std::fmt::Write;
         for entry in matches {
+            visible += 1;
             let _ = writeln!(
                 &mut output,
                 "#{} {} {} {} {}  {}",
@@ -290,7 +334,7 @@ impl Session {
         }
         ui.horizontal_wrapped(|ui| {
             ui.weak(format!(
-                "Cursor {} to {}   •   {} entries on this page",
+                "Cursor {} to {}   •   {visible} of {} visible on this page",
                 feed.after,
                 feed.page.next,
                 feed.page.entries.len()
@@ -310,7 +354,9 @@ impl Session {
                     .stick_to_bottom(feed.follow)
                     .show(ui, |ui| {
                         if output.is_empty() {
-                            ui.weak(if busy {
+                            ui.weak(if feed.seek_step {
+                                "Looking for this step…"
+                            } else if busy {
                                 "Reading logs…"
                             } else {
                                 "No matching entries on this page."
@@ -499,5 +545,37 @@ mod tests {
         feed.accept(page(160, 190));
         assert_eq!(feed.page.next, 220);
         assert_eq!(feed.page.entries.len(), 40);
+    }
+
+    #[test]
+    fn checking_a_step_holds_its_exact_page_instead_of_skipping_to_the_tail() {
+        let mut feed = Feed {
+            follow: true,
+            seek_step: true,
+            exact_step: true,
+            step: "save".into(),
+            ..Default::default()
+        };
+        for (next, step_key) in [(1, "save-copy"), (2, "save")] {
+            feed.accept(LogPage {
+                entries: vec![LogEntry {
+                    sequence: next,
+                    step_key: step_key.into(),
+                    ..Default::default()
+                }],
+                next,
+                more: true,
+            });
+            assert_eq!(feed.follow, next == 1);
+        }
+        assert!(feed.poll_at.is_none());
+        assert!(feed.page.more);
+        assert!(!feed.matches(&feed.page.entries[0]));
+        let actual = &feed.page.entries[1];
+        feed.time = actual
+            .observed_at
+            .format("%Y-%m-%d %H:%M:%S%.3fZ")
+            .to_string();
+        assert!(feed.matches(actual));
     }
 }
