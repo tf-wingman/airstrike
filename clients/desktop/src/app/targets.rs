@@ -157,6 +157,9 @@ impl Session {
             if ui.button("Incidents").clicked() {
                 self.navigate(Page::Incidents);
             }
+            if ui.button("Settings").clicked() {
+                self.navigate(Page::Settings);
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }

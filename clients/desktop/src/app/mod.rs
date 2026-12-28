@@ -28,6 +28,7 @@ mod plan;
 mod programs;
 mod results;
 mod runs;
+mod settings;
 mod targets;
 mod widgets;
 
@@ -67,6 +68,7 @@ struct Workspace {
     incidents: incidents::Incidents,
     matrix: matrix::Matrix,
     review: results::Review,
+    settings: settings::Settings,
     chat: chat::Chat,
     catalog: programs::CatalogView,
     feed: evidence::Feed,
@@ -358,6 +360,9 @@ impl Session {
                         .is_none_or(|prior| prior.target.revision != detail.target.revision);
                     app.work.detail = Some(Arc::new(detail));
                     app.work.runs = Arc::new(runs);
+                    if app.work.page == Page::Settings {
+                        app.load_settings();
+                    }
                     if !app.net.busy(Slot::Incidents) {
                         app.load_incidents();
                     }
@@ -586,6 +591,7 @@ impl Session {
                                         Page::Programs => self.programs(ui, &current),
                                         Page::Chat => self.chat(ui, &current),
                                         Page::Incidents => self.incidents(ui, &current),
+                                        Page::Settings => self.settings(ui, &current),
                                         Page::Matrix => self.matrix(ui, &current),
                                         Page::Hosts => self.hosts(ui, &current),
                                         Page::Plan => self.launch_page(ui, &current),

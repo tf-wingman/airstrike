@@ -103,6 +103,9 @@ impl Session {
     }
     pub(super) fn navigate(&mut self, page: Page) {
         self.work.page = page;
+        if page == Page::Settings {
+            self.load_settings();
+        }
         if page == Page::Agents {
             self.models();
         }
