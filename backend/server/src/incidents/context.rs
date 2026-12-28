@@ -28,7 +28,7 @@ impl Context {
         }
         let run = scope.run(incident.run_id).await?;
         let logs = scope
-            .logs(incident.run_id, incident.job_id, None, 0, 64)
+            .executor_events(incident.run_id, incident.job_id, None, 0, 16)
             .await?;
         let mut evidence = receipts(incident, &run, &logs)?;
         let mut summary = diagnosis(incident, &run)?;

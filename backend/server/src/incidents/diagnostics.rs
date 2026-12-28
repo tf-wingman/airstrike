@@ -78,13 +78,14 @@ pub(super) fn receipts(incident: &Incident, run: &Run, logs: &LogPage) -> Result
         .take(16)
     {
         events.push(json!({
-            "sequence": e.sequence, "step": e.step_key,
+            "sequence": e.sequence, "attempt": e.attempt_id, "step": e.step_key,
             "at": e.observed_at, "event": excerpt(&e.message, 256),
         }));
     }
     Ok(json!({
         "run": run.id, "plan": run.plan.digest, "job": incident.job_id,
         "latest_attempts": attempts, "executor_event_sample": events,
+        "more_executor_events": logs.more,
     }))
 }
 
@@ -122,7 +123,10 @@ mod tests {
             job_id: Some(run.jobs[0].id),
             ..Default::default()
         };
-        let mut logs = LogPage::default();
+        let mut logs = LogPage {
+            more: true,
+            ..Default::default()
+        };
         for (source, text, job_id) in [
             ("stdout", "private", incident.job_id),
             ("executor", "private", None),
@@ -135,7 +139,9 @@ mod tests {
                 ..Default::default()
             });
         }
-        let payload = receipts(&incident, &run, &logs).unwrap().to_string();
+        let facts = receipts(&incident, &run, &logs).unwrap();
+        assert_eq!(facts["more_executor_events"], true);
+        let payload = facts.to_string();
         assert!(!payload.contains("private"));
         assert!(!payload.contains("sensitive"));
         assert!(payload.contains("attempt opened"));
