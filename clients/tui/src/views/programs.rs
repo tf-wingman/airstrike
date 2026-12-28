@@ -332,7 +332,7 @@ impl Context<'_> {
             page.actions
                 .push(compose('w', "Run and refine", "/iterate "));
             page.actions
-                .push(compose('A', "Approve rule", "/approve behavior "));
+                .push(compose('A', "Draft approval", "/approve behavior "));
         }
         let messages = self.store.messages.get(key);
         let active = messages.is_some_and(|items| items.iter().any(|m| m.status.active()));

@@ -77,7 +77,9 @@ Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pa
 
 Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to read its conversation. Press `a` to compose a message or choose a starter for `/review`, `/discover` or `/edit` where supported. Plain questions are read-only. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
 
-In Coordinator chat, use `/approve behavior KEY`, `/approve action KEY` or `/approve case KEY` to endorse a specific entry. Add a revision such as `@7` to prevent approval if that Target changes.
+Press `U` in entry detail to draft a Coordinator approval pinned to the displayed revision. Inspect the message, submit it and confirm. In Coordinator chat, `/approve behavior KEY`, `/approve action KEY` and `/approve case KEY` endorse individual entries. Add a revision such as `@7` to prevent approval if that Target changes.
+
+Target owners can use the same syntax with `host`, `resource`, `dimension`, `campaign` and `program` for inferred drafts. Hosts must be unbound, resources disabled, Campaigns unretired and Program clones inactive. Approval records endorsement without binding a Host, activating a Program or invoking a model.
 
 Press `s` for `/run` to request one launch. Press `w` for `/iterate` with an optional goal. After confirmation the Coordinator can launch a scoped run, inspect its evidence, add deterministic checks and repeat the steps once. Use fixtures that are safe to run twice. Press `x` to interrupt the Agent turn. Accepted runs keep their own controls under `5`.
 

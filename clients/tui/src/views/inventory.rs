@@ -37,6 +37,63 @@ fn scope(section: Section, key: &str) -> Option<LaunchScope> {
 }
 
 impl Context<'_> {
+    fn approval(&self, section: Section, key: &str, origin: Origin, record: &Value) -> Button {
+        let coordinator = self
+            .detail
+            .definition
+            .agents
+            .iter()
+            .find(|agent| agent.role == AgentRole::Coordinator && !agent.disabled);
+        let request = format!(
+            "/approve {} {key} @{}",
+            section.label().to_ascii_lowercase(),
+            self.detail.target.revision
+        );
+        let mut button = self.operator(Button::new(
+            'U',
+            "Draft approval",
+            Cmd::Compose(
+                coordinator.map_or_else(String::new, |a| a.key.clone()),
+                request,
+            ),
+        ));
+        if section.automatic_origin() {
+            button = self.owner(button);
+        }
+        button = button.require(origin != Origin::Approved, "Already approved");
+        if section.automatic_origin() {
+            button = button.require(
+                origin == Origin::Inferred,
+                "Only inferred drafts need approval",
+            );
+        }
+        match section {
+            Section::Hosts => {
+                button = button.require(record["binding"] == "", "Only unbound Hosts are eligible")
+            }
+            Section::Resources => {
+                button = button.require(
+                    record["disabled"] == true,
+                    "Only disabled resources are eligible",
+                )
+            }
+            Section::Campaigns => {
+                button = button.require(
+                    record["retired"] == false,
+                    "Retired Campaigns are ineligible",
+                )
+            }
+            Section::Programs => {
+                button = button.require(
+                    record["active"] == false,
+                    "Only inactive Program clones are eligible",
+                )
+            }
+            _ => {}
+        }
+        button.require(coordinator.is_some(), "Enable a Coordinator first")
+    }
+
     pub(super) fn write_entry(&self, section: Section, button: Button) -> Button {
         self.operator(button.require(
             section.allowed(self.detail.target.access),
@@ -415,6 +472,8 @@ impl Context<'_> {
         .open("Inspect", Cmd::Inspect);
         let mut text = json(&value);
         if let Some(origin) = section.origin(&value) {
+            page.actions
+                .push(self.approval(section, key, origin, &value));
             let (tone, label) = match origin {
                 Origin::Manual => (Tone::Muted, "Manual"),
                 Origin::Inferred => (Tone::Accent, "Inferred"),
@@ -713,6 +772,90 @@ pub(super) fn rule_actions(page: &mut Sheet) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owner_approval_uses_the_presented_inferred_draft_and_never_enables_a_host() {
+        let session = Session::default();
+        let store = Store::default();
+        let mut detail = TargetDetail::default();
+        detail.target.revision = 19;
+        detail.definition.agents.push(Agent {
+            role: AgentRole::Coordinator,
+            key: "lead".into(),
+            ..Default::default()
+        });
+        detail.definition.hosts.push(Host {
+            key: "proposed".into(),
+            origin: Some(Origin::Inferred),
+            ..Default::default()
+        });
+        for access in [Access::Viewer, Access::Operator, Access::Owner] {
+            detail.target.access = access;
+            let ctx = Context {
+                session: &session,
+                store: &store,
+                detail: &detail,
+            };
+            let page = ctx.detail(Section::Hosts, "proposed");
+            assert_eq!(page.rows[0].status, "Inferred");
+            assert!(page.rows[0].detail.contains("marks this entry as manual"));
+            let draft = page.actions.iter().find(|a| a.key == 'U').unwrap();
+            assert_eq!(draft.disabled.is_none(), access == Access::Owner);
+            assert!(
+                matches!(&draft.action,Cmd::Compose(agent,prompt) if agent=="lead" && prompt=="/approve host proposed @19")
+            );
+        }
+        let ctx = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        };
+        for (kind, field, eligible, blocked) in [
+            (
+                Section::Hosts,
+                "binding",
+                serde_json::json!(""),
+                serde_json::json!("runner"),
+            ),
+            (
+                Section::Resources,
+                "disabled",
+                serde_json::json!(true),
+                serde_json::json!(false),
+            ),
+            (
+                Section::Campaigns,
+                "retired",
+                serde_json::json!(false),
+                serde_json::json!(true),
+            ),
+            (
+                Section::Programs,
+                "active",
+                serde_json::json!(false),
+                serde_json::json!(true),
+            ),
+        ] {
+            let mut record = kind.blank();
+            record[field] = eligible;
+            assert!(
+                ctx.approval(kind, "key", Origin::Inferred, &record)
+                    .disabled
+                    .is_none()
+            );
+            assert!(
+                ctx.approval(kind, "key", Origin::Manual, &record)
+                    .disabled
+                    .is_some()
+            );
+            record[field] = blocked;
+            assert!(
+                ctx.approval(kind, "key", Origin::Inferred, &record)
+                    .disabled
+                    .is_some()
+            );
+        }
+    }
 
     #[test]
     fn host_launch_is_pinned_and_case_history_keeps_the_run_link() {

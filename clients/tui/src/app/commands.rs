@@ -348,7 +348,10 @@ impl App {
                 );
                 let help = match prefill.trim() {
                     "/iterate" => "Optional goal. Use a fixture safe to run twice.",
-                    "/approve behavior" => "Enter one key. Add @REVISION to pin the entry.",
+                    "/approve behavior" => "Choose a kind and key. Add @REVISION to pin the entry.",
+                    first if first.starts_with("/approve ") => {
+                        "Review this key and revision. Approval preserves bindings and activation."
+                    }
                     _ => "Plain chat is read-only. Do not include secrets.",
                 };
                 let mut form = Form::new(
@@ -514,7 +517,7 @@ impl App {
                     Some("/run") => "The Coordinator can change the Target and launch tests once.",
                     Some("/discover" | "/edit") => "This instruction can change the Target.",
                     Some("/approve") => {
-                        "The Coordinator can endorse this entry without a model call."
+                        "The Coordinator can endorse this entry without a model call. Approval preserves bindings and activation."
                     }
                     _ => "",
                 };
