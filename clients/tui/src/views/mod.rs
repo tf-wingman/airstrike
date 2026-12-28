@@ -501,8 +501,15 @@ impl Context<'_> {
     pub fn events(&self) -> Sheet {
         let mut sheet = Sheet::new(
             "Activity",
-            "Most recent events first · up to 500 events",
-            "No events yet.",
+            format!(
+                "Recent events · newest first · through sequence {}",
+                self.store.event_cursor
+            ),
+            if self.store.event_cursor > 0 {
+                "Loading recent activity…"
+            } else {
+                "No events yet."
+            },
         );
         for e in self.store.events.iter().rev() {
             let mut row = Row::new(

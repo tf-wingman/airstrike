@@ -19,7 +19,7 @@ pub enum Fetch {
     Login,
     Targets,
     Activity(Uuid),
-    Summary,
+    Summary { opening: bool },
     Revisions,
     Revision(i32),
     Bindings,
@@ -32,6 +32,7 @@ pub enum Fetch {
     Artifact(Uuid, Uuid, PathBuf),
     Replay(Uuid),
     Events(i64),
+    RecentEvents(i64),
     Incidents,
     Models,
     Messages(String),
@@ -57,11 +58,18 @@ pub struct Write {
     pub change: Change,
 }
 
+#[derive(Default)]
+pub struct Snapshot {
+    pub detail: Box<TargetDetail>,
+    pub runs: Vec<RunSummary>,
+    pub cursor: Option<i64>,
+}
+
 pub enum Reply {
     Login(Me, Catalog, Vec<Target>),
     Targets(Vec<Target>),
     Activity(Uuid, usize, Option<(State, Counts)>),
-    Summary(Box<TargetDetail>, Vec<RunSummary>),
+    Summary(Snapshot),
     Revisions(Vec<Revision>),
     Revision(i32, Definition),
     Bindings(Vec<Binding>),
@@ -74,6 +82,7 @@ pub enum Reply {
     Artifact(PathBuf, Vec<u8>),
     Replay(Uuid, Assessment),
     Events(EventPage),
+    RecentEvents(EventPage),
     Incidents(Vec<Incident>),
     Models(Vec<ProviderCatalog>),
     Messages(String, Vec<Message>),
@@ -104,9 +113,20 @@ impl Fetch {
                 let latest = runs.into_iter().next().map(|run| (run.status, run.counts));
                 Reply::Activity(*selected, active, latest)
             }
-            Self::Summary => {
+            Self::Summary { opening } => {
+                // Capture the tail first. Anything committed while fetching
+                // the initial workspace will arrive through the live stream.
+                let cursor = if *opening {
+                    Some(client.event_cursor(id()).await?)
+                } else {
+                    None
+                };
                 let (detail, runs) = tokio::try_join!(client.target(id()), client.runs(id()))?;
-                Reply::Summary(Box::new(detail), runs)
+                Reply::Summary(Snapshot {
+                    detail: Box::new(detail),
+                    runs,
+                    cursor,
+                })
             }
             Self::Revisions => Reply::Revisions(client.revisions(id()).await?),
             Self::Revision(rev) => Reply::Revision(*rev, client.revision(id(), *rev).await?),
@@ -141,6 +161,18 @@ impl Fetch {
                             after: *after,
                             limit: 250,
                             wait_ms: 3000,
+                        },
+                    )
+                    .await?,
+            ),
+            Self::RecentEvents(after) => Reply::RecentEvents(
+                client
+                    .events(
+                        id(),
+                        &EventQuery {
+                            after: *after,
+                            limit: 500,
+                            wait_ms: 0,
                         },
                     )
                     .await?,
@@ -334,7 +366,7 @@ impl Queue {
         match &request.operation {
             Operation::Read(fetch) => {
                 self.reads.retain(|prior| prior != fetch);
-                if matches!(fetch, Fetch::Summary | Fetch::Login | Fetch::Targets) {
+                if matches!(fetch, Fetch::Summary { .. } | Fetch::Login | Fetch::Targets) {
                     self.stale = reply.result.is_err();
                 }
             }
@@ -402,15 +434,15 @@ mod tests {
         let mut queue = Queue::default();
         let target = Some(Uuid::new_v4());
         queue.switch(target).unwrap();
-        queue.read(Fetch::Summary);
-        queue.read(Fetch::Summary);
+        queue.read(Fetch::Summary { opening: true });
+        queue.read(Fetch::Summary { opening: true });
         assert_eq!(queue.outgoing.len(), 1);
         let request = queue.outgoing.pop_front().unwrap();
         queue.switch(None).unwrap();
         queue.switch(target).unwrap();
         let response = Completion {
             request,
-            result: Ok(Reply::Summary(Box::default(), vec![])),
+            result: Ok(Reply::Summary(Snapshot::default())),
         };
         assert!(!queue.accept(&response));
     }

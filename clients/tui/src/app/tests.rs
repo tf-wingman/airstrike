@@ -1,5 +1,5 @@
 use super::*;
-use crate::wire::{Operation, Reply, Request};
+use crate::wire::{Operation, Reply, Request, Snapshot};
 use airstrike_model::{Access, Agent, Assignment, Host, Me, Plan, Target, TargetDetail};
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -59,7 +59,15 @@ fn ready(access: Access) -> App {
         key: "coordinator".into(),
         ..Agent::default()
     });
-    response(&mut app, request, Reply::Summary(Box::new(detail), vec![]));
+    response(
+        &mut app,
+        request,
+        Reply::Summary(Snapshot {
+            detail: Box::new(detail),
+            cursor: Some(0),
+            ..Default::default()
+        }),
+    );
     app
 }
 

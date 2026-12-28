@@ -364,6 +364,22 @@ impl Store {
         self.events.drain(..self.events.len().saturating_sub(500));
         self.event_cursor > before
     }
+
+    /// Fill a short backward window on demand. Never let a history response
+    /// consume newer events that still need to invalidate the live workspace.
+    pub fn prepend_events(&mut self, page: EventPage) {
+        for event in page.entries.into_iter().rev() {
+            if event.sequence <= self.event_cursor
+                && self
+                    .events
+                    .front()
+                    .is_none_or(|e| event.sequence < e.sequence)
+            {
+                self.events.push_front(event);
+            }
+        }
+        self.events.drain(..self.events.len().saturating_sub(500));
+    }
 }
 
 #[cfg(test)]

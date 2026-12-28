@@ -6,7 +6,7 @@ use crate::{
     sheet::Tone,
     state::{Activity, LogFeed, Matrix, Page, Route, Session, Store},
     views::{self, Context, Sheet},
-    wire::{Completion, Fetch, Operation, Queue, Reply},
+    wire::{Completion, Fetch, Operation, Queue, Reply, Snapshot},
 };
 use airstrike_model::Access;
 use airstrike_sdk::display_text;
@@ -168,13 +168,19 @@ impl Workbench {
         }
     }
 
+    fn read_summary(&mut self) {
+        self.queue.read(Fetch::Summary {
+            opening: self.store.detail.is_none(),
+        });
+    }
+
     pub fn refresh(&mut self) {
         if self.session.me.is_none() {
             self.queue.read(Fetch::Login);
         } else if self.queue.target().is_none() {
             self.queue.read(Fetch::Targets);
         } else {
-            self.queue.read(Fetch::Summary);
+            self.read_summary();
             if !self.queue.stale {
                 self.fetch_page(true);
             }
@@ -205,7 +211,7 @@ impl Workbench {
             return;
         }
         if heartbeat {
-            self.queue.read(Fetch::Summary);
+            self.read_summary();
             self.fetch_page(false);
         }
         self.queue.read(Fetch::Events(self.store.event_cursor));
@@ -246,6 +252,12 @@ impl Workbench {
                 self.queue.read(Fetch::Members)
             }
             Page::Bindings => self.queue.read(Fetch::Bindings),
+            Page::Events
+                if force && self.store.event_cursor > 0 && self.store.events.len() < 500 =>
+            {
+                self.queue
+                    .read(Fetch::RecentEvents((self.store.event_cursor - 500).max(0)));
+            }
             Page::Detail(section, key) => {
                 for summary in self.store.related(*section, key).into_iter().take(3) {
                     if self
@@ -317,7 +329,10 @@ impl Workbench {
                     self.notify(Tone::Fail, "Session expired. Sign in again.");
                     return Update::SignedOut;
                 }
-                let baseline = matches!(done.request.operation, Operation::Read(Fetch::Summary));
+                let baseline = matches!(
+                    done.request.operation,
+                    Operation::Read(Fetch::Summary { .. })
+                );
                 if baseline && (error.is_forbidden() || error.status() == Some(404)) {
                     self.revoke();
                     self.queue.read(Fetch::Login);
@@ -395,11 +410,18 @@ impl Workbench {
                     latest,
                 });
             }
-            Reply::Summary(detail, summaries) => {
+            Reply::Summary(Snapshot {
+                detail,
+                runs: summaries,
+                cursor,
+            }) => {
                 if Some(detail.target.id) != self.queue.target() {
                     return Update::Ignored;
                 }
                 let first = self.store.detail.is_none();
+                if first && let Some(cursor) = cursor {
+                    self.store.event_cursor = cursor;
+                }
                 let changed = self.store.detail.as_ref().is_some_and(|d| {
                     d.target.revision != detail.target.revision
                         || d.target.access != detail.target.access
@@ -487,12 +509,14 @@ impl Workbench {
                 if !self.store.append_events(page) {
                     return Update::Ignored;
                 }
-                self.queue.read(Fetch::Summary);
-                self.fetch_page(false);
                 if more {
                     self.queue.read(Fetch::Events(self.store.event_cursor));
+                } else {
+                    self.read_summary();
+                    self.fetch_page(false);
                 }
             }
+            Reply::RecentEvents(page) => self.store.prepend_events(page),
             Reply::Incidents(incidents) => self.store.incidents = incidents,
             Reply::Models(providers) => self.store.providers = providers,
             Reply::Messages(agent, messages) => {
@@ -616,7 +640,11 @@ mod tests {
         let mut detail = Box::<TargetDetail>::default();
         detail.target.id = id;
         detail.target.name = "Workspace".into();
-        let reply = Reply::Summary(detail, vec![]);
+        let reply = Reply::Summary(Snapshot {
+            detail,
+            cursor: Some(80_000),
+            ..Default::default()
+        });
         assert_eq!(
             work.receive(Completion {
                 request,
@@ -624,6 +652,65 @@ mod tests {
             }),
             Update::Data
         );
+    }
+
+    #[test]
+    fn opening_old_targets_starts_live_at_the_tail_and_reads_recent_events_only_on_demand() {
+        use airstrike_model::{Event, EventPage};
+        let mut work = Workbench::new(None);
+        target(&mut work, Uuid::new_v4());
+        assert!(work.store.events.is_empty());
+        work.tick(false);
+        let live = work.queue.outgoing.pop_back().unwrap();
+        assert!(matches!(
+            live.operation,
+            Operation::Read(Fetch::Events(80_000))
+        ));
+        work.open(Page::Events);
+        let prior = work.queue.outgoing.pop_back().unwrap();
+        assert!(matches!(
+            prior.operation,
+            Operation::Read(Fetch::RecentEvents(79_500))
+        ));
+        let entries = |values: &[i64]| EventPage {
+            entries: values
+                .iter()
+                .map(|sequence| Event {
+                    sequence: *sequence,
+                    ..Default::default()
+                })
+                .collect(),
+            next: *values.last().unwrap(),
+            more: false,
+        };
+        work.receive(Completion {
+            request: live,
+            result: Ok(Reply::Events(entries(&[80_001]))),
+        });
+        assert!(matches!(
+            work.queue.outgoing.back().unwrap().operation,
+            Operation::Read(Fetch::Summary { opening: false })
+        ));
+        work.receive(Completion {
+            request: prior,
+            result: Ok(Reply::RecentEvents(entries(&[
+                79_980, 80_000, 80_001, 80_002,
+            ]))),
+        });
+        assert_eq!(work.store.event_cursor, 80_001);
+        assert_eq!(
+            work.store
+                .events
+                .iter()
+                .map(|e| e.sequence)
+                .collect::<Vec<_>>(),
+            [79_980, 80_000, 80_001]
+        );
+        work.tick(false);
+        assert!(matches!(
+            work.queue.outgoing.back().unwrap().operation,
+            Operation::Read(Fetch::Events(80_001))
+        ));
     }
 
     #[test]
