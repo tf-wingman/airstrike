@@ -58,6 +58,26 @@ impl Section {
             || (access == Access::Operator && !matches!(self, Self::Hosts | Self::Resources))
     }
 
+    /// The server marks direct changes to these inferred or endorsed entries
+    /// as manual. Older records have no origin field and remain valid as-is.
+    pub fn automatic_origin(self) -> bool {
+        matches!(
+            self,
+            Self::Hosts | Self::Resources | Self::Dimensions | Self::Campaigns | Self::Programs
+        )
+    }
+
+    pub fn origin(self, value: &Value) -> Option<Origin> {
+        if matches!(self, Self::Exclusions | Self::Agents) {
+            return None;
+        }
+        Some(match value["origin"].as_str() {
+            Some("inferred") => Origin::Inferred,
+            Some("approved") => Origin::Approved,
+            _ => Origin::Manual,
+        })
+    }
+
     pub fn blank(self) -> Value {
         match self {
             Self::Hosts => json!(Host {
@@ -259,7 +279,7 @@ impl Draft {
             section.allowed(detail.target.access),
             "Insufficient Target access"
         );
-        let (reason, original) = if let Some(key) = key {
+        let (reason, mut original) = if let Some(key) = key {
             (
                 format!("Edit {} · {key}", section.label()),
                 section
@@ -276,16 +296,28 @@ impl Draft {
                 seed.unwrap_or_else(|| section.blank()),
             )
         };
+        if key.is_none()
+            && let Some(record) = original.as_object_mut()
+        {
+            // A new copy cannot inherit someone else's endorsement.
+            if section.automatic_origin() {
+                record.remove("origin");
+            } else if record.contains_key("origin") {
+                record.insert("origin".into(), json!(Origin::Manual));
+            }
+        }
         let fields = if raw {
             vec![Entry::new("", "JSON", Kind::Json).required()]
         } else {
             section.fields(key.is_none())
         };
-        let form = Form::new(
-            format!("{reason}   r{}", detail.target.revision),
-            original,
-            fields,
-        );
+        let mut title = format!("{reason}   r{}", detail.target.revision);
+        if section.automatic_origin()
+            && let Some(origin @ (Origin::Inferred | Origin::Approved)) = section.origin(&original)
+        {
+            title = format!("{origin} → manual on edit · {title}");
+        }
+        let form = Form::new(title, original, fields);
         Ok((
             Self {
                 base: detail.clone(),
@@ -463,6 +495,33 @@ mod tests {
                 ..Definition::default()
             },
         }
+    }
+
+    #[test]
+    fn typed_and_json_edits_preserve_provenance_for_server_correction_and_clear_it_on_copy() {
+        let mut detail = target(Access::Owner);
+        detail.definition.hosts[0].origin = Some(Origin::Inferred);
+        detail.definition.campaigns[0].origin = Some(Origin::Approved);
+        for raw in [false, true] {
+            let (draft, mut form) =
+                Draft::item(&detail, Section::Hosts, Some("host"), None, raw).unwrap();
+            assert!(form.title.contains("inferred → manual on edit"));
+            let mut record = form.values().unwrap();
+            record["name"] = json!("Changed name");
+            let saved = draft.save(record).unwrap();
+            assert_eq!(saved.definition.hosts[0].origin, Some(Origin::Inferred));
+            assert_eq!(saved.definition.campaigns[0].origin, Some(Origin::Approved));
+        }
+        let mut copy = json!(detail.definition.campaigns[0]);
+        copy["key"] = json!("copy");
+        let (draft, mut form) =
+            Draft::item(&detail, Section::Campaigns, None, Some(copy), false).unwrap();
+        let value = form.values().unwrap();
+        assert!(value.get("origin").is_none());
+        assert_eq!(
+            draft.save(value).unwrap().definition.campaigns[1].origin,
+            None
+        );
     }
 
     #[test]

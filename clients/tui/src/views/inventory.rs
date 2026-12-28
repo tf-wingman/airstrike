@@ -1,6 +1,14 @@
 use super::*;
 use serde_json::Value;
 
+pub(super) fn provenance(origin: Option<Origin>, note: String) -> String {
+    match origin {
+        Some(Origin::Inferred) => format!("Inferred · {note}"),
+        Some(Origin::Approved) => format!("Approved · {note}"),
+        _ => note,
+    }
+}
+
 fn title(section: Section) -> &'static str {
     match section {
         Section::Hosts => "Hosts & resources",
@@ -209,7 +217,13 @@ impl Context<'_> {
                         host.parallelism.max(1)
                     );
                     let mut row = self
-                        .record(section, &host.key, &host.name, note, host)
+                        .record(
+                            section,
+                            &host.key,
+                            &host.name,
+                            provenance(host.origin, note),
+                            host,
+                        )
                         .badge(status.0, status.1);
                     let resources = def
                         .resources
@@ -235,7 +249,7 @@ impl Context<'_> {
                         section,
                         &resource.key,
                         &resource.name,
-                        join(&resource.hosts, "All Hosts"),
+                        provenance(resource.origin, join(&resource.hosts, "All Hosts")),
                         resource,
                     );
                     row = if resource.disabled {
@@ -284,7 +298,10 @@ impl Context<'_> {
                             section,
                             &behavior.key,
                             &behavior.name,
-                            format!("{} · {}", behavior.action, quantity(cases, "case")),
+                            provenance(
+                                Some(behavior.origin),
+                                format!("{} · {}", behavior.action, quantity(cases, "case")),
+                            ),
                             behavior,
                         )
                         .badge(Tone::Accent, behavior.expectation.to_string()),
@@ -297,7 +314,7 @@ impl Context<'_> {
                         section,
                         &dimension.key,
                         &dimension.name,
-                        dimension.values.join(", "),
+                        provenance(dimension.origin, dimension.values.join(", ")),
                         dimension,
                     ));
                 }
@@ -346,7 +363,8 @@ impl Context<'_> {
             }
             Section::Campaigns => {
                 for campaign in &def.campaigns {
-                    let note = join(&campaign.cases, "All matching cases");
+                    let note =
+                        provenance(campaign.origin, join(&campaign.cases, "All matching cases"));
                     page.push(
                         self.record(section, &campaign.key, &campaign.name, note, campaign)
                             .badge(
@@ -389,15 +407,25 @@ impl Context<'_> {
         ) {
             self.history_action(&mut page);
         }
-        page.push(
-            Row::new(
-                "definition",
-                "Definition",
-                format!("r{}", self.detail.target.revision),
-            )
-            .detail(json(&value))
-            .open("Inspect", Cmd::Inspect),
-        );
+        let mut definition = Row::new(
+            "definition",
+            "Definition",
+            format!("r{}", self.detail.target.revision),
+        )
+        .open("Inspect", Cmd::Inspect);
+        let mut text = json(&value);
+        if let Some(origin) = section.origin(&value) {
+            let (tone, label) = match origin {
+                Origin::Manual => (Tone::Muted, "Manual"),
+                Origin::Inferred => (Tone::Accent, "Inferred"),
+                Origin::Approved => (Tone::Good, "Approved"),
+            };
+            definition = definition.badge(tone, label);
+            if section.automatic_origin() && origin != Origin::Manual {
+                text = format!("Saving direct edits marks this entry as manual.\n\n{text}");
+            }
+        }
+        page.push(definition.detail(text));
         let link = |section: Section, key: &str, title: &str, note: String| {
             Row::new(
                 format!("{}-{key}", section.collection()),

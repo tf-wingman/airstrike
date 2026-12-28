@@ -71,7 +71,7 @@ impl Context<'_> {
             Section::Programs,
             &program.key,
             &program.name,
-            format!("Target · {}", program.kind),
+            inventory::provenance(program.origin, format!("Target · {}", program.kind)),
             program,
         );
         row.id = format!("target-{}", program.key);
@@ -96,7 +96,7 @@ impl Context<'_> {
             })
             .unwrap_or("No parent content");
         let text = format!(
-            "{effect}\n\nTarget content\n{}\n\nOrigin  {}\n{base}",
+            "{effect}\n\nTarget content\n{}\n\nParent Program  {}\n{base}",
             program.content, program.parent
         );
         let (tone, status) = if program.active {
