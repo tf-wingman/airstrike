@@ -3,6 +3,8 @@ import { ChevronDown } from 'lucide-react'
 import type { Assignment, Plan, Task, TestCase } from '../../generated'
 import { Button, Notice, Status, humanize } from '../../ui'
 import { activeSteps } from '../execution/steps'
+import { sliceRange } from '../execution/summary'
+import { effectivePolicy } from './scope'
 import './plan.css'
 
 function pairs(entries: Record<string, string | number | undefined>) {
@@ -152,12 +154,20 @@ function Windowed<T>({
   )
 }
 
-export function PlanPreview({ plan }: { plan: Plan }) {
+export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSlice?: () => void }) {
   const { tests, roles, judges, blocked, checks, omissions } = useMemo(
     () => indexPlan(plan),
     [plan],
   )
   const count = plan.assignments.length
+  const slice = plan.scope.slice
+  const range = plan.configuration_range
+  const pairwise = effectivePolicy(plan.scope, plan.definition) === 'pairwise'
+  // Only replace the planner's exact range notice. Other warnings remain verbatim.
+  const rangeNotice =
+    slice && range
+      ? `Configuration slice ${slice.number} of ${range.slices} covers rows ${range.first}–${range.last} of ${range.total} before exclusions. Counts apply to this slice only.`
+      : undefined
   return (
     <section className="launch-plan stack" aria-label="Launch plan">
       <div className="spread">
@@ -166,6 +176,12 @@ export function PlanPreview({ plan }: { plan: Plan }) {
           Revision {plan.revision} · {plan.compiler}
         </span>
       </div>
+      {slice && range && (
+        <Notice>
+          <strong>{sliceRange(plan)}</strong>
+          <div>Counts apply to this slice only. Other slices require separate runs.</div>
+        </Notice>
+      )}
       <div className="launch-metrics" aria-live="polite">
         {[
           [count, 'Jobs'],
@@ -180,11 +196,27 @@ export function PlanPreview({ plan }: { plan: Plan }) {
         ))}
       </div>
       {plan.truncated && (
-        <Notice tone="danger">This plan is incomplete. Narrow the scope before starting.</Notice>
+        <Notice tone="danger">
+          This plan is incomplete.{' '}
+          {slice
+            ? 'Reduce Rows per slice or narrow the filters. Changing slice size moves the row boundaries.'
+            : pairwise
+              ? 'Narrow the filters. To preview one slice, choose a coverage policy other than Pairwise.'
+              : 'Narrow the filters or preview one slice of the configuration grid.'}
+          {!slice && !pairwise && onPreviewSlice && (
+            <div>
+              <Button small onClick={onPreviewSlice}>
+                Preview slice 1 with 64 rows
+              </Button>
+            </div>
+          )}
+        </Notice>
       )}
-      {count === 0 && (
+      {!plan.truncated && count === 0 && (
         <Notice tone="warning">
-          No jobs match this scope. Broaden the filters or add an enabled case.
+          {slice
+            ? 'No jobs match this slice. Check the omissions or preview another slice.'
+            : 'No jobs match this scope. Broaden the filters or add an enabled case.'}
         </Notice>
       )}
       {count > 0 && count === blocked && (
@@ -192,11 +224,13 @@ export function PlanPreview({ plan }: { plan: Plan }) {
           All jobs are blocked. Starting will record the blockers without executing the cases.
         </Notice>
       )}
-      {plan.warnings.map((warning, i) => (
-        <Notice tone="warning" key={i}>
-          {warning}
-        </Notice>
-      ))}
+      {plan.warnings
+        .filter((warning) => warning !== rangeNotice)
+        .map((warning, i) => (
+          <Notice tone="warning" key={i}>
+            {warning}
+          </Notice>
+        ))}
       {roles.size > 0 && (
         <Notice>
           This plan may call {roles.size === 1 ? 'an Agent' : 'Agents'} for test steps or grading.

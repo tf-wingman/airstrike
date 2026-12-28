@@ -6,7 +6,8 @@ import { useWorkspace, type Selection } from '../../workspace'
 import { Selection as Filter } from '../resources/editor'
 import { policyHints, policyNames } from '../resources/records'
 import { PlanPreview } from './plan'
-import { invalidScope, maxNumber, verifyPreview } from './scope'
+import { SliceFields } from './SliceFields'
+import { effectivePolicy, invalidScope, maxNumber, verifyPreview } from './scope'
 import './launch.css'
 
 const policies = Object.keys(policyNames) as Coverage[]
@@ -36,6 +37,7 @@ function Filters({
   const testHosts = definition.hosts.filter((h) => h.test && !h.disabled)
   const selectedCampaign = campaigns.find((c) => c.key === draft.campaign)
   const defaultPolicy = selectedCampaign?.policy ?? 'exhaustive'
+  const policy = effectivePolicy(draft, definition)
   const selectedCases = definition.cases.filter((c) => draft.cases.includes(c.key))
   const caseLabel =
     selectedCases.length === 1
@@ -81,15 +83,29 @@ function Filters({
           </select>
         </Field>
       </div>
-      <p className="small-text muted">{policyHints[draft.policy ?? defaultPolicy]}</p>
+      <p className="small-text muted">{policyHints[policy]}</p>
       <details className="launch-filters inventory-form">
         <summary>
           Cases and filters
           {total > 0 && (
             <span className="muted"> · {draft.cases.length ? caseLabel : `${total} selected`}</span>
           )}
+          {draft.slice && (
+            <span>
+              {' '}
+              ·{' '}
+              {invalidScope(draft, definition)
+                ? 'Check slice'
+                : `Slice ${draft.slice.number} (size ${draft.slice.rows})`}
+            </span>
+          )}
         </summary>
         <div className="stack">
+          <SliceFields
+            slice={draft.slice}
+            pairwise={policy === 'pairwise'}
+            change={(slice) => change({ slice })}
+          />
           <p className="muted small-text">
             These filters narrow this run. The saved Campaign stays unchanged.
           </p>
@@ -156,6 +172,7 @@ export function LaunchDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [removedSlice, setRemovedSlice] = useState(false)
   const current = preview?.scope === draft ? preview : undefined
   const plan = current?.plan
   const invalid = invalidScope(draft, snapshot.definition)
@@ -168,6 +185,16 @@ export function LaunchDialog({
     plan.assignments.length > 0 &&
     !plan.truncated &&
     plan.digest
+
+  function change(update: Partial<LaunchScope>) {
+    setError('')
+    if (Object.hasOwn(update, 'slice')) setRemovedSlice(!update.slice)
+    setDraft((value) => {
+      const next = { ...value, ...update }
+      if (!next.slice) delete next.slice
+      return next
+    })
+  }
 
   useEffect(() => {
     if (invalid) return
@@ -242,21 +269,20 @@ export function LaunchDialog({
             disabled={!allowed}
             onClick={() => void start()}
           >
-            Start run
+            {draft.slice
+              ? invalid
+                ? 'Start slice'
+                : `Start slice ${draft.slice.number}`
+              : removedSlice
+                ? 'Start all matching rows'
+                : 'Start run'}
           </Button>
         </>
       }
     >
       <div className="stack">
         <fieldset className="launch-scope stack" disabled={busy}>
-          <Filters
-            draft={draft}
-            definition={snapshot.definition}
-            change={(change) => {
-              setError('')
-              setDraft((value) => ({ ...value, ...change }))
-            }}
-          />
+          <Filters draft={draft} definition={snapshot.definition} change={change} />
         </fieldset>
         {!canWrite && (
           <Notice tone="warning">
@@ -277,7 +303,13 @@ export function LaunchDialog({
             This Target changed. Refresh the plan to review the new revision.
           </Notice>
         ) : (
-          plan && <PlanPreview key={plan.digest} plan={plan} />
+          plan && (
+            <PlanPreview
+              key={plan.digest}
+              plan={plan}
+              onPreviewSlice={() => change({ slice: { number: 1, rows: 64 } })}
+            />
+          )
         )}
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
