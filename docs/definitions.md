@@ -59,3 +59,47 @@ Each `when` maps dimension keys to lists of accepted values. Values within a
 list are alternatives. All named dimensions must match. Omit a dimension to
 allow every value. An empty list, a repeated value or an unknown key fails
 validation. Save dependent edits together so references still resolve.
+
+## Inventory and placement
+
+Only an owner can change `hosts` or `resources`. Each Host belongs to one
+Target. Several Hosts may serve one Target. An alias for an enrolled Host
+cannot supply a second independent pool of capacity.
+
+| Field | How it affects a run |
+| --- | --- |
+| Host `binding`, `transport` | Use a key from `airstrike bindings "$target"` and its transport, `local` or `ssh`. Leave the binding empty to describe a Host you still need. The operator configures actual connections and permissions. |
+| Host `test`, `build` | Set at least one to true on an enabled Host. A Host can serve both roles. |
+| Host `platform`, `architecture` | Match dimensions of those names. A dimension called `host` matches the Host key. Missing attributes can block placement. |
+| Host `labels`, `capacity` | String attributes and integer quantities available on this Host, for example `{"gpu":"a100"}` and `{"ram_gib":32}`. |
+| Host `parallelism` | Concurrent job slots. Zero or omitted means one. Increase only when the jobs can run safely together. |
+| Resource `kind`, `unit`, `capacity` | Describe the provision and its total integer quantity. Use the same units in claims. AirStrike performs no unit conversion. |
+| Resource `hosts` | List the Host keys that can use the resource. An empty list allows every Host. All draw from one pool. |
+| Both `disabled`, `notes` | Disable new placement and retain context. A disabled Host keeps its dedication. |
+
+A case's `hosts` list restricts primary test placement. An empty list allows
+any eligible test Host. Every case `labels` entry must match the Host.
+A claim such as `"claims":{"ram_gib":4,"camera":1}` requests both quantities.
+A named Resource takes precedence over same-key Host capacity. Missing
+capacity blocks placement. Set `exclusive` to reserve the Hosts and claimed
+resources for this job alone.
+
+## Cases and ordered steps
+
+- Filter a case with `when`. Use `tags` to mark coverage groups. Set
+  `disabled` to keep a case out of execution while editing it.
+- Case `requires` lists prerequisite case keys. Cycles are invalid. Source
+  order has no effect. A prerequisite must produce verified outputs.
+- Set `build` and `fixture` to operator-defined command keys as needed.
+  The Executor runs the build on an eligible build Host and the fixture on
+  the primary test Host before the case. A Host pin applies to test placement.
+- Each enabled case needs an ordered `steps` array. A step has a unique
+  `key`, optional display `name`, one `action` key and one `task`. Its
+  `behaviors` are keys belonging to that action. A step can prepare an
+  observation for a later step without checking a behavior itself.
+- Step `requires` lists **earlier step keys in this case**. Add only the
+  dependencies that must succeed. A matching refusal can pass a check
+  while leaving a required output unavailable.
+- Step `timeout_ms` defaults to 30,000 when omitted or zero. The absolute
+  maximum is one day. Operator grants may be shorter. Step `parser` names
+  an active parser clone. Omit it to keep the default worker data.
