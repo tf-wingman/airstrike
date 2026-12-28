@@ -15,6 +15,42 @@ fn cli(url: &str) -> Command {
 }
 
 #[tokio::test]
+async fn calibration_defaults_to_the_frozen_view_and_scopes_history_to_one_trial() {
+    let (target, run, trial) = (
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+    );
+    let (url, requests) = server([
+        ok(r#"{"groups":[{"agreements":2}]}"#),
+        ok(r#"[{"verdict":"pass"},{"verdict":"inconclusive"}]"#),
+    ])
+    .await;
+    let args = ["calibration", &target, &run];
+    let view = cli(&url).args(args).output().await.unwrap();
+    assert!(view.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&view.stdout).unwrap();
+    assert_eq!(json["groups"][0]["agreements"], 2);
+    let history = cli(&url)
+        .args(args)
+        .args(["history", "clarity", &trial])
+        .output()
+        .await
+        .unwrap();
+    assert!(history.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert_eq!(json[0]["verdict"], "pass");
+    assert_eq!(json[1]["verdict"], "inconclusive");
+    let requests = requests.await.unwrap();
+    let path = format!("GET /api/v1/targets/{target}/runs/{run}/calibration");
+    assert_eq!(requests[0].line, format!("{path} HTTP/1.1"));
+    assert_eq!(
+        requests[1].line,
+        format!("{path}/history?key=clarity&trial_id={trial} HTTP/1.1")
+    );
+}
+
+#[tokio::test]
 async fn open_runs_excludes_history_pagination() {
     let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     let (url, requests) = server([ok(&format!(r#"[{{"id":"{run}","status":"running"}}]"#))]).await;

@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 mod administration;
 mod agents;
+mod calibration;
 mod execution;
 mod streams;
 
@@ -88,6 +89,11 @@ enum Action {
     Probe { target: Uuid, host: String },
     #[command(flatten)]
     Execution(execution::Execution),
+    /// Compare provisional Judge decisions with human references on a terminal run.
+    ///
+    /// With no subcommand, return agreement counts and the current references.
+    /// Calibration makes no model calls and leaves the frozen verdict unchanged.
+    Calibration(calibration::CalibrationArgs),
     #[command(flatten)]
     Streams(streams::Streams),
     #[command(flatten)]
@@ -100,6 +106,7 @@ impl Action {
     async fn execute(self, client: &Client) -> Result<()> {
         match self {
             Self::Execution(action) => action.execute(client).await,
+            Self::Calibration(action) => action.execute(client).await,
             Self::Streams(action) => action.execute(client).await,
             Self::Agents(action) => action.execute(client).await,
             Self::Administration(action) => action.execute(client).await,

@@ -112,6 +112,21 @@ airstrike replay "$target" "$run"
   Explicit export paths must be new files in an existing directory.
   `replay` recomputes decisions from recorded evidence.
 
+## Judge calibration
+
+Anyone with read access can use `airstrike calibration TARGET RUN` on a
+terminal run to compare provisional Judge decisions with human references.
+It returns counts by behavior and Judge configuration, with the latest
+reference for each reviewed check in each trial. The comparisons describe
+the reviewed sample.
+Calibration never qualifies a Judge, changes a verdict, relaxes `--check`
+or calls a model.
+
+Use `airstrike calibration TARGET RUN history KEY TRIAL_ID` for the latest
+100 references, newest first. Copy `key` and `trial_id` from the same
+`assessment.checks` entry in `airstrike run TARGET RUN`. Trials can share
+a check key.
+
 ## Agents, access and incidents
 
 `models TARGET` reports provider capabilities. `messages TARGET --agent KEY`
