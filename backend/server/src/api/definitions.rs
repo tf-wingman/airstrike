@@ -3,7 +3,7 @@ use super::{
     Result,
     input::{Input, Key},
 };
-use crate::{preview, service::Service, validate_edit};
+use crate::{preview_with_bindings, service::Service, validate_edit};
 use airstrike_model::*;
 use airstrike_storage::Error;
 use axum::{
@@ -79,7 +79,10 @@ async fn plan(
     Input(input): Input<LaunchScope>,
 ) -> Result<Json<Plan>> {
     let current = server.store.scope(me.id, id).detail().await?;
+    let bindings = server.registry.visible(id);
     Ok(Json(
-        server.compute(move || preview(&current, &input)).await?,
+        server
+            .compute(move || preview_with_bindings(&current, &input, &bindings))
+            .await?,
     ))
 }

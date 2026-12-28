@@ -11,7 +11,7 @@ mod edit;
 pub use edit::validate_edit;
 pub mod incidents;
 mod launch;
-pub use launch::{prepare_run, preview};
+pub use launch::{prepare_run, prepare_run_with_bindings, preview, preview_with_bindings};
 pub mod registry;
 pub mod service;
 

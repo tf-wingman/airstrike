@@ -3,7 +3,7 @@ use super::{
     Result,
     input::{Input, Key},
 };
-use crate::{prepare_run, service::Service};
+use crate::{prepare_run_with_bindings, service::Service};
 use airstrike_core::execution;
 use airstrike_model::*;
 use airstrike_storage::Error;
@@ -52,8 +52,17 @@ async fn start(
     let current = scope.detail().await?;
     server.registry.check(id, &current.definition)?;
     scope.check_bindings(&current.definition).await?;
+    let bindings = server.registry.visible(id);
     let run = server
-        .compute(move || prepare_run(&current, &body.scope, Some(&body.digest), &me.name))
+        .compute(move || {
+            prepare_run_with_bindings(
+                &current,
+                &body.scope,
+                Some(&body.digest),
+                &me.name,
+                &bindings,
+            )
+        })
         .await?;
     let accepted = scope.create_run(&command, run.plan.revision, &run).await?;
     server.dispatcher.spawn(scope);
