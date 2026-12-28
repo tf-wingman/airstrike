@@ -267,6 +267,56 @@ async fn takeover_reconciles_only_verified_receipts_and_quarantines_the_rest() -
 }
 
 #[tokio::test]
+async fn owner_release_refreshes_a_cached_quarantine_and_survives_restart() -> anyhow::Result<()> {
+    use crate::incidents::Incidents;
+    use airstrike_model::{IncidentAction, IncidentCommand};
+
+    let Some(f) = launch(0, 1).await? else {
+        return Ok(());
+    };
+    let (old, lost) = f.admit().await?;
+    old.release_lease().await?;
+    let runtime = &f.dispatcher.runtime;
+    let scope = f.lease().await?;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    assert!(!jobs.refresh(&scope, &Default::default()).await?);
+    let historical = scope.run(f.run.id).await?;
+    assert!(historical.jobs[0].quarantined);
+    let incident = scope.incidents().await?.remove(0);
+    assert_eq!(incident.job_id, Some(lost.job_id));
+    let service = Incidents::new(runtime.agents.clone(), runtime.workers.clone());
+    let action = IncidentAction {
+        command: IncidentCommand::Resolve,
+        revision: incident.revision,
+        note: "Verified the original worker stopped and the Host is ready.".into(),
+    };
+    let command = Command::new("action", Uuid::now_v7(), &action)?;
+    service
+        .apply(f.scope.clone(), "owner", incident.id, &command, action)
+        .await?;
+    service.shutdown().await;
+    assert!(jobs.refresh(&scope, &Default::default()).await?);
+    assert!(!jobs.refresh(&scope, &Default::default()).await?);
+    assert_eq!(scope.run(f.run.id).await?, historical);
+    scope.release_lease().await?;
+
+    let run = execution::create(f.run.plan.clone(), "owner").map_err(anyhow::Error::msg)?;
+    let launch = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
+    f.scope.create_run(&launch, run.plan.revision, &run).await?;
+    let next = f.lease().await?;
+    let mut restored = roster::Roster::restore(&next, runtime).await?;
+    let (work, plan) = restored.admit(&next).await?.unwrap();
+    assert_eq!(work.run_id, run.id);
+    let obs = runtime
+        .perform(&next, &plan, &work, CancellationToken::new())
+        .await?;
+    restored.record(runtime, &next, &work, obs).await?;
+    assert!(next.work().await?.is_empty());
+    next.release_lease().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Result<()> {
     let Some(f) = launch(0, 1).await? else {
         return Ok(());

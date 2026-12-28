@@ -41,11 +41,14 @@ impl Roster {
     ) -> Result<bool> {
         let mut prior: HashMap<_, _> = self.runs.drain(..).map(|r| (r.id, r)).collect();
         let mut changed = false;
-        for summary in scope.work().await? {
+        for (summary, pending) in scope.scheduler_snapshot().await? {
             let run = match prior.remove(&summary.id) {
                 Some(run)
                     if run.revision == summary.revision
-                        && !run.jobs.iter().any(|j| j.quarantined) =>
+                        && run
+                            .jobs
+                            .iter()
+                            .all(|j| j.quarantined == pending.contains(&j.id)) =>
                 {
                     run
                 }
