@@ -72,10 +72,10 @@ impl Editor {
         }
         if self.kind != Kind::Definition && !self.removing {
             ui.add_enabled_ui(editable, |ui| self.tabs(ui));
-            if let Some(origin) = self.correction_origin() {
+            if !stale && let Some(origin) = self.correction_origin(&data.current.definition) {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    format!("Currently {origin}. Saving a direct edit marks this entry as manual."),
+                    format!("Currently {origin}. Saving a direct edit marks this entry as manual unless you explicitly change its origin."),
                 );
             }
         }
@@ -94,7 +94,7 @@ impl Editor {
                     } else if let Some(json) = &mut self.json {
                         if self.kind == Kind::Definition {
                             ui.weak("Replace the complete working definition. Keep credentials and private keys out of this document.");
-                            ui.weak("Editing inferred or approved Hosts, resources, dimensions, campaigns or Program copies marks changed entries as manual.");
+                            ui.weak("Direct edits to inferred or approved entries mark them as manual unless you explicitly change their origin.");
                         }
                         ui.add(TextEdit::multiline(json).code_editor().desired_width(f32::INFINITY).desired_rows(16));
                     } else { self.fields(ui, data); }

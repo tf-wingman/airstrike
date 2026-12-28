@@ -211,16 +211,18 @@ impl Editor {
         Ok(())
     }
 
-    // The server marks corrections to these five collections as manual.
-    // Origin on actions, behaviors and cases is chosen in their forms.
-    fn correction_origin(&self) -> Option<Origin> {
+    // Read the saved revision, even if the draft reclassifies the item.
+    fn correction_origin(&self, saved: &Definition) -> Option<Origin> {
         self.key.as_ref()?;
         let origin = match self.kind {
-            Kind::Host => self.draft.hosts.get(self.index)?.origin,
-            Kind::Resource => self.draft.resources.get(self.index)?.origin,
-            Kind::Dimension => self.draft.dimensions.get(self.index)?.origin,
-            Kind::Campaign => self.draft.campaigns.get(self.index)?.origin,
-            Kind::Program => self.draft.programs.get(self.index)?.origin,
+            Kind::Host => saved.hosts.get(self.index)?.origin,
+            Kind::Resource => saved.resources.get(self.index)?.origin,
+            Kind::Dimension => saved.dimensions.get(self.index)?.origin,
+            Kind::Campaign => saved.campaigns.get(self.index)?.origin,
+            Kind::Program => saved.programs.get(self.index)?.origin,
+            Kind::Action => Some(saved.actions.get(self.index)?.origin),
+            Kind::Behavior => Some(saved.behaviors.get(self.index)?.origin),
+            Kind::Case => Some(saved.cases.get(self.index)?.origin),
             _ => None,
         };
         origin.filter(|value| *value != Origin::Manual)
@@ -380,6 +382,33 @@ mod tests {
     }
 
     #[test]
+    fn corrections_show_the_saved_origin_in_all_attributed_forms() {
+        for kind in [
+            Kind::Action,
+            Kind::Behavior,
+            Kind::Case,
+            Kind::Campaign,
+            Kind::Host,
+            Kind::Resource,
+            Kind::Dimension,
+            Kind::Program,
+        ] {
+            let mut data = serde_json::json!({});
+            data[kind.collection()] = serde_json::json!([{"key":"sample","origin":"approved"}]);
+            let target = TargetDetail {
+                definition: serde_json::from_value(data).unwrap(),
+                ..Default::default()
+            };
+            let mut editor = Editor::existing(&target, kind, "sample").unwrap();
+            editor.draft = Definition::default();
+            assert_eq!(
+                editor.correction_origin(&target.definition),
+                Some(Origin::Approved)
+            );
+        }
+    }
+
+    #[test]
     fn a_program_copy_is_inactive_and_has_no_inherited_approval() {
         let mut target = target();
         target.definition.programs.push(Program {
@@ -389,9 +418,12 @@ mod tests {
             ..Default::default()
         });
         let mut editor = Editor::existing(&target, Kind::Program, "report").unwrap();
-        assert_eq!(editor.correction_origin(), Some(Origin::Approved));
+        assert_eq!(
+            editor.correction_origin(&target.definition),
+            Some(Origin::Approved)
+        );
         editor.duplicate().unwrap();
-        assert_eq!(editor.correction_origin(), None);
+        assert_eq!(editor.correction_origin(&target.definition), None);
         let new = editor.prepare().unwrap().definition;
         assert_eq!(new.programs[0], target.definition.programs[0]);
         assert_eq!(new.programs[1].origin, Some(Origin::Manual));
@@ -403,7 +435,10 @@ mod tests {
         let mut target = target();
         target.definition.campaigns[0].origin = Some(Origin::Inferred);
         let mut editor = Editor::existing(&target, Kind::Campaign, "smoke").unwrap();
-        assert_eq!(editor.correction_origin(), Some(Origin::Inferred));
+        assert_eq!(
+            editor.correction_origin(&target.definition),
+            Some(Origin::Inferred)
+        );
         editor.duplicate().unwrap();
         let new = editor.prepare().unwrap().definition;
         assert_eq!(new.campaigns[0], target.definition.campaigns[0]);

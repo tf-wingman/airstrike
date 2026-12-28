@@ -105,8 +105,9 @@ session. Ctrl+Q or Command+Q closes the window.
   drafts with `host` (unbound), `resource` (disabled), `dimension`, `campaign`
   (not retired) or `program` (inactive copy). The client pins the displayed
   revision unless you supply it explicitly, as in `/approve host mac @7`.
-  Approval never activates a draft or calls a model. Direct edits to those
-  five kinds of inferred or approved entries mark them manual on save.
+  Approval never activates a draft or calls a model. For all eight types,
+  saving a direct edit to an inferred or approved entry marks it as manual
+  unless you explicitly change its origin.
   Duplicates start as manual entries with their own keys.
 - **Incidents** keeps its own timeline. Investigation and review can invoke
   Agents. Owners review the proposed effect before granting approval and
