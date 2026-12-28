@@ -525,4 +525,5 @@ mod tests {
 }
 mod inventory;
 mod matrix;
+mod programs;
 mod run;

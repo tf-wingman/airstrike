@@ -355,7 +355,8 @@ impl Context<'_> {
                     );
                 }
             }
-            Section::Agents | Section::Programs => unreachable!("separate Program dashboards"),
+            Section::Agents => return self.agents(),
+            Section::Programs => return self.programs(),
         }
         if matches!(
             section,

@@ -292,8 +292,8 @@ impl Draft {
 
     pub fn clone_program(detail: &TargetDetail, role: &ProgramRole) -> Result<(Self, Form)> {
         ensure!(
-            role.ownership == "default",
-            "Only a shipped extension can be cloned"
+            role.ownership == "default" || (role.ownership == "target" && role.kind == "recovery"),
+            "Select a shipped extension or recovery template"
         );
         let kind: ProgramKind = serde_json::from_value(json!(role.kind))?;
         let program = Program {
