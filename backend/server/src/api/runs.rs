@@ -9,24 +9,47 @@ use airstrike_model::*;
 use airstrike_storage::Error;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::{get, post},
 };
+use serde::Deserialize;
 use uuid::Uuid;
 
 pub(super) fn routes() -> Router<Service> {
     Router::new()
         .route("/targets/{target}/runs", get(list).post(start))
         .route("/targets/{target}/runs/{run}", get(detail))
+        .route("/targets/{target}/runs/{run}/summary", get(summary))
         .route("/targets/{target}/runs/{run}/control", post(control))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct History {
+    limit: Option<u16>,
+    before: Option<Uuid>,
 }
 
 async fn list(
     State(server): State<Service>,
     Extension(me): Extension<Me>,
     Path(id): Path<Uuid>,
+    Query(history): Query<History>,
 ) -> Result<Json<Vec<RunSummary>>> {
-    Ok(Json(server.store.scope(me.id, id).runs().await?))
+    let scope = server.store.scope(me.id, id);
+    let runs = match (history.limit, history.before) {
+        (None, None) => scope.runs().await?,
+        (limit, before) => scope.runs_page(limit.unwrap_or(50), before).await?,
+    };
+    Ok(Json(runs))
+}
+
+async fn summary(
+    State(server): State<Service>,
+    Extension(me): Extension<Me>,
+    Path((id, run)): Path<(Uuid, Uuid)>,
+) -> Result<Json<RunSummary>> {
+    Ok(Json(server.store.scope(me.id, id).run_summary(run).await?))
 }
 
 async fn detail(

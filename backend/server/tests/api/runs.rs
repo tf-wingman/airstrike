@@ -39,6 +39,51 @@ impl App {
 }
 
 #[tokio::test]
+async fn history_filters_and_single_summary_agree_with_target_history() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("History").await?;
+        app.save(&path, 1, definitions::document_cases()).await?;
+        let runs = format!("{path}/runs");
+        let first = app.launch(&path).await?;
+        app.wait_for(&first, State::Finished).await?;
+        let last = app.launch(&path).await?;
+        let cursor = app.wait_for(&last, State::Finished).await?.id;
+        let all = app.get(&runs, &app.owner, StatusCode::OK).await?;
+        let page = app
+            .get(&format!("{runs}?limit=1"), &app.owner, StatusCode::OK)
+            .await?;
+        assert_eq!(page, json!([all[0]]));
+        let older = app
+            .get(
+                &format!("{runs}?before={cursor}"),
+                &app.owner,
+                StatusCode::OK,
+            )
+            .await?;
+        assert_eq!(older, json!([all[1]]));
+        let one = format!("{first}/summary");
+        assert_eq!(app.get(&one, &app.owner, StatusCode::OK).await?, all[1]);
+        for invalid in ["limit=0", "limit=201"] {
+            app.get(
+                &format!("{runs}?{invalid}"),
+                &app.owner,
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await?;
+        }
+        let other = app.target("Unrelated").await?;
+        for url in [
+            format!("{other}/runs/{cursor}/summary"),
+            format!("{other}/runs?before={cursor}"),
+        ] {
+            app.get(&url, &app.owner, StatusCode::NOT_FOUND).await?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn duplicate_launches_queue_one_scoped_run_and_preserve_its_receipt() -> Result<()> {
     with_app(async |app| {
         let path = app.target("Document service").await?;
