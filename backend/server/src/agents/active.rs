@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use airstrike_model::Access;
+use airstrike_model::{Access, Message, MessageStatus};
 use airstrike_storage::{Error, Result, Scope};
 use tokio_util::{
     sync::CancellationToken,
@@ -68,6 +68,23 @@ impl Registry {
 }
 
 impl Agents {
+    /// A single service holds the installation lock. A durable active row
+    /// without a live ticket belongs to a previous owner. Never submit it
+    /// again, even when the provider's final answer cannot be recovered.
+    pub async fn recover(&self, scope: &Scope) -> Result<()> {
+        for message in scope.active_messages().await? {
+            if self.active.get(message.id).is_none() {
+                scope
+                    .update_message(message.id, |current| {
+                        reconcile(current);
+                        Ok(())
+                    })
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
     /// An acknowledgement requests cancellation. The provider's terminal
     /// status determines whether that interruption was confirmed.
     pub async fn interrupt(&self, scope: &Scope, agent: &str) -> Result<()> {
@@ -95,9 +112,45 @@ impl Agents {
     }
 }
 
+fn reconcile(message: &mut Message) {
+    match message.status {
+        MessageStatus::Queued => {
+            message.status = MessageStatus::Interrupted;
+            message.error = "The service stopped before submitting this turn.".into();
+        }
+        MessageStatus::Running => {
+            message.status = MessageStatus::Uncertain;
+            message.error = "The service lost contact during this turn. Check the provider and Target history before retrying.".into();
+        }
+        // The request could have completed after reading the active list.
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_distinguishes_unsent_from_potentially_accepted_requests() {
+        use MessageStatus::*;
+        for (before, after) in [
+            (Queued, Interrupted),
+            (Running, Uncertain),
+            (Completed, Completed),
+        ] {
+            let mut turn = Message {
+                status: before,
+                ..Default::default()
+            };
+            reconcile(&mut turn);
+            assert_eq!(turn.status, after);
+            assert_eq!(turn.error.is_empty(), before == Completed);
+            let once = turn.clone();
+            reconcile(&mut turn);
+            assert_eq!(turn, once);
+        }
+    }
 
     #[tokio::test]
     async fn stale_interrupt_cannot_stop_a_successor_and_shutdown_drains_tickets() {
