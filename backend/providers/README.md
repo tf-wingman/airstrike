@@ -1,0 +1,144 @@
+# Local AI providers
+
+AirStrike runs the client for each AI provider on the backend machine. The
+provider can still send the prompt, attached evidence and earlier conversation
+to a remote model. Only enable a provider for a Target whose data may go to
+that destination. Scripted testing does not require a provider.
+
+## Before connecting a Target
+
+- Provision a dedicated account or credential, provider state and empty work
+  directory for each Target, outside all source checkouts and Git. Run the
+  provider as an unprivileged user with access only to the intended state.
+  Use an isolated service or container to constrain filesystem and network
+  access. Avoid personal login homes, inherited plugins and shared tool servers.
+- On the backend, register a single operator-controlled connection for the
+  Target UUID and provider. Keep credentials in server-side secret storage.
+  Never accept a binary, state path, server URL or native thread ID from chat,
+  a browser or a test case.
+- AirStrike uses the model catalog from the chosen provider. The preferred
+  Codex selection is `gpt-6.1-sol` with `high` effort. The equivalent OpenCode
+  selection requires the account to advertise `openai/gpt-6.1-sol` and the
+  native `high` variant. An absent effort means provider default. An unavailable
+  choice blocks that Agent's work until the operator restores access or the
+  user explicitly selects a supported choice.
+- An advertised model can still fail when the provider checks the account's
+  entitlement on first use. Discovery makes no inference request.
+
+## Codex app-server
+
+Tested with Codex 0.180.0 on Linux. Configure `Connection::Codex` with an
+absolute executable path and a unique, absolute `state_dir` per Target. The
+literal executable name `codex` also works when installed on the adapter's
+restricted search path.
+
+Set `STATE_DIR` to that Target's provider directory and `CODEX_BIN` to the
+absolute executable path. Run the following as the account that will launch
+the provider. This example uses device login for a headless service.
+
+```sh
+(
+  set -eu
+  umask 077
+  test -n "$STATE_DIR"
+  test -n "$CODEX_BIN"
+  export HOME="$STATE_DIR/home"
+  export CODEX_HOME="$HOME/.codex"
+  mkdir -p "$CODEX_HOME" "$STATE_DIR/work"
+  cd "$STATE_DIR/work"
+  "$CODEX_BIN" login --device-auth -c 'cli_auth_credentials_store="file"'
+)
+```
+
+An interactive machine can omit `--device-auth`. For API key login replace
+that flag with `--with-api-key` and pipe the key from a secret manager into
+the login command. Keep `auth.json` private. If organization policy forbids
+file-backed credentials, leave this connection disabled.
+
+The adapter requires private directories on Unix, normally mode `0700`.
+It uses the isolated `home/.codex` for credentials and history and requires
+`work` to remain empty. It rejects a local Codex configuration, hooks file,
+instruction files or a symlink in place of the credential file. It starts
+each app-server with a cleared environment and uses JSON messages over
+stdio. Shell execution, browser access, search, plugins and common tool
+features are disabled. The adapter requests a read-only sandbox with no
+network access for tools and refuses provider approval requests.
+
+Codex authentication and protocol references are available at
+https://learn.chatgpt.com/docs/auth and https://learn.chatgpt.com/docs/app-server
+
+## OpenCode server
+
+The adapter uses the experimental OpenCode 2.6 HTTP API, tested with 2.6.7.
+Supply a dedicated server for each Target. Use an empty working directory
+outside any repository, isolated home and XDG directories and the minimum
+provider configuration. Check for inherited system or ancestor configuration.
+
+The following settings can be merged into the isolated
+`$HOME/.config/opencode/opencode.json`. Configure the intended model provider
+separately.
+
+```json
+{
+  "share": "disabled",
+  "automations": false,
+  "snapshots": false,
+  "permissions": [
+    {"action": "*", "resource": "*", "effect": "deny"}
+  ],
+  "policies": [
+    {"action": "tool.use", "resource": "*", "effect": "deny"},
+    {"action": "mcp.use", "resource": "*", "effect": "deny"},
+    {"action": "skill.use", "resource": "*", "effect": "deny"},
+    {"action": "websearch.use", "resource": "*", "effect": "deny"},
+    {"action": "plugin.use", "resource": "*", "effect": "deny"}
+  ]
+}
+```
+
+Set a unique `OPENCODE_SERVER_PASSWORD` through the service's secret manager.
+Use the default Basic auth username `opencode`. Launch from the empty work
+directory with a unique port per Target.
+
+```sh
+opencode serve --hostname 127.0.0.1 --port 48739
+```
+
+For this example configure `Connection::OpenCode` with endpoint
+http://127.0.0.1:48739 and the same password. A passwordless server exposes
+its API to other local processes. Only use one in a private network
+namespace. AirStrike accepts literal loopback HTTP origins with a port.
+It refuses redirects, proxies, embedded credentials and extra path or query
+components. Session creation adds a deny-all permissions rule and a Target
+marker. Both are checked again when resuming a session.
+
+The model snapshot may still be populating immediately after startup.
+Refresh if the expected provider is missing. API and setup references are
+at https://opencode.ai/docs/build/api and https://opencode.ai/docs/config/
+
+## Conversation lifecycle and recovery
+
+The backend must authorize each turn, persist its request and serialize
+work on each conversation. Use a fresh thread for an independent trial.
+Resume only a stored `Thread` from the same Target and Agent. The binding
+includes the native ID and an opaque connection fingerprint. OpenCode
+bindings include process identity, so a server restart can require a new
+conversation. A provider can conceal credential changes. Rotate the
+isolation boundary and start new conversations on any account change.
+
+Keep polling the turn after signalling cancellation. The adapter waits for
+a terminal event. An accepted prompt, an interrupt acknowledgement and a
+transport disconnect each leave the outcome unresolved on their own.
+Record `Error::Uncertain` and reconcile native state before retrying. An
+automatic resubmission risks duplicate work.
+
+The adapter returns the final visible assistant text and lifecycle events.
+Treat the reply as untrusted data. Keep prompts, raw events, provider state
+and authentication material out of logs. AirStrike never grants tool access
+in either adapter. Proposed edits and host actions require independent
+authorization through the backend. Provider retention policies apply even
+after AirStrike archives a conversation.
+
+Run `cargo test -p airstrike-providers` for local simulated protocol tests.
+The ignored CLI checks require explicit setup and are excluded from this
+command.
