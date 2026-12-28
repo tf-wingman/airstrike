@@ -1,0 +1,117 @@
+# Operating AirStrike
+
+One Rust server owns an installation. It serves the API, schedules work on
+dedicated Hosts and can serve the built web client. Start with the
+[local setup](../../docs/start.md) for a first run. Use this guide to grant
+capabilities, change the deployment or recover an existing installation.
+
+## Service and private state
+
+Use a dedicated unprivileged Linux account, current stable Rust and
+[PostgreSQL 18 or later](../db/README.md). The web build also needs Node.js.
+From the repository root, build the server and [CLI](../../clients/rust-sdk/README.md)
+with `cargo build --locked --release -p airstrike-server -p airstrike-sdk`.
+The commands below assume both binaries are on `PATH`.
+
+| Command | What it does |
+| --- | --- |
+| `airstrike-server init` | Creates a private TOML file, a separate administrator token and an Echo-only local binding. Add `--web-dir clients/web/dist` to serve a built SPA. Existing credentials are never replaced. |
+| `airstrike-server check` | Checks settings, paths and grants without connecting to PostgreSQL, running a test or calling a model. It can create private state directories. |
+| `airstrike-server migrate` | Applies embedded migrations using the database owner's `AIRSTRIKE_MIGRATION_URL`. Run in a separate shell with the service stopped. |
+| `airstrike-server serve` | Reads `DATABASE_URL` for the restricted `airstrike_service` login and listens on http://127.0.0.1:8484 by default. |
+
+Pass `--config` or set `AIRSTRIKE_CONFIG` to the private TOML file.
+
+- **Local setup script** uses `config/server.toml` and `state/` under
+  `AIRSTRIKE_HOME`. Reuse the same configuration when invoking the binary.
+- **Direct initialization** defaults to `$XDG_CONFIG_HOME/airstrike/server.toml`
+  and `$XDG_STATE_HOME/airstrike`, falling back to `$HOME/.config` and
+  `$HOME/.local/state` as the respective base directories. Set `--data-dir`
+  during initialization to choose another state directory.
+
+Keep configuration and state in operator-owned directories with mode
+`0700`, outside Git and free of symlinks. Protect the adjacent `token`
+file with mode `0600`. Set `AIRSTRIKE_TOKEN_FILE` to its path in the CLI
+shell. Keep database credentials out of client environments. A principal
+UUID ties a login to its memberships. Keep a configured owner per Target.
+
+## Grant a command to one Target
+
+1. Create a Target as an administrator. Use `airstrike targets` to find its
+   UUID and set the shell variable `target` to that value. This example
+   needs the local Host free for enrollment.
+2. Append this example to the private TOML, replacing the UUID. It uses
+   [Linux bubblewrap](../workers/README.md#commands-and-scripts) and a fixed
+   executable and arguments. Leave `trusted` unset to keep the sandbox.
+
+   ```toml
+   [[workers]]
+   key = "diagnostics"
+   target_id = "01925f38-9124-7062-9338-1b14eecf575b"
+
+   [workers.profile]
+   identity = "local"
+   label = "Local diagnostics"
+
+   [workers.profile.commands.verify]
+   executable = "/usr/bin/printf"
+   args = ["%s", "ready"]
+   ```
+
+3. Run `airstrike-server check`, let active work finish and restart. Confirm
+   `airstrike bindings "$target"` lists `diagnostics` for that UUID.
+   As the Target owner, add a test Host with key `runner` and binding
+   `diagnostics`. Verify availability with `airstrike probe "$target" runner`.
+4. In a [test case](../../docs/definitions.md), use the Step task
+   `{"kind":"command","command":"verify"}`. Check that `stdout` equals
+   `ready` and `exit_code` equals `0`. The probe alone never runs the command.
+
+The worker `key` selects a profile. Its `identity` identifies the actual
+Host or VM. Use one stable identity across aliases, including SSH aliases.
+Omitting `target_id` offers the binding to all Targets. A Host can still
+belong to only one Target at a time. Disabling it or archiving the Target
+retains the reservation. To transfer a Host, resolve any quarantined jobs
+and clear its binding on the active, idle Target first.
+
+| Additional capability | Operator action |
+| --- | --- |
+| [HTTP](../workers/HTTP.md) | Add exact fixture origins to `workers.profile.allowed_origins`. Each grants all supported methods and paths on that origin. |
+| [Chromium](../workers/browser/README.md) | Configure the browser adapter and allow the required site, API and asset origins. |
+| [SSH](../workers/SSH.md) | Pin the remote Host key, dedicate a worker account and preserve its private journal across upgrades. |
+| [Source discovery](src/discovery/README.md) | Set `source_root` to a sanitized, read-only snapshot. The source label in a client grants no file access. |
+| [Codex or OpenCode](../providers/README.md) | Set `codex_binary` or a dedicated loopback `opencode_endpoint` for the Target and provision separate provider credentials. A local provider can forward data to a remote model. |
+
+For source and provider access, remove the generated top-level `targets = []`
+and append **one** `[[targets]]` table per Target. Put the Target UUID in
+`id` and combine its grants in that table. Keep snapshots separate from
+private state. Check and restart after edits, then refresh the model list
+in [Agents](../../docs/agents.md). Deterministic cases need no provider.
+
+## Serve the web client
+
+For same-origin hosting, set top-level `web_dir` to the built `dist`
+directory. The server loads the public files at startup. Restart after
+rebuilding. For a [separately hosted SPA](../../clients/web/README.md),
+omit `web_dir`, put the public HTTPS API origin in the deployed
+`airstrike.json` and set the server's top-level
+`origins = ["https://console.example.org"]` to the exact client origin.
+Use a TLS reverse proxy for remote access. Keep tokens, source snapshots
+and private configuration outside the public build.
+
+## Restart and recovery
+
+- For upgrades, let work finish and stop the server with Ctrl+C or
+  SIGTERM. Back up PostgreSQL, the private configuration and `data_dir`
+  together. Preserve worker receipts, provider state and evidence objects.
+  Run the new binary's `migrate`, `check` and `serve` in that order. Confirm
+  `curl -fsS http://127.0.0.1:8484/health` and `airstrike me`.
+- The server locks the data directory and holds a PostgreSQL session
+  advisory lock. Use a persistent database connection. If another instance
+  owns either resource, locate that process before restarting.
+- Startup reconciles active Targets with configured operator or owner
+  access. An abandoned queued chat turn becomes interrupted. An in-flight
+  turn becomes uncertain. Inspect provider and Target history before retrying.
+- For uncertain worker effects, inspect the job log, receipt and actual
+  service state. Never erase the journal to force another dispatch. Approval
+  records a decision. A Target owner must resolve the incident with a note
+  explaining how safe release was verified.
