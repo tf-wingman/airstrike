@@ -7,6 +7,7 @@ use sqlx::{PgPool, Postgres, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
 
 mod command;
+mod history;
 mod lease;
 mod streams;
 pub use command::Command;
