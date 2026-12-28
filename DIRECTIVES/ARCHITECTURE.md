@@ -1,10 +1,11 @@
 # Monorepo and runtime boundaries
 
-The proposed starting point is a modular Rust backend with separate worker
-processes. Keep planning, authorization and durable state changes together.
-Place untrusted execution, privileged host operations and provider connections
-behind narrow interfaces. Each can later be deployed separately without
-changing the meaning of a Target or a result.
+One [Rust service](../backend/server/README.md) owns planning, authorization,
+scheduling and durable state changes for an installation. It dispatches
+individual steps through a local worker or a pinned SSH connection. Local
+dispatch runs in the service process. External commands, browser tasks and
+local model clients run in separate processes. Host profiles and provider
+grants stay under operator control.
 
 ```text
 React + TypeScript SPA       Rust desktop       Rust TUI
@@ -16,38 +17,38 @@ React + TypeScript SPA       Rust desktop       Rust TUI
       Target and policy    Planning and runs    Evidence and reports
               └───────────────────┼───────────────────┘
         PostgreSQL + objects ─────┤
-                       Authenticated worker API
-                  /               |                \
-         Executor workers   Extension workers   Agent adapters
-          local or SSH      isolated per job    Codex or OpenCode
+                                  |
+                  ┌───────────────┼──────────────┐
+            Step dispatch   Program settings   Agent adapters
+            local or SSH    built-in handlers  Codex or OpenCode
 ```
 
-The diagram shows logical flow. Only backend services access database tables.
-Workers claim work and return receipts through an authenticated service
-interface. They receive scoped access to needed objects. Clients use a common,
-versioned API. No client, provider or Target Program receives database access.
+All clients use the same versioned API. The server reserves capacity before
+dispatch. The worker checks its profile, journals delivery and returns a
+receipt for the step. The server applies the accepted plan's collector,
+parser and evaluation rules. Only the backend accesses database tables.
+No client, provider or Target Program receives database credentials.
 
-## Proposed versioned tree
-
-Paths describe future work. This specification adds no executable scaffold.
+## Versioned tree
 
 | Repository path | Responsibility |
 | --- | --- |
 | `DIRECTIVES/` | Current product decisions, contracts and acceptance criteria |
 | `SPECS/` | Earlier exploration and historical case studies |
 | `Cargo.toml` | Rust workspace for backend, shared libraries and native clients |
-| `backend/server/` | Service entry point, authentication, API, event delivery and configuration |
-| `backend/core/` | Rust modules for policy, Target lifecycle, inventory, planning, execution, recovery, evidence and decisions |
-| `backend/workers/` | Execution supervisor, local and SSH transports, host operation broker and isolated extension runner |
+| `backend/server/` | Authentication, API, event delivery, scheduling, Agent orchestration, incidents, configuration and evidence files |
+| `backend/core/` | Definition validation, planning, execution transitions, Program handlers, evaluation and reporting |
+| `backend/workers/` | Local and SSH dispatch, Host profiles, task isolation, evidence collection and delivery journals |
 | `backend/providers/` | Codex and OpenCode adapters, capability checks and protocol tests |
-| `backend/storage/` | PostgreSQL repositories, transactions, object and secret store adapters |
+| `backend/storage/` | PostgreSQL repositories, transactions, leases, revision history and evidence metadata |
 | `backend/db/airstrike.sql` and `backend/db/migrations/` | Canonical schema, frozen baseline and ordered changes |
-| `defaults/` | Release manifests, extension implementations, templates, Agent instructions and their fixtures |
-| `contracts/` | Versioned client, worker, extension, evidence and event schemas with compatibility examples |
-| `clients/rust-sdk/` | Rust transport, authorization session and event reconciliation shared by native clients |
+| `defaults/` | Embedded Program catalog, starter settings, Agent instructions and report styles |
+| `contracts/` | Shared Rust wire types, strict JSON handling and the TypeScript generator |
+| `clients/rust-sdk/` | CLI and shared native client transport, credentials, matrix views and themes |
 | `clients/web/` | React and TypeScript client, generated API bindings and static build |
 | `clients/desktop/` and `clients/tui/` | Rust desktop and terminal applications |
-| `tests/` | Synthetic Targets, conformance tests, failure injection and end-to-end fixtures for AirStrike |
+| `examples/` | Public synthetic Targets and reproducible walkthroughs |
+| `scripts/` | Local setup, checks and benchmarks. Tests live alongside the owning component |
 
 Use small internal modules with explicit interfaces. Core defines the domain
 rules and required interfaces. Storage and provider adapters implement them.
@@ -59,9 +60,10 @@ the current grant and ownership independently of the case process.
 ## Let matrix handling evolve with real Targets
 
 Keep declarations, coverage selection and execution separate. The planner
-can start by enumerating small matrices directly. Clients request filtered
-views and grouped counts. Executors consume selected assignments. Neither
-needs to know how the planner found them.
+enumerates small matrices directly. For a large filtered grid, select a
+[numbered slice](../docs/scale.md#review-one-configuration-slice). The
+planner jumps to its first row and records the bounds in the plan. Reporting
+keeps the slice's verdicts separate from claims about the entire grid.
 
 Use real runs to identify where growth hurts. If a few dimensions dominate
 planning time, expand those combinations in batches. If the problem is
