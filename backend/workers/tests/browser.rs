@@ -27,7 +27,12 @@ async fn chromium_observes_a_click_and_returns_verified_png_evidence() {
             tokio::spawn(async move {
                 let mut request = [0; 4096];
                 if socket.read(&mut request).await.is_ok() {
-                    let body = r#"<!doctype html><h1>Before</h1><button onclick="document.querySelector('h1').textContent='After'">Apply</button>"#;
+                    let body = r#"<!doctype html><h1>Before</h1>
+                        <input id="title" type="text">
+                        <input id="secure" type="password">
+                        <button onclick="document.querySelector('h1').textContent=document.querySelector('#title').value">
+                            Apply
+                        </button>"#;
                     let reply = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
@@ -59,8 +64,9 @@ async fn chromium_observes_a_click_and_returns_verified_png_evidence() {
         timeout_ms: 20_000,
         step_id: "page".into(),
         task: Task::Browser {
-            url: origin,
+            url: origin.clone(),
             steps: vec![
+                json!({"op":"fill","selector":"#title","value":"After","data_only":true}),
                 json!({"id":"apply","op":"click","selector":{"role":"button","name":"Apply"}}),
                 json!({"op":"text","selector":"h1","value":"After"}),
             ],
@@ -74,7 +80,6 @@ async fn chromium_observes_a_click_and_returns_verified_png_evidence() {
     )
     .await
     .unwrap();
-    page.abort();
     assert_eq!(
         outcome.state,
         OutcomeState::Completed,
@@ -84,7 +89,7 @@ async fn chromium_observes_a_click_and_returns_verified_png_evidence() {
     assert_eq!(outcome.exit_code, Some(0), "{}", outcome.stdout);
     assert_eq!(outcome.http_status, Some(200));
     assert_eq!(outcome.data["status"], "pass");
-    assert_eq!(outcome.data["steps"][1]["id"], "apply");
+    assert_eq!(outcome.data["steps"][2]["id"], "apply");
     assert_eq!(outcome.files.len(), 1);
     assert_eq!(outcome.files[0].name, "browser.png");
     assert!(outcome.files[0].data.starts_with(b"\x89PNG\r\n\x1a\n"));
@@ -95,4 +100,22 @@ async fn chromium_observes_a_click_and_returns_verified_png_evidence() {
     while let Some(log) = rx.recv().await {
         assert!(!log.text.contains("After") && !log.text.contains("127.0.0.1"));
     }
+
+    let guarded = Invocation {
+        attempt_id: Uuid::new_v4(),
+        task: Task::Browser {
+            url: origin,
+            steps: vec![
+                json!({"op":"fill","selector":"#secure","value":"inert sample","data_only":true}),
+            ],
+            screenshot: false,
+        },
+        ..req
+    };
+    let blocked = worker.invoke(guarded, CancellationToken::new(), None).await;
+    page.abort();
+    assert_eq!(blocked.state, OutcomeState::Blocked, "{}", blocked.stdout);
+    assert_eq!(blocked.exit_code, Some(3));
+    assert_eq!(blocked.message, "field_denied");
+    assert!(!blocked.stdout.contains("inert sample"));
 }
