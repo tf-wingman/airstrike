@@ -1,6 +1,5 @@
 use super::lifecycle::{settle, transition};
 use super::work::{BUILD, FIXTURE, Work, active, intent, step_at};
-use crate::evaluator;
 use airstrike_model::{
     Assignment, Attempt, Job, Observation, ObservationState, Plan, Run, State, TestCase,
 };
@@ -139,20 +138,15 @@ fn advance(plan: &Plan, job: &mut Job, trial: usize) -> Result<(), String> {
 fn next_step(plan: &Plan, assignment: &Assignment, case: &TestCase, attempt: &mut Attempt) -> bool {
     let selected = crate::planner::active_steps(assignment, case);
     while let Some(step) = step_at(case, &selected, attempt.observations.len()) {
-        let missing = step.requires.iter().find(|key| {
-            let source = case.steps.iter().find(|s| s.key == **key);
-            let receipt = attempt.observations.iter().find(|o| o.step == **key);
-            !source
-                .zip(receipt)
-                .is_some_and(|(s, o)| evaluator::step_passed(plan, assignment, s, o))
-        });
-        let Some(key) = missing else {
+        let Err(message) =
+            super::inputs::capture(plan, assignment, case, &selected, attempt, &step)
+        else {
             return true;
         };
         attempt.observations.push(Observation {
             step: step.key,
             state: ObservationState::Blocked,
-            message: format!("Missing verified output from step {key}"),
+            message,
             observed_at: Utc::now(),
             ..Default::default()
         });

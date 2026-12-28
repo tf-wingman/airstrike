@@ -87,6 +87,10 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         .ok_or("Missing accepted case")?;
     let selected = crate::planner::active_steps(assignment, case);
     let step = step_at(case, &selected, attempt.observations.len()).ok_or("No pending step")?;
+    // Normal advancement blocks consumers without usable inputs. If a restored
+    // intent is malformed, the dispatcher rejects incomplete bindings before use.
+    let outputs = super::inputs::capture(plan, assignment, case, &selected, attempt, &step)
+        .unwrap_or_default();
     let host = if step.key == BUILD {
         &job.build_host
     } else {
@@ -109,7 +113,7 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         host: host.clone(),
         binding: binding.clone(),
         step,
-        outputs: Labels::new(),
+        outputs,
     })
 }
 

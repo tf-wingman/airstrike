@@ -2,6 +2,7 @@
 
 mod admission;
 mod control;
+mod inputs;
 mod launch;
 mod lifecycle;
 mod placement;
