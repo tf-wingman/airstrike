@@ -34,6 +34,7 @@ import {
   draftFor,
   modeFor,
   referenceMarker,
+  requestEffect,
   withContext,
   type Mode,
 } from './chatModes'
@@ -462,7 +463,9 @@ function Thread({ agent }: { agent: Agent }) {
               ))}
             </select>
             <span className={'small-text ' + (changes ? 'agents-effect' : 'muted')} role="status">
-              {supported ? mode.effect : 'This Agent cannot use ' + mode.command + '.'}
+              {supported
+                ? requestEffect(mode, agent.role, isOwner)
+                : 'This Agent cannot use ' + mode.command + '.'}
             </span>
             <Button
               type="submit"

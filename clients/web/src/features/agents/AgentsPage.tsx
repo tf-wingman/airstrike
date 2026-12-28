@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, GitFork, MessageSquare, Pencil, Plus } from 'lucide-react'
 import type { Agent, Message, ProgramRole } from '../../generated'
 import {
@@ -24,8 +24,17 @@ import {
 import { editRestriction, RevisionDiff } from './Revisions'
 import { RolePicker } from './RolePicker'
 import { Output } from '../execution/output'
+import { availableModes, requestEffect } from './chatModes'
 import { AgentRemoval } from './AgentRemoval'
 import { useRead } from './useRead'
+
+const boundedRoles: Partial<Record<Agent['role'], string>> = {
+  judge:
+    'Read the permitted sample and return a grade or abstention. Cannot alter the case or verdict rule.',
+  test_driver: 'Perform only planned interactions using the handles provided for this trial.',
+  solver: 'Investigate within incident permissions. Broader manual actions need an owner decision.',
+  incident_reviewer: 'Assess related incidents and propose future remedies. Cannot activate them.',
+}
 
 interface Edit {
   role: AgentManifest
@@ -64,11 +73,13 @@ function AgentDetails({
   const {
     snapshot: { definition },
     canWrite,
+    isOwner,
     stale,
     navigate,
     revision,
   } = useWorkspace()
   const { provider, model, problem } = availability(agent, discovery)
+  const modes = availableModes(agent.role)
   const last = messages.findLast((m) => m.role === 'assistant')
   const cases = definition.cases.filter((c) =>
     c.steps.some((s) => s.task.kind === 'agent' && s.task.agent === agent.key),
@@ -146,6 +157,26 @@ function AgentDetails({
           )}
         </dl>
         {problem && <Notice tone="warning">{problem}</Notice>}
+        <section className="agents-compact">
+          <h3>Permissions</h3>
+          {modes.length ? (
+            <dl className="agents-meta">
+              {modes.map((mode) => (
+                <Fragment key={mode.title}>
+                  <dt>
+                    <code>{mode.command || mode.title}</code>
+                  </dt>
+                  <dd>{requestEffect(mode, agent.role, isOwner)}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          ) : (
+            <p className="muted">{boundedRoles[agent.role] ?? role.description}</p>
+          )}
+          {!canWrite && (
+            <span className="muted small-text">{editRestriction(canWrite, stale)}</span>
+          )}
+        </section>
         <div className="agents-compact">
           <h3>Instructions</h3>
           <pre className="agents-code">{agent.instructions || 'No custom instructions'}</pre>

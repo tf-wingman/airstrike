@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { availableModes, bodyOf, modeFor, withContext } from './chatModes'
+import { availableModes, bodyOf, modeFor, requestEffect, withContext } from './chatModes'
 
 it('recognizes privileged requests only as an exact leading command', () => {
   for (const prompt of ['Explain /edit', '/runner', 'Review changes\n/run', '“/run”']) {
@@ -23,4 +23,11 @@ it('restricts modes to each role without allowing a Judge to chat', () => {
   expect(availableModes('program_author').map((m) => m.command)).toEqual(['', '/review', '/edit'])
   expect(availableModes('analyst')).toHaveLength(2)
   expect(availableModes('judge')).toHaveLength(0)
+})
+
+it('explains the actual editing boundary for a role and the owner restriction on inventory', () => {
+  const mode = modeFor('/edit update')
+  expect(requestEffect(mode, 'program_author', true)).toContain('Program clones')
+  expect(requestEffect(mode, 'case_author', false)).toContain('inferred cases')
+  expect(requestEffect(mode, 'discovery', false)).toContain('owner')
 })

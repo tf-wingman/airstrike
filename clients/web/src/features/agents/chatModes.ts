@@ -80,3 +80,29 @@ export function bodyOf(draft: string) {
 export function withContext(draft: string, context: string) {
   return draft.trim() + (context ? referenceMarker + context : '')
 }
+
+// Corresponds to the server's authoring scope for a single authenticated turn.
+export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
+  if (mode.command === '/discover') {
+    return (
+      mode.effect + (owner ? ' New Hosts remain unbound.' : ' Inventory changes require an owner.')
+    )
+  }
+  if (mode.command === '/edit') {
+    switch (role) {
+      case 'coordinator':
+        return 'Can change inferred actions, behaviors and cases or add campaigns and Program clones.'
+      case 'discovery':
+        return owner
+          ? 'Can add resource requirements and matrix entries.'
+          : 'Can add matrix entries. Only an owner can add inventory.'
+      case 'specification':
+        return 'Can add dimensions and change or remove inferred actions and behaviors.'
+      case 'case_author':
+        return 'Can add campaigns and change or remove inferred cases.'
+      case 'program_author':
+        return 'Can add Program clones. Only a human can activate recovery procedures.'
+    }
+  }
+  return mode.effect
+}
