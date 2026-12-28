@@ -1,5 +1,6 @@
 //! Evaluate recorded observations against the accepted checks.
 
+mod assessment;
 mod cells;
 mod checks;
 mod compare;
@@ -9,6 +10,7 @@ mod history;
 mod outcome;
 
 use airstrike_model::*;
+pub use assessment::{VERSION, assess};
 pub use cells::cells;
 pub use checks::checks;
 pub use decision::decide;
