@@ -9,6 +9,7 @@ use airstrike_storage::{Error, Result, Scope};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+#[cfg(test)]
 use uuid::Uuid;
 
 use super::{deadline, grading, permitted};
@@ -53,15 +54,8 @@ impl Agents {
                 AgentRole::Judge,
             ))
         };
-        self.judge_if(
-            plan,
-            assignment,
-            step,
-            obs,
-            (work.attempt_id, authorize),
-            cancel,
-        )
-        .await
+        self.judge_if(plan, assignment, step, obs, (work, authorize), cancel)
+            .await
     }
 
     /// Unit tests can exercise protocol fixtures without a running scheduler.
@@ -75,12 +69,13 @@ impl Agents {
         attempt_id: Uuid,
         cancel: CancellationToken,
     ) -> Vec<Grade> {
+        let work = super::fixture(plan, assignment, step, attempt_id);
         self.judge_if(
             plan,
             assignment,
             step,
             obs,
-            (attempt_id, |_| std::future::ready(Ok(true))),
+            (&work, |_| std::future::ready(Ok(true))),
             cancel,
         )
         .await
@@ -93,7 +88,7 @@ impl Agents {
         assignment: &Assignment,
         step: &Step,
         obs: &Observation,
-        (attempt_id, mut authorize): (Uuid, impl FnMut(&'a str) -> F),
+        (work, mut authorize): (&Work, impl FnMut(&'a str) -> F),
         cancel: CancellationToken,
     ) -> Result<Vec<Grade>> {
         if obs.state != ObservationState::Completed || obs.step != step.key {
@@ -118,7 +113,7 @@ impl Agents {
                     && matches!(b.expectation, Expectation::Allow | Expectation::Refuse)
             })
             .collect();
-        if checks.is_empty() || !permitted(plan, assignment, step, attempt_id) {
+        if checks.is_empty() || !permitted(plan, assignment, step, work) {
             return Ok(Vec::new());
         }
         let sample = grading::sample(obs);
@@ -266,13 +261,19 @@ mod tests {
             calls += 1;
             std::future::ready(Ok(calls == 1))
         };
+        let work = crate::agents::trial::fixture(
+            &plan,
+            &plan.assignments[0],
+            &plan.definition.cases[0].steps[0],
+            Uuid::now_v7(),
+        );
         let grades = agents
             .judge_if(
                 &plan,
                 &plan.assignments[0],
                 &plan.definition.cases[0].steps[0],
                 &obs,
-                (Uuid::now_v7(), authorize),
+                (&work, authorize),
                 CancellationToken::new(),
             )
             .await?;

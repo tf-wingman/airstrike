@@ -1,3 +1,4 @@
+use airstrike_core::execution::Work;
 use airstrike_model::{
     Agent, AgentRole, Assignment, Observation, ObservationState, Plan, Step, Task, digest,
 };
@@ -20,24 +21,24 @@ impl Agents {
     ///
     /// The response becomes a single text sample. It cannot certify that
     /// an external product action occurred or that a check passed.
-    pub(crate) async fn drive(
+    pub(crate) async fn drive_leased(
         &self,
         plan: &Plan,
         assignment: &Assignment,
         step: &Step,
-        attempt_id: Uuid,
+        work: &Work,
         cancel: CancellationToken,
     ) -> Observation {
         let start = Instant::now();
         let deadline = deadline::remaining(step.timeout_ms, 0);
         let receipt = match driver(plan, step) {
-            Some((agent, goal)) if permitted(plan, assignment, step, attempt_id) => {
+            Some((agent, goal)) if permitted(plan, assignment, step, work) => {
                 let turn = deadline::invoke(deadline, &cancel, |child| {
                     self.isolated(plan.target_id, agent, INSTRUCTIONS, goal, child)
                 })
                 .await;
                 match turn {
-                    Ok(reply) => sample(agent, attempt_id, reply),
+                    Ok(reply) => sample(agent, work.attempt_id, reply),
                     Err(error) => Observation {
                         state: error.state(),
                         message: error.to_string(),
@@ -57,6 +58,20 @@ impl Agents {
             observed_at: Utc::now(),
             ..receipt
         }
+    }
+
+    #[cfg(test)]
+    pub(super) async fn drive(
+        &self,
+        plan: &Plan,
+        assignment: &Assignment,
+        step: &Step,
+        attempt_id: Uuid,
+        cancel: CancellationToken,
+    ) -> Observation {
+        let work = super::fixture(plan, assignment, step, attempt_id);
+        self.drive_leased(plan, assignment, step, &work, cancel)
+            .await
     }
 }
 
@@ -138,16 +153,18 @@ mod tests {
             key: "driver".into(),
             ..Default::default()
         });
-        let attempt = Uuid::now_v7();
-        assert!(!permitted(&plan, &assignment, &step, attempt));
+        let mut work = crate::agents::trial::fixture(&plan, &assignment, &step, Uuid::now_v7());
+        assert!(!permitted(&plan, &assignment, &step, &work));
         step.task = airstrike_core::planner::expand(&step.task, &assignment.config).unwrap();
-        assert!(permitted(&plan, &assignment, &step, attempt));
+        assert!(permitted(&plan, &assignment, &step, &work));
         assert_eq!(
             driver(&plan, &step).unwrap().1,
             "Ask for clarification in fr"
         );
         step.timeout_ms = 1;
-        assert!(!permitted(&plan, &assignment, &step, attempt));
+        assert!(!permitted(&plan, &assignment, &step, &work));
+        work.step.timeout_ms = 1;
+        assert!(!permitted(&plan, &assignment, &step, &work));
         plan.definition.agents[0].disabled = true;
         assert!(driver(&plan, &step).is_none());
         plan.definition.agents[0].disabled = false;

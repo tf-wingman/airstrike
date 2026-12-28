@@ -55,11 +55,11 @@ impl Runtime {
         }
         let mut obs = if matches!(request.step.task, Task::Agent { .. }) {
             self.agents
-                .drive(
+                .drive_leased(
                     plan,
                     request.assignment,
                     &request.step,
-                    work.attempt_id,
+                    work,
                     cancel.clone(),
                 )
                 .await
