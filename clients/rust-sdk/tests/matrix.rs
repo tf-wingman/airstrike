@@ -125,3 +125,46 @@ fn an_action_without_behaviors_has_a_visible_gap_and_no_phantom_links() {
     assert_eq!(gap.status_label(), "Unspecified");
     assert_eq!(gap.reasons, ["open · No behavior specified"]);
 }
+
+#[test]
+fn provisional_grades_only_mark_their_assessed_action_and_configuration() {
+    let mut run = Run::default();
+    for (key, os) in [("a", "linux"), ("b", "macos")] {
+        run.plan.obligations.push(Obligation {
+            key: key.into(),
+            config: Labels::from([("os".into(), os.into())]),
+            ..obligation("opens")
+        });
+        run.plan.assignments.push(Assignment {
+            key: key.into(),
+            checks: vec![PlannedCheck {
+                key: format!("check-{key}"),
+                obligation: key.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        run.assessment.cells.push(Cell {
+            obligation: key.into(),
+            verdict: Verdict::Pass,
+            ..Default::default()
+        });
+    }
+    run.assessment.checks.push(CheckResult {
+        key: "check-a".into(),
+        assignment_key: "a".into(),
+        provisional: true,
+        ..Default::default()
+    });
+    assert!(
+        preview_cells(&run.plan)
+            .iter()
+            .all(|cell| !cell.provisional)
+    );
+    let cells = matrix_cells(&run);
+    assert!(cells[0].provisional);
+    assert!(!cells[1].provisional);
+    assert!(cells.iter().all(|cell| cell.light == Light::Green));
+    run.assessment.checks[0].assignment_key = "b".into();
+    assert!(matrix_cells(&run).iter().all(|cell| !cell.provisional));
+}

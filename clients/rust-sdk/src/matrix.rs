@@ -1,5 +1,5 @@
 use crate::{Light, light, model::*};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 /// A single configuration and Action. Counts are by selected obligation, so
@@ -17,6 +17,9 @@ pub struct MatrixCell {
     pub missing_results: u32,
     pub light: Light,
     pub active: bool,
+    /// At least one current check in this selected group has a provisional
+    /// Judge decision. Show this separately from the verdict light.
+    pub provisional: bool,
     pub reasons: Vec<String>,
 }
 
@@ -99,7 +102,13 @@ pub fn matrix_cells(run: &Run) -> Vec<MatrixCell> {
 }
 
 fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
-    let mut assignments = HashMap::<&str, Vec<&Assignment>>::new();
+    let provisional: HashSet<_> = run
+        .into_iter()
+        .flat_map(|run| &run.assessment.checks)
+        .filter(|check| check.provisional)
+        .map(|check| (&check.assignment_key, &check.key))
+        .collect();
+    let mut assignments = HashMap::<&str, Vec<(&Assignment, &PlannedCheck)>>::new();
     let mut jobs = HashMap::<&str, Vec<Uuid>>::new();
     let mut results = HashMap::new();
     for assignment in &plan.assignments {
@@ -107,7 +116,7 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
             assignments
                 .entry(&check.obligation)
                 .or_default()
-                .push(assignment);
+                .push((assignment, check));
         }
     }
     if let Some(run) = run {
@@ -141,7 +150,8 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
         if fact.disposition != Disposition::Selected {
             continue;
         }
-        for assignment in assignments.get(fact.key.as_str()).into_iter().flatten() {
+        for (assignment, check) in assignments.get(fact.key.as_str()).into_iter().flatten() {
+            cell.provisional |= provisional.contains(&(&assignment.key, &check.key));
             cell.cases.push(assignment.case.clone());
             if let Some(ids) = jobs.get(assignment.key.as_str()) {
                 cell.jobs.extend_from_slice(ids);
