@@ -1,0 +1,267 @@
+use super::*;
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+pub type Labels = BTreeMap<String, String>;
+pub type Filters = BTreeMap<String, Vec<String>>;
+pub type Quantities = BTreeMap<String, u32>;
+
+choice!(Access {
+    Viewer,
+    Operator,
+    Owner
+});
+choice!(Transport { Local, Ssh });
+choice!(Origin {
+    Manual,
+    Inferred,
+    Approved
+});
+choice!(Expectation {
+    Allow,
+    Refuse,
+    NotApplicable,
+    Unspecified
+});
+choice!(Field {
+    ExitCode,
+    Stdout,
+    Stderr,
+    HttpStatus,
+    Body,
+    Json,
+    DurationMs,
+    Status,
+    Grade
+});
+choice!(Comparison {
+    Equals,
+    Contains,
+    Matches,
+    LessOrEqual,
+    GreaterOrEqual,
+    NotContains,
+    NotEquals,
+    Exists
+});
+choice!(Provider { Codex, Opencode });
+choice!(Coverage {
+    Exhaustive,
+    Pairwise,
+    Boundary,
+    Regression,
+    Risk,
+    Change
+});
+choice!(ProgramKind {
+    Collector,
+    Parser,
+    Renderer,
+    Recovery
+});
+choice!(AgentRole {
+    Coordinator,
+    Discovery,
+    Specification,
+    CaseAuthor,
+    ProgramAuthor,
+    TestDriver,
+    Judge,
+    Analyst,
+    Solver,
+    IncidentReviewer
+});
+
+record!(Me {
+    id: Uuid,
+    name: String,
+    admin: bool
+});
+record!(Target {
+    id: Uuid, name: String, description: String, source: String, source_revision: String,
+    revision: i32, access: Access, archived: bool, created_at: DateTime<Utc>, updated_at: DateTime<Utc>
+});
+record!(CreateTarget {
+    name: String,
+    description: String,
+    source: String,
+    source_revision: String
+});
+record!(UpdateTarget {
+    revision: i32,
+    name: String,
+    description: String,
+    source: String,
+    source_revision: String,
+    archived: bool
+});
+record!(TargetDetail {
+    target: Target,
+    definition: Definition
+});
+record!(SaveDefinition {
+    revision: i32,
+    definition: Definition,
+    reason: String
+});
+record!(Revision { revision: i32, reason: String, actor: String, created_at: DateTime<Utc>, digest: String });
+record!(Definition {
+    hosts: Vec<Host>, resources: Vec<Resource>, dimensions: Vec<Dimension>,
+    exclusions: Vec<Exclusion>, actions: Vec<Action>, behaviors: Vec<Behavior>,
+    cases: Vec<TestCase>, campaigns: Vec<Campaign>, agents: Vec<Agent>, programs: Vec<Program>
+});
+
+record!(Host {
+    key: String,
+    name: String,
+    binding: String,
+    transport: Transport,
+    platform: String,
+    architecture: String,
+    labels: Labels,
+    capacity: Quantities,
+    disabled: bool,
+    build: bool,
+    test: bool,
+    parallelism: u32,
+    notes: String
+});
+record!(Resource {
+    key: String, name: String, kind: String, hosts: Vec<String>, capacity: u32,
+    unit: String, disabled: bool, notes: String
+});
+record!(Binding {
+    key: String, name: String, transport: Transport, platform: String, architecture: String,
+    commands: Vec<String>, origins: Vec<String>, browser: bool, sandbox: bool, enabled: bool
+});
+record!(ProbeRequest { host: String });
+record!(ProbeResult {
+    host: String, available: bool, message: String, platform: String, architecture: String,
+    observed_at: DateTime<Utc>
+});
+record!(Dimension { key: String, name: String, values: Vec<String> });
+record!(Exclusion {
+    key: String,
+    when: Filters,
+    reason: String,
+    invalid: bool
+});
+record!(Action {
+    key: String,
+    name: String,
+    description: String,
+    precondition: String,
+    origin: Origin,
+    source: String
+});
+record!(Behavior {
+    key: String,
+    action: String,
+    name: String,
+    description: String,
+    when: Filters,
+    expectation: Expectation,
+    check: Matcher,
+    origin: Origin,
+    source: String,
+    critical: bool
+});
+record!(Matcher {
+    field: Field,
+    comparison: Comparison,
+    value: String,
+    pointer: String,
+    judge: String,
+    rubric: String
+});
+record!(TestCase {
+    key: String, name: String, description: String, when: Filters, tags: Vec<String>,
+    labels: Labels, claims: Quantities, hosts: Vec<String>, requires: Vec<String>,
+    build: String, fixture: String, steps: Vec<Step>, trials: u32, min_pass: u32,
+    exclusive: bool, disabled: bool, origin: Origin, source: String
+});
+record!(Step {
+    key: String, name: String, action: String, behaviors: Vec<String>,
+    requires: Vec<String>, timeout_ms: u32, task: Task, parser: String
+});
+
+/// Operator-owned command bindings are the only way to invoke preinstalled
+/// host executables. Untrusted scripts always require a separate sandbox.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum Task {
+    Echo {
+        text: String,
+        #[serde(default)]
+        delay_ms: u32,
+    },
+    Command {
+        command: String,
+    },
+    Http {
+        url: String,
+        #[serde(default)]
+        method: String,
+        #[serde(default)]
+        body: String,
+    },
+    Browser {
+        url: String,
+        steps: Vec<Value>,
+        #[serde(default)]
+        screenshot: bool,
+    },
+    Script {
+        script: String,
+    },
+    Agent {
+        agent: String,
+        goal: String,
+        rationale: String,
+    },
+}
+
+impl Default for Task {
+    fn default() -> Self {
+        Self::Echo {
+            text: String::new(),
+            delay_ms: 0,
+        }
+    }
+}
+
+record!(Campaign {
+    key: String, name: String, description: String, cases: Vec<String>, behaviors: Vec<String>,
+    when: Filters, policy: Coverage, retired: bool
+});
+record!(Agent {
+    key: String,
+    name: String,
+    role: AgentRole,
+    provider: Provider,
+    model: String,
+    effort: String,
+    instructions: String,
+    disabled: bool
+});
+record!(Program {
+    key: String,
+    name: String,
+    kind: ProgramKind,
+    parent: String,
+    content: String,
+    active: bool
+});
+record!(ProgramRole {
+    key: String,
+    name: String,
+    description: String,
+    caller: String,
+    ownership: String,
+    kind: String,
+    content: String,
+    digest: String
+});
+record!(Catalog { roles: Vec<ProgramRole> });
