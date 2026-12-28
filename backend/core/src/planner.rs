@@ -2,4 +2,4 @@
 
 mod parameters;
 
-pub use parameters::expand_text;
+pub use parameters::{expand, expand_text};
