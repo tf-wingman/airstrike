@@ -205,11 +205,26 @@ impl Worker {
         let (sender, mut receiver) = mpsc::channel(32);
         let transport = ssh::invoke(config, &self.profile.identity, req, cancel, Some(sender));
         let relay = async {
+            let mut stdout = evidence.live("stdout");
+            let mut stderr = evidence.live("stderr");
+            let mut status = evidence.live("status");
             while let Some(log) = receiver.recv().await {
-                evidence.log(&log.stream, &log.text);
+                match log.stream.as_str() {
+                    "stdout" => stdout.push(&log.text),
+                    "stderr" => stderr.push(&log.text),
+                    "status" => status.push(&log.text),
+                    _ => {}
+                }
             }
+            [stdout, stderr, status]
         };
-        tokio::join!(transport, relay).0
+        let (outcome, streams) = tokio::join!(transport, relay);
+        if outcome.state != OutcomeState::Uncertain {
+            for stream in streams {
+                stream.finish();
+            }
+        }
+        outcome
     }
 
     async fn local(

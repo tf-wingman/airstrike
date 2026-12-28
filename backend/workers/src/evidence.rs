@@ -30,6 +30,11 @@ static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
     "#).unwrap()
 });
 
+static KEY_BEGIN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----").unwrap());
+static KEY_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)-----END (?:[A-Z]+ )*PRIVATE KEY-----").unwrap());
+
 /// Mask common credential fields and inline signatures in bounded log or
 /// message text. This is defense in depth. Keep secrets out of prompts and
 /// use a worker profile's explicit redaction list for known secret values.
@@ -47,7 +52,75 @@ pub(crate) struct Evidence {
     channel: Option<Sender<WorkerLog>>,
 }
 
+/// A remote frame boundary can split a credential. A PEM block can span
+/// multiple writes even when each write contains whole lines.
+pub(crate) struct LiveStream<'a> {
+    evidence: &'a Evidence,
+    stream: &'static str,
+    pending: String,
+    in_key: bool,
+    overflow: bool,
+}
+
+impl LiveStream<'_> {
+    pub(crate) fn push(&mut self, text: &str) {
+        if self.overflow {
+            return;
+        }
+        if self.pending.len() + text.len() > MAX_TEXT {
+            self.overflow = true;
+            self.pending.clear();
+            return;
+        }
+        if self.pending.is_empty() && text.ends_with('\n') {
+            self.release(text);
+            return;
+        }
+        self.pending.push_str(text);
+        if let Some(end) = self.pending.rfind('\n') {
+            let tail = self.pending.split_off(end + 1);
+            let complete = std::mem::replace(&mut self.pending, tail);
+            self.release(&complete);
+        }
+    }
+
+    pub(crate) fn finish(mut self) {
+        let tail = std::mem::take(&mut self.pending);
+        if !tail.is_empty() {
+            self.release(&tail);
+        }
+    }
+
+    fn release(&mut self, text: &str) {
+        if !self.in_key && !KEY_BEGIN.is_match(text) {
+            self.evidence.log(self.stream, text);
+            return;
+        }
+        for line in text.split_inclusive('\n') {
+            if KEY_BEGIN.is_match(line) {
+                self.in_key = true;
+                self.evidence.log(self.stream, MASK);
+            }
+            if self.in_key {
+                self.in_key = !KEY_END.is_match(line);
+            } else {
+                self.evidence.log(self.stream, line);
+            }
+        }
+    }
+}
+
 impl Evidence {
+    pub(crate) fn live(&self, stream: &'static str) -> LiveStream<'_> {
+        LiveStream {
+            evidence: self,
+            stream,
+            pending: String::new(),
+            in_key: false,
+            overflow: false,
+        }
+    }
+
     pub(crate) fn new<'a>(
         secrets: impl Iterator<Item = &'a String>,
         channel: Option<Sender<WorkerLog>>,
@@ -225,5 +298,28 @@ mod tests {
         assert!(receiver.try_recv().is_err());
         evidence.log("status", "Bearer hidden");
         assert_eq!(receiver.try_recv().unwrap().text, MASK);
+    }
+
+    #[test]
+    fn live_stream_reassembles_credentials_and_suppresses_multiline_private_keys() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
+        let secrets = ["sensitive".into()];
+        let evidence = Evidence::new(secrets.iter(), Some(sender)).unwrap();
+        let mut stream = evidence.live("stdout");
+        for part in [
+            "hello\nsens",
+            "itive\n-----BEGIN PRIVATE KEY-----\n",
+            "hidden\n",
+            "-----END PRIVATE KEY-----\n",
+            "done",
+        ] {
+            stream.push(part);
+        }
+        stream.finish();
+        let mut lines = String::new();
+        while let Ok(frame) = receiver.try_recv() {
+            lines.push_str(&frame.text);
+        }
+        assert_eq!(lines, "hello\n[redacted]\n[redacted]done");
     }
 }

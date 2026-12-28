@@ -109,9 +109,10 @@ impl Capture {
     async fn collect(
         &mut self,
         mut pipe: impl AsyncRead + Unpin,
-        stream: &str,
+        stream: &'static str,
         evidence: &Evidence,
     ) -> Result<(), &'static str> {
+        let mut live = evidence.live(stream);
         let mut buf = [0; 4096];
         loop {
             let count = pipe
@@ -134,9 +135,10 @@ impl Capture {
             };
             let text = std::str::from_utf8(&self.bytes[self.complete..through])
                 .map_err(|_| "Expected UTF-8 child output")?;
-            evidence.log(stream, text);
+            live.push(text);
             self.complete = through;
             if count == 0 {
+                live.finish();
                 return Ok(());
             }
         }
