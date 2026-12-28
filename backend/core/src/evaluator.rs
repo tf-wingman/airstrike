@@ -2,12 +2,14 @@
 
 mod checks;
 mod compare;
+mod decision;
 mod grade;
 mod history;
 mod outcome;
 
 use airstrike_model::*;
 pub use checks::checks;
+pub use decision::decide;
 
 /// Can this job supply required state to a dependent case? A statistical
 /// threshold can settle an obligation even if a particular output is absent.
