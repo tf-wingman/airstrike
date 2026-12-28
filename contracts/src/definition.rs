@@ -4,6 +4,32 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod decode;
+
+// A positional array must never become a defaulted declaration. Keep the
+// serialized and TypeScript shapes while decoding only named fields.
+macro_rules! declaration {
+    ($(#[$attr:meta])* $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
+        #[derive(Debug, Clone, Default, Serialize, PartialEq, TS)]
+        pub struct $name {
+            $(pub $field: $ty),*
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+                #[derive(Default, Deserialize)]
+                #[serde(deny_unknown_fields)]
+                $(#[$attr])*
+                struct Fields {
+                    $($(#[$field_attr])* $field: $ty),*
+                }
+                let Fields { $($field),* } = decode::object(input)?;
+                Ok(Self { $($field),* })
+            }
+        }
+    };
+}
+
 pub type Labels = BTreeMap<String, String>;
 pub type Filters = BTreeMap<String, Vec<String>>;
 pub type Quantities = BTreeMap<String, u32>;
@@ -101,13 +127,13 @@ record!(TargetDetail {
     target: Target,
     definition: Definition
 });
-record!(SaveDefinition {
+declaration!(SaveDefinition {
     revision: i32,
     definition: Definition,
     reason: String
 });
 record!(Revision { revision: i32, reason: String, actor: String, created_at: DateTime<Utc>, digest: String });
-record!(Definition {
+declaration!(#[serde(default)] Definition {
     hosts: Vec<Host>, resources: Vec<Resource>, dimensions: Vec<Dimension>,
     exclusions: Vec<Exclusion>, actions: Vec<Action>, behaviors: Vec<Behavior>,
     cases: Vec<TestCase>, campaigns: Vec<Campaign>, agents: Vec<Agent>, programs: Vec<Program>
