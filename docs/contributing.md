@@ -48,7 +48,8 @@ or a database. Tests that require PostgreSQL return early by default. Add
 - For a schema change, update `backend/db/airstrike.sql` and add a numbered
   migration. Preserve released migrations. Keep local credentials, Target
   definitions, evidence and database files outside Git.
-- Include a focused regression test with each fix. The
-  [Rust browser integration](../backend/workers/README.md#verify-the-worker)
-  and [installed provider tests](../backend/providers/README.md)
-  have additional setup and run separately.
+- Include a focused regression test with each fix. Run the
+  [Rust browser integration](../backend/workers/README.md#verify-the-worker),
+  [isolated OpenSSH test](../backend/workers/SSH.md#verify-against-installed-openssh-on-linux)
+  and [installed provider tests](../backend/providers/README.md) separately
+  when changing those integrations. Each guide lists the local prerequisites.
