@@ -1,7 +1,9 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Link2 } from 'lucide-react'
 import type { Definition } from '../../generated'
 import { Button, Empty, IconButton, Search, Status } from '../../ui'
+import { displayOutput } from '../execution/output'
+import { count } from '../resources/shared'
 import {
   configLabel,
   columnsFor,
@@ -18,21 +20,43 @@ import {
 import './grid.css'
 
 export function Light({ state, label }: { state: Marker; label?: string }) {
+  const text = label ?? markerLabels[state]
   return (
     <span className={`matrix-light matrix-light-${state}`}>
-      <Status status={state} label={label ?? markerLabels[state]} />
+      {state === 'mapped' ? (
+        <span className="status">
+          <Link2 size={15} aria-hidden />
+          {text}
+        </span>
+      ) : (
+        <Status
+          status={state === 'missing' || state === 'unspecified' ? 'warning' : state}
+          label={text}
+        />
+      )}
     </span>
   )
 }
 
-function Legend() {
+function Legend({ frozen }: { frozen: boolean }) {
   return (
     <div className="matrix-legend" role="group" aria-label="Matrix status lights">
-      <Light state="pass" />
-      <Light state="partial" label="Needs attention" />
-      <Light state="fail" />
-      <Light state="not_run" />
-      <Light state="running" />
+      {frozen ? (
+        <>
+          <Light state="pass" />
+          <Light state="partial" label="Needs attention" />
+          <Light state="fail" />
+          <Light state="not_run" />
+          <Light state="running" />
+        </>
+      ) : (
+        <>
+          <Light state="mapped" />
+          <Light state="missing" />
+          <Light state="unspecified" />
+          <Light state="excluded" />
+        </>
+      )}
       <Light state="empty" label="Outside selection" />
     </div>
   )
@@ -183,6 +207,9 @@ export function MatrixGrid({
     visibleColumns.filter((col) => row.columns.has(col.key)).map((col) => row.key + col.key),
   )
   const tabStop = keys.includes(focus) ? focus : keys[0]
+  const filtered = rows.length === grouped.length ? '' : rows.length.toLocaleString() + ' of '
+  const totals =
+    filtered + count(grouped.length, 'row') + ' · ' + count(facts.length, 'planning record')
   function open(selection: Selection) {
     const view = { axis, dimension: groupBy, query, state, page: rowIndex, columnPage: columnIndex }
     const changed = axis !== 'action' || groupBy || query || state || rowIndex || columnIndex
@@ -246,7 +273,7 @@ export function MatrixGrid({
           )}
         </select>
       </div>
-      <Legend />
+      <Legend frozen={frozen} />
       {!rows.length ? (
         <Empty
           title="No matching configurations"
@@ -315,7 +342,7 @@ export function MatrixGrid({
                         ) ??
                         items[0]
                       const hint =
-                        (reason.disposition === 'selected' && reason.result?.reason) ||
+                        (frozen && reason.disposition === 'selected' && reason.result?.reason) ||
                         reason.reason
                       const label = [
                         col.group,
@@ -324,7 +351,7 @@ export function MatrixGrid({
                         markerLabels[summary.state],
                         summary.active && summary.state === 'fail' && 'Still running',
                         items.length > 1 && summary.breakdown,
-                        hint,
+                        displayOutput(hint),
                       ]
                         .filter(Boolean)
                         .join(' · ')
@@ -363,10 +390,7 @@ export function MatrixGrid({
             </table>
           </div>
           <div className="toolbar matrix-footer">
-            <span className="muted small-text">
-              {description ||
-                `${rows.length} of ${grouped.length} rows · ${facts.length} planning records`}
-            </span>
+            <span className="muted small-text">{description || totals}</span>
             <Pager
               page={rowIndex}
               size={rowSize}

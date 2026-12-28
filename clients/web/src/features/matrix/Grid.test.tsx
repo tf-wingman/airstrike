@@ -104,11 +104,23 @@ describe('action matrix grid', () => {
     const user = userEvent.setup()
     render(<MatrixGrid definition={definition} facts={facts} frozen={false} inspect={vi.fn()} />)
     const table = screen.getByRole('table', { name: 'Working coverage' })
+    const legend = within(screen.getByLabelText('Matrix status lights'))
+    expect(legend.getByText('Mapped')).toBeTruthy()
+    expect(legend.getByText('Missing case')).toBeTruthy()
+    expect(legend.queryByText('Pass')).toBeNull()
     expect(within(table).getAllByText('Mapped')).toHaveLength(2)
     expect(within(table).queryByText('Fail')).toBeNull()
     await user.type(screen.getByRole('searchbox'), 'win')
     await user.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(screen.getByRole('table')).toBeTruthy()
+  })
+
+  it('uses singular labels and escapes terminal or bidi controls in grid reasons', () => {
+    const item = fact('a', 'name', 'blocked')
+    if (item.result) item.result.reason = 'Unavailable\u202e\x1b'
+    render(<MatrixGrid definition={definition} facts={[item]} frozen inspect={vi.fn()} />)
+    expect(screen.getByText('1 row · 1 planning record')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Unavailable\\u202e\\x1b/ })).toBeTruthy()
   })
 })
 

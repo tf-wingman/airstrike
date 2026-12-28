@@ -19,10 +19,6 @@
 .matrix-light-mapped .status {
   color: var(--accent-ink);
 }
-.matrix-light-missing .status,
-.matrix-light-unspecified .status {
-  color: var(--warning);
-}
 .matrix-scroll {
   --row-width: clamp(138px, 19vw, 220px);
   overflow: auto;
