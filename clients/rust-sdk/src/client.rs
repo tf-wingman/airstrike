@@ -32,32 +32,42 @@ impl fmt::Debug for Client {
     }
 }
 
+fn is_loopback(base: &Url) -> bool {
+    match base.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// Validate the server address before prompting for a token. Display the
+/// normalized origin with `url.origin().ascii_serialization()`.
+pub fn validate_url(base_url: &str) -> Result<Url, Error> {
+    let invalid_url = || {
+        Error::local(
+            "base_url",
+            "use an HTTPS or loopback HTTP URL without credentials, query or fragment",
+        )
+    };
+    let base = Url::parse(base_url).map_err(|_| invalid_url())?;
+    if !base.has_host()
+        || !(base.scheme() == "https" || (base.scheme() == "http" && is_loopback(&base)))
+        || !base.username().is_empty()
+        || base.password().is_some()
+        || base.query().is_some()
+        || base.fragment().is_some()
+    {
+        return Err(invalid_url());
+    }
+    Ok(base)
+}
+
 impl Client {
     /// Accept HTTPS or loopback HTTP, with an optional reverse proxy prefix.
     /// The client adds the API version to each request.
     pub fn new(base_url: &str, token: &str) -> Result<Self, Error> {
-        let invalid_url = || {
-            Error::local(
-                "base_url",
-                "use an HTTPS or loopback HTTP URL without credentials, query or fragment",
-            )
-        };
-        let base = Url::parse(base_url).map_err(|_| invalid_url())?;
-        let local = match base.host() {
-            Some(Host::Domain(name)) => name == "localhost",
-            Some(Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(Host::Ipv6(ip)) => ip.is_loopback(),
-            None => return Err(invalid_url()),
-        };
-        if !(base.scheme() == "https" || (base.scheme() == "http" && local))
-            || !base.username().is_empty()
-            || base.password().is_some()
-            || base.query().is_some()
-            || base.fragment().is_some()
-        {
-            return Err(invalid_url());
-        }
-
+        let base = validate_url(base_url)?;
         validate_token(token)?;
         let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|_| Error::local("credentials", "invalid AirStrike token"))?;
@@ -68,7 +78,7 @@ impl Client {
             .timeout(Duration::from_secs(60))
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never());
-        if local {
+        if is_loopback(&base) {
             // Never pass loopback credentials to a system proxy or resolve
             // "localhost" through an external DNS service.
             builder = builder.no_proxy().resolve_to_addrs(

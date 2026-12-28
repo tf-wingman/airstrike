@@ -14,7 +14,7 @@ mod target;
 mod theme;
 
 pub use airstrike_model as model;
-pub use client::{Client, DEFAULT_URL};
+pub use client::{Client, DEFAULT_URL, validate_url};
 pub use credentials::token_from_env;
 pub use display::display_text;
 pub use error::Error;

@@ -1,6 +1,6 @@
 mod support;
 
-use airstrike_sdk::{Client, model::CreateTarget};
+use airstrike_sdk::{Client, model::CreateTarget, validate_url};
 use support::{ok, server};
 use uuid::Uuid;
 
@@ -23,6 +23,7 @@ fn credentials_are_kept_out_of_urls_and_diagnostics() {
         "https://example.org/#sensitive",
         "file:///sensitive",
     ] {
+        assert!(validate_url(url).is_err());
         let error = Client::new(url, "sensitive").unwrap_err();
         assert!(!format!("{error:?} {error}").contains("sensitive"));
     }
@@ -114,4 +115,18 @@ async fn rejected_writes_keep_status_when_a_gateway_corrupts_the_body() {
     let redirected = client.create_target(&target).await.unwrap_err();
     assert_eq!(redirected.status(), Some(303));
     assert!(redirected.is_uncertain());
+}
+
+#[test]
+fn pre_login_origin_matches_the_normalized_http_destination() {
+    for (input, expected) in [
+        ("HTTPS://Example.Org:443/gateway/", "https://example.org"),
+        ("http://[::1]:8484/subpath", "http://[::1]:8484"),
+        ("http://127.1:8484", "http://127.0.0.1:8484"),
+    ] {
+        let validated = validate_url(input).unwrap();
+        assert_eq!(validated.origin().ascii_serialization(), expected);
+        let client = Client::new(input, "test").unwrap();
+        assert_eq!(validated.as_str().trim_end_matches('/'), client.base_url());
+    }
 }
