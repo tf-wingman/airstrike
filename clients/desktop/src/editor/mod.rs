@@ -75,7 +75,7 @@ impl Kind {
             Self::Exclusion => definition.exclusions.push(Exclusion::default()),
             Self::Case => definition.cases.push(TestCase {
                 trials: 1,
-                min_pass: 1,
+                min_pass: 0,
                 steps: vec![new_step(1)],
                 ..Default::default()
             }),
@@ -105,6 +105,8 @@ pub struct Editor {
     pub draft: Definition,
     pub reason: String,
     pub error: Option<String>,
+    scratch: [String; 2],
+    window_id: uuid::Uuid,
     key: Option<String>,
     index: usize,
     json: Option<String>,
@@ -132,6 +134,8 @@ impl Editor {
             key: None,
             reason: String::new(),
             error: None,
+            scratch: Default::default(),
+            window_id: uuid::Uuid::new_v4(),
             json: None,
             removing: false,
         };
@@ -157,6 +161,8 @@ impl Editor {
             draft: target.definition.clone(),
             reason: String::new(),
             error: None,
+            scratch: Default::default(),
+            window_id: uuid::Uuid::new_v4(),
             json: None,
             removing: false,
         })
@@ -345,3 +351,7 @@ mod tests {
         assert!(editor.prepare().is_err());
     }
 }
+
+mod case;
+mod form;
+pub use form::{EditorAction, FormData};
