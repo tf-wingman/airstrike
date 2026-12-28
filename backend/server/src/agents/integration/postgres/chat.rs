@@ -120,6 +120,46 @@ async fn repeated_sends_create_one_reply_then_resume_the_saved_thread() -> anyho
 }
 
 #[tokio::test]
+async fn restarting_with_another_connection_never_transfers_a_thread() -> anyhow::Result<()> {
+    let Some(mut chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let target = chat.scope.target_id();
+    chat.simulator.answer("First answer")?;
+    let first = chat.send(Uuid::now_v7(), "Hello").await?;
+    assert_eq!(
+        chat.settled(first.id).await?.status,
+        MessageStatus::Completed
+    );
+    chat.service.shutdown().await;
+
+    let replacement = Simulator::new()?;
+    chat.service = replacement.service(target);
+    let next = chat.send(Uuid::now_v7(), "Continue").await?;
+    let rejected = chat.settled(next.id).await?;
+    assert_eq!(rejected.status, MessageStatus::Failed);
+    assert_eq!(
+        rejected.error,
+        airstrike_providers::Error::Binding.to_string()
+    );
+    assert!(replacement.calls("thread/start")?.is_empty());
+    assert!(replacement.calls("thread/resume")?.is_empty());
+    assert!(replacement.calls("turn/start")?.is_empty());
+    chat.service.shutdown().await;
+
+    chat.service = chat.simulator.service(target);
+    chat.simulator.answer("Original session restored.")?;
+    let last = chat.send(Uuid::now_v7(), "Continue").await?;
+    assert_eq!(
+        chat.settled(last.id).await?.status,
+        MessageStatus::Completed
+    );
+    assert_eq!(chat.simulator.calls("thread/start")?.len(), 1);
+    assert_eq!(chat.simulator.calls("thread/resume")?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn only_native_confirmation_finishes_a_cancelled_turn() -> anyhow::Result<()> {
     let Some(chat) = Chat::new().await? else {
         return Ok(());
