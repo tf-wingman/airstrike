@@ -1,8 +1,10 @@
 //! Reports are derived from the caller's authorized, frozen snapshot.
 //! Rendering never launches work, fetches attachments or recomputes decisions.
 
+mod document;
 mod json;
 mod metrics;
+mod text;
 
 use airstrike_model::Run;
 
@@ -10,6 +12,7 @@ use airstrike_model::Run;
 pub fn render(run: &Run, format: &str) -> Result<String, String> {
     match format {
         "json" => json::render(run),
+        "text" => text::render(run),
         _ => Err("Unsupported report format".into()),
     }
 }
