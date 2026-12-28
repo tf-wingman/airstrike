@@ -1,0 +1,27 @@
+.execution-control {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+  font-size: 13px;
+}
+
+.execution-control + .execution-control {
+  border-top: 1px solid var(--line);
+}
+
+.execution-control .btn {
+  flex: 0 0 128px;
+  justify-content: flex-start;
+}
+
+@media (max-width: 480px) {
+  .execution-control {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .execution-control .btn {
+    flex: none;
+  }
+}
