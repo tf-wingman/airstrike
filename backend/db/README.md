@@ -102,6 +102,11 @@ the service. Keep secrets out of command arguments, shell history and Git.
   generations. Commands reserve one key per actor, Target and operation.
   A pending response may represent a dispatched external action. Reconcile
   the action before deciding whether to repeat it.
+- An opt-in Coordinator iteration binds one user message to the original
+  actor, role, grant digest, Target revision and first run. Review requires
+  a finished run and the same running request. The checkpoint can authorize
+  one child run at the next revision with the same scope. Cancellation and
+  consumption are final. The service rechecks live grants before acting.
 - Plans and run history are durable. The current execution records support
   scheduling and log access. Resolving a quarantine records the owner's
   verification and preserves the original job evidence.
