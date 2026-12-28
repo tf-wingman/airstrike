@@ -20,7 +20,7 @@ function panel(run = judged()) {
       <CalibrationPanel run={run} stale={false} />
     </WorkspaceContext.Provider>,
   )
-  return { read, watchReferences, unsubscribe }
+  return { read, watchReferences, unsubscribe, ctx }
 }
 
 function toggle() {
@@ -79,4 +79,43 @@ it('rejects unrelated evidence, supports retry and clears cached grades on revok
   fireEvent.click(refresh)
   await screen.findByText('Access revoked')
   expect(screen.queryByText('Unreviewed')).toBeNull()
+})
+
+it('compares the frozen rubric, evidence and human decision, fetching trial history only on demand', async () => {
+  const run = judged()
+  const { ctx, read } = panel(run)
+  const earlier = reference(run)
+  const current = { ...earlier, id: 'second', previous_id: earlier.id, reason: 'Second opinion' }
+  read.mockResolvedValue(calibration(run, [current]))
+  ctx.api.referenceHistory = vi.fn().mockResolvedValue([current, earlier])
+  toggle()
+  fireEvent.click(await screen.findByRole('button', { name: 'Review grade' }))
+  const drawer = within(screen.getByRole('dialog'))
+  expect(drawer.getByText('Second opinion')).toBeTruthy()
+  expect(drawer.getByText('The reply must acknowledge the request.')).toBeTruthy()
+  fireEvent.click(drawer.getByText('Observation and evidence'))
+  expect(drawer.getByText('Exit 0')).toBeTruthy()
+  expect(ctx.api.logs).not.toHaveBeenCalled()
+  expect(ctx.api.referenceHistory).not.toHaveBeenCalled()
+  fireEvent.click(drawer.getByRole('button', { name: 'Show history' }))
+  await drawer.findByText(earlier.reason)
+  expect(ctx.api.referenceHistory).toHaveBeenCalledWith(
+    run.id,
+    'check',
+    'trial',
+    expect.any(AbortSignal),
+  )
+  fireEvent.click(drawer.getByRole('button', { name: 'Hide history' }))
+  expect(drawer.queryByText(earlier.reason)).toBeNull()
+})
+
+it('rejects a history entry from a superseded attempt', async () => {
+  const run = judged()
+  const { ctx } = panel(run)
+  ctx.api.referenceHistory = vi.fn().mockResolvedValue([{ ...reference(run), attempt_id: 'other' }])
+  toggle()
+  fireEvent.click(await screen.findByRole('button', { name: 'Review grade' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show history' }))
+  await screen.findByText(/does not match this assessment and attempt/)
+  expect(screen.queryByText(reference(run).reason)).toBeNull()
 })

@@ -5,6 +5,7 @@ import { Button, Field, Notice, Status, errorMessage, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { useRead } from '../agents/useRead'
 import { checkId, comparison, eligibleChecks, type JudgeCheck } from './calibration'
+import { ReferenceDrawer } from './ReferenceDrawer'
 import { inaccessible } from './run-data'
 import { Ratio } from './summary'
 import './calibration.css'
@@ -69,6 +70,7 @@ function Grades({
   references: Map<string, JudgeReference>
 }) {
   const [limit, setLimit] = useState(10)
+  const [selected, setSelected] = useState<JudgeCheck>()
   const assignments = useMemo(
     () => new Map(run.plan.assignments.map((item) => [item.key, item])),
     [run],
@@ -102,6 +104,9 @@ function Grades({
                   <span className="muted">Unreviewed</span>
                 )}
               </div>
+              <Button small onClick={() => setSelected(check)}>
+                Review grade
+              </Button>
             </li>
           )
         })}
@@ -110,6 +115,14 @@ function Grades({
         <Button small onClick={() => setLimit(limit + 10)}>
           Show more grades
         </Button>
+      )}
+      {selected && (
+        <ReferenceDrawer
+          run={run}
+          check={selected}
+          current={references.get(checkId(selected))}
+          close={() => setSelected(undefined)}
+        />
       )}
     </div>
   )
