@@ -1,5 +1,6 @@
 //! Compile versioned definitions into reproducible, scoped launch plans.
 
+mod configurations;
 mod hosts;
 mod identity;
 mod limits;
@@ -7,6 +8,7 @@ mod parameters;
 mod scope;
 mod subset;
 
+pub use configurations::Configurations;
 pub use hosts::Inventory;
 pub use identity::plan_digest;
 pub use limits::{
