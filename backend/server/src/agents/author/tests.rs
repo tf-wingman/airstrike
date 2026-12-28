@@ -82,3 +82,71 @@ fn an_inference_cannot_override_user_decisions() {
         }
     }
 }
+
+#[test]
+fn discovery_adds_requirements_without_enrolling_hosts_or_provisioning_capacity() {
+    let mut current = Definition::default();
+    current.hosts.push(airstrike_model::Host {
+        key: "runner".into(),
+        binding: "local".into(),
+        test: true,
+        ..Default::default()
+    });
+    let reply = r#"{"answer":"Need a second system","changes":{
+        "hosts":[{"key":"builder","build":true,"notes":"From CI"}],
+        "resources":[{"key":"disk","capacity":10,"disabled":true,"hosts":["builder"]}]
+    }}"#;
+    let next = parse(Discovery, Discover, reply, &current)
+        .unwrap()
+        .changes
+        .unwrap();
+    airstrike_core::validation::validate(&next).unwrap();
+    assert_eq!(next.hosts[0], current.hosts[0]);
+    assert!(next.hosts[1].binding.is_empty());
+    assert!(next.resources[0].disabled);
+    for invalid in [
+        reply.replace("builder", "runner"),
+        reply.replace("\"disabled\":true", "\"disabled\":false"),
+        reply.replace("\"build\":true", "\"build\":true,\"binding\":\"remote\""),
+    ] {
+        assert!(parse(Coordinator, Edit, &invalid, &current).is_err());
+    }
+}
+
+#[test]
+fn program_changes_must_be_new_target_clones() {
+    let proposal = |key: &str, parent: &str, kind: &str| {
+        serde_json::json!({
+            "answer": "Clone the default",
+            "changes": {
+                "programs": [{
+                    "key": key, "parent": parent, "kind": kind, "content": "{}", "active": true
+                }]
+            }
+        })
+        .to_string()
+    };
+    let base = Definition::default();
+    let first = proposal("parse-json", "result_parser", "parser");
+    let next = parse(ProgramAuthor, Edit, &first, &base)
+        .unwrap()
+        .changes
+        .unwrap();
+    airstrike_core::programs::validate_programs(&next).unwrap();
+    assert!(parse(ProgramAuthor, Edit, &first, &next).is_err());
+    let second = proposal("experiment", "parse-json", "parser");
+    let latest = parse(ProgramAuthor, Edit, &second, &next)
+        .unwrap()
+        .changes
+        .unwrap();
+    assert_eq!(latest.programs[0], next.programs[0]);
+    airstrike_core::programs::validate_programs(&latest).unwrap();
+    for invalid in [
+        proposal("result_parser", "result_parser", "parser"),
+        proposal("fake", "test_executor", "parser"),
+        proposal("fake", "parse-json", "collector"),
+        proposal("auto", "recovery_procedure", "recovery"),
+    ] {
+        assert!(parse(ProgramAuthor, Edit, &invalid, &next).is_err());
+    }
+}
