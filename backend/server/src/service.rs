@@ -118,6 +118,9 @@ impl Service {
         let mut pending = Vec::new();
         for (id, (_, actor)) in schedules {
             let scope = self.store.scope(actor, id);
+            self.agents
+                .resume_iterations(&scope, &self.store, &self.auth, &self.dispatcher)
+                .await?;
             self.agents.recover(&scope).await?;
             self.incidents.recover(&scope).await?;
             if !scope.work().await?.is_empty() {

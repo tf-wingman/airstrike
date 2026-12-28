@@ -16,6 +16,7 @@ use crate::{
 mod brief;
 mod gate;
 mod grants;
+mod recovery;
 
 type Result<T> = std::result::Result<T, Failure>;
 
