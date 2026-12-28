@@ -1,9 +1,12 @@
 //! One opt-in follow-up may add checks to already exercised steps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_core::evaluator;
-use airstrike_model::{ObservationState, Run, State};
+use airstrike_core::{evaluator, planner};
+use airstrike_model::{
+    Comparison, Definition, Expectation, Field, Labels, Matcher, ObservationState, Origin,
+    PlannedCheck, Run, State, digest,
+};
 
 /// A finished run can still contain an aborted job, skipped observations,
 /// failed recovery attempts or a threshold masking an unresolved check.
@@ -56,11 +59,190 @@ pub(super) fn reviewable(run: &Run) -> bool {
     }) && evaluator::replay(run).is_ok()
 }
 
+const SCOPE: &str = "The follow-up must preserve the first run's scope, steps and existing checks.";
+const NEW_CHECK: &str = "Add a distinct deterministic check on an already selected step.";
+type Reference<'a> = (&'a str, &'a str, &'a str);
+
+/// Compare complete definitions after projecting only the permitted edits.
+/// The authoring merge keeps existing rows in place and appends new ones.
+fn extensions<'a>(
+    old: &Definition,
+    new: &'a Definition,
+) -> Result<BTreeSet<Reference<'a>>, String> {
+    let added = new
+        .behaviors
+        .strip_prefix(old.behaviors.as_slice())
+        .ok_or(SCOPE)?;
+    if added.is_empty()
+        || added.iter().any(|b| {
+            b.origin != Origin::Inferred
+                || !matches!(b.expectation, Expectation::Allow | Expectation::Refuse)
+                || matches!(b.check.field, Field::Grade | Field::Status)
+                || (b.check.comparison == Comparison::Exists && b.check.field != Field::Json)
+        })
+    {
+        return Err(NEW_CHECK.into());
+    }
+    let keys: BTreeSet<_> = added.iter().map(|b| &b.key).collect();
+    let mut missing = keys.clone();
+    let mut declared = BTreeSet::new();
+    let mut expected = old.clone();
+    expected.behaviors.extend_from_slice(added);
+    for (case, proposal) in expected.cases.iter_mut().zip(&new.cases) {
+        if case.origin != Origin::Inferred {
+            continue;
+        }
+        for (step, updated) in case.steps.iter_mut().zip(&proposal.steps) {
+            for key in updated
+                .behaviors
+                .strip_prefix(step.behaviors.as_slice())
+                .ok_or(SCOPE)?
+            {
+                if !keys.contains(key) {
+                    return Err(SCOPE.into());
+                }
+                step.behaviors.push(key.clone());
+                missing.remove(key);
+                declared.insert((proposal.key.as_str(), updated.key.as_str(), key.as_str()));
+            }
+        }
+    }
+    if expected != *new || !missing.is_empty() {
+        return Err(SCOPE.into());
+    }
+    Ok(declared)
+}
+
+/// Compare the actual predicate for this assignment. Names, descriptions and
+/// configuration placeholders are not evidence of another product check.
+fn predicate(step: &str, m: &Matcher, config: &Labels) -> Result<String, String> {
+    let field = if m.field == Field::Body {
+        Field::Stdout
+    } else {
+        m.field
+    };
+    let mut value = match m.comparison {
+        Comparison::Exists => String::new(),
+        Comparison::Matches => m.value.clone(),
+        _ if field == Field::Grade => String::new(),
+        _ => planner::expand_text(&m.value, config)?,
+    };
+    let numeric = matches!(
+        m.comparison,
+        Comparison::LessOrEqual | Comparison::GreaterOrEqual
+    ) || (matches!(
+        field,
+        Field::ExitCode | Field::HttpStatus | Field::DurationMs
+    ) && matches!(m.comparison, Comparison::Equals | Comparison::NotEquals));
+    if numeric {
+        value = match value.trim().parse::<i128>() {
+            Ok(n) => n.to_string(),
+            Err(_) => value
+                .trim()
+                .parse::<f64>()
+                .map_err(|_| NEW_CHECK)?
+                .to_string(),
+        };
+    }
+    Ok(digest(&(step, field, &m.pointer, m.comparison, value)))
+}
+
+/// Check digests include the entire case, so adding a sibling check changes
+/// them. Preserve stable identities and the original declarations instead.
+fn identity(c: &PlannedCheck) -> (&str, &str, &str, &str) {
+    (&c.key, &c.step, &c.behavior, &c.obligation)
+}
+
+/// Both plans come from the server preview. The caller already verified the
+/// first run's receipts and rechecked the actor's launch authority.
+pub(super) fn improvement(previous: &Run, next: &Run) -> Result<(), String> {
+    let (old, new) = (&previous.plan, &next.plan);
+    if next.parent_run_id != Some(previous.id)
+        || next.id == previous.id
+        || next.status != State::Queued
+        || previous.target_id != next.target_id
+        || old.target_id != new.target_id
+        || next.target_id != new.target_id
+        || old.revision.checked_add(1) != Some(new.revision)
+        || old.source != new.source
+        || old.source_revision != new.source_revision
+        || old.compiler != new.compiler
+        || old.scope != new.scope
+        || new.truncated
+        || old.assignments.len() != new.assignments.len()
+    {
+        return Err(SCOPE.into());
+    }
+    let declared = extensions(&old.definition, &new.definition)?;
+    let mut selected = BTreeSet::new();
+    let cases: BTreeMap<_, _> = old
+        .definition
+        .cases
+        .iter()
+        .zip(&new.definition.cases)
+        .map(|(a, b)| (&a.key, (a, b)))
+        .collect();
+    let checks: BTreeMap<_, _> = new
+        .definition
+        .behaviors
+        .iter()
+        .map(|b| (&b.key, &b.check))
+        .collect();
+    for (before, after) in old.assignments.iter().zip(&new.assignments) {
+        let (first, second) = cases.get(&before.case).ok_or(SCOPE)?;
+        if before.key != after.key
+            || before.case != after.case
+            || before.config != after.config
+            || before.hosts != after.hosts
+            || before.build_hosts != after.build_hosts
+            || before.requires != after.requires
+            || before.trials != after.trials
+            || before.min_pass != after.min_pass
+            || !after.blocked.is_empty()
+            || planner::active_steps(before, first) != planner::active_steps(after, second)
+        {
+            return Err(SCOPE.into());
+        }
+        let mut preserved: BTreeSet<_> = before.checks.iter().map(identity).collect();
+        let mut seen = BTreeSet::new();
+        for c in &before.checks {
+            seen.insert(predicate(
+                &c.step,
+                checks.get(&c.behavior).ok_or(SCOPE)?,
+                &before.config,
+            )?);
+        }
+        for c in &after.checks {
+            if preserved.remove(&identity(c)) {
+                continue;
+            }
+            let reference = (after.case.as_str(), c.step.as_str(), c.behavior.as_str());
+            if !declared.contains(&reference)
+                || !seen.insert(predicate(
+                    &c.step,
+                    checks.get(&c.behavior).ok_or(SCOPE)?,
+                    &after.config,
+                )?)
+            {
+                return Err(NEW_CHECK.into());
+            }
+            selected.insert(reference);
+        }
+        if !preserved.is_empty() {
+            return Err(SCOPE.into());
+        }
+    }
+    if selected.is_empty() || selected != declared {
+        return Err(NEW_CHECK.into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use airstrike_core::{execution, planner};
-    use airstrike_model::{Observation, TargetDetail};
+    use airstrike_model::{Observation, TargetDetail, Task};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -97,6 +279,103 @@ mod tests {
         };
         execution::record(&mut run, &work, receipt).unwrap();
         run
+    }
+
+    fn child(parent: &Run, step: usize) -> Run {
+        let mut target = detail();
+        target.target.id = parent.target_id;
+        target.target.revision = parent.plan.revision + 1;
+        let d = &mut target.definition;
+        *d = parent.plan.definition.clone();
+        d.behaviors.push(
+            serde_json::from_value(json!({
+                "key":"greeting","action":"open","origin":"inferred","source":"Page heading",
+                "check":{"field":"body","comparison":"contains","value":"Welcome"}
+            }))
+            .unwrap(),
+        );
+        d.cases[0].steps[step].behaviors.push("greeting".into());
+        let mut run = prepare(&target);
+        run.parent_run_id = Some(parent.id);
+        run
+    }
+
+    #[test]
+    fn an_extra_assertion_can_change_case_digests_but_nothing_else() {
+        let first = finished(500);
+        let next = child(&first, 0);
+        improvement(&first, &next).unwrap();
+        for edit in [
+            |r: &mut Run| r.parent_run_id = None,
+            |r: &mut Run| r.plan.scope.host = "different".into(),
+            |r: &mut Run| r.plan.definition.hosts[0].binding = "other".into(),
+            |r: &mut Run| r.plan.definition.programs.push(Default::default()),
+            |r: &mut Run| r.plan.definition.cases[0].steps.push(Default::default()),
+            |r: &mut Run| {
+                if let Task::Http { url, .. } = &mut r.plan.definition.cases[0].steps[0].task {
+                    url.push_str("/other");
+                }
+            },
+            |r: &mut Run| r.plan.definition.behaviors[0].check.value = "500".into(),
+            |r: &mut Run| r.plan.definition.behaviors[1].check.field = Field::Grade,
+            |r: &mut Run| {
+                r.plan.definition.behaviors[1].check = Matcher {
+                    field: Field::HttpStatus,
+                    value: "0200".into(),
+                    ..Default::default()
+                }
+            },
+            |r: &mut Run| r.plan.assignments[0].min_pass = 0,
+            |r: &mut Run| {
+                r.plan.assignments[0]
+                    .checks
+                    .retain(|c| c.behavior != "accepted")
+            },
+            |r: &mut Run| {
+                r.plan.assignments[0]
+                    .checks
+                    .retain(|c| c.behavior != "greeting")
+            },
+        ] {
+            let mut altered = next.clone();
+            edit(&mut altered);
+            assert!(improvement(&first, &altered).is_err());
+        }
+    }
+
+    #[test]
+    fn a_dormant_operation_cannot_be_activated_by_a_new_assertion() {
+        let mut target = detail();
+        let d = &mut target.definition;
+        let mut skipped = d.behaviors[0].clone();
+        skipped.key = "skipped".into();
+        skipped.expectation = Expectation::NotApplicable;
+        d.behaviors.push(skipped);
+        let mut dormant = d.cases[0].steps[0].clone();
+        dormant.key = "another".into();
+        dormant.behaviors = vec!["skipped".into()];
+        d.cases[0].steps.push(dormant);
+        let parent = prepare(&target);
+        assert!(improvement(&parent, &child(&parent, 1)).is_err());
+    }
+
+    #[test]
+    fn aliases_and_expanded_operands_do_not_create_new_checks() {
+        let config = Labels::from([("word".into(), "Welcome".into())]);
+        let direct = Matcher {
+            field: Field::Stdout,
+            value: "Welcome".into(),
+            ..Default::default()
+        };
+        let alias = Matcher {
+            field: Field::Body,
+            value: "{{word}}".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            predicate("read", &direct, &config).unwrap(),
+            predicate("read", &alias, &config).unwrap()
+        );
     }
 
     #[test]
