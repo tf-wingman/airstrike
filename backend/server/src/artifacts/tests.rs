@@ -51,6 +51,16 @@ async fn downloads_follow_the_original_run_and_current_membership() -> anyhow::R
         objects.get(&viewer, run.id, id).await?,
         (artifact, file.data.clone())
     );
+    let (_, pending, upload) = objects.stage(target.id, run.id, file.clone())?;
+    assert!(matches!(
+        objects.unregistered(&viewer).await,
+        Err(Error::Forbidden)
+    ));
+    assert!(objects.unregistered(&scope).await?.is_empty());
+    drop(upload);
+    assert!(objects.unregistered(&other_scope).await?.is_empty());
+    assert_eq!(objects.unregistered(&scope).await?, [(run.id, pending.id)]);
+    assert!(objects.get(&scope, run.id, pending.id).await.is_err());
     assert!(
         objects
             .put(&viewer, run.id, job.id, attempt, file)

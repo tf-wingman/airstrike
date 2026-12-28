@@ -1,5 +1,5 @@
 use std::{
-    fs::File,
+    fs::{File, TryLockError},
     io::{Read, Write},
     os::unix::fs::MetadataExt,
     path::{Component, PathBuf},
@@ -11,7 +11,7 @@ use airstrike_model::Artifact;
 use airstrike_workers::WorkerFile;
 use anyhow::{Result, ensure};
 use rustix::{
-    fs::{AtFlags, FileType, Mode, OFlags, mkdirat, openat, statat},
+    fs::{AtFlags, Dir, FileType, Mode, OFlags, mkdirat, openat, statat},
     io::Errno,
     process::geteuid,
 };
@@ -77,29 +77,21 @@ impl ArtifactStore {
         target: Uuid,
         run: Uuid,
         file: WorkerFile,
-    ) -> Result<(String, Artifact)> {
+    ) -> Result<(String, Artifact, File)> {
         let artifact = describe(&file)?;
         let name = key(target, run, artifact.id);
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
         let mut output = File::from(openat(&*self.directory, name.as_str(), flags, Mode::RUSR)?);
+        output.try_lock()?;
         output.write_all(&file.data)?;
         output.sync_all()?;
         self.directory.sync_all()?;
-        drop(output);
         self.load(target, run, artifact.id, &name, &artifact)?;
-        Ok((name, artifact))
+        Ok((name, artifact, output))
     }
 
-    pub(super) fn load(
-        &self,
-        target: Uuid,
-        run: Uuid,
-        id: Uuid,
-        name: &str,
-        artifact: &Artifact,
-    ) -> Result<Vec<u8>> {
-        verify_reference(target, run, id, name, artifact)?;
+    fn open(&self, name: &str) -> Result<File> {
         let before = statat(&*self.directory, name, AtFlags::SYMLINK_NOFOLLOW)?;
         ensure!(
             FileType::from_raw_mode(before.st_mode) == FileType::RegularFile,
@@ -114,9 +106,55 @@ impl ArtifactStore {
                 && meta.uid() == geteuid().as_raw()
                 && meta.dev() == self.directory.metadata()?.dev()
                 && meta.mode() & 0o377 == 0
-                && meta.nlink() == 1
-                && meta.len() == artifact.bytes,
+                && meta.nlink() == 1,
             "Invalid evidence object"
+        );
+        Ok(file)
+    }
+
+    pub(super) fn candidates(&self, target: Uuid) -> Result<Vec<(Uuid, Uuid)>> {
+        let prefix = format!("v1-{}-", target.simple());
+        let mut result = Vec::new();
+        for entry in Dir::read_from(&*self.directory)? {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().to_str() else {
+                continue;
+            };
+            let Some((run, id)) = name
+                .strip_prefix(&prefix)
+                .and_then(|tail| tail.split_once('-'))
+            else {
+                continue;
+            };
+            let (Ok(run), Ok(id)) = (Uuid::parse_str(run), Uuid::parse_str(id)) else {
+                continue;
+            };
+            if key(target, run, id) != name {
+                continue;
+            }
+            let file = self.open(name)?;
+            match file.try_lock_shared() {
+                Ok(()) => result.push((run, id)),
+                Err(TryLockError::WouldBlock) => continue,
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+        Ok(result)
+    }
+
+    pub(super) fn load(
+        &self,
+        target: Uuid,
+        run: Uuid,
+        id: Uuid,
+        name: &str,
+        artifact: &Artifact,
+    ) -> Result<Vec<u8>> {
+        verify_reference(target, run, id, name, artifact)?;
+        let file = self.open(name)?;
+        ensure!(
+            file.metadata()?.len() == artifact.bytes,
+            "Evidence size mismatch"
         );
         let mut data = Vec::with_capacity(artifact.bytes as usize);
         file.take(artifact.bytes + 1).read_to_end(&mut data)?;
@@ -177,8 +215,8 @@ mod tests {
         let root = temp.path().join("objects");
         let store = ArtifactStore::new(root.clone())?;
         let (target, run) = (Uuid::now_v7(), Uuid::now_v7());
-        let (name, artifact) = store.stage(target, run, attachment())?;
-        let (other, _) = store.stage(target, run, attachment())?;
+        let (name, artifact, _) = store.stage(target, run, attachment())?;
+        let (other, _, _) = store.stage(target, run, attachment())?;
         assert_ne!(name, other);
         let reopened = ArtifactStore::new(root.clone())?;
         let read = || reopened.load(target, run, artifact.id, &name, &artifact);
@@ -203,7 +241,7 @@ mod tests {
         fs::rename(&root, &moved)?;
         fs::create_dir(&root)?;
         let (target, run) = (Uuid::now_v7(), Uuid::now_v7());
-        let (name, artifact) = store.stage(target, run, attachment())?;
+        let (name, artifact, _) = store.stage(target, run, attachment())?;
         assert!(!root.join(&name).exists());
         let path = moved.join(&name);
         let read = || store.load(target, run, artifact.id, &name, &artifact);

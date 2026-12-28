@@ -29,13 +29,33 @@ impl ArtifactStore {
         let target = scope.authorize(Access::Operator).await?;
         anyhow::ensure!(!target.archived, "Target is archived");
         let store = self.clone();
-        let (key, artifact) = spawn_blocking(move || store.stage(target.id, run, file)).await??;
+        let (key, artifact, upload) =
+            spawn_blocking(move || store.stage(target.id, run, file)).await??;
         // A lost commit acknowledgement is ambiguous. Leave bytes intact for
         // reconciliation to preserve any live reference.
         scope
             .record_artifact(run, Some(job), Some(attempt), &key, &artifact)
             .await?;
+        drop(upload);
         Ok(artifact)
+    }
+
+    /// Report (run, object) IDs requiring owner investigation. Skip active
+    /// uploads. A missing reference alone never authorizes deletion.
+    pub async fn unregistered(&self, scope: &Scope) -> StorageResult<Vec<(Uuid, Uuid)>> {
+        let target = scope.authorize(Access::Owner).await?;
+        let store = self.clone();
+        let candidates = spawn_blocking(move || store.candidates(target.id))
+            .await
+            .map_err(|error| Error::Internal(error.into()))??;
+        let mut missing = Vec::new();
+        for (run, id) in candidates {
+            if !scope.artifact_recorded(run, id).await? {
+                missing.push((run, id));
+            }
+        }
+        missing.sort_unstable();
+        Ok(missing)
     }
 
     /// Resolve permissions and the exact metadata before touching the store.
@@ -69,7 +89,16 @@ impl ArtifactStore {
         anyhow::bail!("The local evidence store requires a Unix server")
     }
 
-    fn stage(&self, _: Uuid, _: Uuid, _: WorkerFile) -> anyhow::Result<(String, Artifact)> {
+    fn stage(
+        &self,
+        _: Uuid,
+        _: Uuid,
+        _: WorkerFile,
+    ) -> anyhow::Result<(String, Artifact, std::fs::File)> {
+        match *self {}
+    }
+
+    fn candidates(&self, _: Uuid) -> anyhow::Result<Vec<(Uuid, Uuid)>> {
         match *self {}
     }
 
