@@ -53,11 +53,11 @@ pub fn check_limits(plan: &Plan) -> Result<(), String> {
             "At most {MAX_ASSIGNMENTS} assignments fit in a launch"
         ));
     }
-    let steps: BTreeMap<_, _> = plan
+    let cases: BTreeMap<_, _> = plan
         .definition
         .cases
         .iter()
-        .map(|test| (test.key.as_str(), test.steps.len()))
+        .map(|test| (test.key.as_str(), test))
         .collect();
     let mut trials = 0usize;
     let mut operations = 0usize;
@@ -69,9 +69,10 @@ pub fn check_limits(plan: &Plan) -> Result<(), String> {
                 "Expected 1–{MAX_TRIALS_PER_ASSIGNMENT} trials per assignment"
             ));
         }
-        let step_count = steps
+        let case = cases
             .get(assignment.case.as_str())
             .ok_or("Unknown case in launch")?;
+        let step_count = super::active_steps(assignment, case).len();
         trials += count;
         operations = operations.saturating_add(step_count.saturating_mul(count));
         checks = checks.saturating_add(assignment.checks.len().saturating_mul(count));

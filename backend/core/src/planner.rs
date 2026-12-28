@@ -11,6 +11,7 @@ mod pairwise;
 mod parameters;
 mod policy;
 mod scope;
+mod steps;
 mod subset;
 
 use airstrike_model::{Disposition, LaunchScope, Plan, TargetDetail};
@@ -26,11 +27,12 @@ use pairwise::pairwise;
 pub use parameters::{expand, expand_text};
 use policy::CoverageSelection;
 use scope::{Selection, resolve_scope};
+pub use steps::active_steps;
 pub use subset::subset;
 
 /// Pin both the compilation rules and the immutable Program implementations.
 pub fn compiler() -> String {
-    format!("airstrike-planner/v1@{}", crate::programs::catalog_digest())
+    format!("airstrike-planner/v2@{}", crate::programs::catalog_digest())
 }
 
 /// Compile a deterministic preview from one Target revision. The original

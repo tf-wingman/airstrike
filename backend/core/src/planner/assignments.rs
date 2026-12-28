@@ -89,6 +89,7 @@ impl Matrix {
                     test.key
                 ));
             }
+            super::steps::note_omissions(&mut job, test);
             if budget.account(&job).is_err() {
                 self.truncated = true;
                 return Ok(Vec::new());
