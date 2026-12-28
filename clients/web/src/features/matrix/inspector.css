@@ -1,0 +1,19 @@
+.matrix-record,
+.matrix-comparison {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.matrix-record {
+  margin-top: 4px;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 14px;
+}
+.matrix-comparison {
+  background-color: var(--surface);
+  padding: 10px 12px;
+  border-radius: var(--radius);
+}
+.matrix-comparison dd {
+  white-space: pre-wrap;
+}

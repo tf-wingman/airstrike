@@ -1,0 +1,296 @@
+import './inspector.css'
+import { useMemo, useState } from 'react'
+import { MessageSquare, Pencil, Plus, ScrollText } from 'lucide-react'
+import type { Assignment, CheckResult, Job, Plan, PlannedCheck, Run } from '../../generated'
+import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
+import { useWorkspace } from '../../workspace'
+import { displayOutput } from '../execution/output'
+import { count } from '../resources/shared'
+import { requiresCheck } from './declarations'
+import { Light } from './Grid'
+import { expected, type RuleEdit } from './RuleEditor'
+import {
+  configLabel,
+  matchingFacts,
+  stateOf,
+  summarize,
+  type Fact,
+  type Selection,
+} from './projection'
+
+type Evidence = { assignment: Assignment; check: PlannedCheck; job?: Job; results: CheckResult[] }
+
+function checkIndex(plan: Plan, run?: Run) {
+  const jobs = new Map(run?.jobs.map((job) => [job.assignment_key, job]))
+  const results = new Map<string, CheckResult[]>()
+  const key = (assignment: string, record: PlannedCheck | CheckResult) =>
+    JSON.stringify([assignment, record.step, record.behavior])
+  for (const result of run?.assessment.checks ?? []) {
+    const id = key(result.assignment_key, result)
+    const entries = results.get(id) ?? []
+    entries.push(result)
+    results.set(id, entries)
+  }
+  const index = new Map<string, Evidence[]>()
+  for (const assignment of plan.assignments) {
+    const job = jobs.get(assignment.key)
+    for (const check of assignment.checks) {
+      const entries = index.get(check.obligation) ?? []
+      entries.push({
+        assignment,
+        check,
+        job,
+        results: results.get(key(assignment.key, check)) ?? [],
+      })
+      index.set(check.obligation, entries)
+    }
+  }
+  return index
+}
+
+function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; caseName: string }) {
+  const { navigate } = useWorkspace()
+  const { assignment, check, job, results } = data
+  const [limit, setLimit] = useState(10)
+  const trialNumbers = new Map(job?.trials.map((trial) => [trial.id, trial.ordinal]))
+  return (
+    <div className="matrix-record">
+      <div className="inventory-line">
+        <button
+          className="inventory-link"
+          onClick={() => navigate('cases', assignment.case, run?.id)}
+        >
+          {caseName}
+        </button>
+        {job && <Status status={job.status} />}
+        {job && run && (
+          <Button small icon={ScrollText} onClick={() => navigate('runs', run.id, job.id)}>
+            View logs
+          </Button>
+        )}
+      </div>
+      <div className="muted small-text">
+        Step <code>{check.step}</code> ·{' '}
+        {job?.host || assignment.hosts.join(', ') || 'No host assigned'} ·{' '}
+        {count(assignment.trials, 'trial')}
+      </div>
+      {(job?.reason || assignment.blocked) && (
+        <div>{displayOutput(job?.reason || assignment.blocked)}</div>
+      )}
+      {results.slice(0, limit).map((result, i) => (
+        <div className="matrix-comparison" key={result.key + result.trial_id + i}>
+          <div className="toolbar">
+            <Status status={result.verdict} />
+            {result.trial_id && (
+              <span>Trial {trialNumbers.get(result.trial_id) ?? shortId(result.trial_id)}</span>
+            )}
+            {result.provisional && <span className="muted">Provisional</span>}
+          </div>
+          {result.reason && <p>{displayOutput(result.reason)}</p>}
+          <dl className="inventory-facts">
+            <dt>Expected</dt>
+            <dd>
+              <code>{displayOutput(result.expected) || '—'}</code>
+            </dd>
+            <dt>Observed</dt>
+            <dd>
+              <code>
+                {displayOutput(result.actual) ||
+                  (result.verdict === 'pass' || result.verdict === 'fail' ? '""' : '—')}
+              </code>
+            </dd>
+          </dl>
+        </div>
+      ))}
+      {results.length > limit && (
+        <Button small onClick={() => setLimit(limit + 10)}>
+          Show more trials
+        </Button>
+      )}
+    </div>
+  )
+}
+
+export function Inspector({
+  selection,
+  plan,
+  run,
+  facts,
+  close,
+  edit,
+}: {
+  selection: Selection | null
+  plan: Plan
+  run?: Run
+  facts: Fact[]
+  close: () => void
+  edit: (request: RuleEdit) => void
+}) {
+  const { navigate, canWrite, ask } = useWorkspace()
+  const [limit, setLimit] = useState(15)
+  const { definition } = plan
+  const selected = selection ? matchingFacts(facts, selection) : []
+  const summary = summarize(selected, !!run)
+  const index = useMemo(() => checkIndex(plan, run), [plan, run])
+  const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
+  const cases = new Map(definition.cases.map((item) => [item.key, item.name]))
+  const behavior = selection?.behavior ? behaviors.get(selection.behavior) : undefined
+  const action = definition.actions.find(
+    (item) => item.key === (selection?.action ?? behavior?.action),
+  )
+  const context = selection?.configuration
+    ? configLabel(selection.configuration)
+    : 'All configurations'
+  const source = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
+  const editable = !run && canWrite
+  return (
+    <Drawer
+      title={behavior?.name || action?.name || 'Matrix selection'}
+      onClose={close}
+      description={source + ' · ' + context}
+      footer={
+        <>
+          <Button
+            onClick={() =>
+              ask(
+                `Matrix selection · ${run ? 'Run ' + run.id : source} · Action ${action?.key ?? 'unknown'} · Behavior ${behavior?.key ?? 'all'} · ${context}`,
+              )
+            }
+            icon={MessageSquare}
+          >
+            Ask in chat
+          </Button>
+          {run && <Button onClick={() => navigate('runs', run.id)}>Open run</Button>}
+          <Button onClick={close}>Done</Button>
+        </>
+      }
+    >
+      <div className="stack inventory-detail">
+        {!selected.length ? (
+          <Empty
+            title="No matching obligations"
+            description="This selection has no planning records in this revision."
+          />
+        ) : (
+          <>
+            <div className="toolbar">
+              <Light state={summary.state} />
+              {summary.active && summary.state === 'fail' && <Light state="running" />}
+              <span className="muted">{summary.breakdown}</span>
+            </div>
+            {plan.truncated && (
+              <Notice tone="warning">Only part of this matrix was planned.</Notice>
+            )}
+            {action && (
+              <div>
+                <div className="inventory-line">
+                  <h3>{action.name}</h3>
+                  {editable && (
+                    <Button
+                      small
+                      icon={Pencil}
+                      onClick={() => edit({ section: 'actions', value: action })}
+                    >
+                      Edit action
+                    </Button>
+                  )}
+                </div>
+                {action.description && <p>{action.description}</p>}
+                {action.precondition && <p className="muted">Requires {action.precondition}</p>}
+              </div>
+            )}
+            {selected.slice(0, limit).map((fact) => {
+              const rule = behaviors.get(fact.behavior)
+              const state = stateOf(fact, !!run)
+              const records = index.get(fact.key) ?? []
+              const reason = (fact.disposition === 'selected' && fact.result?.reason) || fact.reason
+              return (
+                <section key={fact.key}>
+                  <div className="inventory-line">
+                    <h3>{rule?.name || fact.behavior}</h3>
+                    <Light
+                      state={state}
+                      label={
+                        state === 'pass' && rule?.expectation === 'refuse'
+                          ? 'Pass · Verified refusal'
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <code className="muted">{configLabel(fact.config)}</code>
+                  {rule && (
+                    <>
+                      {rule.description && <p>{rule.description}</p>}
+                      <dl className="inventory-facts">
+                        <dt>Expectation</dt>
+                        <dd>
+                          {humanize(rule.expectation)}
+                          {rule.critical && ' · Critical'}
+                        </dd>
+                        {requiresCheck(rule) && (
+                          <>
+                            <dt>Check</dt>
+                            <dd>{expected(rule)}</dd>
+                          </>
+                        )}
+                        {rule.check.field === 'grade' && (
+                          <>
+                            <dt>Rubric</dt>
+                            <dd>{rule.check.rubric}</dd>
+                          </>
+                        )}
+                        <dt>Origin</dt>
+                        <dd>
+                          {humanize(rule.origin)}
+                          {rule.source && ' · ' + rule.source}
+                        </dd>
+                      </dl>
+                    </>
+                  )}
+                  {reason && <p>{displayOutput(reason)}</p>}
+                  {records.map((data) => (
+                    <EvidenceRecord
+                      key={data.check.key}
+                      data={data}
+                      run={run}
+                      caseName={cases.get(data.assignment.case) || data.assignment.case}
+                    />
+                  ))}
+                  {editable && rule && (
+                    <div className="toolbar">
+                      <Button
+                        small
+                        icon={Pencil}
+                        onClick={() => edit({ section: 'behaviors', value: rule })}
+                      >
+                        Edit behavior
+                      </Button>
+                      {requiresCheck(rule) && (
+                        <Button
+                          small
+                          icon={Plus}
+                          onClick={() =>
+                            navigate(
+                              'cases',
+                              '~new',
+                              JSON.stringify({ behavior: rule.key, configuration: fact.config }),
+                            )
+                          }
+                        >
+                          Add test case
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+            {selected.length > limit && (
+              <Button onClick={() => setLimit(limit + 15)}>Show more obligations</Button>
+            )}
+          </>
+        )}
+      </div>
+    </Drawer>
+  )
+}
