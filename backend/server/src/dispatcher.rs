@@ -1,5 +1,6 @@
 //! Supervise workers and leases for the running assignments in a Target.
 
+mod alerts;
 mod bindings;
 mod logs;
 mod receipt;
