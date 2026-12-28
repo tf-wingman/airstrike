@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LogEntry, LogPage } from '../../generated'
+import { inaccessible } from './run-data'
 
 type Read = (after: number, limit: number, signal: AbortSignal) => Promise<LogPage>
 type Request = 'first' | 'previous' | 'next' | null
@@ -45,7 +46,12 @@ function received(feed: Feed, page: LogPage, live: boolean): Feed {
   else if (first) cursors = [0]
   else if (advance) cursors = [...cursors, after]
   return {
-    entries: first || previous || advance ? fresh : [...feed.entries, ...fresh],
+    entries:
+      first || previous || advance
+        ? fresh
+        : fresh.length
+          ? [...feed.entries, ...fresh]
+          : feed.entries,
     cursors,
     next,
     more: page.more,
@@ -79,11 +85,13 @@ export function useLogFeed(read: Read, live: boolean) {
         if (!signal.aborted) setFeed(received(feed, page, live))
       } catch (err) {
         if (!signal.aborted) {
+          const denied = inaccessible(err)
           setFeed({
             ...feed,
+            ...(denied && { entries: [], cursors: [0], next: 0, more: false }),
             error: err instanceof Error ? err.message : 'Log read failed.',
             request: null,
-            following: feed.following && live,
+            following: !denied && feed.following && live,
           })
         }
       }

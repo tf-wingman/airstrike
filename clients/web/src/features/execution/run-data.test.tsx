@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ApiError } from '../../connection'
 import type { Run } from '../../generated'
 import { WorkspaceContext, type Workspace } from '../../workspace'
 import { useRun } from './run-data'
@@ -31,8 +32,25 @@ it('reuses current data and preserves a newer command receipt while the workspac
   const { result } = setup(read)
   expect(result.current.run).toBe(latest)
   act(() => result.current.onUpdate({ ...latest, revision: 3 }))
+  act(() => result.current.onUpdate({ ...latest, revision: 2 }))
   expect(result.current.run?.revision).toBe(3)
   expect(read).not.toHaveBeenCalled()
+})
+
+it('keeps stale history on disconnect but removes it on access denial', async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ ...latest, id: 'old' })
+    .mockRejectedValueOnce(new Error('Disconnected'))
+    .mockRejectedValueOnce(new ApiError('Unavailable', 'forbidden', 403))
+  const { result } = setup(read, 'old')
+  await waitFor(() => expect(result.current.run?.id).toBe('old'))
+  act(() => result.current.reload())
+  await waitFor(() => expect(result.current.stale).toBe(true))
+  expect(result.current.run?.id).toBe('old')
+  act(() => result.current.reload())
+  await waitFor(() => expect(result.current.error).toBe('Unavailable'))
+  expect(result.current.run).toBeUndefined()
 })
 
 it('aborts an outdated read and rejects responses for another Target', async () => {

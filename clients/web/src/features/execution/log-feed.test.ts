@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../connection'
 import type { LogEntry, LogPage } from '../../generated'
 import { useLogFeed } from './log-feed'
 
@@ -92,6 +93,21 @@ describe('log paging', () => {
     await advance()
     unmount()
     expect(read).toHaveBeenCalledWith(0, 200, expect.objectContaining({ aborted: true }))
+  })
+
+  it('drops buffered log rows and stops polling if Target access is revoked', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(page([1, 2]))
+      .mockRejectedValueOnce(new ApiError('Unavailable', 'forbidden', 403))
+    const { result } = renderHook(() => useLogFeed(read, true))
+    await advance()
+    await advance(1500)
+    expect(result.current.following).toBe(false)
+    expect(result.current.entries).toHaveLength(0)
+    expect(result.current.next).toBe(0)
+    await advance(10_000)
+    expect(read).toHaveBeenCalledTimes(2)
   })
 
   it('rejects a stalled cursor without hammering a disconnected service', async () => {
