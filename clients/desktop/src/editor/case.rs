@@ -5,6 +5,8 @@ use crate::inputs::{
 use airstrike_model::*;
 use eframe::egui::{self, ComboBox, Ui};
 
+mod browser;
+
 pub(super) fn case(
     ui: &mut Ui,
     d: &mut Definition,
@@ -190,10 +192,7 @@ fn task(ui: &mut Ui, task: &mut Task, bindings: &[Binding], agents: &[Agent]) {
         } => {
             field(ui, "URL", url);
             ui.checkbox(screenshot, "Capture screenshot");
-            ui.weak(format!(
-                "{} browser steps. Edit the steps array in JSON view.",
-                steps.len()
-            ));
+            browser::operations(ui, steps);
         }
         Task::Script { script } => {
             ui.weak("This requires a sandbox-enabled binding.");

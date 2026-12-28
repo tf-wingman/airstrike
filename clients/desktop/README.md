@@ -54,7 +54,10 @@ session. Ctrl+Q or Command+Q closes the window.
    including missing expectations or cases. Select a **Missing case** cell
    and choose **+ Test case** to prefill the configuration and behavior.
    Pick a task and supply a unique case key before saving. **Test cases**
-   manages existing steps and checks. **Campaigns** groups the work.
+   manages existing steps and checks. For a **Browser** task, enter the
+   starting URL and add operations in order. Use role, label, text, test ID,
+   placeholder or CSS locators. Uploads refer to operator-staged files on
+   the worker. **Campaigns** groups the work.
 4. Open **Plan a run** or use **Start run** from an overview, Host, case or
    Campaign. The preview shows the intersection of your filters, assignments
    and blockers. Review the current revision before pressing **Start run** on
@@ -101,8 +104,8 @@ session. Ctrl+Q or Command+Q closes the window.
   client updates a definition while you edit it, copy your draft before
   reopening the editor on the current revision.
 - Log search and filters operate on the loaded page. Use **Older** and
-  **Newer** to move through history. Browser operation arrays and advanced
-  definition edits are available through the JSON editor.
+  **Newer** to move through history. Use the JSON editor for advanced
+  definition edits or operations outside this client's field editor.
 - The desktop is a source build. Run `cargo test -p airstrike-desktop` for the
   headless UI and request tests. The tests require no running AirStrike
   instance or model provider.
