@@ -37,3 +37,106 @@ It exports `AIRSTRIKE_MIGRATION_URL` for the database owner `dbo`. Source
 After shutting down the application, run `backend/db/local.sh stop`.
 This leaves the data on disk. If initial setup is interrupted, examine
 `postgres.log` in that directory and use a new empty directory to retry.
+
+## Migrations and service credentials
+
+With the development directory exported as above, apply the embedded migrations
+and load the restricted URL in the shell that will start the server.
+
+```bash
+(
+    source "$AIRSTRIKE_PG_DIR/migration.env"
+    cargo run --locked -p airstrike-server -- migrate
+)
+source "$AIRSTRIKE_PG_DIR/runtime.env"
+```
+
+Rerun the migration command after updating the server and before accepting
+requests. SQLx tracks the applied versions and verifies checksums. Keep the
+migration environment separate from the long-running server process. Never
+forward either database login to clients, model providers or test workers.
+
+### Existing PostgreSQL installation
+
+Use a dedicated UTF-8 database on PostgreSQL 18 or later. Have the cluster
+administrator provision an owner and a separate login named
+`airstrike_service` **before running migrations**. Each migration grants
+only the permissions its runtime queries require. With a fresh cluster, an
+administrator can use the following commands in `psql`. Skip role creation
+and password changes for any existing, appropriately restricted accounts.
+
+```sql
+CREATE ROLE dbo LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE airstrike_service LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+\password dbo
+\password airstrike_service
+CREATE DATABASE airstrike OWNER dbo ENCODING 'UTF8' TEMPLATE template0;
+REVOKE ALL ON DATABASE airstrike FROM PUBLIC;
+GRANT CONNECT ON DATABASE airstrike TO airstrike_service;
+```
+
+The roles must have separate credentials. The runtime login must have no
+membership in the database owner role or any role that bypasses row policies.
+Keep access to other databases and administrative roles restricted at the
+cluster level. Configure authenticated local sockets or verified TLS for
+remote connections. Supply the owner URL through `AIRSTRIKE_MIGRATION_URL`
+to the migration command, and the runtime URL through `DATABASE_URL` to
+the service. Keep secrets out of command arguments, shell history and Git.
+
+### Trust and storage boundaries
+
+- The server authenticates callers. Its trusted service login sets
+  `airstrike.actor_id` and `airstrike.target_id` with transaction-local
+  settings. A database client with that login can choose these settings.
+  Only the backend may use it. Membership policies and composite foreign
+  keys prevent mixing Target rows during normal server operations.
+- Listing Targets uses actor context alone. Target records, including archived
+  history, require active membership. Working definitions are immutable
+  snapshots with typed projections. Authors and reasons live in
+  `specification.revision`. The matching `access.target_revision` records
+  source and other metadata.
+- Shipped Program roles and templates are release data. A Target clone keeps
+  its original template and the SHA-256 digest of PostgreSQL's JSONB text
+  representation. The plan compiler separately pins the released catalog.
+- The server serializes mutations per Target. Leases fence scheduler
+  generations. Commands reserve one key per actor, Target and operation.
+  A pending response may represent a dispatched external action. Reconcile
+  the action before deciding whether to repeat it.
+- Plans and run history are durable. The current execution records support
+  scheduling and log access. Resolving a quarantine records the owner's
+  verification and preserves the original job evidence.
+- Back up the database and private artifact storage together while writes are
+  stopped. Include every Target in the backup. Restore into a separate
+  installation first, verify artifact digests, and reconcile external work
+  before enabling dispatch. Archiving preserves records and object references.
+
+PostgreSQL documents role policies and authenticated local connections at
+https://www.postgresql.org/docs/18/ddl-rowsecurity.html and
+https://www.postgresql.org/docs/18/auth-peer.html
+
+## Schema development
+
+`airstrike.sql` is the complete current schema for an empty database.
+SQLx deployments use the immutable ordered files in `migrations/`. Choose
+the migration command for application installations so SQLx owns its
+version history. Loading the standalone SQL into the same database would
+attempt to create the same objects twice.
+
+For each schema change, update the canonical file and add the next numbered
+migration. Preserve the contents of all released migrations. Keep release
+lookup IDs stable. If a release changes Program roles or templates, update
+the catalog seeds in both places and run the storage parity test.
+
+From the repository root, run
+
+```bash
+backend/db/check.sh
+backend/storage/check.sh
+```
+
+The first script creates two disposable private clusters. It compares schema
+dumps, including policies, grants and catalog seeds, after a clean install
+and an upgrade containing live fixture data. It then checks invariants with
+the actual restricted login. The second script runs the Rust storage tests
+against a separate disposable cluster, including concurrent requests and
+the compiled Program catalog. Both use `TMPDIR` for temporary files.
