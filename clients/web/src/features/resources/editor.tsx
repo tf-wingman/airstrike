@@ -202,7 +202,7 @@ export function Selection({
             </span>
             {selected.length > 0 && (
               <Button small variant="quiet" onClick={() => onChange([])}>
-                Clear filter
+                Clear
               </Button>
             )}
           </div>

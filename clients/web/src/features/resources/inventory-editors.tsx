@@ -14,13 +14,15 @@ interface Props<T> {
 
 type Row = [string, string]
 
-function Attributes({
+export function Attributes({
   title,
+  addLabel,
   values,
   numeric,
   onChange,
 }: {
   title: string
+  addLabel?: string
   values: Host['labels'] | Host['capacity']
   numeric?: boolean
   onChange: (rows: Row[]) => void
@@ -72,7 +74,7 @@ function Attributes({
         </div>
       ))}
       <Button small icon={Plus} onClick={() => update([...rows, ['', numeric ? '1' : '']])}>
-        {numeric ? 'Add capacity' : 'Add label'}
+        {addLabel ?? (numeric ? 'Add capacity' : 'Add label')}
       </Button>
     </fieldset>
   )
