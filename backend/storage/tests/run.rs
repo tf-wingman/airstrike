@@ -25,6 +25,12 @@ async fn dispatch_rechecks_ownership_and_control_after_admission() -> anyhow::Re
     };
     let scope = store.scope(actor.id, target.id);
     let run = common::run(&store, &actor, &target).await?;
+    assert_eq!(scope.run_status(run.id).await?, State::Running);
+    let other = common::target(&store, &actor).await?;
+    assert!(matches!(
+        store.scope(actor.id, other.id).run_status(run.id).await,
+        Err(Error::NotFound)
+    ));
     let job = &run.jobs[0];
     let attempt = job.trials[0].attempts[0].id;
     assert!(matches!(
@@ -56,6 +62,7 @@ async fn dispatch_rechecks_ownership_and_control_after_admission() -> anyhow::Re
         })
         .await?;
     assert!(!check().await?);
+    assert_eq!(scope.run_status(run.id).await?, State::Aborting);
     scheduler.release_lease().await?;
     assert!(matches!(check().await, Err(Error::Conflict(_))));
     Ok(())

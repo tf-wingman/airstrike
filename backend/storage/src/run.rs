@@ -1,7 +1,7 @@
 //! Accepted plans and run controls share one commit with their execution records.
 
 use crate::{Command, Error, Result, Scope, Tx};
-use airstrike_model::{Access, Job, Run, RunSummary, Target};
+use airstrike_model::{Access, Job, Run, RunSummary, State, Target};
 use serde_json::json;
 use sqlx::types::Json;
 use std::collections::{HashMap, HashSet};
@@ -10,6 +10,20 @@ use uuid::Uuid;
 impl Scope {
     pub async fn run(&self, run_id: Uuid) -> Result<Run> {
         self.read_run(run_id, false).await
+    }
+
+    /// Poll a Run without loading its frozen plan or per-attempt history.
+    pub async fn run_status(&self, run_id: Uuid) -> Result<State> {
+        let mut tx = self.read().await?;
+        let Json(status) = sqlx::query_scalar(
+            "SELECT to_jsonb(status) FROM execution.run WHERE target_id = $1 AND id = $2",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(status)
     }
 
     /// Scheduler projection. Verified releases affect admission without
