@@ -6,6 +6,28 @@ enum Startup {
     Same,
     MissingPrincipal,
     ChangedWorker,
+    Revoked,
+}
+
+async fn transfer_ownership(chat: &mut Chat) -> anyhow::Result<Principal> {
+    let original = chat.scope.actor_id();
+    let next = Principal::issue("New owner".into(), false).0;
+    chat.store
+        .ensure_actor(&airstrike_storage::Actor {
+            id: next.id,
+            name: next.name.clone(),
+        })
+        .await?;
+    let promote = Command::new("grant", Uuid::now_v7(), &(next.id, Access::Owner))?;
+    chat.scope
+        .change_membership(&promote, next.id, Some(Access::Owner))
+        .await?;
+    chat.scope = chat.store.scope(next.id, chat.scope.target_id());
+    let revoke = Command::new("revoke", Uuid::now_v7(), &original)?;
+    chat.scope
+        .change_membership(&revoke, original, None)
+        .await?;
+    Ok(next)
 }
 
 async fn restart(chat: &mut Chat, startup: Startup) -> anyhow::Result<()> {
@@ -15,7 +37,9 @@ async fn restart(chat: &mut Chat, startup: Startup) -> anyhow::Result<()> {
         .waiting_iteration(id)
         .await?
         .expect("waiting on first run");
-    chat.service.shutdown().await;
+    if !chat.service.active.stopping() {
+        chat.service.shutdown().await;
+    }
     let waiting = chat
         .scope
         .waiting_iteration(id)
@@ -27,7 +51,12 @@ async fn restart(chat: &mut Chat, startup: Startup) -> anyhow::Result<()> {
     if startup != Startup::MissingPrincipal {
         principal.id = chat.scope.actor_id();
     }
-    let auth = Auth::new(&[principal])?;
+    let mut principals = vec![principal];
+    if startup == Startup::Revoked {
+        // Both actors remain configured on the server. Only Target membership changed.
+        principals.push(transfer_ownership(chat).await?);
+    }
+    let auth = Auth::new(&principals)?;
     let grants = if startup == Startup::ChangedWorker {
         Arc::new(BTreeMap::from([("local".into(), Uuid::now_v7())]))
     } else {
@@ -67,6 +96,32 @@ async fn same_authority_resumes_only_the_pending_review() -> anyhow::Result<()> 
     assert_eq!(chat.simulator.calls("thread/start")?.len(), 1);
     assert_eq!(chat.simulator.calls("thread/resume")?.len(), 1);
     assert_eq!(chat.scope.messages(None).await?.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn startup_cannot_review_for_a_revoked_author_under_a_new_owner() -> anyhow::Result<()> {
+    let Some(cycle) = with_review_control(
+        improve,
+        async |chat| {
+            chat.service.shutdown().await;
+            Ok(())
+        },
+        async |chat, id| {
+            chat.finished(id).await?;
+            restart(chat, Startup::Revoked).await
+        },
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    assert_eq!(cycle.settled.status, MessageStatus::Uncertain);
+    assert_ne!(cycle.chat.scope.actor_id(), cycle.settled.actor);
+    assert_eq!(cycle.runs.len(), 1);
+    assert_eq!(cycle.chat.simulator.calls("turn/start")?.len(), 1);
+    assert!(cycle.chat.simulator.calls("thread/resume")?.is_empty());
+    assert_eq!(cycle.chat.scope.detail().await?.target.revision, 3);
     Ok(())
 }
 

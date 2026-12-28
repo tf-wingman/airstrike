@@ -97,7 +97,13 @@ async fn with_review_control(
         after_response(&mut chat, original).await?;
 
         let settled = chat.settled(request.id).await?;
-        assert_eq!(chat.send(key, REQUEST).await?, request);
+        let author = chat.store.scope(request.actor, request.target_id);
+        let replay = chat.send_as(&author, key, REQUEST).await;
+        if chat.scope.actor_id() == request.actor {
+            assert_eq!(replay?, request);
+        } else {
+            assert!(matches!(replay, Err(Error::NotFound | Error::Forbidden)));
+        }
         let mut runs = Vec::new();
         for summary in chat.scope.runs().await? {
             let run = chat.finished(summary.id).await?;
