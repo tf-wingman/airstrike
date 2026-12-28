@@ -1,1 +1,92 @@
 //! Exercise Agent conversations with a local protocol simulator and isolated storage.
+
+use super::{Agents, defaults};
+use airstrike_model::{AgentRole, Provider};
+use airstrike_providers::Connection;
+use serde_json::Value;
+use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt};
+use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+struct Simulator(TempDir);
+
+impl Simulator {
+    fn new() -> anyhow::Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let binary = dir.path().join("fake-codex");
+        fs::write(&binary, include_str!("integration/codex.sh"))?;
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700))?;
+        Ok(Self(dir))
+    }
+
+    fn service(&self, target: Uuid) -> Agents {
+        let connection = Connection::Codex {
+            binary: self.0.path().join("fake-codex"),
+            state_dir: self.0.path().join("state"),
+        };
+        Agents::new(
+            BTreeMap::from([((target, Provider::Codex), connection)]),
+            Default::default(),
+        )
+    }
+
+    fn answer(&self, text: &str) -> anyhow::Result<()> {
+        fs::write(self.0.path().join("answer"), serde_json::to_vec(text)?)?;
+        Ok(())
+    }
+
+    fn calls(&self, method: &str) -> anyhow::Result<Vec<Value>> {
+        let mut calls = Vec::new();
+        for line in fs::read_to_string(self.0.path().join("calls"))?.lines() {
+            let request: Value = serde_json::from_str(line)?;
+            if request["method"] == method {
+                calls.push(request["params"].clone());
+            }
+        }
+        Ok(calls)
+    }
+}
+
+#[tokio::test]
+async fn model_lookup_never_starts_a_turn_and_incidents_use_fresh_threads() -> anyhow::Result<()> {
+    let simulator = Simulator::new()?;
+    let target = Uuid::now_v7();
+    let agents = simulator.service(target);
+    let catalogs = agents.models(target).await;
+    let catalog = catalogs
+        .iter()
+        .find(|c| c.provider == Provider::Codex)
+        .unwrap();
+    assert!(catalog.available, "{}", catalog.message);
+    assert_eq!(catalog.version, "1.0");
+    assert_eq!(catalog.models[0].id, "gpt-6.1-sol");
+    assert_eq!(catalog.models[0].efforts, ["high"]);
+    assert!(simulator.calls("turn/start")?.is_empty());
+
+    simulator.answer("Investigate the worker.\nBearer private-reply")?;
+    for role in [AgentRole::Solver, AgentRole::IncidentReviewer] {
+        let agent = defaults().into_iter().find(|a| a.role == role).unwrap();
+        let reply = agents
+            .consult(
+                target,
+                &agent,
+                "",
+                "Check worker\nBearer private-prompt",
+                CancellationToken::new(),
+            )
+            .await
+            .map_err(anyhow::Error::msg)?;
+        assert!(reply.contains("Investigate the worker."));
+        assert!(!reply.contains("private-reply"));
+    }
+    assert_eq!(simulator.calls("thread/start")?.len(), 2);
+    assert!(simulator.calls("thread/resume")?.is_empty());
+    let turns = simulator.calls("turn/start")?;
+    assert_eq!(turns.len(), 2);
+    for turn in turns {
+        assert!(!turn.to_string().contains("private-prompt"));
+        assert_eq!(turn["effort"], "high");
+    }
+    Ok(())
+}
