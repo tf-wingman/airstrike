@@ -3,6 +3,8 @@ use url::{Host, Position, Url};
 
 use super::valid_key;
 
+mod browser;
+
 const MAX_TEXT: usize = 64 * 1024;
 
 /// Validate syntax after parameter expansion. The worker must still enforce
@@ -32,7 +34,7 @@ pub fn validate_task(task: &Task) -> Result<(), String> {
             }
         }
         Task::Browser { url, steps, .. } => {
-            endpoint(url)?;
+            let initial = endpoint(url)?;
             if steps.len() > 256 {
                 return Err("Browser tasks support at most 256 operations".into());
             }
@@ -42,7 +44,7 @@ pub fn validate_task(task: &Task) -> Result<(), String> {
             if encoded.len() > (1 << 20) - 256 {
                 return Err("Browser task exceeds the 1 MiB worker request limit".into());
             }
-            Ok(())
+            browser::check(&initial, steps)
         }
         _ => Ok(()),
     }
