@@ -41,18 +41,20 @@ pub(super) fn attempt(trial: &Trial) -> Result<Option<&Attempt>, &'static str> {
     Ok(last)
 }
 
-pub(super) fn receipt<'a>(
-    attempt: &'a Attempt,
-    step: &str,
-) -> Result<Option<&'a Observation>, &'static str> {
-    let mut receipts = attempt.observations.iter().filter(|o| o.step == step);
-    let Some(first) = receipts.next() else {
-        return Ok(None);
-    };
-    if receipts.any(|duplicate| duplicate != first) {
-        return Err("Conflicting observations for one step");
+// Index each attempt once. A single step may support many comparisons.
+pub(super) fn receipts(attempt: &Attempt) -> BTreeMap<&str, Result<&Observation, &'static str>> {
+    let mut by_step = BTreeMap::new();
+    for obs in &attempt.observations {
+        by_step
+            .entry(obs.step.as_str())
+            .and_modify(|first| {
+                if *first != Ok(obs) {
+                    *first = Err("Conflicting observations for one step");
+                }
+            })
+            .or_insert(Ok(obs));
     }
-    Ok(Some(first))
+    by_step
 }
 
 #[cfg(test)]
@@ -99,8 +101,9 @@ mod tests {
             observations: vec![Observation::default(); 2],
             ..Default::default()
         };
-        assert!(receipt(&attempt, "").unwrap().is_some());
+        assert_eq!(receipts(&attempt).len(), 1);
+        assert!(receipts(&attempt)[""].is_ok());
         attempt.observations[1].exit_code = Some(1);
-        assert!(receipt(&attempt, "").is_err());
+        assert!(receipts(&attempt)[""].is_err());
     }
 }

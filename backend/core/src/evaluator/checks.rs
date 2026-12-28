@@ -2,7 +2,7 @@ use super::{compare, history, outcome};
 use airstrike_model::*;
 use std::collections::BTreeMap;
 
-fn pending(job: &Job, attempt: Option<&Attempt>, position: usize) -> CheckResult {
+fn pending(job: &Job, attempt: Option<&Attempt>, current: bool) -> CheckResult {
     let status = attempt.map_or(job.status, |a| a.status);
     if status == State::Error {
         let earlier = attempt.and_then(|a| {
@@ -25,10 +25,10 @@ fn pending(job: &Job, attempt: Option<&Attempt>, position: usize) -> CheckResult
             };
         }
     }
-    let active = attempt.is_some_and(|a| {
-        matches!(a.status, State::Running | State::Stopping | State::Aborting)
-            && a.observations.len() == position
-    });
+    let active = current
+        && attempt.is_some_and(|a| {
+            matches!(a.status, State::Running | State::Stopping | State::Aborting)
+        });
     let (verdict, explanation) = if active {
         (Verdict::Running, "Awaiting observation")
     } else {
@@ -105,12 +105,15 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                 .copied()
                 .unwrap_or(Err("Missing job or trial"));
             let attempt = trial.and_then(history::attempt);
+            let receipts = attempt
+                .ok()
+                .flatten()
+                .map(history::receipts)
+                .unwrap_or_default();
             for check in &assignment.checks {
                 let behavior = behaviors.get(check.behavior.as_str()).copied();
-                let observed = attempt.and_then(|a| match a {
-                    Some(a) => history::receipt(a, &check.step),
-                    None => Ok(None),
-                });
+                let observed =
+                    attempt.and_then(|_| receipts.get(check.step.as_str()).copied().transpose());
                 let mut result = match (observed, behavior, job, steps.get(check.step.as_str())) {
                     (Err(reason), _, _, _) => error(reason),
                     (_, None, _, _) => error("Missing behavior in the plan"),
@@ -124,7 +127,7 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                         &mut patterns,
                     ),
                     (Ok(None), _, Some(job), Some((_, position))) => {
-                        pending(job, attempt.ok().flatten(), *position)
+                        pending(job, attempt.ok().flatten(), receipts.len() == *position)
                     }
                     (_, _, None, _) => error("Missing or conflicting jobs"),
                 };
@@ -168,11 +171,11 @@ mod tests {
             }],
             ..Default::default()
         };
-        let later = pending(&job, Some(&attempt), 1);
+        let later = pending(&job, Some(&attempt), false);
         assert_eq!(later.verdict, Verdict::Blocked);
         assert!(later.reason.contains("open"));
         assert!(later.reason.contains("Worker disconnected"));
-        assert_eq!(pending(&job, None, 0).verdict, Verdict::Blocked);
+        assert_eq!(pending(&job, None, true).verdict, Verdict::Blocked);
     }
 
     #[test]

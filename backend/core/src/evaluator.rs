@@ -52,13 +52,15 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
             let Ok(Some(attempt)) = history::attempt(trial) else {
                 return false;
             };
-            attempt.status == State::Finished
-                && active.iter().all(|&index| {
-                    let step = &case.steps[index];
-                    history::receipt(attempt, &step.key).is_ok_and(|obs| {
-                        obs.is_some_and(|obs| ready(plan, assignment, step, obs, &mut patterns))
-                    })
-                })
+            if attempt.status != State::Finished {
+                return false;
+            }
+            let receipts = history::receipts(attempt);
+            active.iter().all(|&index| {
+                let step = &case.steps[index];
+                matches!(receipts.get(step.key.as_str()), Some(Ok(obs))
+                    if ready(plan, assignment, step, obs, &mut patterns))
+            })
         })
 }
 
