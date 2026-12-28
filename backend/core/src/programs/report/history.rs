@@ -94,6 +94,61 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             ]
         }),
     );
+    table(
+        out,
+        "Grades",
+        [
+            "Attempt",
+            "Step",
+            "Behavior",
+            "Judge",
+            "Grade",
+            "Reason",
+            "Citations",
+        ],
+        observations(run).flat_map(|(a, obs)| {
+            obs.grades.iter().map(move |grade| {
+                let notice = if grade.provisional {
+                    "Provisional. "
+                } else {
+                    ""
+                };
+                [
+                    Field::AttemptRef(a.id),
+                    text(&obs.step),
+                    text(&grade.behavior),
+                    text(format!(
+                        "{} · {} {}",
+                        grade.agent, grade.model, grade.effort
+                    )),
+                    Field::Decision(grade.verdict),
+                    text(format!("{notice}{}", grade.reason)),
+                    text(grade.citations.join(", ")),
+                ]
+            })
+        }),
+    );
+    // Reference files by identity. Exports carry no bytes or bearer links.
+    table(
+        out,
+        "Artifacts",
+        [
+            "Attempt", "Step", "Name", "Type", "Bytes", "SHA-256", "Artifact",
+        ],
+        observations(run).flat_map(|(a, obs)| {
+            obs.files.iter().map(move |file| {
+                [
+                    Field::AttemptRef(a.id),
+                    text(&obs.step),
+                    text(&file.name),
+                    text(&file.media_type),
+                    text(file.bytes),
+                    text(&file.digest),
+                    text(file.id),
+                ]
+            })
+        }),
+    );
 }
 
 #[cfg(test)]
@@ -102,6 +157,51 @@ mod tests {
     use crate::programs::render;
     use airstrike_model::State;
     use uuid::Uuid;
+
+    #[test]
+    fn evidence_rows_keep_grade_attribution_and_file_identity() {
+        use airstrike_model::{Artifact, Grade, Verdict};
+        let id = Uuid::now_v7();
+        let obs = Observation {
+            grades: vec![Grade {
+                agent: "review".into(),
+                verdict: Verdict::Inconclusive,
+                provisional: true,
+                citations: vec!["evidence-1".into()],
+                ..Default::default()
+            }],
+            files: vec![Artifact {
+                id,
+                name: "proof.png".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let attempt = Attempt {
+            observations: vec![obs],
+            ..Default::default()
+        };
+        let trial = Trial {
+            attempts: vec![attempt],
+            ..Default::default()
+        };
+        let mut run = Run::default();
+        run.jobs.push(Job {
+            trials: vec![trial],
+            ..Default::default()
+        });
+        let report = render(&run, "text").unwrap();
+        for needle in [
+            "review",
+            "INCONCLUSIVE",
+            "Provisional",
+            "evidence-1",
+            "proof.png",
+            &id.to_string(),
+        ] {
+            assert!(report.contains(needle));
+        }
+    }
 
     #[test]
     fn retain_prior_attempts_and_quarantine_in_a_finished_run() {
