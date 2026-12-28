@@ -13,21 +13,115 @@ mod policy;
 mod scope;
 mod subset;
 
-pub use configurations::Configurations;
-pub use hosts::Inventory;
+use airstrike_model::{Disposition, LaunchScope, Plan, TargetDetail};
+use configurations::Configurations;
+use hosts::Inventory;
 pub use identity::plan_digest;
 pub use limits::{
     MAX_ASSIGNMENTS, MAX_OBLIGATIONS, MAX_TRIAL_CHECKS, MAX_TRIALS, MAX_TRIALS_PER_ASSIGNMENT,
     check_limits,
 };
-pub use obligations::Matrix;
-pub use pairwise::pairwise;
+use obligations::Matrix;
+use pairwise::pairwise;
 pub use parameters::{expand, expand_text};
-pub use policy::CoverageSelection;
-pub use scope::{Selection, resolve_scope};
+use policy::CoverageSelection;
+use scope::{Selection, resolve_scope};
 pub use subset::subset;
 
 /// Pin both the compilation rules and the immutable Program implementations.
 pub fn compiler() -> String {
     format!("airstrike-planner/v1@{}", crate::programs::catalog_digest())
+}
+
+/// Compile a deterministic preview from one Target revision. The original
+/// snapshot stays immutable while an ordered copy drives selection and hashing.
+pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, String> {
+    crate::validation::validate(&detail.definition)?;
+    let mut def = detail.definition.clone();
+    identity::normalize(&mut def);
+    let mut scope = scope.clone();
+    identity::normalize_scope(&mut scope);
+    let selection = resolve_scope(&def, &scope)?;
+    let mut matrix = Matrix::declarations(&def, &selection)?;
+    let mut requested = matrix.select(&def, &scope, &selection);
+    requested.include_prerequisites(&def, &matrix)?;
+    let assignments = if matrix.truncated || requested.truncated {
+        Vec::new()
+    } else {
+        matrix.bind(&def, &requested, &scope.host, selection.policy)?
+    };
+    let mut plan = Plan {
+        target_id: detail.target.id,
+        revision: detail.target.revision,
+        source: detail.target.source.clone(),
+        source_revision: detail.target.source_revision.clone(),
+        definition: detail.definition.clone(),
+        compiler: compiler(),
+        scope,
+        assignments,
+        obligations: matrix.obligations,
+        // Reserve the serialized space before verifying the size limit.
+        digest: "0".repeat(64),
+        ..Plan::default()
+    };
+    if matrix.narrowed {
+        plan.warnings.push("Coverage totals include the selected configuration slice only. Global totals are unknown".into());
+    }
+    if matrix.truncated || requested.truncated {
+        truncate(
+            &mut plan,
+            "The matrix exceeds the preview limits. Narrow the configuration or case selection",
+        );
+    } else if let Err(reason) = check_limits(&plan) {
+        truncate(&mut plan, &reason);
+    }
+    if plan.truncated {
+        // Return complete rows and a clear reason even for oversized previews.
+        while check_limits(&plan).is_err() && !plan.obligations.is_empty() {
+            let rows = plan.obligations.len() / matrix.width;
+            plan.obligations.truncate((rows / 2) * matrix.width);
+        }
+        check_limits(&plan)?;
+    }
+    plan.digest = plan_digest(&plan);
+    Ok(plan)
+}
+
+fn truncate(plan: &mut Plan, reason: &str) {
+    plan.truncated = true;
+    plan.warnings.push(reason.into());
+    plan.assignments.clear();
+    for cell in &mut plan.obligations {
+        if matches!(
+            cell.disposition,
+            Disposition::Selected | Disposition::Missing
+        ) {
+            cell.disposition = Disposition::Unselected;
+            cell.reason = "Incomplete preview".into();
+            cell.checks.clear();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_target_has_a_reproducible_preview_and_no_work() {
+        let detail = TargetDetail::default();
+        let plan = compile(&detail, &LaunchScope::default()).unwrap();
+        assert!(plan.assignments.is_empty() && plan.obligations.is_empty());
+        assert_eq!(plan.digest, plan_digest(&plan));
+        assert_eq!(plan, compile(&detail, &LaunchScope::default()).unwrap());
+    }
+
+    #[test]
+    fn unknown_selectors_reject_the_entire_launch() {
+        let scope = LaunchScope {
+            cases: vec!["foreign".into()],
+            ..LaunchScope::default()
+        };
+        assert!(compile(&TargetDetail::default(), &scope).is_err());
+    }
 }
