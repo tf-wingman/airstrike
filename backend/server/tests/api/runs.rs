@@ -80,3 +80,61 @@ async fn duplicate_launches_queue_one_scoped_run_and_preserve_its_receipt() -> R
     })
     .await
 }
+
+#[tokio::test]
+async fn an_operator_can_retry_one_job_once_without_rewriting_history() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Target with operators").await?;
+        app.save(&path, 1, definitions::document_cases()).await?;
+        app.grant(&path, "viewer").await?;
+        let runs = format!("{path}/runs");
+        app.json(
+            write(Request::post(&runs), &app.member, Uuid::now_v7()),
+            app.request_plan(&path).await?,
+            StatusCode::FORBIDDEN,
+        )
+        .await?;
+        let detail = app.launch(&path).await?;
+        let done = app.wait_for(&detail, State::Finished).await?;
+        let control = |id| write(Request::post(format!("{detail}/control")), &app.member, id);
+        let retry = json!({"command":"retry","job_id":done.jobs[0].id,"revision":done.revision});
+        let key = Uuid::now_v7();
+        app.json(control(key), retry.clone(), StatusCode::FORBIDDEN)
+            .await?;
+        app.grant(&path, "operator").await?;
+        let mut stale = retry.clone();
+        stale["revision"] = json!(done.revision - 1);
+        app.json(control(key), stale, StatusCode::CONFLICT).await?;
+
+        let receipt = app
+            .json(control(key), retry.clone(), StatusCode::OK)
+            .await?;
+        let queued: Run = serde_json::from_value(receipt.clone())?;
+        assert_eq!(queued.parent_run_id, Some(done.id));
+        assert_ne!(queued.id, done.id);
+        assert_ne!(queued.jobs[0].id, done.jobs[0].id);
+        let child = app
+            .wait_for(&format!("{runs}/{}", queued.id), State::Finished)
+            .await?;
+        assert_eq!(child.assessment.verdict, Verdict::Pass);
+        assert_eq!(
+            app.get(&detail, &app.member, StatusCode::OK).await?,
+            json!(done)
+        );
+
+        app.save(&path, 2, definitions::document_cases()).await?;
+        assert_eq!(
+            app.json(control(key), retry.clone(), StatusCode::OK)
+                .await?,
+            receipt
+        );
+        app.json(control(Uuid::now_v7()), retry.clone(), StatusCode::CONFLICT)
+            .await?;
+        app.grant(&path, "viewer").await?;
+        app.json(control(key), retry, StatusCode::FORBIDDEN).await?;
+        let history = app.get(&runs, &app.member, StatusCode::OK).await?;
+        assert_eq!(history.as_array().unwrap().len(), 2);
+        Ok(())
+    })
+    .await
+}
