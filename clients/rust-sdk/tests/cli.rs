@@ -223,3 +223,64 @@ async fn keep_agents_preserves_the_selected_revision_and_allows_new_keys() {
     assert_eq!(agents[0]["model"], "pinned");
     assert_eq!(agents[1]["key"], "explore");
 }
+
+#[tokio::test]
+async fn following_logs_deduplicates_pages_and_drains_the_tail_after_completion() {
+    let (target, run, job) = (
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+    );
+    let (url, requests) = server([
+        ok(r#"{"entries":[{"sequence":4}],"next":4,"more":true}"#),
+        ok(r#"{"entries":[{"sequence":4},{"sequence":7}],"next":7}"#),
+        ok(&format!(r#"[{{"id":"{run}","status":"finished"}}]"#)),
+        ok(r#"{"entries":[{"sequence":9}],"next":9}"#),
+    ])
+    .await;
+    let output = cli(&url)
+        .args([
+            "logs", &target, &run, "--job", &job, "--after", "3", "--follow",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let lines = String::from_utf8(output.stdout).unwrap();
+    let sequences: Vec<_> = lines
+        .lines()
+        .map(|line| {
+            serde_json::from_str::<serde_json::Value>(line).unwrap()["sequence"]
+                .as_i64()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(sequences, [4, 7, 9]);
+    assert!(
+        requests.await.unwrap()[3]
+            .line
+            .contains(&format!("job_id={job}&after=7"))
+    );
+}
+
+#[tokio::test]
+async fn stalled_event_cursor_stops_instead_of_spinning() {
+    let target = Uuid::new_v4().to_string();
+    let (url, requests) = server([ok(r#"{"next":4,"more":true}"#)]).await;
+    let output = cli(&url)
+        .args(["events", &target, "--after", "4", "--follow"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("cursor did not advance")
+    );
+    assert!(
+        requests.await.unwrap()[0]
+            .line
+            .contains("after=4&limit=100&wait_ms=15000")
+    );
+}

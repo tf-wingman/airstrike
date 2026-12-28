@@ -11,6 +11,7 @@ use std::{
 use uuid::Uuid;
 
 mod execution;
+mod streams;
 
 #[derive(Parser)]
 #[command(
@@ -79,12 +80,15 @@ enum Action {
     Probe { target: Uuid, host: String },
     #[command(flatten)]
     Execution(execution::Execution),
+    #[command(flatten)]
+    Streams(streams::Streams),
 }
 
 impl Action {
     async fn execute(self, client: &Client) -> Result<()> {
         match self {
             Self::Execution(action) => action.execute(client).await,
+            Self::Streams(action) => action.execute(client).await,
             Self::Me => emit(&client.me().await?),
             Self::Catalog => emit(&client.catalog().await?),
             Self::Targets => emit(&client.targets().await?),
