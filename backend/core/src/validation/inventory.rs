@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 
 use airstrike_model::Definition;
 
-use super::{index, references, valid_key};
+use super::{index, limits, references, valid_key};
 
 pub(super) fn check(d: &Definition) -> Result<(), String> {
-    let hosts = index("host", &d.hosts, 1024, |v| &v.key)?;
-    index("resource", &d.resources, 4096, |v| &v.key)?;
+    let hosts = index("host", &d.hosts, limits::HOSTS, |v| &v.key)?;
+    index("resource", &d.resources, limits::RESOURCES, |v| &v.key)?;
     let mut bindings = BTreeSet::new();
     for host in &d.hosts {
         if !host.disabled && !host.build && !host.test {

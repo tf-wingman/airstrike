@@ -1,9 +1,9 @@
 use airstrike_model::{AgentRole, Comparison, Definition, Expectation, Field, Task};
 
-use super::index;
+use super::{index, limits};
 
 pub(super) fn check(d: &Definition) -> Result<(), String> {
-    let agents = index("agent", &d.agents, 1024, |v| &v.key)?;
+    let agents = index("agent", &d.agents, limits::AGENTS, |v| &v.key)?;
     for agent in &d.agents {
         if (!agent.disabled && agent.model.trim().is_empty())
             || agent.model.len() > 1024

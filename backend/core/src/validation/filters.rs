@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_model::{Dimension, Filters};
 
-use super::valid_key;
+use super::{limits, valid_key};
 
 /// A launch selector is interpreted against exactly the same domains as a case.
 pub fn validate_filters(dimensions: &[Dimension], filters: &Filters) -> Result<(), String> {
@@ -14,16 +14,23 @@ pub(super) struct Domains<'a>(BTreeMap<&'a str, BTreeSet<&'a str>>);
 
 impl<'a> Domains<'a> {
     pub(super) fn new(dimensions: &'a [Dimension]) -> Result<Self, String> {
-        if dimensions.len() > 64 {
-            return Err("A matrix can have at most 64 dimensions".into());
+        if dimensions.len() > limits::DIMENSIONS {
+            return Err(format!(
+                "A matrix can have at most {} dimensions",
+                limits::DIMENSIONS
+            ));
         }
         let mut domains = BTreeMap::new();
         for d in dimensions {
             if !valid_key(&d.key) {
                 return Err("Invalid dimension key".into());
             }
-            if !(1..=1024).contains(&d.values.len()) {
-                return Err(format!("Dimension '{}' needs 1 to 1024 values", d.key));
+            if !(1..=limits::DIMENSION_VALUES).contains(&d.values.len()) {
+                return Err(format!(
+                    "Dimension '{}' needs 1 to {} values",
+                    d.key,
+                    limits::DIMENSION_VALUES
+                ));
             }
             let mut values = BTreeSet::new();
             for value in &d.values {

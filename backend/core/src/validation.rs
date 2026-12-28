@@ -13,7 +13,7 @@ pub use tasks::validate_task;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_model::{Definition, Expectation, Labels};
+use airstrike_model::{Definition, Expectation, Labels, definition_limits as limits};
 use regex::{Regex, RegexBuilder};
 
 /// Validate a working revision without requiring online workers or providers.
@@ -28,16 +28,28 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
     if encoded.split(r"\\").any(|s| s.contains(r"\u0000")) {
         return Err("Definitions cannot contain NUL characters".into());
     }
-    let actions = index("action", &definition.actions, 16384, |v| &v.key)?;
-    let behaviors = index("behavior", &definition.behaviors, 16384, |v| &v.key)?;
-    let cases = index("case", &definition.cases, 4096, |v| &v.key)?;
+    let actions = index("action", &definition.actions, limits::ACTIONS, |v| &v.key)?;
+    let behaviors = index("behavior", &definition.behaviors, limits::BEHAVIORS, |v| {
+        &v.key
+    })?;
+    let cases = index("case", &definition.cases, limits::CASES, |v| &v.key)?;
     dependencies::check(&cases)?;
     inventory::check(definition)?;
     agents::check(definition)?;
-    index("campaign", &definition.campaigns, 4096, |v| &v.key)?;
-    index("exclusion", &definition.exclusions, 4096, |v| &v.key)?;
-    if definition.programs.len() > 4096 {
-        return Err("At most 4096 Programs are supported per Target".into());
+    index("campaign", &definition.campaigns, limits::CAMPAIGNS, |v| {
+        &v.key
+    })?;
+    index(
+        "exclusion",
+        &definition.exclusions,
+        limits::EXCLUSIONS,
+        |v| &v.key,
+    )?;
+    if definition.programs.len() > limits::PROGRAMS {
+        return Err(format!(
+            "At most {} Programs are supported per Target",
+            limits::PROGRAMS
+        ));
     }
     let domains = filters::Domains::new(&definition.dimensions)?;
     // Check placeholder names and grammar without enumerating the matrix.

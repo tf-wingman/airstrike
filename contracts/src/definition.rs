@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 mod decode;
 
+/// Collection limits shared by the JSON reader and in-memory validation.
+pub mod definition_limits;
+
 // A positional array must never become a defaulted declaration. Keep the
 // serialized and TypeScript shapes while decoding only named fields.
 macro_rules! declaration {

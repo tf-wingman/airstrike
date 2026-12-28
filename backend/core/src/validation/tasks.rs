@@ -1,7 +1,7 @@
 use airstrike_model::Task;
 use url::{Host, Position, Url};
 
-use super::valid_key;
+use super::{limits, valid_key};
 
 mod browser;
 
@@ -35,8 +35,11 @@ pub fn validate_task(task: &Task) -> Result<(), String> {
         }
         Task::Browser { url, steps, .. } => {
             let initial = endpoint(url)?;
-            if steps.len() > 256 {
-                return Err("Browser tasks support at most 256 operations".into());
+            if steps.len() > limits::BROWSER_OPERATIONS {
+                return Err(format!(
+                    "Browser tasks support at most {} operations",
+                    limits::BROWSER_OPERATIONS
+                ));
             }
             // Reserve space for both UUIDs, a 64-byte step key and the deadline
             // in the worker's 1 MiB request envelope.

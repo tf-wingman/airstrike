@@ -1,0 +1,13 @@
+pub const HOSTS: usize = 1024;
+pub const RESOURCES: usize = 4096;
+pub const DIMENSIONS: usize = 64;
+pub const DIMENSION_VALUES: usize = 1024;
+pub const EXCLUSIONS: usize = 4096;
+pub const ACTIONS: usize = 16384;
+pub const BEHAVIORS: usize = 16384;
+pub const CASES: usize = 4096;
+pub const STEPS: usize = 1024;
+pub const BROWSER_OPERATIONS: usize = 256;
+pub const CAMPAIGNS: usize = 4096;
+pub const AGENTS: usize = 1024;
+pub const PROGRAMS: usize = 4096;

@@ -4,7 +4,7 @@ use airstrike_model::{Action, Behavior, TestCase};
 
 use crate::planner::MAX_TRIALS_PER_ASSIGNMENT;
 
-use super::{references, valid_key};
+use super::{limits, references, valid_key};
 
 pub(super) fn check(
     case: &TestCase,
@@ -14,8 +14,8 @@ pub(super) fn check(
     if !case.disabled && case.steps.is_empty() {
         return Err("At least one step is required".into());
     }
-    if case.steps.len() > 1024 {
-        return Err("At most 1024 steps are supported".into());
+    if case.steps.len() > limits::STEPS {
+        return Err(format!("At most {} steps are supported", limits::STEPS));
     }
     // Zero selects the default of one trial and a threshold of all trials.
     if case.trials as usize > MAX_TRIALS_PER_ASSIGNMENT || case.min_pass > case.trials.max(1) {
