@@ -19,6 +19,7 @@ afterEach(cleanup)
 beforeEach(() => {
   state.revision = 7
   state.isOwner = true
+  state.snapshot.definition.hosts = [newHost()]
   state.saveDefinition.mockReset()
 })
 
@@ -38,6 +39,7 @@ describe('definition editor', () => {
     const user = userEvent.setup()
     const saved = vi.fn()
     render(open(saved))
+    expect(screen.queryByText(/sets its origin/)).toBeNull()
     await user.type(screen.getByLabelText('Name'), 'Local Test')
     await user.click(screen.getByRole('button', { name: 'JSON' }))
     const editor = screen.getByLabelText('Host JSON') as HTMLTextAreaElement
@@ -56,6 +58,36 @@ describe('definition editor', () => {
       7,
     )
   })
+
+  it.each(['inferred', 'approved'] as const)(
+    'explains edits to an %s host and preserves its origin during a JSON review',
+    async (origin) => {
+      const user = userEvent.setup()
+      const initial = { ...newHost(), key: 'runner', name: 'Runner', origin }
+      state.snapshot.definition.hosts = [initial]
+      render(
+        <Editor creating={false} initial={initial} onClose={vi.fn()} onSaved={vi.fn()}>
+          {() => null}
+        </Editor>,
+      )
+      expect(
+        screen.getByText('Saving changes to this ' + origin + ' host sets its origin to Manual.'),
+      ).toBeTruthy()
+      expect(screen.queryByLabelText('Origin')).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'JSON' }))
+      const editor = screen.getByLabelText('Host JSON') as HTMLTextAreaElement
+      const record = JSON.parse(editor.value)
+      expect(record.origin).toBe(origin)
+      delete record.origin
+      fireEvent.change(editor, { target: { value: JSON.stringify(record) } })
+      await user.click(screen.getByRole('button', { name: 'Save changes' }))
+      expect(state.saveDefinition).toHaveBeenCalledWith(
+        state.snapshot.definition,
+        'Edit host runner',
+        7,
+      )
+    },
+  )
 
   it('preserves the draft when a newer revision arrives and blocks stale saves', async () => {
     const user = userEvent.setup()

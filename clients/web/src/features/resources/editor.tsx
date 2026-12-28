@@ -115,6 +115,11 @@ export function Editor<T extends Entry>({
       }
     >
       <form ref={form} id={formId} onSubmit={submit} className="stack inventory-form">
+        {!creating && base.initial.origin && base.initial.origin !== 'manual' && (
+          <Notice>
+            Saving changes to this {base.initial.origin} {kind} sets its origin to Manual.
+          </Notice>
+        )}
         <fieldset disabled={busy} className="stack">
           {json !== null ? (
             <JsonEditor
@@ -122,7 +127,7 @@ export function Editor<T extends Entry>({
               value={json}
               onChange={setJson}
               rows={16}
-              hint="Keep every field. Switch to Form to review your changes."
+              hint="Keep all required fields. Switch to Form to review your changes."
             />
           ) : (
             <>
