@@ -14,9 +14,13 @@ const INSTRUCTIONS: &str = "Perform one text interaction for the supplied goal.
 Return only the visible response. Do not grade it or claim external actions.";
 
 impl Agents {
-    /// An isolated model response is a sample. It cannot certify that any
-    /// external product action occurred or that a check passed.
-    pub async fn drive(
+    /// The dispatcher checks the active lease, attempt and current driver
+    /// grant immediately before calling this method. A frozen plan alone
+    /// cannot establish that the caller still has permission to run it.
+    ///
+    /// The response becomes a single text sample. It cannot certify that
+    /// an external product action occurred or that a check passed.
+    pub(crate) async fn drive(
         &self,
         plan: &Plan,
         assignment: &Assignment,
