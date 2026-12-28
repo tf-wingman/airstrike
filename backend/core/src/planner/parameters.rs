@@ -38,7 +38,7 @@ pub(super) fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
 
 /// Encode replacements as individual data components. Keep the operator's
 /// origin intact even when a dimension value contains URL delimiters.
-fn expand_url(url: &mut String, config: &Labels) -> Result<(), String> {
+pub(super) fn expand_url(url: &mut String, config: &Labels) -> Result<(), String> {
     if !url.contains("{{") {
         return Ok(());
     }
@@ -65,7 +65,7 @@ fn expand_url(url: &mut String, config: &Labels) -> Result<(), String> {
     if expanded.len() > 8192 {
         return Err("Expanded URL exceeds 8 KiB".into());
     }
-    let parsed = Url::parse(&expanded).map_err(|_| error)?;
+    let parsed = crate::validation::endpoint(&expanded).map_err(|_| error)?;
     if parsed.origin() != original.origin() {
         return Err(error.into());
     }
@@ -194,6 +194,7 @@ mod tests {
             "https://example.org:{{input}}",
             "https://{{input}}@example.org",
             "file:///{{input}}",
+            "https://127.1/{{input}}",
         ] {
             assert!(expand_url(&mut url.to_owned(), &config).is_err());
         }

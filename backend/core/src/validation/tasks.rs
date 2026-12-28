@@ -59,7 +59,7 @@ pub fn validate_task(task: &Task) -> Result<(), String> {
     }
 }
 
-fn endpoint(raw: &str) -> Result<Url, String> {
+pub(crate) fn endpoint(raw: &str) -> Result<Url, String> {
     let invalid = "Expected an absolute HTTP or HTTPS URL with a canonical host and no credentials";
     if raw.len() > 8192 || raw.contains(|c: char| c == '\\' || c.is_control() || c.is_whitespace())
     {
