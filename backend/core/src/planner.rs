@@ -67,6 +67,7 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
     let mut scope = scope.clone();
     identity::normalize_scope(&mut scope);
     let selection = resolve_scope(&def, &scope)?;
+    let inventory = Inventory::new(&def, &scope.host);
     let matrix = Matrix::declarations(&def, &selection)?;
     let width = matrix.width;
     let can_narrow = !matrix.narrowed
@@ -76,7 +77,7 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
                 .get(&d.key)
                 .is_some_and(|v| v.len() < d.values.len())
         });
-    let mut plan = materialize(detail, &def, &scope, &selection, matrix)?;
+    let mut plan = materialize(detail, &def, &scope, &selection, &inventory, matrix)?;
     if plan.truncated && can_narrow {
         // Wide labels or numerous checks can exhaust the serialized size
         // budget even when row counts fit. Retry only the exact requested
@@ -90,7 +91,7 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
         }
         let mut slice = Matrix::from_dimensions(&def, &selection, &dimensions)?;
         slice.narrowed = true;
-        plan = materialize(detail, &def, &scope, &selection, slice)?;
+        plan = materialize(detail, &def, &scope, &selection, &inventory, slice)?;
     }
     if plan.truncated {
         // Return complete rows and a clear reason even for oversized previews.
@@ -111,6 +112,7 @@ fn materialize(
     def: &Definition,
     scope: &LaunchScope,
     selection: &Selection,
+    inventory: &Inventory<'_>,
     mut matrix: Matrix,
 ) -> Result<Plan, String> {
     let mut requested = matrix.select(def, scope, selection);
@@ -118,7 +120,7 @@ fn materialize(
     let assignments = if matrix.truncated || requested.truncated {
         Vec::new()
     } else {
-        matrix.bind(def, &requested, &scope.host, selection.policy)?
+        matrix.bind(def, &requested, inventory, selection.policy)?
     };
     let mut plan = Plan {
         target_id: detail.target.id,
