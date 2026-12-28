@@ -10,7 +10,7 @@ use crate::{
     evidence::{Evidence, MAX_TEXT},
     http,
     journal::{Delivery, Journal},
-    ssh,
+    process, sandbox, ssh,
 };
 
 /// The server authorizes Target ownership and scheduling before dispatch.
@@ -69,7 +69,7 @@ impl Worker {
             commands: profile
                 .commands
                 .iter()
-                .filter(|(_, c)| c.executable.is_file())
+                .filter(|(_, c)| c.executable.is_file() && (c.trusted || sandbox::available()))
                 .map(|(key, _)| key.clone())
                 .collect(),
             browser: profile.browser.as_ref().is_some_and(|b| {
@@ -216,7 +216,7 @@ impl Worker {
         &self,
         req: &Invocation,
         cancel: CancellationToken,
-        _evidence: &Evidence,
+        evidence: &Evidence,
     ) -> Outcome {
         let timeout = Duration::from_millis(req.timeout_ms);
         match &req.task {
@@ -248,7 +248,10 @@ impl Worker {
                     outcome = http::execute(&self.profile, &req.task) => outcome,
                 }
             }
-            _ => Outcome::blocked("Task requires a process worker"),
+            Task::Command { .. } | Task::Script { .. } => {
+                process::execute(&self.profile, req, cancel, evidence).await
+            }
+            _ => Outcome::blocked("Unsupported local worker capability"),
         }
     }
 }

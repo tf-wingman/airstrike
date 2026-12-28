@@ -70,7 +70,7 @@ impl WorkerProfile {
             commands: self.commands.keys().cloned().collect(),
             origins: self.allowed_origins.clone(),
             browser: self.browser.is_some(),
-            sandbox: self.allow_scripts,
+            sandbox: self.allow_scripts && (remote || crate::sandbox::available()),
             enabled: true,
         }
     }

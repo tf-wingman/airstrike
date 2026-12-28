@@ -4,6 +4,8 @@ mod dispatch;
 mod evidence;
 mod http;
 mod journal;
+mod process;
+mod sandbox;
 pub mod ssh;
 
 mod wire;
