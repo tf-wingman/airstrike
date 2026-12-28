@@ -103,11 +103,66 @@ and any descendants that detach from its process group. Use a dedicated
 scratch checkout when testing a build. Never grant a shell that evaluates
 Target-controlled input on the Host.
 
-Trusted commands start in an empty private directory with a clean environment,
+Trusted commands start in a fresh private directory with a clean environment,
 a fixed system path, locale and private `HOME` and `TMPDIR`. Explicitly set
 needed environment variables in the command's `env` dictionary. Avoid secrets
 in command-line arguments. Preserve the worker's process group so cancellation
 can stop descendants. Process execution requires a Unix worker.
+
+### Pass build and fixture data between commands
+
+By default each command starts with no files and publishes none. To move
+data across workspaces or Hosts, enroll the producer and consumer commands
+explicitly. Only fixed commands participate. The server selects the verified
+artifacts from this attempt and checks their stored bytes again before use.
+
+| Phase | Allowed `inputs` | Output when `publish = true` |
+| --- | --- | --- |
+| Build | None | `build.bin` |
+| Fixture | Optional `build.bin` | `fixture.bin` |
+| Case command | Either or both, once each | Publication forbidden |
+
+For a local example, add these grants to the worker above. Sandboxed file
+handoff requires bubblewrap with `--ro-bind-fd` and `--bind-fd`. Each mount
+exposes one pinned file. The worker never shares a workspace directory.
+
+```toml
+[workers.profile.commands.make_sample]
+executable = "/usr/bin/sh"
+args = ["-ec", "printf sample > output.bin"]
+publish = true
+
+[workers.profile.commands.stage_sample]
+executable = "/usr/bin/cp"
+args = ["--", "build.bin", "output.bin"]
+inputs = ["build.bin"]
+publish = true
+
+[workers.profile.commands.compare_sample]
+executable = "/usr/bin/cmp"
+args = ["--", "build.bin", "fixture.bin"]
+inputs = ["build.bin", "fixture.bin"]
+```
+
+Set the Case’s `build` to `make_sample` and `fixture` to `stage_sample`.
+Run a Step with `{"kind":"command","command":"compare_sample"}` and expect
+exit code `0`. For separate Hosts, grant each command on the Host that runs
+it. Keep `inputs` in exactly the same order on both ends of an SSH binding.
+Set `publish` on both ends for a producer. Missing inputs block the consumer.
+
+The worker writes read-only input copies into the working directory and
+precreates an empty `output.bin` for publishers. Write to it in place.
+On exit code `0` the worker collects the original regular file, checks
+that it has a single link and accepts 1 byte through 8 MiB. Removing or
+replacing it, including by atomic rename, fails collection. A nonzero exit
+publishes nothing. The worker removes the private workspace after each Step.
+
+**Use nonsecret data only.** Each output is an `application/octet-stream`
+artifact available to users who can view the run’s binary evidence. A match
+for an installed redaction literal or command environment value withholds
+the whole file. Encoded or unknown secrets may escape detection. AirStrike
+never unpacks or executes the bytes. Consumers should treat inputs as
+untrusted data and keep them out of shell expressions and credential stores.
 
 ### Browser journeys
 
@@ -154,7 +209,8 @@ worker profile.
   120 seconds and can be configured up to one day. Cancellation requests a
   graceful process exit before forcefully stopping remaining group members.
   The supervisor keeps the child waitable until after its last signal.
-- Requests are bounded at 1 MiB, including transport framing fields. Echo
+- Request metadata is bounded at 1 MiB, including framing fields. Up to two
+  phase inputs have a separate allowance within a 24 MiB SSH envelope. Echo
   text, scripts, HTTP bodies and each process output stream have a 64 KiB
   limit. Invalid or excessive output produces an error. A full live log
   queue can drop frames. The receipt marks gaps with `Live log incomplete`
@@ -180,8 +236,8 @@ worker profile.
 ## Verify the worker
 
 The default suite covers loopback HTTP, durable delivery, subprocess cleanup,
-the SSH protocol and the worker CLI. The namespace tests run when bubblewrap
-is installed. Build and run from the repository root.
+phase handoff, the SSH protocol and the worker CLI. The namespace tests run
+when bubblewrap is installed. Build and run from the repository root.
 
 ```sh
 cargo test --locked -p airstrike-workers
