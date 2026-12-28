@@ -31,40 +31,54 @@ async fn launch_steps(
     steps: Vec<serde_json::Value>,
     allowed_origins: Vec<String>,
 ) -> anyhow::Result<Option<Fixture>> {
+    let profile = WorkerProfile {
+        allowed_origins,
+        ..Default::default()
+    };
+    let definition = json!({
+        "hosts": [{"key":"test", "name":"Test", "binding":"local", "test":true}],
+        "actions": [{"key":"say", "name":"Say"}],
+        "behaviors": [{"key":"ready", "name":"Ready", "action":"say",
+            "check":{"field":"stdout", "value":"ready"}}],
+        "cases": [{"key":"smoke", "name":"Smoke", "steps":steps}]
+    });
+    launch_profiles(definition, [("local", profile)]).await
+}
+
+async fn launch_profiles(
+    definition: serde_json::Value,
+    profiles: impl IntoIterator<Item = (&'static str, WorkerProfile)>,
+) -> anyhow::Result<Option<Fixture>> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(None);
     };
     let root = tempfile::tempdir()?;
-    let identity = Uuid::now_v7().to_string();
-    let store = store.with_bindings(BTreeMap::from([("local".into(), identity.clone())]));
+    let mut identities = BTreeMap::new();
+    let mut workers = BTreeMap::new();
+    let mut bindings = Vec::new();
+    for (key, mut profile) in profiles {
+        profile.identity = Uuid::now_v7().to_string();
+        identities.insert(key.to_owned(), profile.identity.clone());
+        let worker = Worker::new(profile, root.path().join(key))?;
+        bindings.push(worker.binding(key));
+        workers.insert(key.to_owned(), worker);
+    }
+    let store = store.with_bindings(identities);
     let scope = store.scope(actor.id, target.id);
-    let worker = Worker::new(
-        WorkerProfile {
-            identity,
-            allowed_origins,
-            ..Default::default()
-        },
-        root.path().to_owned(),
-    )?;
     let dispatcher = Dispatcher::new(
-        Arc::new(BTreeMap::from([("local".into(), worker)])),
+        Arc::new(workers),
         ArtifactStore::new(root.path().join("objects"))?,
         Agents::new(Default::default(), Default::default()),
     );
     let save = SaveDefinition {
         revision: target.revision,
         reason: "Exercise the dispatcher".into(),
-        definition: serde_json::from_value(json!({
-            "hosts": [{"key":"test", "name":"Test", "binding":"local", "test":true}],
-            "actions": [{"key":"say", "name":"Say"}],
-            "behaviors": [{"key":"ready", "name":"Ready", "action":"say",
-                "check":{"field":"stdout", "value":"ready"}}],
-            "cases": [{"key":"smoke", "name":"Smoke", "steps":steps}]
-        }))?,
+        definition: serde_json::from_value(definition)?,
     };
     let command = Command::new("definition", Uuid::now_v7(), &save)?;
     let detail = scope.save_definition(&command, &save).await?;
-    let plan = planner::compile(&detail, &Default::default()).map_err(anyhow::Error::msg)?;
+    let plan = planner::compile_with_bindings(&detail, &Default::default(), &bindings)
+        .map_err(anyhow::Error::msg)?;
     let run = execution::create(plan, &actor.name).map_err(anyhow::Error::msg)?;
     let command = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
     let run = scope.create_run(&command, run.plan.revision, &run).await?;
