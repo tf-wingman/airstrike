@@ -25,13 +25,14 @@ pub(super) enum Field {
     Text(String),
     Decision(Verdict),
     AttemptRef(uuid::Uuid),
+    Attempt(uuid::Uuid),
 }
 
 impl Field {
     pub fn display(&self) -> String {
         match self {
             Self::Text(s) => s.clone(),
-            Self::AttemptRef(id) => id.to_string(),
+            Self::AttemptRef(id) | Self::Attempt(id) => id.to_string(),
             Self::Decision(v) => v.to_string().replace('_', " ").to_uppercase(),
         }
     }
@@ -156,6 +157,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         run.plan.warnings.iter().map(|reason| [text(reason)]),
     );
     super::outcomes::write(out, run);
+    super::history::write(out, run);
     provenance(out, run);
 }
 
