@@ -5,9 +5,21 @@
 //! connection settings, prompts and provider transcripts out of application logs.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedSender;
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+mod codex;
+mod opencode;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 /// Supplied by the operator. Each Target requires its own isolated provider state.
 /// Do not derive Debug or Serialize here because a connection can hold credentials.
@@ -21,6 +33,87 @@ pub enum Connection {
         endpoint: String,
         password: Option<String>,
     },
+}
+
+impl Connection {
+    /// Read the current account's catalog without asking a model to perform work.
+    pub async fn discover(&self) -> Result<Catalog, Error> {
+        timeout(REQUEST_TIMEOUT, async {
+            match self {
+                Self::Codex { binary, state_dir } => {
+                    codex::Client::connect(binary, state_dir)
+                        .await?
+                        .catalog()
+                        .await
+                }
+                Self::OpenCode { endpoint, password } => {
+                    opencode::Client::connect(endpoint, password.as_deref(), None)
+                        .await
+                        .map(|client| client.catalog())
+                }
+            }
+        })
+        .await
+        .map_err(|_| Error::Unavailable)?
+    }
+
+    /// Submit one authorized turn, fully await completion or confirmed interruption.
+    /// Signal cancellation through the token and continue polling this future.
+    /// Dropping it can leave a request in flight, an uncertain outcome.
+    pub async fn turn(
+        &self,
+        request: Turn,
+        cancel: CancellationToken,
+        events: Option<UnboundedSender<Event>>,
+    ) -> Result<Reply, Error> {
+        let events = Events(events);
+        match self {
+            Self::Codex { binary, state_dir } => {
+                let mut client =
+                    prepare(&cancel, codex::Client::connect(binary, state_dir)).await?;
+                client.turn(request, &cancel, &events).await
+            }
+            Self::OpenCode { endpoint, password } => {
+                let client = prepare(
+                    &cancel,
+                    opencode::Client::connect(endpoint, password.as_deref(), Some(&request.model)),
+                )
+                .await?;
+                client.turn(request, &cancel, &events).await
+            }
+        }
+    }
+}
+
+/// Cancellation is definitive before dispatch. Afterwards each adapter must
+/// obtain a terminal result from the native provider.
+async fn prepare<T>(
+    cancel: &CancellationToken,
+    work: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(Error::Interrupted),
+        result = timeout(REQUEST_TIMEOUT, work) => result.map_err(|_| Error::Unavailable)?,
+    }
+}
+
+fn field<'a>(value: &'a Value, pointer: &str) -> Result<&'a str, Error> {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or(Error::Protocol)
+}
+
+struct Events(Option<UnboundedSender<Event>>);
+
+impl Events {
+    fn send(&self, event: Event) {
+        if let Some(sender) = &self.0 {
+            let _ = sender.send(event);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
