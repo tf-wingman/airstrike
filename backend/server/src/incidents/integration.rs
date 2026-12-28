@@ -144,3 +144,115 @@ async fn verified_release_preserves_historical_quarantine_and_rejects_dismissal(
     f.service.shutdown().await;
     Ok(())
 }
+
+impl Fixture {
+    async fn settled(&self) -> anyhow::Result<Incident> {
+        use tokio::time::{Duration, sleep, timeout};
+        timeout(Duration::from_secs(20), async {
+            while !self.service.tasks.is_empty() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        Ok(self.scope.incident(self.incident.id).await?)
+    }
+}
+
+#[tokio::test]
+async fn solver_request_replay_does_not_resubmit_or_release_work() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    f.simulator.answer(
+        &json!({
+            "findings":"Receipt missing. Verify workspace.",
+            "proposal":{
+                "action":"Inspect workspace ownership",
+                "effect":"Identify the active session",
+                "risk":"Read only",
+                "rollback":"Stop inspection",
+                "verification":"Match the recorded session"
+            }
+        })
+        .to_string(),
+    )?;
+    let input = IncidentAction {
+        revision: 1,
+        command: IncidentCommand::Investigate,
+        note: "Check this Host.\nBearer keep-private".into(),
+    };
+    let cmd = Command::new("investigate", Uuid::now_v7(), &input)?;
+    let send = || {
+        f.service.apply(
+            f.scope.clone(),
+            "tester",
+            f.incident.id,
+            &cmd,
+            input.clone(),
+        )
+    };
+    let (first, replay) = tokio::try_join!(send(), send())?;
+    assert_eq!(first, replay);
+    assert_eq!(first.status, IncidentStatus::Investigating);
+    let proposal = f.settled().await?;
+    assert_eq!(
+        proposal.status,
+        IncidentStatus::AwaitingApproval,
+        "{:?}",
+        proposal.actions
+    );
+    assert!(proposal.proposal.contains("Inspect workspace ownership"));
+    assert!(!serde_json::to_string(&proposal)?.contains("keep-private"));
+    assert!(
+        proposal
+            .actions
+            .iter()
+            .any(|a| a.note.contains("Verified Host test"))
+    );
+    assert_eq!(send().await?, first);
+    let approved = f
+        .act(IncidentCommand::Approve, "Verified proposed scope.")
+        .await?;
+    assert_eq!(approved.status, IncidentStatus::Approved);
+    assert!(f.scope.active_run(f.incident.run_id).await?.jobs[0].quarantined);
+    assert_eq!(f.simulator.calls("turn/start")?.len(), 1);
+    assert!(f.scope.messages(None).await?.is_empty());
+    f.service.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reviewer_receives_recurrence_and_remains_advisory() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    f.act(
+        IncidentCommand::Resolve,
+        "Verified clean workspace and no remaining process.",
+    )
+    .await?;
+    f.simulator
+        .answer("Compare a new receipt collector against healthy controls.")?;
+    f.act(IncidentCommand::Review, "").await?;
+    let result = f.settled().await?;
+    assert_eq!(result.status, IncidentStatus::Resolved);
+    assert!(result.proposal.is_empty());
+    assert!(
+        result
+            .actions
+            .last()
+            .unwrap()
+            .note
+            .contains("healthy controls")
+    );
+    assert!(matches!(
+        f.act(IncidentCommand::Review, "").await,
+        Err(Error::Conflict(_))
+    ));
+    let calls = f.simulator.calls("turn/start")?;
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].to_string().contains("affected_runs"));
+    assert!(f.scope.messages(None).await?.is_empty());
+    f.service.shutdown().await;
+    Ok(())
+}
