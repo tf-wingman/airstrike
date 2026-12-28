@@ -239,3 +239,34 @@ All three status checks must pass. Two passing grades can establish the
 semantic result. Give `grade` a `judge` key and a focused `rubric`, keeping
 the default equality comparison. The Judge receives visible stdout and
 parsed data. Recorded grades are provisional. An abstention is inconclusive.
+
+## Campaign selection and limits
+
+An entry in `campaigns` saves `cases`, `behaviors`, `when` and a `policy`.
+Mark a Campaign `retired` to prevent new launches. Launch selectors for the
+same fields narrow the Campaign's membership. Empty case or behavior lists
+allow everything. A launch can also pin a primary `host`, override the
+coverage policy and set a numeric `seed` for pairwise selection. The planner
+adds required prerequisites. Review the resulting assignments before
+launching a case with side effects.
+
+| Policy | Selection |
+| --- | --- |
+| `exhaustive` (default) | Every applicable combination in scope |
+| `boundary` | First and last declared value on each dimension |
+| `pairwise` | Rows covering feasible dimension pairs for each behavior |
+| `risk` | Critical behaviors and cases tagged `risk` |
+| `regression` | Cases tagged `regression` |
+| `change` | Cases tagged `change`. The author identifies affected cases. |
+
+Use lowercase tags as shown. Narrow a large preview by filtering dimensions
+or choosing a smaller Campaign. A truncated preview cannot be launched.
+
+| Limit | Maximum |
+| --- | --- |
+| Definition | 4 MiB of compact JSON, including defaults |
+| Dimensions | 64 dimensions with 1,024 distinct values each, up to 1,024 bytes per value |
+| Collections | 1,024 Hosts and Agents each, 16,384 actions and behaviors each, 4,096 entries in each other collection except dimensions |
+| One case | 1,024 steps and 1,024 trials |
+| One plan | 10 MiB, 16,384 obligations, 2,048 assignments and 4,096 trials |
+| Work over all planned trials | 8,192 case steps and 8,192 checks |
