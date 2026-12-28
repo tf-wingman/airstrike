@@ -2,27 +2,27 @@ import type { Cell, Disposition, Obligation, Verdict } from '../../generated'
 
 export type Fact = Obligation & { result?: Cell }
 type Configuration = Obligation['config']
-type Marker =
+export type Marker =
   Verdict | Exclude<Disposition, 'selected'> | 'mapped' | 'unavailable' | 'partial' | 'empty'
 
-export const markers: Record<Marker, { symbol: string; label: string; tone: string }> = {
-  fail: { symbol: '×', label: 'Fail', tone: 'danger' },
-  running: { symbol: '▶', label: 'Running', tone: 'info' },
-  pass: { symbol: '✓', label: 'Pass', tone: 'success' },
-  error: { symbol: '!', label: 'Error', tone: 'warning' },
-  blocked: { symbol: '!', label: 'Blocked', tone: 'warning' },
-  inconclusive: { symbol: '!', label: 'Inconclusive', tone: 'warning' },
-  unavailable: { symbol: '!', label: 'Result unavailable', tone: 'warning' },
-  partial: { symbol: '!', label: 'Partial', tone: 'warning' },
-  not_run: { symbol: '○', label: 'Not run', tone: 'unstarted' },
-  mapped: { symbol: '·', label: 'Mapped', tone: 'mapped' },
-  missing: { symbol: '–', label: 'Missing case', tone: 'gap' },
-  unspecified: { symbol: '–', label: 'Unspecified', tone: 'gap' },
-  not_applicable: { symbol: '–', label: 'Not applicable', tone: 'neutral' },
-  excluded: { symbol: '–', label: 'Excluded', tone: 'neutral' },
-  unselected: { symbol: '–', label: 'Unselected', tone: 'neutral' },
-  invalid: { symbol: '–', label: 'Invalid', tone: 'neutral' },
-  empty: { symbol: '–', label: 'No selection', tone: 'neutral' },
+export const markerLabels: Record<Marker, string> = {
+  fail: 'Fail',
+  running: 'Running',
+  pass: 'Pass',
+  error: 'Error',
+  blocked: 'Blocked',
+  inconclusive: 'Inconclusive',
+  unavailable: 'Result unavailable',
+  partial: 'Partial',
+  not_run: 'Not run',
+  mapped: 'Mapped',
+  missing: 'Missing case',
+  unspecified: 'Unspecified',
+  not_applicable: 'Not applicable',
+  excluded: 'Excluded',
+  unselected: 'Unselected',
+  invalid: 'Invalid',
+  empty: 'No selection',
 }
 
 export function attachResults(obligations: Obligation[], results?: Cell[]): Fact[] {
@@ -72,7 +72,7 @@ export function summarize(facts: Fact[], frozen: boolean) {
   const state = dominant()
   const breakdown = Array.from(
     counts,
-    ([status, count]) => `${count} ${markers[status].label.toLowerCase()}`,
+    ([status, count]) => `${count} ${markerLabels[status].toLowerCase()}`,
   ).join(', ')
   return { state, active, selected, counts, breakdown }
 }
