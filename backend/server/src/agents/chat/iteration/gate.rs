@@ -256,6 +256,9 @@ pub(super) fn improvement(previous: &Run, next: &Run) -> Result<(), String> {
     if selected.is_empty() || selected != declared {
         return Err(NEW_CHECK.into());
     }
+    if !evaluator::can_evaluate(previous, new) {
+        return Err("The first run lacks evidence needed to decide the proposed checks.".into());
+    }
     Ok(())
 }
 
@@ -291,14 +294,15 @@ mod tests {
 
     fn finished(target: &TargetDetail, status: u16) -> Run {
         let mut run = prepare(target);
-        let work = execution::admit(&mut run, &[]).unwrap().unwrap();
-        let receipt = Observation {
-            step: work.step.key.clone(),
-            http_status: Some(status),
-            stdout: "Welcome".into(),
-            ..Default::default()
-        };
-        execution::record(&mut run, &work, receipt).unwrap();
+        while let Some(work) = execution::admit(&mut run, &[]).unwrap() {
+            let receipt = Observation {
+                step: work.step.key.clone(),
+                http_status: Some(status),
+                stdout: "Welcome".into(),
+                ..Default::default()
+            };
+            execution::record(&mut run, &work, receipt).unwrap();
+        }
         run
     }
 
@@ -365,6 +369,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_check_can_expose_a_failure_but_must_have_observable_evidence() {
+        let first = finished(&detail(), 200);
+        let mut next = child(&first, 0);
+        next.plan.definition.behaviors[1].check.value = "Missing heading".into();
+        assert!(improvement(&first, &next).is_ok());
+        next.plan.definition.behaviors[1].check = Matcher {
+            field: Field::ExitCode,
+            value: "0".into(),
+            ..Default::default()
+        };
+        assert!(improvement(&first, &next).unwrap_err().contains("evidence"));
+    }
+
+    #[test]
     fn a_dormant_operation_cannot_be_activated_by_a_new_assertion() {
         let mut target = detail();
         let d = &mut target.definition;
@@ -376,7 +394,7 @@ mod tests {
         dormant.key = "another".into();
         dormant.behaviors = vec!["skipped".into()];
         d.cases[0].steps.push(dormant);
-        let parent = prepare(&target);
+        let parent = finished(&target, 200);
         assert!(improvement(&parent, &child(&parent, 1)).is_err());
     }
 
@@ -389,7 +407,7 @@ mod tests {
         setup.behaviors.clear();
         steps[0].requires.push(setup.key.clone());
         steps.insert(0, setup);
-        let parent = prepare(&target);
+        let parent = finished(&target, 200);
         assert!(improvement(&parent, &child(&parent, 1)).is_ok());
         assert!(improvement(&parent, &child(&parent, 0)).is_err());
     }
