@@ -91,8 +91,9 @@ impl Worker {
         let mut request = req.clone();
         normalize(&mut request)?;
         let journal = self.journal.clone();
-        let lookup = request.clone();
-        let known = spawn_blocking(move || journal.lookup(&lookup)).await??;
+        let (request, known) =
+            spawn_blocking(move || journal.lookup(&request).map(|known| (request, known)))
+                .await??;
         if let Some(config) = &self.profile.ssh
             && known
                 .as_ref()
@@ -131,16 +132,19 @@ impl Worker {
             return Outcome::blocked(&e.to_string());
         }
         let journal = self.journal.clone();
-        let request = req.clone();
-        let claim = match spawn_blocking(move || journal.begin(&request)).await {
-            Ok(Ok(Delivery::Launch(claim))) => claim,
-            Ok(Ok(Delivery::Known(outcome))) => {
-                return self.review_replay(&req, outcome).unwrap_or_else(|_| {
-                    Outcome::uncertain("Could not verify the stored worker evidence")
-                });
-            }
-            _ => return Outcome::uncertain("Could not verify dispatch journal"),
-        };
+        // Move the input buffers through the journal thread. Two full-size
+        // files would otherwise incur an extra 16 MiB copy per dispatch.
+        let (req, claim) =
+            match spawn_blocking(move || journal.begin(&req).map(|delivery| (req, delivery))).await
+            {
+                Ok(Ok((req, Delivery::Launch(claim)))) => (req, claim),
+                Ok(Ok((req, Delivery::Known(outcome)))) => {
+                    return self.review_replay(&req, outcome).unwrap_or_else(|_| {
+                        Outcome::uncertain("Could not verify the stored worker evidence")
+                    });
+                }
+                _ => return Outcome::uncertain("Could not verify dispatch journal"),
+            };
 
         let start = Instant::now();
         let mut outcome = match self.evidence(&req.task, logs) {
@@ -340,11 +344,18 @@ fn normalize(req: &mut Invocation) -> Result<()> {
         req.timeout_ms = 30_000;
     }
     ensure!(req.timeout_ms <= 86_400_000, "Step timeout exceeds one day");
-    let payload = handoff::payload_bytes(req)?;
-    ensure!(
-        serde_json::to_vec(req)?.len() <= ssh::MAX_REQUEST_BYTES + payload,
-        "Worker request metadata exceeds 1 MiB"
-    );
+    handoff::payload_bytes(req)?;
+    if let Task::Command { command } = &req.task {
+        // Command metadata consists only of IDs, two keys, a deadline and
+        // fixed file descriptors. Avoid base64 encoding the data here. The
+        // journal digest and the SSH envelope each encode it independently.
+        ensure!(key(command), "Invalid command name");
+    } else {
+        ensure!(
+            serde_json::to_vec(req)?.len() <= ssh::MAX_REQUEST_BYTES,
+            "Worker request metadata exceeds 1 MiB"
+        );
+    }
     Ok(())
 }
 
@@ -564,6 +575,34 @@ mod tests {
         ] {
             assert!(!worker.safe_inputs(&["Ready", value]));
         }
+    }
+
+    #[test]
+    fn validating_full_size_commands_preserves_input_buffers_and_bounds_keys() {
+        let mut req = request();
+        req.step_id = "compare".into();
+        req.task = Task::Command {
+            command: "compare".into(),
+        };
+        req.inputs = ["build.bin", "fixture.bin"]
+            .map(|name| crate::WorkerFile {
+                name: name.into(),
+                media_type: "application/octet-stream".into(),
+                data: vec![0; crate::MAX_INPUT_BYTES],
+            })
+            .into();
+        let addresses: Vec<_> = req.inputs.iter().map(|file| file.data.as_ptr()).collect();
+        normalize(&mut req).unwrap();
+        assert!(
+            req.inputs
+                .iter()
+                .map(|file| file.data.as_ptr())
+                .eq(addresses)
+        );
+        req.task = Task::Command {
+            command: "a".repeat(65),
+        };
+        assert!(normalize(&mut req).is_err());
     }
 
     #[tokio::test]
