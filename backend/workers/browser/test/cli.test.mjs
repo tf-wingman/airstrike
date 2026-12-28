@@ -23,6 +23,10 @@ function mockPage(request, response) {
   if (pathname === "/redirect") return response.writeHead(302, { location: "/" }).end();
   if (pathname === "/outside") return response.writeHead(302, { location: denied }).end();
   if (pathname === "/broken") return response.writeHead(503).end("Unavailable");
+  if (pathname === "/asset") {
+    const n = Number(new URL(request.url, origin).searchParams.get("n"));
+    return setTimeout(() => response.end("asset"), n * 5);
+  }
   if (pathname === "/drop") return request.socket.destroy();
   if (pathname === "/download") {
     return response.writeHead(200, {
@@ -43,6 +47,9 @@ function mockPage(request, response) {
     <img alt="sample" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">
     <script>
       const titleField=document.querySelector('#title');
+      if (location.pathname==='/busy') {
+        for (let n=0; n<8; n++) fetch('/asset?n='+n).catch(()=>{});
+      }
       if (location.pathname==='/preview') {
         const placeholder = document.createElement('img');
         placeholder.id = 'preview';
@@ -194,6 +201,13 @@ test("deny cross-origin navigation and asset redirects before they reach a secon
   assert.equal(forbiddenHits, 0);
   assert.equal(embedded.status, "pass", JSON.stringify(embedded));
   assert.equal(embedded.blocked_requests, 6);
+});
+
+test("allow navigation to discard outstanding assets from the previous page", async () => {
+  const steps = Array.from({ length: 12 }, () => ({ op: "goto", url: "/busy" }));
+  steps.push({ op: "visible", selector: "h1" });
+  const report = await run({ steps });
+  assert.equal(report.status, "pass", JSON.stringify(report));
 });
 
 test("do not read staged symlinks or overwrite evidence", async t => {

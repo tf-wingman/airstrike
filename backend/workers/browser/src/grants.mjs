@@ -42,8 +42,10 @@ async function watchRedirects(session, page, guard, permitted) {
       } else {
         await session.send("Fetch.continueRequest", { requestId });
       }
-    } catch {
-      if (page.isClosed()) return;
+    } catch (error) {
+      // Navigation may cancel an asset after the pause event but before its
+      // acknowledgement. Chromium has already discarded that interception.
+      if (page.isClosed() || error.message.endsWith("Invalid InterceptionId.")) return;
       guard.issue ??= new BrowserIssue("error", "network_error");
       await page.close().catch(() => {});
     }
