@@ -114,6 +114,78 @@ fn scoped_start_requires_preview_and_confirm_and_does_not_optimistically_show_a_
 }
 
 #[test]
+fn job_controls_pin_the_selected_scope_and_display_the_acknowledged_successor() {
+    use airstrike_model::{CommandKind, Job, Run, State};
+    let mut app = ready(Access::Operator);
+    let id = Uuid::new_v4();
+    let job = Uuid::new_v4();
+    let mut run = Box::new(Run {
+        id,
+        status: State::Running,
+        target_id: app.work.queue.target().unwrap(),
+        revision: 11,
+        plan: Plan {
+            revision: 7,
+            ..Default::default()
+        },
+        jobs: vec![Job {
+            id: job,
+            status: State::Running,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    app.work.store.put_run(run.clone());
+    app.work.open(Page::Run(id));
+    press(&mut app, '\n');
+    assert_eq!(app.work.route.page, Page::Job(id, job));
+    for (key, command, next_state) in [
+        ('o', CommandKind::Stop, State::Stopped),
+        ('s', CommandKind::Start, State::Running),
+        ('o', CommandKind::Stop, State::Stopped),
+        ('u', CommandKind::Resume, State::Running),
+        ('x', CommandKind::Abort, State::Aborted),
+        ('y', CommandKind::Retry, State::Queued),
+    ] {
+        press(&mut app, key);
+        let confirmation = render(&mut app, 110, 25);
+        assert!(confirmation.contains(&format!("Job  {job}")));
+        assert!(!app.work.queue.busy());
+        press(&mut app, 'y');
+        let request = app.work.queue.outgoing.pop_back().unwrap();
+        let Operation::Write(write) = &request.operation else {
+            panic!()
+        };
+        let Change::Control(original, body) = &write.change else {
+            panic!()
+        };
+        assert_eq!(*original, id);
+        assert_eq!(body.job_id, Some(job));
+        assert_eq!(body.command, command);
+        assert_eq!(body.revision, run.revision);
+        assert_eq!(
+            app.work.store.run(id).unwrap().jobs[0].status,
+            run.jobs[0].status
+        );
+        if command == CommandKind::Retry {
+            assert!(confirmation.contains("linked run"));
+            run.id = Uuid::new_v4();
+            run.parent_run_id = Some(id);
+            run.status = State::Queued;
+            run.jobs[0].id = Uuid::new_v4();
+        }
+        run.revision += 1;
+        run.jobs[0].status = next_state;
+        response(&mut app, request, Reply::Controlled(id, run.clone()));
+    }
+    assert_eq!(app.work.route.page, Page::Run(run.id));
+    assert_eq!(
+        app.work.store.run(id).unwrap().jobs[0].status,
+        State::Aborted
+    );
+}
+
+#[test]
 fn modal_keys_only_edit_text_and_esc_restores_the_same_workspace() {
     let mut app = ready(Access::Owner);
     press(&mut app, 'h');
