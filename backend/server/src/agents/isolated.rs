@@ -8,6 +8,18 @@ use uuid::Uuid;
 
 use super::{Agents, sanitize};
 
+/// A provider may choose the default reasoning setting. Validate its native
+/// name before storing it anywhere, even for a provisional judgment.
+pub(super) fn verify_settings(model: &str, effort: Option<&str>) -> Result<(), Error> {
+    let valid = |name: &str| {
+        name.len() <= 1024 && !name.chars().any(char::is_control) && sanitize(name) == name
+    };
+    if model.trim().is_empty() || !valid(model) || !effort.is_none_or(valid) {
+        return Err(Error::Protocol);
+    }
+    Ok(())
+}
+
 /// Every turn starts unbound. Only chat can attach a server-stored receipt.
 pub(super) fn request(
     target: Uuid,
@@ -21,6 +33,7 @@ pub(super) fn request(
     if agent.model.trim().is_empty() {
         return Err(Error::ModelUnavailable);
     }
+    verify_settings(&agent.model, Some(&agent.effort))?;
     let starter = starter_instructions(agent.role);
     let mut guidance = starter.to_owned();
     let custom = agent.instructions.trim();
@@ -54,6 +67,7 @@ impl Agents {
             .connection(target, agent.provider)?
             .turn(turn, cancel, None)
             .await?;
+        verify_settings(&reply.model, reply.effort.as_deref())?;
         reply.text = sanitize(&reply.text);
         Ok(reply)
     }
@@ -80,6 +94,16 @@ impl Agents {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_settings_cannot_inject_control_codes_or_credentials() {
+        assert!(verify_settings("local/model", Some("high")).is_ok());
+        assert!(verify_settings("local/model", None).is_ok());
+        for bad in ["Bearer hidden", "high\nother", &"x".repeat(1025)] {
+            assert!(verify_settings(bad, None).is_err());
+            assert!(verify_settings("local/model", Some(bad)).is_err());
+        }
+    }
 
     #[test]
     fn fresh_context_uses_exact_settings_and_redacts_supplied_context() {

@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::Pending;
-use crate::agents::Agents;
+use crate::agents::{Agents, isolated::verify_settings};
 
 #[derive(Debug)]
 pub(super) struct Failure(pub MessageStatus, pub String);
@@ -124,6 +124,7 @@ impl Pending {
             return Err(error);
         }
         let reply = answer?;
+        verify_settings(&reply.model, reply.effort.as_deref())?;
         self.receipt(scope, &key, &mut bound, reply.thread.clone())
             .await?;
         Ok(reply)

@@ -71,6 +71,9 @@ impl Pending {
             ..Default::default()
         };
         if endorsement.is_none() {
+            super::isolated::verify_settings(&agent.model, Some(&agent.effort)).map_err(|_| {
+                Error::Invalid("Review the Agent model and reasoning setting.".into())
+            })?;
             message.model.clone_from(&agent.model);
             message.effort.clone_from(&agent.effort);
         }
