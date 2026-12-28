@@ -127,6 +127,11 @@ export function Editor<T extends Entry>({
   function input(): T {
     if (json === null) return draft
     const parsed: unknown = JSON.parse(json)
+    if (section === 'dimensions' && object(parsed)) {
+      if (Object.hasOwn(parsed, 'origin') && parsed.origin !== dimensionOrigin)
+        throw new Error('Keep the dimension origin unchanged.')
+      if (dimensionOrigin) parsed.origin = dimensionOrigin
+    }
     if (!hasShape(parsed, base.value))
       throw new Error('Check the JSON keys and value types. Include all fields in the declaration.')
     return parsed as T

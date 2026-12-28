@@ -47,6 +47,16 @@ describe('matrix editor', () => {
       expect(
         JSON.parse((screen.getByLabelText('Dimension JSON') as HTMLTextAreaElement).value),
       ).toEqual(dimension)
+      const edit = screen.getByLabelText('Dimension JSON')
+      fireEvent.change(edit, {
+        target: { value: JSON.stringify({ ...dimension, origin: 'manual' }) },
+      })
+      await user.click(screen.getByRole('button', { name: 'Form' }))
+      expect(screen.getByRole('alert').textContent).toContain('Keep the dimension origin unchanged')
+      fireEvent.change(edit, { target: { value: JSON.stringify(definition.dimensions[0]) } })
+      await user.click(screen.getByRole('button', { name: 'Form' }))
+      await user.click(screen.getByRole('button', { name: 'Save changes' }))
+      expect(workspace.saveDefinition.mock.calls[0][0].dimensions).toEqual([dimension])
     },
   )
 
