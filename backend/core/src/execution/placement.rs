@@ -1,5 +1,5 @@
 use airstrike_model::{Assignment, Definition, Job, Plan, Run, TestCase};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +74,8 @@ fn case_for<'a>(plan: &'a Plan, job: &Job) -> Result<(&'a Assignment, &'a TestCa
 
 #[derive(Default)]
 pub(super) struct Reservations {
+    // An effect on a service may outlive the machine that invoked it.
+    unresolved: HashSet<String>,
     slots: HashMap<String, Pool>,
     claims: HashMap<(String, String), Pool>,
 }
@@ -99,6 +101,9 @@ impl Reservations {
             for occupied in &other.jobs {
                 if !reserved(occupied) || (other.id == run.id && Some(occupied.id) == skip) {
                     continue;
+                }
+                if occupied.quarantined {
+                    result.unresolved.insert(occupied.assignment_key.clone());
                 }
                 let (_, owner) = case_for(&other.plan, occupied)?;
                 let mut reserve = |host: &str| {
@@ -221,8 +226,8 @@ fn select(
     if job.cutoff {
         return Placement::Blocked("Dispatch closed for this job".into());
     }
-    if job.quarantined {
-        return Placement::Blocked("The assignment is quarantined".into());
+    if job.quarantined || usage.unresolved.contains(&job.assignment_key) {
+        return Placement::Blocked("The assignment is quarantined pending verification".into());
     }
     let (test, host) = usage.choose(def, case, &assignment.hosts, &job.host, false);
     let (build, build_host) = if case.build.is_empty() {
@@ -309,6 +314,21 @@ mod tests {
         assert!(matches!(probe(&run, &other), Placement::Blocked(_)));
         other.jobs[0].quarantined = false;
         assert!(matches!(probe(&run, &other), Placement::Ready { .. }));
+    }
+
+    #[test]
+    fn another_host_cannot_repeat_an_unreconciled_operation() {
+        let mut pending = sample();
+        pending.jobs[0].host = "left".into();
+        pending.jobs[0].quarantined = true;
+        pending.jobs[0].status = State::Error;
+        let mut rerun = sample();
+        let probe =
+            |run: &Run| placement(run, &run.jobs[0], std::slice::from_ref(&pending)).unwrap();
+        assert!(matches!(probe(&rerun), Placement::Blocked(_)));
+        rerun.jobs[0].assignment_key = "independent".into();
+        rerun.plan.assignments[0].key = "independent".into();
+        assert!(matches!(probe(&rerun), Placement::Ready{host,..} if host=="right"));
     }
 
     #[test]
