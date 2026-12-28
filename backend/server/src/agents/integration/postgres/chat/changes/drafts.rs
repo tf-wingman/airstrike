@@ -115,3 +115,55 @@ async fn owners_can_correct_all_five_drafts_together() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn removed_drafts_block_a_mixed_rediscovery_proposal() -> anyhow::Result<()> {
+    let Some(chat) = with_drafts().await? else {
+        return Ok(());
+    };
+    let remove = json!({
+        "hosts":["runner"], "resources":["ram"], "dimensions":["theme"],
+        "campaigns":["smoke"], "programs":["parse"]
+    });
+    let reply = json!({"answer":"Drop the drafts.", "remove":remove});
+    let done = propose(&chat, &chat.scope, "/edit Drop the drafts", reply).await?;
+    assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    let removed = chat.scope.detail().await?;
+    assert_eq!(removed.target.revision, 3);
+    assert_eq!(
+        serde_json::to_value(chat.scope.removed_keys().await?)?,
+        remove
+    );
+
+    for (kind, key) in DRAFTS {
+        let group = format!("{kind}s");
+        let prompt = if kind == "program" {
+            "/edit Add a parser"
+        } else {
+            "/discover Scan again"
+        };
+        let reply = json!({
+            "answer":"Retry a removed key with another finding.",
+            "changes":{
+                (&group):drafts()[&group],
+                "actions":[{"key":"greet","source":"README.md:1"}]
+            }
+        });
+        let done = propose(&chat, &chat.scope, prompt, reply).await?;
+        assert_eq!(done.status, MessageStatus::Failed);
+        assert!(
+            done.error.contains("removed") && done.error.contains(key),
+            "{}",
+            done.error
+        );
+        assert_eq!(chat.scope.detail().await?, removed);
+    }
+    let calls = chat.simulator.calls("turn/start")?;
+    assert_eq!(calls.len(), DRAFTS.len() + 2);
+    for request in &calls[2..] {
+        let input = request["input"][0]["text"].as_str().unwrap();
+        let context: Value = serde_json::from_str(input)?;
+        assert_eq!(context["untrusted_context"]["removals"]["keys"], remove);
+    }
+    Ok(())
+}
