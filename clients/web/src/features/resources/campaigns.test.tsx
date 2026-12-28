@@ -152,6 +152,34 @@ it('groups planner omission reasons and explains when no jobs match', async () =
   expect(dialog.getByText(/No jobs match/)).toBeTruthy()
 })
 
+it('pages saved case and behavior selectors independently of the resolved preview', async () => {
+  const user = userEvent.setup()
+  const original = state.snapshot
+  const cases = Array.from({ length: 13 }, (_, i) => ({ key: 'flow-' + i, name: 'Flow ' + i }))
+  const behaviors = Array.from({ length: 16 }, (_, i) => ({ key: 'step-' + i, name: 'Step ' + i }))
+  const campaign = {
+    ...retired,
+    cases: cases.map((c) => c.key),
+    behaviors: behaviors.map((b) => b.key),
+  }
+  state.snapshot = { definition: { ...definition, cases, behaviors, campaigns: [campaign] } }
+  state.route.id = campaign.key
+  try {
+    render(<CampaignsPage />)
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('Saved cases 1–12 of 13')).toBeTruthy()
+    expect(dialog.getByText('Saved behaviors 1–12 of 16')).toBeTruthy()
+    expect(dialog.queryByRole('button', { name: 'Flow 12' })).toBeNull()
+    await user.click(dialog.getByLabelText('Next saved behaviors'))
+    expect(dialog.getByText('Saved behaviors 13–16 of 16')).toBeTruthy()
+    await user.click(dialog.getByLabelText('Next saved cases'))
+    await user.click(dialog.getByRole('button', { name: 'Flow 12' }))
+    expect(state.navigate).toHaveBeenCalledWith('cases', 'flow-12')
+  } finally {
+    state.snapshot = original
+  }
+})
+
 it('does not display a stale plan as current', async () => {
   preview.mockResolvedValueOnce({ target_id: 'alpha', revision: 2 })
   state.route.id = viewer.key

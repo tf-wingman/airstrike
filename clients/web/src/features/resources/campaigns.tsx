@@ -235,6 +235,8 @@ function CampaignDetail({ item }: { item: Campaign }) {
   } = useWorkspace()
   const { operatorReason } = useAccessReasons()
   const [pin, setPin] = useState('')
+  const cases = usePage(item.cases, 'Saved cases', 12)
+  const behaviors = usePage(item.behaviors, 'Saved behaviors', 12)
   const unavailable = pin && !definition.hosts.some((h) => h.key === pin && h.test && !h.disabled)
   const reason = unavailable ? 'Choose an available test host.' : runReason(item, operatorReason)
   const scope = runs.filter((r) => r.scope.campaign === item.key)
@@ -285,7 +287,7 @@ function CampaignDetail({ item }: { item: Campaign }) {
           <dt>Cases</dt>
           <dd>
             {item.cases.length
-              ? item.cases.map((key, i) => (
+              ? cases.visible.map((key, i) => (
                   <Fragment key={key}>
                     {i > 0 && ', '}
                     <button className="inventory-link" onClick={() => navigate('cases', key)}>
@@ -294,12 +296,14 @@ function CampaignDetail({ item }: { item: Campaign }) {
                   </Fragment>
                 ))
               : 'All cases'}
+            {cases.controls}
           </dd>
           <dt>Behaviors</dt>
           <dd>
-            {item.behaviors
+            {behaviors.visible
               .map((key) => definition.behaviors.find((b) => b.key === key)?.name || key)
               .join(', ') || 'All behaviors'}
+            {behaviors.controls}
           </dd>
           <dt>Filters</dt>
           <dd>{filters(item)}</dd>

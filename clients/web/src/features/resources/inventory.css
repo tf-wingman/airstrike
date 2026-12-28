@@ -6,6 +6,7 @@
 
 .inventory-pager {
   justify-content: end;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
