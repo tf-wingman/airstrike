@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, MessageSquare, Pencil, Play, Plus } from 'lucide-react'
 import type { Campaign, Plan } from '../../generated'
 import {
@@ -115,19 +115,30 @@ function filters(item: Campaign) {
   )
 }
 
-function Summary({ plan }: { plan: Plan }) {
-  const { navigate } = useWorkspace()
+function summarize(plan: Plan) {
   const assignments = new Map<string, number>()
   for (const job of plan.assignments) {
     assignments.set(job.case, (assignments.get(job.case) ?? 0) + 1)
   }
   const checks = new Map<string, number>()
+  const omissions = new Map<string, number>()
   for (const item of plan.obligations) {
     checks.set(item.disposition, (checks.get(item.disposition) ?? 0) + 1)
+    if (item.disposition !== 'selected') {
+      const reason = [humanize(item.disposition), item.reason].filter(Boolean).join(' · ')
+      omissions.set(reason, (omissions.get(reason) ?? 0) + 1)
+    }
   }
   const blockers = new Set(plan.assignments.map((a) => a.blocked).filter(Boolean))
   const names = new Map(plan.definition.cases.map((c) => [c.key, c.name]))
-  const page = usePage([...assignments], 'Cases', 20)
+  return { assignments: [...assignments], checks, blockers, names, omissions: [...omissions] }
+}
+
+function Summary({ plan }: { plan: Plan }) {
+  const { navigate } = useWorkspace()
+  const { assignments, checks, blockers, names, omissions } = useMemo(() => summarize(plan), [plan])
+  const page = usePage(assignments, 'Cases', 20)
+  const reasons = usePage(omissions, 'Reasons', 8)
   return (
     <>
       {plan.truncated && (
@@ -135,15 +146,28 @@ function Summary({ plan }: { plan: Plan }) {
       )}
       {plan.warnings.length > 0 && <Notice tone="warning">{plan.warnings.join(' ')}</Notice>}
       <div className="muted">
-        {count(assignments.size, 'case')} · {count(plan.assignments.length, 'job')}
+        {count(assignments.length, 'case')} · {count(plan.assignments.length, 'job')}
         {checks.size > 0 && (
           <div className="small-text">
             Obligations · {[...checks].map(([key, n]) => humanize(key) + ' ' + n).join(' · ')}
           </div>
         )}
       </div>
+      {omissions.length > 0 && (
+        <details>
+          <summary>
+            {count(plan.obligations.length - (checks.get('selected') ?? 0), 'omitted combination')}
+          </summary>
+          {reasons.visible.map(([reason, total]) => (
+            <p key={reason} className="inventory-caption">
+              {total} · {reason}
+            </p>
+          ))}
+          {reasons.controls}
+        </details>
+      )}
       {blockers.size > 0 && <Notice tone="warning">{[...blockers].join(' ')}</Notice>}
-      {!assignments.size && (
+      {!assignments.length && (
         <p>No jobs match this selection. Check the host, filters and case mappings.</p>
       )}
       {page.visible.map(([key, jobs]) => (

@@ -103,6 +103,7 @@ it('requests the real planned intersection and narrows one launch without editin
   render(<CampaignsPage />)
   const dialog = within(screen.getByRole('dialog'))
   expect(await dialog.findByText('Open document')).toBeTruthy()
+  expect(dialog.queryByText(/omitted combination/)).toBeNull()
   await user.selectOptions(dialog.getByLabelText('Test host'), 'reader')
   expect(preview).toHaveBeenLastCalledWith(
     expect.objectContaining({ campaign: viewer.key, host: 'reader', policy: null }),
@@ -126,6 +127,29 @@ it('keeps retired campaigns inspectable without launching or previewing', async 
   expect(state.launch).not.toHaveBeenCalled()
   await user.click(dialog.getByRole('button', { name: 'Duplicate' }))
   expect(state.navigate).toHaveBeenCalledWith('campaigns', 'legacy', '~copy')
+})
+
+it('groups planner omission reasons and explains when no jobs match', async () => {
+  const user = userEvent.setup()
+  state.route.id = viewer.key
+  preview.mockResolvedValueOnce({
+    target_id: 'alpha',
+    definition,
+    revision: 1,
+    assignments: [],
+    obligations: [
+      { disposition: 'unselected', reason: 'Outside the selected host' },
+      { disposition: 'unselected', reason: 'Outside the selected host' },
+      { disposition: 'excluded', reason: 'Unsupported configuration' },
+    ],
+    warnings: [],
+  })
+  render(<CampaignsPage />)
+  const dialog = within(screen.getByRole('dialog'))
+  await user.click(await dialog.findByText('3 omitted combinations'))
+  expect(dialog.getByText('2 · Unselected · Outside the selected host')).toBeTruthy()
+  expect(dialog.getByText('1 · Excluded · Unsupported configuration')).toBeTruthy()
+  expect(dialog.getByText(/No jobs match/)).toBeTruthy()
 })
 
 it('does not display a stale plan as current', async () => {
