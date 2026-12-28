@@ -5,6 +5,7 @@ use airstrike_model::{
 };
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
+use serde_json::json;
 use uuid::Uuid;
 
 #[tokio::test]
@@ -143,6 +144,84 @@ async fn incident_retries_append_once_and_require_owner_resolution() -> anyhow::
         .collect();
     assert_eq!(updates.len(), 2);
     assert!(updates.iter().all(|e| e.run_id == Some(run.id)));
+    assert!(!serde_json::to_string(&events)?.contains("private-"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_receipts_are_scoped_private_and_bound_once() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let other = common::target(&store, &actor).await?;
+    let second = store.scope(actor.id, other.id);
+    let receipt = |target_id: Uuid, id: &str| {
+        json!({
+            "target_id": target_id, "provider": "codex",
+            "connection": format!("private-connection-{target_id}"), "id": id,
+        })
+    };
+    let a = receipt(target.id, "private-thread-a");
+    let b = receipt(target.id, "private-thread-b");
+    let (one, two) = tokio::join!(
+        scope.set_thread("coordinator", "account", &a),
+        scope.set_thread("coordinator", "account", &b)
+    );
+    let winner = match (one, two) {
+        (Ok(()), Err(Error::Conflict(_))) => a,
+        (Err(Error::Conflict(_)), Ok(())) => b,
+        result => panic!("expected exactly one successful binding, got {result:?}"),
+    };
+    scope.set_thread("coordinator", "account", &winner).await?;
+    assert_eq!(
+        scope.thread("coordinator", "account").await?.as_ref(),
+        Some(&winner)
+    );
+    assert!(scope.thread("coordinator", "fresh").await?.is_none());
+    assert!(scope.thread("analyst", "account").await?.is_none());
+    assert!(matches!(
+        scope.set_thread("analyst", "account", &winner).await,
+        Err(Error::Conflict(_))
+    ));
+
+    assert!(matches!(
+        second.set_thread("coordinator", "account", &winner).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(second.thread("coordinator", "account").await?.is_none());
+    let same_native_id = receipt(other.id, winner["id"].as_str().unwrap());
+    second
+        .set_thread("coordinator", "account", &same_native_id)
+        .await?;
+    assert_eq!(
+        second.thread("coordinator", "account").await?,
+        Some(same_native_id)
+    );
+    let visitor = common::actor(&store).await?;
+    let unauthorized = store.scope(visitor.id, target.id);
+    assert!(matches!(
+        unauthorized.thread("coordinator", "account").await,
+        Err(Error::NotFound | Error::Forbidden)
+    ));
+    let grant = Command::new("grant", Uuid::now_v7(), &(visitor.id, Access::Viewer))?;
+    scope
+        .change_membership(&grant, visitor.id, Some(Access::Viewer))
+        .await?;
+    assert!(matches!(
+        unauthorized.thread("coordinator", "account").await,
+        Err(Error::Forbidden)
+    ));
+
+    let events = scope.events(0, 100).await?;
+    assert_eq!(
+        events
+            .entries
+            .iter()
+            .filter(|e| e.kind == "thread.bound")
+            .count(),
+        1
+    );
     assert!(!serde_json::to_string(&events)?.contains("private-"));
     Ok(())
 }
