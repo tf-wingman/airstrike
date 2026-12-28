@@ -107,7 +107,7 @@ async fn interrupt_rechecks_membership_and_turn_ownership() -> anyhow::Result<()
     let ticket = agents.active.enter(turn.id)?;
     author.add_message(None, &turn).await?;
     agents.recover(&owner).await?;
-    assert_eq!(owner.active_messages().await?, [turn.clone()]);
+    assert_eq!(owner.active_messages().await?, std::slice::from_ref(&turn));
     assert!(matches!(
         agents.interrupt(&other, &turn.agent).await,
         Err(Error::Forbidden)
