@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, MessageSquare, Pencil, Play, Plus } from 'lucide-react'
-import type { Campaign, Plan } from '../../generated'
+import type { Campaign, Plan, RunSummary } from '../../generated'
+import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
   Drawer,
@@ -360,7 +361,17 @@ function Campaigns() {
     launch,
     route,
     runs,
+    hasOlderRuns,
   } = useWorkspace()
+  const noRun = hasOlderRuns ? 'No recent run' : 'No runs'
+  const latestByCampaign = useMemo(() => {
+    const latest = new Map<string, RunSummary>()
+    for (const run of runs) {
+      const key = run.scope.campaign
+      if (key && !latest.has(key)) latest.set(key, run)
+    }
+    return latest
+  }, [runs])
   const { operatorReason } = useAccessReasons()
   const { campaigns } = definition
   const [query, setQuery] = useState('')
@@ -427,6 +438,7 @@ function Campaigns() {
               <option value="active">Active</option>
               <option value="retired">Retired</option>
             </select>
+            {!selected && !creating && <HistoryControl />}
           </div>
           {page.controls}
           {!shown.length ? (
@@ -457,7 +469,7 @@ function Campaigns() {
                 </thead>
                 <tbody>
                   {page.visible.map((item) => {
-                    const latest = runs.find((r) => r.scope.campaign === item.key)
+                    const latest = latestByCampaign.get(item.key)
                     const reason = runReason(item, operatorReason)
                     const cases = item.cases.length ? count(item.cases.length, 'case') : 'All cases'
                     return (
@@ -485,7 +497,7 @@ function Campaigns() {
                                 label={'Last run ' + humanize(latest.status).toLowerCase()}
                               />
                             ) : (
-                              <Status status="idle" label="No runs" />
+                              <Status status="idle" label={noRun} />
                             )}
                           </span>
                         </th>
@@ -507,7 +519,7 @@ function Campaigns() {
                               </span>
                             </>
                           ) : (
-                            <span className="muted">No runs</span>
+                            <span className="muted">{noRun}</span>
                           )}
                         </td>
                         <td>

@@ -19,6 +19,8 @@ const state = {
   target: { id: 'alpha' },
   snapshot: { definition },
   api: { preview },
+  hasOlderRuns: false,
+  loadOlderRuns: vi.fn(),
   runs: [
     {
       id: 'viewer-run',
@@ -41,6 +43,7 @@ vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  state.hasOlderRuns = false
   state.route = { id: '', sub: '' }
   preview.mockResolvedValue({
     target_id: 'alpha',
@@ -63,6 +66,43 @@ it('shows the last run state and scopes each campaign action to its row', async 
   expect(state.launch).not.toHaveBeenCalled()
   await user.click(table.getByRole('button', { name: 'Start run for Viewer' }))
   expect(state.launch).toHaveBeenCalledWith({ campaign_id: 'viewer' })
+})
+
+it('can load older matches from either the campaign list or a scoped drawer', async () => {
+  const user = userEvent.setup()
+  const original = state.runs
+  state.hasOlderRuns = true
+  state.runs = Array.from({ length: 200 }, (_, index) => ({
+    ...original[0],
+    id: 'recent-' + index,
+    scope: { campaign: '' },
+  }))
+  try {
+    const view = render(<CampaignsPage />)
+    const table = within(screen.getByRole('table', { name: 'Campaigns' }))
+    expect(table.queryByText('No runs')).toBeNull()
+    expect(table.getAllByText('No recent run').length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: 'Load older runs' }))
+    expect(state.loadOlderRuns).toHaveBeenCalledOnce()
+
+    state.route.id = viewer.key
+    view.rerender(<CampaignsPage />)
+    const drawer = within(screen.getByRole('dialog'))
+    expect(drawer.getByText('No recent run for this campaign.')).toBeTruthy()
+    expect(drawer.getByText('200 most recent runs loaded')).toBeTruthy()
+    await user.click(drawer.getByRole('button', { name: 'Load older runs' }))
+    expect(state.loadOlderRuns).toHaveBeenCalledTimes(2)
+
+    state.runs = [...state.runs, ...original]
+    state.hasOlderRuns = false
+    view.rerender(<CampaignsPage />)
+    expect(drawer.queryByText('Load older runs')).toBeNull()
+    expect(table.getByText('Last run finished')).toBeTruthy()
+    await user.click(drawer.getByRole('button', { name: /^viewer-run/ }))
+    expect(state.navigate).toHaveBeenCalledWith('runs', 'viewer-run')
+  } finally {
+    state.runs = original
+  }
 })
 
 it('saves a reusable case, behavior and configuration intersection on creation', async () => {
