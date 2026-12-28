@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8484";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PROBLEM_BYTES: usize = 16 * 1024;
 
 /// A pooled AirStrike session. Clones share connections. Credentials are never
 /// sent in URLs or forwarded through redirects.
@@ -180,10 +181,24 @@ impl Client {
             }
         })?;
         let status = response.status();
-        let too_large = || failed("response_size", "AirStrike response exceeds 64 MiB", key);
+        // Retain a definitive rejection even if its diagnostic body is corrupt.
+        // Bound that body separately before parsing or redacting remote text.
+        let limit = if status.is_success() {
+            MAX_RESPONSE_BYTES
+        } else {
+            MAX_PROBLEM_BYTES
+        };
+        let body_error = |code, message| {
+            if status.is_success() {
+                failed(code, message, key)
+            } else {
+                self.rejection(status, &[], key)
+            }
+        };
+        let too_large = || body_error("response_size", "AirStrike response exceeds 64 MiB");
         if response
             .content_length()
-            .is_some_and(|len| len > MAX_RESPONSE_BYTES as u64)
+            .is_some_and(|len| len > limit as u64)
         {
             return Err(too_large());
         }
@@ -191,9 +206,9 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| failed("transport", "AirStrike response interrupted", key))?
+            .map_err(|_| body_error("transport", "AirStrike response interrupted"))?
         {
-            if chunk.len() > MAX_RESPONSE_BYTES - data.len() {
+            if chunk.len() > limit - data.len() {
                 return Err(too_large());
             }
             data.extend_from_slice(&chunk);
@@ -236,7 +251,9 @@ impl Client {
             status: Some(status.as_u16()),
             key,
             uncertain: key.is_some()
-                && (status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT),
+                && (status.is_server_error()
+                    || status.is_redirection()
+                    || status == StatusCode::REQUEST_TIMEOUT),
         }
     }
 }

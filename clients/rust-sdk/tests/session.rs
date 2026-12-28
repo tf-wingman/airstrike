@@ -96,3 +96,22 @@ async fn rejected_unknown_and_corrupt_write_outcomes_are_distinct() {
         assert!(error.request_key().is_some());
     }
 }
+
+#[tokio::test]
+async fn rejected_writes_keep_status_when_a_gateway_corrupts_the_body() {
+    let (url, _) = server([
+        "HTTP/1.1 409 Conflict\r\nContent-Length: 50000\r\n\r\n".into(),
+        "HTTP/1.1 401 Unauthorized\r\nContent-Length: 9\r\n\r\nx".into(),
+        "HTTP/1.1 303 See Other\r\nLocation: /login\r\nContent-Length: 0\r\n\r\n".into(),
+    ])
+    .await;
+    let client = Client::new(&url.replace("127.0.0.1", "localhost"), "private").unwrap();
+    let target = CreateTarget::default();
+    let conflict = client.create_target(&target).await.unwrap_err();
+    assert!(conflict.is_conflict() && !conflict.is_uncertain());
+    let denied = client.create_target(&target).await.unwrap_err();
+    assert!(denied.is_unauthorized() && !denied.is_uncertain());
+    let redirected = client.create_target(&target).await.unwrap_err();
+    assert_eq!(redirected.status(), Some(303));
+    assert!(redirected.is_uncertain());
+}
