@@ -133,4 +133,20 @@ mod tests {
         lock_state(dir.path())?;
         Ok(())
     }
+
+    #[tokio::test]
+    async fn service_and_migration_logins_exclude_each_other() -> Result<()> {
+        let Ok(runtime) = std::env::var("AIRSTRIKE_TEST_DATABASE_URL") else {
+            return Ok(());
+        };
+        let migration = std::env::var("AIRSTRIKE_TEST_MIGRATION_URL")?;
+        let service = lock_database(&runtime).await?;
+        assert!(lock_database(&migration).await.is_err());
+        service.close().await?;
+        let owner = lock_database(&migration).await?;
+        assert!(lock_database(&runtime).await.is_err());
+        airstrike_storage::Store::migrate_session(owner).await?;
+        lock_database(&runtime).await?.close().await?;
+        Ok(())
+    }
 }

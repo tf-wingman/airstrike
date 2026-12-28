@@ -103,7 +103,12 @@ impl Store {
     /// Apply the embedded, checksummed SQL migrations with a separate login.
     /// The migration connection is never put in the service pool.
     pub async fn migrate(url: &str) -> Result<()> {
-        let mut connection = PgConnection::connect(url).await?;
+        Self::migrate_session(PgConnection::connect(url).await?).await
+    }
+
+    /// Use the same PostgreSQL session that holds the installation lock.
+    /// Closing it releases the lock after every migration has completed.
+    pub async fn migrate_session(mut connection: PgConnection) -> Result<()> {
         sqlx::migrate!("../db/migrations")
             .run(&mut connection)
             .await

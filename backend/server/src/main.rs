@@ -95,7 +95,7 @@ async fn main() -> Result<()> {
         Action::Migrate => {
             let url = env::var("AIRSTRIKE_MIGRATION_URL")
                 .context("Set AIRSTRIKE_MIGRATION_URL for migration only")?;
-            Store::migrate(&url)
+            Store::migrate_session(instance::lock_database(&url).await?)
                 .await
                 .context("Could not apply AirStrike migrations")?;
             println!("AirStrike schema is current.");
