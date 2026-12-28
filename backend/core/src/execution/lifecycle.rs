@@ -42,6 +42,7 @@ pub(super) fn settle(run: &mut Run) {
     } else if run.status == State::Stopping && !run.jobs.iter().any(|job| active(job.status)) {
         run.status = State::Stopped;
     }
+    run.assessment = crate::evaluator::assess(run);
 }
 
 /// Fence unreconciled intents after a scheduler takeover. The new holder
@@ -114,5 +115,28 @@ mod tests {
         let previous = run.clone();
         recover(&mut run).unwrap();
         assert_eq!(run, previous);
+    }
+
+    #[test]
+    fn assessment_tracks_active_steps_and_recovered_errors() {
+        use crate::{
+            execution::{admit, create},
+            planner::plan_digest,
+        };
+        use airstrike_model::{Behavior, PlannedCheck, Verdict};
+        let mut plan = example(&["check"], 1, 1).plan;
+        plan.definition.behaviors.push(Behavior::default());
+        plan.assignments[0].checks.push(PlannedCheck {
+            step: "check".into(),
+            ..Default::default()
+        });
+        plan.digest = plan_digest(&plan);
+        let mut run = create(plan, "author").unwrap();
+        assert_eq!(run.assessment.checks[0].verdict, Verdict::NotRun);
+        admit(&mut run, &[]).unwrap();
+        assert_eq!(run.assessment.checks[0].verdict, Verdict::Running);
+        recover(&mut run).unwrap();
+        assert_eq!(run.assessment.checks[0].verdict, Verdict::Error);
+        assert_eq!(run.assessment, crate::evaluator::assess(&run));
     }
 }

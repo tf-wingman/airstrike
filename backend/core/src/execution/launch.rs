@@ -35,7 +35,7 @@ pub fn create(plan: Plan, actor: &str) -> Result<Run, String> {
             ..Default::default()
         })
         .collect();
-    Ok(Run {
+    let mut run = Run {
         id: Uuid::now_v7(),
         target_id: plan.target_id,
         revision: 1,
@@ -44,7 +44,9 @@ pub fn create(plan: Plan, actor: &str) -> Result<Run, String> {
         jobs,
         created_at: Utc::now(),
         ..Default::default()
-    })
+    };
+    super::lifecycle::settle(&mut run);
+    Ok(run)
 }
 
 // Stable admission order also ensures failed prerequisites propagate in one scan.
