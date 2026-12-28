@@ -51,9 +51,10 @@ session. Ctrl+Q or Command+Q closes the window.
    connections. Select a Host and choose **Probe** to check its availability.
 3. In **Action matrix**, select **Edit rules** to define actions, expected
    behaviors, dimensions and exclusions. **Working** shows planned coverage,
-   including missing expectations or cases. Use **Test cases** to author the
-   steps and choose the behavior each step checks. Use **Campaigns** to group
-   work.
+   including missing expectations or cases. Select a **Missing case** cell
+   and choose **+ Test case** to prefill the configuration and behavior.
+   Pick a task and supply a unique case key before saving. **Test cases**
+   manages existing steps and checks. **Campaigns** groups the work.
 4. Open **Plan a run** or use **Start run** from an overview, Host, case or
    Campaign. The preview shows the intersection of your filters, assignments
    and blockers. Review the current revision before pressing **Start run** on

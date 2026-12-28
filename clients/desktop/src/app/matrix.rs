@@ -25,6 +25,28 @@ impl Matrix {
     }
 }
 
+fn exact_configuration(config: &Labels) -> Filters {
+    config
+        .iter()
+        .map(|(k, v)| (k.clone(), vec![v.clone()]))
+        .collect()
+}
+
+fn draft_case(current: &TargetDetail, config: &Labels, behavior: &Behavior) -> Editor {
+    let mut editor = Editor::create(current, Kind::Case);
+    let case = editor.draft.cases.last_mut().unwrap();
+    case.name.clone_from(&behavior.name);
+    case.when = exact_configuration(config);
+    let step = &mut case.steps[0];
+    step.action.clone_from(&behavior.action);
+    step.behaviors.push(behavior.key.clone());
+    // Require a real task choice before saving a case for an uncovered rule.
+    step.task = Task::Command {
+        command: String::new(),
+    };
+    editor
+}
+
 struct Pivot<'a> {
     rows: Vec<String>,
     columns: Vec<String>,
@@ -355,11 +377,7 @@ impl Session {
                     let mut editor = Editor::create(current, Kind::Behavior);
                     let b = editor.draft.behaviors.last_mut().unwrap();
                     b.action.clone_from(&cell.action);
-                    b.when = cell
-                        .config
-                        .iter()
-                        .map(|(k, v)| (k.clone(), vec![v.clone()]))
-                        .collect();
+                    b.when = exact_configuration(&cell.config);
                     self.edit(editor);
                 }
             }
@@ -368,6 +386,20 @@ impl Session {
             ui.weak(display_text(reason));
         }
         let definition = run.map_or(&current.definition, |r| &r.plan.definition);
+        let missing: BTreeSet<_> = self
+            .work
+            .matrix
+            .plan
+            .iter()
+            .filter(|_| run.is_none() && cell.dispositions.contains_key(&Disposition::Missing))
+            .flat_map(|p| &p.obligations)
+            .filter(|o| {
+                o.disposition == Disposition::Missing
+                    && o.action == cell.action
+                    && o.config == cell.config
+            })
+            .map(|o| o.behavior.clone())
+            .collect();
         for behavior in definition
             .behaviors
             .iter()
@@ -384,6 +416,20 @@ impl Session {
                 ));
                 if run.is_none() {
                     self.edit_button(ui, current, Kind::Behavior, &behavior.key);
+                    if missing.contains(&behavior.key) {
+                        if action(ui, "+ Test case", self.denial(false)) {
+                            self.edit(draft_case(current, &cell.config, behavior));
+                        }
+                        if let Some(author) = definition.agents.iter()
+                            .find(|a| a.role == AgentRole::CaseAuthor && !a.disabled)
+                            && ui.button("Ask Case Author").clicked()
+                        {
+                            self.conversation(Some(&author.key), Some(format!(
+                                "Missing case for behavior {} on action {} in {} at revision {}",
+                                behavior.key, behavior.action, cell.row_label(), current.target.revision
+                            )));
+                        }
+                    }
                 }
             });
         }
@@ -526,6 +572,25 @@ fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_case_draft_pins_the_behavior_and_configuration_without_executing_anything() {
+        let current = TargetDetail::default();
+        let config = Labels::from([("role".into(), "viewer".into())]);
+        let behavior = Behavior {
+            action: "edit".into(),
+            key: "denied".into(),
+            name: "Read-only document".into(),
+            ..Default::default()
+        };
+        let editor = draft_case(&current, &config, &behavior);
+        let case = editor.draft.cases.last().unwrap();
+        assert!(current.definition.cases.is_empty());
+        assert_eq!(case.when["role"], ["viewer"]);
+        assert_eq!(case.steps[0].action, "edit");
+        assert_eq!(case.steps[0].behaviors, ["denied"]);
+        assert!(matches!(&case.steps[0].task, Task::Command {command} if command.is_empty()));
+    }
 
     #[test]
     fn incoming_revisions_refresh_only_the_working_grid() {
