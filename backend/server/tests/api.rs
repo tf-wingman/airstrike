@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+#[path = "api/calibration.rs"]
+mod calibration;
 #[path = "api/chat.rs"]
 mod chat;
 #[path = "api/definitions.rs"]
@@ -41,6 +43,8 @@ fn write(builder: Builder, actor: &str, key: Uuid) -> Builder {
 
 struct App {
     router: Router,
+    store: Store,
+    owner_id: Uuid,
     owner: String,
     outsider: String,
     member: String,
@@ -66,6 +70,8 @@ async fn with_app(test: impl AsyncFnOnce(&App) -> Result<()>) -> Result<()> {
     let service = Service::connect(&config, &database).await?;
     let app = App {
         router: router(service.clone()),
+        store: service.store.clone(),
+        owner_id: config.principals[0].id,
         owner: format!("Bearer {}", std::fs::read_to_string(token)?.trim()),
         member: format!("Bearer {member}"),
         outsider: format!("Bearer {outsider}"),

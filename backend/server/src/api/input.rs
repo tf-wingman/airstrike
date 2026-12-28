@@ -67,6 +67,7 @@ fields! {
     Control => ["command","revision"],
     SendMessage => ["agent","content"],
     IncidentAction => ["command","revision"],
+    ReferenceInput => ["assessment_digest","key","trial_id","attempt_id","verdict","reason"],
 }
 
 fn decode<T: Fields + DeserializeOwned>(value: Value) -> Result<Input<T>> {
