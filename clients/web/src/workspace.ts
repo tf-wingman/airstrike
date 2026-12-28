@@ -22,6 +22,11 @@ export type Workspace = {
   snapshot: TargetDetail
   catalog: Catalog
   runs: RunSummary[]
+  openRuns: RunSummary[]
+  hasOlderRuns: boolean
+  loadOlderRuns: () => Promise<void>
+  loadingOlder: boolean
+  olderError: string
   latestRun: Run | null
   bindings: Binding[]
   revision: number

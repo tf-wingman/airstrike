@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ApiError, type Api, type TargetApi } from '../api'
-import type { Binding, Run, RunSummary, TargetDetail } from '../generated'
+import type { Binding, Run, TargetDetail } from '../generated'
 import { errorMessage } from '../ui/format'
+import { olderHistory, recentHistory, type History } from './history'
 
-export type Snapshot = {
+export type Snapshot = History & {
   snapshot: TargetDetail
   bindings: Binding[]
-  runs: RunSummary[]
   latestRun: Run | null
 }
 
@@ -14,9 +14,11 @@ type State = {
   data?: Snapshot
   error: string
   eventTick: number
+  loadingOlder: boolean
+  olderError: string
 }
 
-const initial: State = { error: '', eventTick: 0 }
+const initial: State = { error: '', eventTick: 0, loadingOlder: false, olderError: '' }
 
 function accessLost(reason: unknown) {
   return reason instanceof ApiError && [401, 403, 404].includes(reason.status)
@@ -24,22 +26,20 @@ function accessLost(reason: unknown) {
 
 // The list is ordered by creation. Keep one full run in memory. Historical
 // views request their own immutable records only as the user opens them.
-async function load(api: TargetApi, previous?: Snapshot): Promise<Snapshot> {
-  const [snapshot, bindings, runs] = await Promise.all([api.detail(), api.bindings(), api.runs()])
-  const last = runs[0]
+async function load(api: TargetApi, targetId: string, previous?: Snapshot): Promise<Snapshot> {
+  const [snapshot, bindings, history] = await Promise.all([
+    api.detail(),
+    api.bindings(),
+    recentHistory(api, targetId, previous),
+  ])
+  const last = history.runs[0]
   const unchanged =
-    last &&
-    last.id === previous?.latestRun?.id &&
-    last.revision === previous.latestRun.revision &&
-    last.finished_at
+    last && last.id === previous?.latestRun?.id && last.revision === previous.latestRun.revision
   const latestRun = unchanged ? previous.latestRun : last ? await api.run(last.id) : null
-  if (
-    runs.some((run) => run.target_id !== snapshot.target.id) ||
-    (latestRun && latestRun.target_id !== snapshot.target.id)
-  ) {
+  if (latestRun && (latestRun.target_id !== targetId || latestRun.id !== last.id)) {
     throw new ApiError('Received a run for a different Target.', 'target_mismatch', 403)
   }
-  return { snapshot, bindings, runs, latestRun }
+  return { snapshot, bindings, ...history, latestRun }
 }
 
 export function monitor(api: Api, targetId: string, update: (state: State) => void) {
@@ -52,6 +52,20 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
   let timer: ReturnType<typeof setTimeout> | undefined
   let active: Promise<void> | undefined
   let requested = false
+
+  async function append() {
+    try {
+      if (!state.data) return
+      const history = await olderHistory(target, targetId, state.data)
+      if (state.data && !signal.aborted) state = { ...state, data: { ...state.data, ...history } }
+    } catch (reason) {
+      if (accessLost(reason)) failed(reason)
+      else state = { ...state, olderError: errorMessage(reason) }
+    } finally {
+      state = { ...state, loadingOlder: false }
+      if (!signal.aborted) update(state)
+    }
+  }
 
   const failed = (reason: unknown) => {
     if (signal.aborted) return
@@ -67,6 +81,10 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
   // received during a read still gets a read that starts after the ACK.
   async function reload() {
     do {
+      if (state.loadingOlder) {
+        await append()
+        continue
+      }
       requested = false
       try {
         // Capture the cursor before the first snapshot so changes made during
@@ -79,27 +97,38 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
             throw new Error('The server returned an invalid event cursor.')
           cursor = start
         }
-        const data = await load(target, state.data)
+        const data = await load(target, targetId, state.data)
         if (signal.aborted) return
         if (data.snapshot.target.id !== targetId) {
           throw new ApiError('Received a different Target.', 'target_mismatch', 403)
         }
-        state = { data, error: '', eventTick: state.eventTick + 1 }
+        state = { ...state, data, error: '', eventTick: state.eventTick + 1 }
         update(state)
       } catch (reason) {
         failed(reason)
       }
-    } while (requested && !signal.aborted)
+    } while ((requested || state.loadingOlder) && !signal.aborted)
+  }
+
+  function drain() {
+    active ??= reload().finally(() => {
+      active = undefined
+    })
+    return active
   }
 
   function refresh() {
     if (signal.aborted) return Promise.resolve()
-    if (active) requested = true
-    else
-      active = reload().finally(() => {
-        active = undefined
-      })
-    return active
+    requested = true
+    return drain()
+  }
+
+  function loadOlderRuns() {
+    if (signal.aborted || !state.data?.hasOlderRuns || state.loadingOlder || state.error)
+      return Promise.resolve()
+    state = { ...state, loadingOlder: true, olderError: '' }
+    update(state)
+    return drain()
   }
 
   async function poll() {
@@ -141,6 +170,7 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
   return {
     api: target,
     refresh,
+    loadOlderRuns,
     close() {
       controller.abort()
       clearTimeout(timer)

@@ -50,7 +50,10 @@ type Feedback = { message: string; tone: Parameters<Notify>[1] }
 
 function TargetWorkspace({ route, session }: { route: TargetRoute; session: Session }) {
   const { targetId, page } = route
-  const { data, feed, error, eventTick } = useTargetMonitor(session.api, targetId)
+  const { data, feed, error, eventTick, loadingOlder, olderError } = useTargetMonitor(
+    session.api,
+    targetId,
+  )
   const [selection, setSelection] = useState<Selection>()
   const [feedback, setFeedback] = useState<Feedback>()
   const [chatContext, setChatContext] = useState('')
@@ -114,6 +117,9 @@ function TargetWorkspace({ route, session }: { route: TargetRoute; session: Sess
     revision: target.revision,
     api,
     refresh,
+    loadingOlder,
+    olderError,
+    loadOlderRuns: feed.loadOlderRuns,
     eventTick,
     route,
     navigate,
