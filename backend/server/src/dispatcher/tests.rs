@@ -379,6 +379,36 @@ async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Res
 }
 
 #[tokio::test]
+async fn changed_binding_grants_block_a_queued_launch_before_worker_contact() -> anyhow::Result<()>
+{
+    let Some(f) = launch(0, 1).await? else {
+        return Ok(());
+    };
+    let peer = f
+        .peer()
+        .with_grants(Arc::new(BTreeMap::from([("local".into(), Uuid::now_v7())])));
+    peer.spawn(f.scope.clone());
+    let run = f.wait_for(State::Blocked).await?;
+    peer.shutdown().await;
+    let job = &run.jobs[0];
+    let attempt = &job.trials[0].attempts[0];
+    let receipt = &attempt.observations[0];
+    assert_eq!(receipt.state, ObservationState::Blocked);
+    assert!(receipt.message.contains("unavailable to this Target"));
+    let log = f
+        .scope
+        .logs(run.id, Some(job.id), Some(attempt.id), 0, 20)
+        .await?;
+    assert!(log.entries.iter().all(|entry| entry.source == "executor"
+        && !entry.message.starts_with("Checking Host")
+        && !entry.message.starts_with("Dispatching")));
+    let incidents = f.scope.incidents().await?;
+    assert_eq!(incidents.len(), 1);
+    assert_eq!(incidents[0].job_id, Some(job.id));
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_second_run_waits_for_the_first_to_release_the_only_host_slot() -> anyhow::Result<()> {
     let Some(f) = launch(0, 1).await? else {
         return Ok(());
