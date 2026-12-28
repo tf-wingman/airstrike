@@ -1,6 +1,6 @@
 mod common;
 
-use airstrike_model::{Attempt, LogEntry, Observation, Run, RunSummary, State};
+use airstrike_model::{Attempt, LogEntry, Observation, Run, RunSummary, SaveDefinition, State};
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
 use uuid::Uuid;
@@ -63,6 +63,47 @@ async fn launches_are_atomic_replayable_and_target_scoped() -> anyhow::Result<()
         scope.runs().await?,
         [RunSummary::from(&second), RunSummary::from(&first)]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_or_conflicting_plans_require_a_new_preview() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let original = common::run(&store, &actor, &target).await?;
+    let start = Command::new("runs", Uuid::now_v7(), &original.plan.digest)?;
+    let mut changed = fresh(&original);
+    changed.plan.scope.seed += 1;
+    assert!(matches!(
+        scope.create_run(&start, target.revision, &changed).await,
+        Err(Error::Conflict(_))
+    ));
+    let save = SaveDefinition {
+        revision: target.revision,
+        definition: original.plan.definition.clone(),
+        reason: "Reconfirm current declarations".into(),
+    };
+    let edit = Command::new("definition", Uuid::now_v7(), &save)?;
+    let current = scope.save_definition(&edit, &save).await?;
+    assert!(matches!(
+        scope
+            .create_run(&start, target.revision, &fresh(&original))
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    // A caller cannot relabel a stale parent as a replay of the new revision.
+    changed.plan.revision = current.target.revision;
+    changed.parent_run_id = Some(original.id);
+    assert!(matches!(
+        scope
+            .update_run(original.id, None, |_| Ok(Some(changed)))
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(scope.runs().await?, [RunSummary::from(&original)]);
+    assert_eq!(scope.run(original.id).await?, original);
     Ok(())
 }
 

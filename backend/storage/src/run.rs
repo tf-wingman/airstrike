@@ -1,7 +1,7 @@
 //! Accepted plans and run controls share one commit with their execution records.
 
 use crate::{Command, Error, Result, Scope, Tx};
-use airstrike_model::{Job, Run, RunSummary};
+use airstrike_model::{Access, Job, Run, RunSummary, Target};
 use serde_json::json;
 use sqlx::types::Json;
 use std::collections::HashSet;
@@ -74,7 +74,7 @@ impl Scope {
         expected_definition_revision: i32,
         run: &Run,
     ) -> Result<Run> {
-        let mut tx = self.write().await?;
+        let (mut tx, target) = self.write_as(Access::Operator, false).await?;
         if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
             return Ok(response);
         }
@@ -83,7 +83,7 @@ impl Scope {
                 "Plan revision changed. Refresh the preview.".into(),
             ));
         }
-        self.insert_run(&mut tx, run, None).await?;
+        self.insert_run(&mut tx, &target, run, None).await?;
         self.finish(tx, Some(cmd), run.clone()).await
     }
 
@@ -96,7 +96,7 @@ impl Scope {
         cmd: Option<&Command>,
         edit: impl FnOnce(&mut Run) -> Result<Option<Run>> + Send,
     ) -> Result<Run> {
-        let mut tx = self.write().await?;
+        let (mut tx, target) = self.write_as(Access::Operator, false).await?;
         if let Some(response) = self.replay(&mut tx, cmd).await? {
             return Ok(response);
         }
@@ -116,7 +116,13 @@ impl Scope {
             HashSet::new()
         };
         if let Some(successor) = edit(&mut run)? {
-            self.insert_run(&mut tx, &successor, Some(run_id)).await?;
+            if before.plan.revision != target.revision {
+                return Err(Error::Conflict(
+                    "The original plan is stale. Preview a new launch.".into(),
+                ));
+            }
+            self.insert_run(&mut tx, &target, &successor, Some(run_id))
+                .await?;
             return self.finish(tx, cmd, successor).await;
         }
         // The historical record always retains the original quarantine. A
@@ -156,7 +162,13 @@ impl Scope {
         self.record_run(tx, run, "run.updated").await
     }
 
-    async fn insert_run(&self, tx: &mut Tx, run: &Run, parent: Option<Uuid>) -> Result<()> {
+    async fn insert_run(
+        &self,
+        tx: &mut Tx,
+        target: &Target,
+        run: &Run,
+        parent: Option<Uuid>,
+    ) -> Result<()> {
         let plan = &run.plan;
         if run.target_id != self.target || plan.target_id != self.target {
             return Err(Error::NotFound);
@@ -182,42 +194,33 @@ impl Scope {
                 "Expected one job per accepted assignment.".into(),
             ));
         }
-        let current: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                 SELECT FROM access.target WHERE id = $1 AND revision = $2
-                 AND source = $3 AND coalesce(details ->> 'source_revision', '') = $4
-             )",
-        )
-        .bind(self.target)
-        .bind(plan.revision)
-        .bind(&plan.source)
-        .bind(&plan.source_revision)
-        .fetch_one(&mut **tx)
-        .await?;
-        if !current {
+        if plan.revision != target.revision
+            || plan.source != target.source
+            || plan.source_revision != target.source_revision
+        {
             return Err(Error::Conflict(
                 "Target changed. Refresh the preview.".into(),
             ));
         }
         self.ensure_bindings(tx, &plan.definition).await?;
 
-        sqlx::query(
-            "INSERT INTO planning.plan (target_id, revision, digest, data)
-             VALUES ($1, $2, $3, $4) ON CONFLICT (target_id, revision, digest) DO NOTHING",
-        )
-        .bind(self.target)
-        .bind(plan.revision)
-        .bind(&plan.digest)
-        .bind(Json(plan))
-        .execute(&mut **tx)
-        .await?;
+        // A shared digest may reuse an identical plan. Never rebind a digest
+        // to different inputs, even when both launches use the same revision.
         let plan_id: Uuid = sqlx::query_scalar(
-            "SELECT id FROM planning.plan
-             WHERE target_id = $1 AND digest = $2 AND revision = $3 AND data = $4",
+            "WITH accepted AS (
+                 INSERT INTO planning.plan (target_id, revision, digest, data)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (target_id, revision, digest) DO NOTHING
+                 RETURNING id
+             )
+             SELECT id FROM accepted
+             UNION ALL
+             SELECT id FROM planning.plan
+             WHERE target_id = $1 AND revision = $2 AND digest = $3 AND data = $4",
         )
         .bind(self.target)
-        .bind(&plan.digest)
         .bind(plan.revision)
+        .bind(&plan.digest)
         .bind(Json(plan))
         .fetch_optional(&mut **tx)
         .await?
