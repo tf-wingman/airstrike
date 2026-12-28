@@ -1,5 +1,7 @@
 //! Opt in with both test URLs pointing to a disposable AirStrike cluster.
 
+mod chat;
+
 use super::{Simulator, defaults};
 use airstrike_model::{Access, CreateTarget, Definition, Message, MessageStatus};
 use airstrike_storage::{Actor, Command, Error, Scope, Store};
