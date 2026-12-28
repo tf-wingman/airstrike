@@ -86,3 +86,100 @@ async fn unknown_delivery_and_conflict_have_distinct_exit_codes() {
     assert!(!stderr.contains("private-token"));
     assert!(unknown.stdout.is_empty());
 }
+
+#[tokio::test]
+async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
+    let target = Uuid::new_v4().to_string();
+    let scope = serde_json::json!({"host":"vm","campaign":"smoke","cases":["open"],"behaviors":["reads"],
+        "when":{"os":["a","b"]},"seed":7,"policy":"exhaustive"});
+    let plan = serde_json::json!({"target_id":target,"scope":scope,"digest":"v1"});
+    let (url, requests) = server([ok(&plan.to_string()), ok("{}"), ok("{}")]).await;
+    let flags = [
+        "--host",
+        "vm",
+        "--campaign",
+        "smoke",
+        "--case",
+        "open",
+        "--behavior",
+        "reads",
+        "--when",
+        "os=a",
+        "--when",
+        "os=b",
+        "--policy",
+        "exhaustive",
+        "--seed",
+        "7",
+    ];
+    let preview = cli(&url)
+        .args(["preview", &target])
+        .args(flags)
+        .output()
+        .await
+        .unwrap();
+    assert!(preview.status.success(), "{:?}", preview);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), preview.stdout).unwrap();
+    let start = cli(&url)
+        .args(["start", &target, "--plan"])
+        .arg(file.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(start.status.success(), "{:?}", start);
+    let explicit = cli(&url)
+        .args(["start", &target, "--digest", "v1"])
+        .args(flags)
+        .output()
+        .await
+        .unwrap();
+    assert!(explicit.status.success(), "{:?}", explicit);
+    let requests = requests.await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[0].body).unwrap(),
+        scope
+    );
+    assert_eq!(requests[1].body, requests[2].body);
+
+    let mixed = cli(&url)
+        .args(["start", &target, "--plan"])
+        .arg(file.path())
+        .args(["--host", "other"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(mixed.status.code(), Some(2));
+    let other = cli(&url)
+        .args(["start", &Uuid::new_v4().to_string(), "--plan"])
+        .arg(file.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        String::from_utf8(other.stderr)
+            .unwrap()
+            .contains("different Target")
+    );
+}
+
+#[tokio::test]
+async fn check_emits_frozen_results_and_fails_closed_for_ci() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    for (status, verdict, code) in [
+        ("finished", "pass", 0),
+        ("finished", "fail", 5),
+        ("blocked", "pass", 5),
+    ] {
+        let result = serde_json::json!({"status":status,"assessment":{"verdict":verdict}});
+        let (url, _) = server([ok("[]"), ok(&result.to_string())]).await;
+        let output = cli(&url)
+            .args(["run", &target, &run, "--check"])
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code));
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(json["assessment"]["verdict"], verdict);
+    }
+}

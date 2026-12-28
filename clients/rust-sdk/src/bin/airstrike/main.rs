@@ -10,6 +10,8 @@ use std::{
 };
 use uuid::Uuid;
 
+mod execution;
+
 #[derive(Parser)]
 #[command(
     name = "airstrike",
@@ -72,11 +74,14 @@ enum Action {
     Bindings { target: Uuid },
     /// Verify the named Host in its Target.
     Probe { target: Uuid, host: String },
+    #[command(flatten)]
+    Execution(execution::Execution),
 }
 
 impl Action {
     async fn execute(self, client: &Client) -> Result<()> {
         match self {
+            Self::Execution(action) => action.execute(client).await,
             Self::Me => emit(&client.me().await?),
             Self::Catalog => emit(&client.catalog().await?),
             Self::Targets => emit(&client.targets().await?),
@@ -192,6 +197,9 @@ fn failure(error: anyhow::Error) -> ExitCode {
         if error.is_conflict() {
             return ExitCode::from(4);
         }
+    }
+    if error.is::<execution::Unsuccessful>() {
+        return ExitCode::from(5);
     }
     ExitCode::FAILURE
 }
