@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use airstrike_core::programs::catalog;
-use airstrike_model::{Agent, AgentRole, Provider, ProviderCatalog, ProviderModel};
+use airstrike_model::{Agent, AgentRole, Binding, Provider, ProviderCatalog, ProviderModel};
 use airstrike_providers::{Connection, Error as ProviderError};
 pub use airstrike_workers::sanitize_text as sanitize;
 use uuid::Uuid;
@@ -11,6 +11,7 @@ use uuid::Uuid;
 mod active;
 mod approval;
 mod author;
+mod bindings;
 #[cfg(all(test, unix))]
 mod integration;
 mod isolated;
@@ -27,6 +28,8 @@ pub struct Agents {
     connections: Arc<BTreeMap<(Uuid, Provider), Connection>>,
     sources: Sources,
     active: Arc<active::Registry>,
+    bindings: Arc<BTreeMap<String, Binding>>,
+    grants: Arc<BTreeMap<String, Uuid>>,
 }
 
 impl Agents {
@@ -35,6 +38,8 @@ impl Agents {
             connections: Arc::new(connections),
             sources,
             active: Arc::default(),
+            bindings: Arc::default(),
+            grants: Arc::default(),
         }
     }
 
