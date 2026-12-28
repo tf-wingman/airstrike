@@ -5,6 +5,7 @@ mod configurations;
 mod dependencies;
 mod hosts;
 mod identity;
+mod inputs;
 mod limits;
 mod obligations;
 mod pairwise;
@@ -84,6 +85,9 @@ pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, Strin
             plan.obligations.truncate((rows / 2) * matrix.width);
         }
         check_limits(&plan)?;
+    }
+    if !plan.truncated {
+        inputs::validate(&plan)?;
     }
     plan.digest = plan_digest(&plan);
     Ok(plan)
