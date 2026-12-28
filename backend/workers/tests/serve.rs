@@ -13,6 +13,7 @@ use airstrike_workers::{
     Outcome, OutcomeState,
     ssh::{MAX_REQUEST_BYTES, Response},
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tempfile::{NamedTempFile, TempDir};
 use uuid::Uuid;
@@ -193,6 +194,63 @@ fn named_command_arguments_belong_to_the_remote_operator() {
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.stdout, "checked [redacted]\n");
     assert_eq!(host.receipt(&request), result);
+}
+
+#[test]
+fn phase_files_cross_the_ordinary_limit_and_bind_the_recovered_receipt() {
+    let mut host = Fixture::new();
+    host.config["profile"]["commands"] = json!({
+        "sizes": {
+            "executable": "/usr/bin/wc", "args": ["-c","build.bin","fixture.bin"],
+            "inputs": ["build.bin","fixture.bin"], "trusted": true
+        }
+    });
+    fs::write(host.file.path(), host.config.to_string()).unwrap();
+    let mut request = host.request();
+    request["invocation"]["task"] = json!({"kind":"command","command":"sizes"});
+    let bytes = STANDARD.encode(vec![0xff; 800 * 1024]);
+    assert!(bytes.len() > MAX_REQUEST_BYTES);
+    request["invocation"]["inputs"] = json!([
+        {"name":"build.bin","media_type":"application/octet-stream","data":bytes},
+        {"name":"fixture.bin","media_type":"application/octet-stream","data":"AAH/"}
+    ]);
+    let result = host.outcome(&request);
+    assert_eq!(result.state, OutcomeState::Completed);
+    assert_eq!(result.exit_code, Some(0));
+    assert_eq!(
+        result.stdout.split_whitespace().take(4).collect::<Vec<_>>(),
+        ["819200", "build.bin", "3", "fixture.bin"]
+    );
+    assert_eq!(host.receipt(&request), result);
+    request["invocation"]["inputs"][1]["data"] = json!("AAH+");
+    assert_eq!(host.receipt(&request).state, OutcomeState::Uncertain);
+    request["invocation"]["inputs"][1]["name"] = json!("build.bin");
+    assert_eq!(host.outcome(&request).state, OutcomeState::Blocked);
+}
+
+#[test]
+fn a_file_only_extends_the_request_by_its_base64_length() {
+    let host = Fixture::new();
+    let mut request = host.request();
+    request["invocation"]["task"] = json!({"kind":"command","command":"unavailable"});
+    request["invocation"]["inputs"] = json!([
+        {"name":"build.bin","media_type":"application/octet-stream","data":"AA=="}
+    ]);
+    let mut bytes = request.to_string().into_bytes();
+    bytes.resize(MAX_REQUEST_BYTES + 5, b' ');
+    bytes.push(b'\n');
+    rejected(host.launch(&bytes).wait_with_output().unwrap());
+    assert!(!host.has_intent());
+
+    // At exactly 1 MiB of metadata the request reaches the worker. The
+    // operator did not grant this command, so it returns a policy refusal.
+    bytes.remove(MAX_REQUEST_BYTES);
+    let output = host.launch(&bytes).wait_with_output().unwrap();
+    assert!(output.status.success());
+    let response = serde_json::from_slice::<Response>(&output.stdout).unwrap();
+    assert!(
+        matches!(response, Response::Outcome{outcome} if outcome.state == OutcomeState::Blocked)
+    );
 }
 
 #[test]

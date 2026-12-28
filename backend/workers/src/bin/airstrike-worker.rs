@@ -11,8 +11,8 @@ use std::{
 
 use airstrike_model::strict_json;
 use airstrike_workers::{
-    Invocation, Outcome, Worker, WorkerLog, WorkerProfile,
-    ssh::{MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, Response},
+    Invocation, MAX_INPUT_BYTES, Outcome, Worker, WorkerLog, WorkerProfile,
+    ssh::{MAX_REQUEST_BYTES, MAX_REQUEST_WIRE_BYTES, MAX_RESPONSE_BYTES, Request, Response},
 };
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -96,16 +96,68 @@ fn load(path: &Path) -> Result<Config> {
     Ok(config)
 }
 
+// Skip unrelated values rather than materializing a large tree of arbitrary
+// JSON. Only the two base64 strings can earn a larger request allowance.
+#[derive(Deserialize)]
+struct Envelope {
+    invocation: InputBudget,
+}
+
+#[derive(Deserialize)]
+struct InputBudget {
+    #[serde(deserialize_with = "encoded_bytes")]
+    inputs: usize,
+}
+
+fn encoded_bytes<'de, D: serde::Deserializer<'de>>(de: D) -> Result<usize, D::Error> {
+    use serde::de::{Error, SeqAccess, Visitor};
+
+    #[derive(Deserialize)]
+    struct FileData<'a> {
+        #[serde(borrow)]
+        data: std::borrow::Cow<'a, str>,
+    }
+
+    struct Measure;
+    impl<'de> Visitor<'de> for Measure {
+        type Value = usize;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("up to two phase inputs")
+        }
+
+        fn visit_seq<S: SeqAccess<'de>>(self, mut files: S) -> Result<usize, S::Error> {
+            let mut total = 0;
+            let mut count = 0;
+            while let Some(file) = files.next_element::<FileData>()? {
+                count += 1;
+                if count > 2 || file.data.len() > MAX_INPUT_BYTES.div_ceil(3) * 4 {
+                    return Err(S::Error::custom("phase input limit exceeded"));
+                }
+                total += file.data.len();
+            }
+            Ok(total)
+        }
+    }
+    de.deserialize_seq(Measure)
+}
+
 async fn read_request() -> Result<Request> {
     // Wait for EOF to exclude a second request before any effect can start.
     let mut bytes = Vec::new();
-    let mut stdin = tokio::io::stdin().take(MAX_REQUEST_BYTES as u64 + 2);
+    let mut stdin = tokio::io::stdin().take(MAX_REQUEST_WIRE_BYTES as u64 + 2);
     timeout(IO_DEADLINE, stdin.read_to_end(&mut bytes)).await??;
-    ensure!(bytes.pop() == Some(b'\n') && bytes.len() <= MAX_REQUEST_BYTES);
+    ensure!(bytes.pop() == Some(b'\n') && bytes.len() <= MAX_REQUEST_WIRE_BYTES);
     ensure!(!bytes.contains(&b'\n'));
+    if bytes.len() > MAX_REQUEST_BYTES {
+        let envelope: Envelope = serde_json::from_slice(&bytes)?;
+        ensure!(bytes.len() <= MAX_REQUEST_BYTES + envelope.invocation.inputs);
+    }
     // Serde structs and internally tagged enums can also accept positional
-    // arrays. Require named records at every dispatch boundary.
+    // arrays. Require named records at every dispatch boundary. The worker
+    // independently checks decoded bytes, names, ordering and Host grants.
     let value = strict_json(std::str::from_utf8(&bytes)?)?;
+    drop(bytes);
     ensure!(value.is_object());
     if let Some(invocation) = value.get("invocation") {
         ensure!(invocation["task"].is_object());
