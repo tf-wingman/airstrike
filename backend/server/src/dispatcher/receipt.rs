@@ -49,10 +49,7 @@ pub(super) async fn attach(
     observation: &mut Observation,
     file: WorkerFile,
 ) {
-    match artifacts
-        .put(scope, work.run_id, work.job_id, work.attempt_id, file)
-        .await
-    {
+    match artifacts.put_step(scope, work, file).await {
         Ok(artifact) => observation.files.push(artifact),
         Err(_) => evidence_error(observation, "Attachment storage or verification failed"),
     }
