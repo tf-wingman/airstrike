@@ -1,4 +1,4 @@
-use super::lifecycle::{CUTOFF, settle, transition};
+use super::lifecycle::{settle, transition};
 use super::work::{BUILD, FIXTURE, Work, active, intent, step_at};
 use crate::evaluator;
 use airstrike_model::{
@@ -49,7 +49,10 @@ pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<()
         .ok_or("Missing admitted attempt")?;
     attempt.observations.push(observation);
     if let Some((state, reason)) = status {
-        let may_retry = state == State::Error && job.status == State::Running && !job.quarantined;
+        let may_retry = state == State::Error
+            && job.status == State::Running
+            && !job.quarantined
+            && !job.cutoff;
         transition(job, state, &reason);
         if may_retry && super::retry::authorized(&run.plan, &job.assignment_key, &job.trials[trial])
         {
@@ -120,7 +123,7 @@ fn advance(plan: &Plan, job: &mut Job, trial: usize) -> Result<(), String> {
             return Ok(());
         }
     }
-    if job.status == State::Stopping && job.reason.starts_with(CUTOFF) {
+    if job.cutoff {
         let reason = job.reason.clone();
         transition(job, State::Blocked, &reason);
     } else if job.status == State::Stopping {

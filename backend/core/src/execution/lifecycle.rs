@@ -45,10 +45,6 @@ pub(super) fn settle(run: &mut Run) {
     run.assessment = crate::evaluator::assess(run);
 }
 
-// An in-flight step must retain its intent until the receipt arrives. Only
-// controller transitions supply a reason while the attempt is stopping.
-pub(super) const CUTOFF: &str = "No further dispatches. ";
-
 /// Close admission permanently at a resource or evidence cutoff. Allow
 /// already admitted work to return receipts without launching another step.
 pub fn block_remaining(run: &mut Run, reason: &str) -> Result<(), String> {
@@ -58,13 +54,15 @@ pub fn block_remaining(run: &mut Run, reason: &str) -> Result<(), String> {
     if run.status.terminal() {
         return Ok(());
     }
-    let detail = format!("{CUTOFF}{reason}");
+    let detail = format!("No further dispatches. {reason}");
     for job in &mut run.jobs {
-        match job.status {
-            State::Running | State::Stopping => transition(job, State::Stopping, &detail),
-            State::Queued | State::Stopped => transition(job, State::Blocked, &detail),
-            _ => (),
-        }
+        let next = match job.status {
+            State::Running | State::Stopping => State::Stopping,
+            State::Queued | State::Stopped => State::Blocked,
+            _ => continue,
+        };
+        job.cutoff = true;
+        transition(job, next, &detail);
     }
     settle(run);
     Ok(())
@@ -171,8 +169,12 @@ mod tests {
         let mut run = example(&["one", "two"], 2, 1);
         let work = admit(&mut run, &[]).unwrap().unwrap();
         block_remaining(&mut run, "Evidence storage unavailable").unwrap();
+        let mut run: Run = serde_json::from_value(serde_json::to_value(run).unwrap()).unwrap();
+        assert!(run.jobs.iter().all(|job| job.cutoff));
         assert_eq!(run.jobs[1].status, State::Blocked);
         assert_eq!(run.jobs[0].status, State::Stopping);
+        // Display text cannot grant or revoke authority to execute.
+        run.jobs[0].reason = "Evidence storage unavailable".into();
         assert!(admit(&mut run, &[]).unwrap().is_none());
         record(
             &mut run,

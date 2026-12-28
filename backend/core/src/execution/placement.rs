@@ -218,6 +218,9 @@ fn select(
     if !assignment.blocked.is_empty() {
         return Placement::Blocked(assignment.blocked.clone());
     }
+    if job.cutoff {
+        return Placement::Blocked("Dispatch closed for this job".into());
+    }
     if job.quarantined {
         return Placement::Blocked("The assignment is quarantined".into());
     }
