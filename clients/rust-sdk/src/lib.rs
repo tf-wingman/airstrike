@@ -1,1 +1,9 @@
 //! Shared AirStrike Rust client SDK.
+//!
+//! API records come from the same crate as the server. Keep untrusted logs and
+//! provider text inert in native clients with [display_text].
+
+pub use airstrike_model as model;
+
+mod display;
+pub use display::display_text;
