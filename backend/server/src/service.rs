@@ -89,3 +89,35 @@ impl Service {
         self.dispatcher.shutdown().await;
     }
 }
+
+impl Service {
+    /// Only call once, under the installation lock and before opening the API.
+    /// Prefer a current owner when multiple operators can see the same Target.
+    pub async fn recover(&self) -> StorageResult<()> {
+        use airstrike_model::Access;
+        use std::collections::BTreeMap;
+        let mut schedules = BTreeMap::new();
+        for me in self.auth.principals() {
+            for target in self.store.targets(me.id).await? {
+                if !target.archived && target.access >= Access::Operator {
+                    let choice = (target.access, me.id);
+                    let best = schedules.entry(target.id).or_insert(choice);
+                    *best = (*best).max(choice);
+                }
+            }
+        }
+        let mut pending = Vec::new();
+        for (id, (_, actor)) in schedules {
+            let scope = self.store.scope(actor, id);
+            self.agents.recover(&scope).await?;
+            self.incidents.recover(&scope).await?;
+            if !scope.work().await?.is_empty() {
+                pending.push(scope);
+            }
+        }
+        for scope in pending {
+            self.dispatcher.spawn(scope)
+        }
+        Ok(())
+    }
+}
