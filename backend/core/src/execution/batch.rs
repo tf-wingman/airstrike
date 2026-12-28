@@ -1,5 +1,8 @@
 use super::*;
-use airstrike_model::{CommandKind, Control, Host, Observation, Resource, Run, State};
+use airstrike_model::{
+    CommandKind, Control, Host, Observation, ObservationState, Program, ProgramKind, Resource, Run,
+    State,
+};
 
 fn complete(run: &mut Run, group: &[Work]) {
     let receipts = group
@@ -18,6 +21,57 @@ fn complete(run: &mut Run, group: &[Work]) {
 
 fn keys(work: &[Work]) -> Vec<&str> {
     work.iter().map(|w| w.assignment_key.as_str()).collect()
+}
+
+#[test]
+fn retry_only_the_eligible_failure_without_repeating_siblings_or_resampling() {
+    let mut run = example(&["probe"], 3, 1);
+    run.plan.definition.hosts[0].parallelism = 3;
+    run.plan.definition.programs.push(Program {
+        key: "transient".into(),
+        kind: ProgramKind::Recovery,
+        content: r#"{"cases":["example"],"max_retries":1}"#.into(),
+        active: true,
+        ..Default::default()
+    });
+    let first = admit_many(&mut run, &[], 3).unwrap();
+    let failed = Observation {
+        step: "probe".into(),
+        state: ObservationState::Error,
+        ..Default::default()
+    };
+    let answered = Observation {
+        stdout: "reply".into(),
+        ..failed.clone()
+    };
+    let success = Observation {
+        step: "probe".into(),
+        exit_code: Some(0),
+        ..Default::default()
+    };
+    record_many(
+        &mut run,
+        vec![
+            (&first[2], success),
+            (&first[1], answered),
+            (&first[0], failed),
+        ],
+    )
+    .unwrap();
+    assert_eq!(run.jobs[1].status, State::Error);
+    assert_eq!(run.jobs[2].status, State::Finished);
+    let retry = admit_many(&mut run, &[], 3).unwrap();
+    assert_eq!(keys(&retry), ["job0"]);
+    assert_eq!(retry[0].trial_id, first[0].trial_id);
+    assert_ne!(retry[0].attempt_id, first[0].attempt_id);
+    complete(&mut run, &retry);
+    assert_eq!(run.status, State::Error);
+    assert_eq!(run.jobs[0].trials[0].attempts.len(), 2);
+    assert!(
+        run.jobs[1..]
+            .iter()
+            .all(|job| job.trials[0].attempts.len() == 1)
+    );
 }
 
 #[test]
