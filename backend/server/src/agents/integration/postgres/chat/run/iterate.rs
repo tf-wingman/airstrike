@@ -2,6 +2,7 @@
 //! The same request key must survive every phase without repeating a turn.
 
 mod limits;
+mod restart;
 mod stop;
 
 use super::*;
