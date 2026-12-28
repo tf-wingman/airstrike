@@ -88,7 +88,7 @@ async fn build_and_fixture_cross_worker_boundaries_and_survive_takeover() -> any
     let (fixture, plan) = jobs.admit(&old).await?.unwrap();
     assert_eq!(fixture.host, "test");
     assert_eq!(fixture.step.key, "_fixture");
-    assert_eq!(fixture.attachments, [build.clone()]);
+    assert_eq!(fixture.attachments, std::slice::from_ref(&build));
     let receipt = runtime
         .perform(&old, &plan, &fixture, CancellationToken::new())
         .await?;
@@ -121,5 +121,59 @@ async fn build_and_fixture_cross_worker_boundaries_and_survive_takeover() -> any
     assert_eq!(run.jobs[0].trials[0].attempts[0].observations.len(), 3);
     assert!(next.incidents().await?.is_empty());
     next.release_lease().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn missing_input_blocks_before_delivery_and_quarantines_unverified_replay()
+-> anyhow::Result<()> {
+    for dispatched in [false, true] {
+        let Some(f) = project().await? else {
+            return Ok(());
+        };
+        let runtime = &f.dispatcher.runtime;
+        let scope = f.lease().await?;
+        let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+        let build = compile(&f, &scope, &mut jobs).await?;
+        let (fixture, plan) = jobs.admit(&scope).await?.unwrap();
+        let request = Request::prepare(&plan, &fixture, &runtime.workers, &runtime.grants)
+            .map_err(anyhow::Error::msg)?;
+        let original = request
+            .inputs(&scope, &runtime.artifacts)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let perform = || runtime.perform(&scope, &plan, &fixture, CancellationToken::new());
+        if dispatched {
+            assert_eq!(perform().await?.state, ObservationState::Completed);
+        }
+        // Keep the database reference but simulate loss of the immutable bytes.
+        let (key, _) = scope.artifact(f.run.id, build.id).await?;
+        std::fs::remove_file(f._root.path().join("objects").join(key))?;
+        if dispatched {
+            // A receipt exists, yet lookup cannot prove the original payload.
+            assert!(request.lookup(original).await.is_some());
+            scope.release_lease().await?;
+            let next = f.lease().await?;
+            let mut recovered = roster::Roster::restore(&next, runtime).await?;
+            assert!(recovered.admit(&next).await?.is_none());
+            let run = next.run(f.run.id).await?;
+            assert!(run.jobs[0].quarantined);
+            assert_eq!(
+                run.jobs[0].trials[0].attempts[0].observations[1].state,
+                ObservationState::Uncertain
+            );
+            next.release_lease().await?;
+        } else {
+            let blocked = perform().await?;
+            assert_eq!(blocked.state, ObservationState::Blocked);
+            assert!(request.lookup(original).await.is_none());
+            jobs.record(runtime, &scope, &fixture, blocked).await?;
+            let run = scope.run(f.run.id).await?;
+            assert_eq!(run.status, State::Blocked);
+            assert!(!run.jobs[0].quarantined);
+            scope.release_lease().await?;
+        }
+        assert_eq!(f.scope.incidents().await?.len(), 1);
+    }
     Ok(())
 }
