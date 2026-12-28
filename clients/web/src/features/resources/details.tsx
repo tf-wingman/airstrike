@@ -186,12 +186,15 @@ function Jobs({ entries, activity }: { entries: Placement[]; activity: Activity 
       ) : (
         !entries.length && <p className="muted">No active jobs or quarantines.</p>
       )}
-      {page.visible.map(({ run, job, scenario, quarantine }) => (
+      {page.visible.map(({ run, job, pinned, scenario, quarantine }) => (
         <div className="inventory-line" key={job.id}>
           <div>
             <button className="inventory-link" onClick={() => navigate('runs', run, job.id)}>
               {scenario.name || scenario.key} · <code>{shortId(job.id)}</code>
             </button>
+            {pinned && (
+              <span className="inventory-caption">Pinned to {pinned} · Awaiting placement</span>
+            )}
             {job.reason && <p className="inventory-caption">{job.reason}</p>}
           </div>
           <Status status={job.status} />

@@ -81,7 +81,13 @@ function HistoricalJobs({ summary, host }: { summary: RunSummary; host?: string 
 
   const run = recent ?? result
   const jobs =
-    run?.jobs.filter((job) => !host || host === job.host || host === job.build_host) ?? []
+    run?.jobs.filter(
+      (job) =>
+        !host ||
+        host === job.host ||
+        host === job.build_host ||
+        (!job.host && run.plan.scope.host === host),
+    ) ?? []
   const page = usePage(jobs, 'Jobs', 12)
   if (error) return <Notice tone="warning">{error}</Notice>
   if (!run)
@@ -104,6 +110,7 @@ function HistoricalJobs({ summary, host }: { summary: RunSummary; host?: string 
               <span className="inventory-caption">
                 <code>{shortId(job.id)}</code>
                 {job.host && ' · Test ' + job.host}
+                {!job.host && run.plan.scope.host && ' · Pinned to ' + run.plan.scope.host}
                 {job.build_host && ' · Build ' + job.build_host}
               </span>
             </button>

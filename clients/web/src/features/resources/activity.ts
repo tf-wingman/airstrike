@@ -5,6 +5,7 @@ import { useWorkspace } from '../../workspace'
 
 export type Placement = {
   run: string
+  pinned: string
   job: Pick<Job, 'id' | 'host' | 'build_host' | 'status' | 'reason'>
   scenario: Pick<TestCase, 'key' | 'name' | 'claims' | 'exclusive'>
   shared: Set<string>
@@ -49,6 +50,7 @@ export function placements(run: Run, incidents: Incident[]) {
     const { key, name, claims, exclusive } = scenario
     entries.push({
       run: run.id,
+      pinned: host ? '' : run.plan.scope.host,
       job: { id, host, build_host, status, reason },
       scenario: { key, name, claims, exclusive },
       shared,
@@ -60,7 +62,9 @@ export function placements(run: Run, incidents: Incident[]) {
 }
 
 export function onHost(entries: Placement[], host: string) {
-  return entries.filter(({ job }) => job.host === host || job.build_host === host)
+  return entries.filter(
+    ({ job, pinned }) => job.host === host || job.build_host === host || pinned === host,
+  )
 }
 
 export function claiming(entries: Placement[], key: string, host?: string) {

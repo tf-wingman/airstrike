@@ -17,6 +17,7 @@ function run(...jobs: Partial<Job>[]) {
       ...job,
     })),
     plan: {
+      scope: { host: '' },
       assignments: [{ key: 'a', case: 'test' }],
       definition: {
         cases: [scenario],
@@ -42,6 +43,15 @@ it('does not allocate an explicit stop until there is an admitted attempt', () =
   expect(capacity(placements(frozen, []), 1).used).toBe(0)
   frozen.jobs[0].trials = [{ attempts: [{ status: 'stopped' }] }] as Job['trials']
   expect(capacity(placements(frozen, []), 1).used).toBe(1)
+})
+
+it('shows unassigned pinned jobs on the requested host without consuming any slots', () => {
+  const queued = run({ status: 'queued', host: '', build_host: '' })
+  queued.plan.scope.host = 'alpha'
+  const entries = placements(queued, [])
+  expect(onHost(entries, 'alpha')).toHaveLength(1)
+  expect(onHost(entries, 'beta')).toHaveLength(0)
+  expect(capacity(entries, 1)).toMatchObject({ used: 0, free: 1 })
 })
 
 it('shows quarantine until its own incident is resolved, preserving historical state', () => {
