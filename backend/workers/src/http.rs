@@ -488,6 +488,7 @@ mod tests {
             attempt_id: Uuid::new_v4(),
             step_id: "check".into(),
             task: task(&origin, "GET", ""),
+            inputs: vec![],
             timeout_ms: 3000,
         };
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);

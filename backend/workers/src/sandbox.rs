@@ -370,6 +370,7 @@ mod linux {
                 ],
                 env: [("FIXTURE".into(), "fixed value".into())].into(),
                 trusted: false,
+                ..Default::default()
             };
             let (mut command, sandbox) = prepare(Some(&spec), 3000).unwrap();
             assert!(!format!("{command:?}").contains("fixed value"));

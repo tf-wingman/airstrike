@@ -175,6 +175,11 @@ impl Worker {
 
     fn authorize(&self, req: &Invocation, evidence: &Evidence) -> Result<(), &'static str> {
         let profile = self.profile();
+        if !req.inputs.is_empty()
+            || matches!(&req.task, Task::Command{ command } if profile.commands.get(command).is_some_and(|spec| spec.publish || !spec.inputs.is_empty()))
+        {
+            return Err("Worker does not support file handoff");
+        }
         if req.timeout_ms > profile.max_timeout_ms {
             return Err("Step timeout exceeds the host grant");
         }
@@ -380,6 +385,7 @@ mod tests {
             target_id: Uuid::new_v4(),
             attempt_id: Uuid::new_v4(),
             step_id: "_build".into(),
+            inputs: vec![],
             task: Task::Echo {
                 text: "message hidden".into(),
                 delay_ms: 0,

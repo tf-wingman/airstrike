@@ -84,6 +84,10 @@ pub struct CommandSpec {
     pub env: BTreeMap<String, String>,
     /// Operator has independently isolated this fixture. Bypasses bubblewrap.
     pub trusted: bool,
+    /// Earlier phase outputs to stage, in the operator's declared order.
+    pub inputs: Vec<String>,
+    /// Require output.bin on a successful build or fixture command.
+    pub publish: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -136,6 +140,8 @@ mod tests {
         assert_eq!(binding.platform, std::env::consts::OS);
         assert!(binding.commands.is_empty() && binding.origins.is_empty());
         assert_eq!(profile.max_timeout_ms, 120_000);
+        let command: CommandSpec = from_value(json!({"trusted":true})).unwrap();
+        assert!(!command.publish && command.inputs.is_empty());
         assert!(from_value::<WorkerProfile>(json!({"allow_script":true})).is_err());
     }
 

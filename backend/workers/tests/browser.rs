@@ -63,6 +63,7 @@ async fn chromium_observes_a_click_and_returns_verified_png_evidence() {
         attempt_id: Uuid::new_v4(),
         timeout_ms: 20_000,
         step_id: "page".into(),
+        inputs: vec![],
         task: Task::Browser {
             url: origin.clone(),
             steps: vec![

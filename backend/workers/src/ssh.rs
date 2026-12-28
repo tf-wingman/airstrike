@@ -365,6 +365,7 @@ mod tests {
                 target_id: Uuid::from_u128(1),
                 attempt_id: Uuid::from_u128(2),
                 step_id: "check".into(),
+                inputs: vec![],
                 task: Task::Echo {
                     text: "test\n$HOME".into(),
                     delay_ms: 0,

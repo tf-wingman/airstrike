@@ -24,6 +24,10 @@ pub struct Invocation {
     pub step_id: String,
     pub task: Task,
     pub timeout_ms: u64,
+    /// Verified build and fixture evidence from this attempt. Omitting the
+    /// empty list preserves the digest of existing deliveries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<WorkerFile>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -139,6 +143,34 @@ mod binary {
 mod tests {
     use super::*;
     use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn handoff_bytes_participate_in_delivery_identity_without_changing_old_requests() {
+        let legacy = format!(
+            r#"{{"target_id":"{}","attempt_id":"{}","step_id":"check","task":{{"kind":"command","command":"test"}},"timeout_ms":500}}"#,
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        );
+        let mut request: Invocation = serde_json::from_str(&legacy).unwrap();
+        assert!(request.inputs.is_empty());
+        assert_eq!(serde_json::to_string(&request).unwrap(), legacy);
+        let old = airstrike_model::digest(&request);
+        request.inputs.push(WorkerFile {
+            name: "build.bin".into(),
+            media_type: "application/octet-stream".into(),
+            data: vec![0, 255],
+        });
+        let with_input = airstrike_model::digest(&request);
+        assert_ne!(old, with_input);
+        let encoded = to_value(&request).unwrap();
+        assert_eq!(encoded["inputs"][0]["data"], "AP8=");
+        assert_eq!(
+            from_value::<Invocation>(encoded).unwrap().inputs,
+            request.inputs
+        );
+        request.inputs[0].data[1] = 0;
+        assert_ne!(with_input, airstrike_model::digest(&request));
+    }
 
     #[test]
     fn receipts_preserve_product_refusals_and_binary_evidence() {

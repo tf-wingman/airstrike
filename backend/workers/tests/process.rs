@@ -18,6 +18,7 @@ fn fixture(root: &Path, script: &str) -> (Worker, Invocation) {
         ]
         .into(),
         trusted: true,
+        ..Default::default()
     };
     let worker = Worker::new(
         WorkerProfile {
@@ -33,6 +34,7 @@ fn fixture(root: &Path, script: &str) -> (Worker, Invocation) {
         target_id: Uuid::new_v4(),
         attempt_id: Uuid::new_v4(),
         step_id: "run".into(),
+        inputs: vec![],
         timeout_ms: 5000,
         task: Task::Command {
             command: "check".into(),

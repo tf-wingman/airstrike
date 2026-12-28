@@ -78,6 +78,7 @@ impl<'a> Request<'a> {
             step_id: self.step.key.clone(),
             task: self.step.task.clone(),
             timeout_ms: self.step.timeout_ms.into(),
+            inputs: vec![],
         }
     }
 }

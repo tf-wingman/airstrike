@@ -216,6 +216,7 @@ mod tests {
             target_id: Uuid::new_v4(),
             attempt_id: Uuid::new_v4(),
             step_id: "build".into(),
+            inputs: vec![],
             task: airstrike_model::Task::default(),
             timeout_ms: 500,
         }
