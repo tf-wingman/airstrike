@@ -57,6 +57,15 @@ Editing the Campaign cannot change these runs. Disconnect the pinned Host
 and verify the client shows the blocker without moving the test. A Campaign
 or Host from a different Target must be rejected.
 
+## Job controls across clients
+
+Start two independent jobs. Stop one on the web, verify the other continues
+and resume the first in the TUI without repeating a completed action. Abort
+it from the desktop and send a stale Resume from the web. The Executor
+rejects the stale command and accounts for cleanup. Retry after reconciliation.
+The original aborted job remains inspectable beside the linked rerun. Repeat
+a retry request with the same key and verify only one successor exists.
+
 ## Review on demand
 
 Run two rounds without asking the user to review the suite. Include a

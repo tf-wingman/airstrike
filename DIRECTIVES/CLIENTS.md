@@ -31,7 +31,7 @@ evidence. Keep those paths distinct.
 | Cases | Follow an obligation to reusable cases, ask an authoring Agent for coverage, compare revisions, inspect evidence requirements and review unmapped behavior |
 | Campaigns | Create, edit, duplicate, retire and run saved selections. Inspect included cases, conditions, coverage and prior runs |
 | Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
-| Runs | Start, pause, resume, cancel, reconnect, collect and rerun. Distinguish pending placement, product execution, cleanup and evidence transfer |
+| Runs and Jobs | Start, stop, resume, abort and retry jobs. Inspect placement, execution, cleanup and evidence transfer. Reconnect, collect and rerun |
 | Results | Show verdicts beside expectations, expand causes, inspect observations, compare versions, replay recorded decisions and export authorized reports |
 | Agents | Inspect the Program Tree, provider health, roles, threads, permissions and recent actions. Discover available models and reasoning settings, configure each Agent, suspend or revoke |
 | Deterministic Programs | Filter core, shipped defaults and Target revisions. Inspect contracts, compare, clone, validate, activate, restore or retire where permitted |
@@ -81,6 +81,26 @@ Starting freezes the resolved selection and any Host constraint in the
 plan. Later Campaign edits affect future runs. If a pinned Host becomes
 unavailable, report the wait or blocker. Never silently move that job to
 another Host. Link the accepted request to its run and live matrix.
+
+## Control a job
+
+A **Job** is one planned assignment in a particular run. Its trials and
+attempts remain individually inspectable. Open jobs from the run, Host,
+case history or a matrix cell. Show the Target, run, Host, current step,
+elapsed time, wait reason and available actions. Make it clear whether a
+command targets one job or the entire run.
+
+| Job command | Client behavior |
+| --- | --- |
+| Start | Submit a ready job for scheduling. From a case definition, choose a configuration and start a scoped run with its prerequisites |
+| Stop | Show Stopping until the Executor reaches a safe boundary. Stopped work can resume |
+| Resume | Continue a stopped job after revalidating its environment and recorded progress |
+| Abort | End the job and initiate cleanup. Show Aborting until the Executor accounts for the interruption. An aborted job cannot resume |
+| Retry | Start another authorized attempt or a linked rerun under the [Executor rules](EXECUTION.md). Show which will happen and preserve the original logs and outcome |
+
+Display disabled actions with reasons. Wait for server acknowledgment
+before showing a new state. After a disconnect reconcile pending commands
+by request ID. Stopping one job leaves unrelated jobs running.
 
 ## Review when the user asks
 
@@ -144,7 +164,7 @@ provider credentials or an arbitrary shell command to a general executor.
 | Read a matrix | Target, revision or run, filters, grouping and cursor. Return immutable view identity, scoped totals and next cursor |
 | Apply a change or user decision | Target, base revisions, structured edits or approval scope and request key. Return the recorded decision, resulting revisions or a conflict diff |
 | Preview and start a run | Target, build or source, optional Campaign revision, optional primary Host and coverage policy. Start with the preview digest and request key. Return the run ID or a stale preview conflict |
-| Control work | Target, run, expected state and request key. Return durable operation ID and resulting state |
+| Control work | Target, run, job or explicit whole-run scope, command, expected revision and request key. Return operation ID, state, available commands and any successor attempt or run ID |
 | Answer an approval | Target, request ID, exact effect digest, decision and authority. Expired or changed requests cannot be reused |
 | Subscribe | Authorized Target stream plus last sequence. Deduplicate events, detect gaps and refresh a consistent snapshot when history is unavailable |
 | Read evidence | Target, authorized object version and intended use. Return a scoped read or redacted derivative with integrity metadata |

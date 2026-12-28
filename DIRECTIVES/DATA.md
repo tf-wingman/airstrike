@@ -22,7 +22,7 @@ implementation.
 | `program` | `definition`, `revision`, `binding`, `invocation` | Target implementations, ancestry, active extension selections and supervision |
 | `agent` | `connection`, `instance`, `turn`, `message`, `permission_request` | One Target per conversation and per provider binding |
 | `planning` | `campaign`, `campaign_revision`, `plan`, `obligation`, `assignment`, `planned_check`, `planned_check_in_obligation`, `claim` | Target-local selections, immutable accepted contents, placement constraints and explicit mappings |
-| `execution` | `run`, `trial`, `attempt`, `reservation`, `lease`, `receipt` | Current ownership and append-only dispatch and release evidence |
+| `execution` | `run`, `job`, `trial`, `attempt`, `reservation`, `lease`, `receipt` | One job per run and assignment, versioned control state, current ownership and append-only receipts |
 | `evidence` | `object_version`, `observation`, `grade`, `assessment`, `check_result`, `report` | Raw identity, typed facts and revisioned derivations |
 | `recovery` | `incident`, `attempt_in_incident`, `intervention`, `verification`, `proposal` | Incidents, affected work, authority and remedies |
 | `audit` | `decision`, `command`, `event`, `outbox_entry` | Actor, request identity, history and reliable delivery |

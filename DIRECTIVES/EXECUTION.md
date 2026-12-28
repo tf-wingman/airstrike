@@ -5,23 +5,36 @@ coordinates work across dedicated hosts and owns the environment from
 reservation through verified release. Delegating a step to a worker does
 not transfer accountability to the Test Case.
 
-## Run controls
+## Run and job controls
 
 | Command or event | Core behavior |
 | --- | --- |
-| Start | Authenticate, recheck the Target and plan, create one run per accepted request and enqueue ready work |
-| Pause | Stop admitting new work. Let in-flight work reach a safe boundary. Continue ownership checks and necessary cleanup |
-| Resume | Reconcile receipts, grants, leases, versions and environment before scheduling remaining work |
-| Cancel | Close admission, request interruption, preserve partial results, clean up and account for unstarted work |
+| Start | Authenticate and recheck the Target and plan. A run launch creates a job per assignment. Starting a ready job queues it within that run. Deduplicate repeated requests |
+| Stop | Pause admission for the specified job or run. Let in-flight work reach a safe boundary. Continue ownership checks and necessary cleanup |
+| Resume | Reconcile receipts, grants, leases, versions and environment before scheduling remaining work under the same job identity |
+| Abort | Close admission permanently for this job or run, request interruption, preserve partial results, clean up and account for unstarted work |
+| Retry | For a safely repeatable infrastructure error in an open run, create a linked attempt if the plan permits. For completed or aborted work, a product failure or a new sample, create a linked scoped rerun |
 | Worker lost | Suspend affected resources, reconcile the original attempt and continue provably independent work |
 | Collect again | Fetch or verify existing receipts by identity without launching a case |
 | Finish | Publish the accounting cutoff, missing evidence and outstanding incidents. Keep unresolved resources quarantined |
 | Rerun | Create a linked new run with explicit scope and input differences. Keep prior results accessible |
 
-Show run lifecycle separately from case outcomes. A finished or cancelled run
+Show run lifecycle separately from case outcomes. A finished or aborted run
 can still have an open recovery incident. A new connection to a client or Agent
 has no effect on run ownership. Concurrent commands use revisions so an old
-resume cannot reopen a cancelled run.
+resume cannot reopen an aborted job or run.
+
+Stop is resumable. A queued job can stop immediately. An in-flight job
+finishes its current indivisible operation or reaches a supported checkpoint.
+If the last step completes first, report completion. Resume only from a
+verified boundary or checkpoint. If the saved state cannot
+be restored safely, explain the blocker and offer a safe retry when possible.
+
+A run-level stop also prevents individual dispatch. Resuming a run respects
+jobs stopped individually. Aborting one job blocks work that depends on its
+missing output. It leaves unrelated work and shared prerequisites intact.
+Before any retry, reconcile uncertain effects and verify the starting state.
+An aborted job retains its history even after a successful rerun.
 
 ## Scheduling and allocation
 
@@ -115,5 +128,5 @@ failure and escalate uncertain or exhausted recovery with the evidence so far.
   worker cannot take over that resource merely by acquiring a newer lease.
 - Reuse a process identifier for unrelated work. Recovery leaves that process
   untouched and records the identity mismatch.
-- Cancel after partial acquisition. Cleanup still accounts for every acquired
+- Abort after partial acquisition. Cleanup still accounts for every acquired
   handle and the report lists the work never attempted.

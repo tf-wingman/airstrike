@@ -106,6 +106,7 @@ Manual authoring and scripted execution remain available without a provider.
 | Test Case | One schedulable scenario. It may take several steps and establish multiple obligations |
 | Campaign | A reusable, named selection of test scope and coverage policy within one Target. Each launch creates a distinct run |
 | Assignment | A case bound to a configuration and resource requirements in a plan |
+| Job | One assignment in a particular run, with its own control state, trials and attempts |
 | Check | One required comparison in the plan. Several checks may jointly establish an obligation |
 | Trial | One planned sample of a scenario. An ordinary scripted case usually has one |
 | Attempt | One actual launch or attempted dispatch. Infrastructure retries have distinct identities |
