@@ -11,6 +11,7 @@ use super::{Mode, approval, author::Outcome, sanitize};
 
 mod context;
 mod evidence;
+mod outcome;
 mod provider;
 
 struct Pending {
@@ -139,6 +140,17 @@ mod tests {
         let nested = pending(fixture(), "/edit /approve action save").unwrap();
         assert!(nested.endorsement.is_none());
         assert_eq!(nested.mode, Mode::Edit);
+    }
+
+    #[test]
+    fn protected_replies_remain_inert() {
+        let changing = pending(fixture(), "/run smoke").unwrap();
+        let text = r#"{"answer":"Bearer hidden","launch":{}}"#;
+        assert!(changing.decode(text).is_err());
+        let readonly = pending(fixture(), "Review smoke").unwrap();
+        let result = readonly.decode(text).unwrap();
+        assert!(result.launch.is_none());
+        assert!(!result.answer.contains("hidden"));
     }
 
     #[test]
