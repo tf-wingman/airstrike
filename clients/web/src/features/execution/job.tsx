@@ -80,6 +80,7 @@ function Execution({
           different attempt.
         </Notice>
       )}
+      <h2 className="sr-only">Execution timeline</h2>
       <ol className="execution-timeline">
         {plan.map(({ key, name, kind }, index) => {
           const receipts = observations.filter((observation) => observation.step === key)

@@ -50,6 +50,7 @@ it('shows build and fixture phases before the case and leaves unobserved work un
       <JobDetail run={run} job={run.jobs[0]} stale={false} onUpdate={vi.fn()} />
     </WorkspaceContext.Provider>,
   )
+  expect(screen.getByRole('heading', { level: 2, name: 'Execution timeline' })).toBeTruthy()
   expect(
     screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
   ).toEqual(['Build', 'Prepare fixture', 'Send'])
