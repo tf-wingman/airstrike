@@ -8,6 +8,30 @@ const prefix = origin + '/api/v1/targets/' + id
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('reads and records human references against the exact Target, run, check and attempt', async () => {
+  const fetch = vi.fn().mockImplementation(() => Response.json({}))
+  vi.stubGlobal('fetch', fetch)
+  const target = api.target(id)
+  const input = {
+    assessment_digest: 'frozen',
+    key: 'test&x',
+    trial_id: 'trial',
+    attempt_id: 'attempt',
+    verdict: 'inconclusive' as const,
+    reason: 'Two readings are equally plausible.',
+    previous_id: 'previous',
+  }
+  await target.calibration('one')
+  await target.referenceHistory('one', input.key, input.trial_id)
+  await target.recordReference('one', input)
+  const [stats, history, write] = fetch.mock.calls
+  expect(stats[0]).toBe(prefix + '/runs/one/calibration')
+  expect(history[0]).toBe(stats[0] + '/history?key=test%26x&trial_id=trial')
+  expect(write[0]).toBe(stats[0])
+  expect(write[1]).toMatchObject({ method: 'POST', body: JSON.stringify(input) })
+  expect(write[1].headers.get('Idempotency-Key')).toBeTruthy()
+})
+
 it('limits run history by cursor and can read one summary independently', async () => {
   const fetch = vi.fn().mockImplementation(() => Response.json([]))
   vi.stubGlobal('fetch', fetch)

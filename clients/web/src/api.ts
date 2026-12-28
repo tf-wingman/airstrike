@@ -1,6 +1,7 @@
 import type {
   Assessment,
   Binding,
+  Calibration,
   Catalog,
   ChangeMembership,
   Control,
@@ -9,6 +10,7 @@ import type {
   EventPage,
   Incident,
   IncidentAction,
+  JudgeReference,
   LaunchScope,
   LogPage,
   Me,
@@ -18,6 +20,7 @@ import type {
   ProbeRequest,
   ProbeResult,
   ProviderCatalog,
+  ReferenceInput,
   Revision,
   Run,
   RunSummary,
@@ -181,6 +184,25 @@ export class TargetApi {
       method: 'POST',
       signal,
       readOnly: true,
+    })
+  }
+
+  calibration(id: string, signal?: AbortSignal) {
+    return this.#request<Calibration>(`/runs/${segment(id)}/calibration`, { signal })
+  }
+
+  referenceHistory(id: string, key: string, trial_id: string, signal?: AbortSignal) {
+    return this.#request<JudgeReference[]>(
+      `/runs/${segment(id)}/calibration/history` + query({ key, trial_id }),
+      { signal },
+    )
+  }
+
+  recordReference(id: string, data: ReferenceInput, signal?: AbortSignal) {
+    return this.#request<JudgeReference>(`/runs/${segment(id)}/calibration`, {
+      method: 'POST',
+      data,
+      signal,
     })
   }
 
