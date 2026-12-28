@@ -18,6 +18,7 @@ mod conversations;
 mod definitions;
 mod evidence;
 mod hosts;
+mod incidents;
 mod input;
 mod runs;
 mod streams;
@@ -86,6 +87,7 @@ pub fn router(service: Service) -> Router {
         .route("/me", get(current))
         .route("/catalog", get(catalog))
         .merge(targets::routes())
+        .merge(incidents::routes())
         .merge(conversations::routes())
         .merge(evidence::routes())
         .merge(streams::routes())
