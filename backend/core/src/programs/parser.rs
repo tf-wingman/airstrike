@@ -1,4 +1,5 @@
 use super::decode;
+use crate::validation::valid_key;
 use airstrike_model::{Definition, Observation, ObservationState, ProgramKind, Step};
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,6 +12,8 @@ enum Format {
     #[default]
     Preserve,
     Json,
+    JsonLines,
+    KeyValue,
 }
 
 #[derive(Default, Deserialize)]
@@ -79,12 +82,44 @@ pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(),
     let data = match parser.format {
         Format::Preserve => return Ok(()),
         Format::Json => json::read(input)?,
+        Format::JsonLines => json_lines(input)?,
+        Format::KeyValue => key_value(input)?,
     };
     if !valid_data(&data) {
         return Err("Parsed data is too deeply nested or contains a null character".into());
     }
     obs.data = data;
     Ok(())
+}
+
+fn json_lines(input: &str) -> Result<Value, String> {
+    let mut records = Vec::new();
+    for (i, line) in input.lines().enumerate() {
+        let value =
+            json::read(line).map_err(|_| format!("Invalid JSON record on line {}", i + 1))?;
+        records.push(value);
+    }
+    if records.is_empty() {
+        return Err("Expected at least one JSON line".into());
+    }
+    Ok(Value::Array(records))
+}
+
+fn key_value(input: &str) -> Result<Value, String> {
+    let mut values = serde_json::Map::new();
+    for (i, line) in input.lines().enumerate() {
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(format!("Expected key=value on line {}", i + 1));
+        };
+        if !valid_key(key) || values.contains_key(key) {
+            return Err(format!("Invalid or repeated key on line {}", i + 1));
+        }
+        values.insert(key.into(), Value::String(value.into()));
+    }
+    if values.is_empty() {
+        return Err("Expected at least one key=value line".into());
+    }
+    Ok(Value::Object(values))
 }
 
 #[cfg(test)]
@@ -136,6 +171,26 @@ mod tests {
         assert!(parsed(r#"{"format":"json"}"#, &too_deep.to_string(), "").is_err());
         assert!(!valid_data(&json!([{"key": "a\0b"}])));
         assert!(!valid_data(&json!({"a\0b": 2})));
+    }
+
+    #[test]
+    fn json_lines_publish_only_complete_record_sets() {
+        let config = r#"{"format":"json_lines"}"#;
+        let obs = parsed(config, "1\r\n[true]\r\n", "").unwrap();
+        assert_eq!(obs.data, json!([1, [true]]));
+        for input in ["", "[true]\n\n", "1\n{", "[]\n{\"x\":1,\"x\":2}"] {
+            assert!(parsed(config, input, "").is_err());
+        }
+    }
+
+    #[test]
+    fn key_value_keeps_exact_values_and_rejects_invalid_keys() {
+        let config = r#"{"format":"key_value"}"#;
+        let obs = parsed(config, "first= a=b \r\nnext=\r\n", "").unwrap();
+        assert_eq!(obs.data, json!({"first": " a=b ", "next": ""}));
+        for input in ["", "x", "x=1\nx=2", " bad=value", "=empty"] {
+            assert!(parsed(config, input, "").is_err());
+        }
     }
 
     #[test]
