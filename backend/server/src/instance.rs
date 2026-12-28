@@ -15,7 +15,7 @@ fn warnings() -> Targets {
     Targets::new().with_target("airstrike_server", tracing::Level::WARN)
 }
 
-fn lock_state(data: &Path) -> Result<File> {
+pub(super) fn lock_state(data: &Path) -> Result<File> {
     let handle = File::open(data)?;
     handle
         .try_lock()
@@ -23,7 +23,7 @@ fn lock_state(data: &Path) -> Result<File> {
     Ok(handle)
 }
 
-async fn lock_database(url: &str) -> Result<PgConnection> {
+pub(super) async fn lock_database(url: &str) -> Result<PgConnection> {
     let mut connection = PgConnection::connect(url)
         .await
         .map_err(|_| anyhow::anyhow!("Cannot connect to the configured PostgreSQL service"))?;
@@ -36,7 +36,7 @@ async fn lock_database(url: &str) -> Result<PgConnection> {
     Ok(connection)
 }
 
-async fn monitor(connection: &mut PgConnection) -> Result<()> {
+pub(super) async fn monitor(connection: &mut PgConnection) -> Result<()> {
     loop {
         tokio::time::sleep(Duration::from_secs(3)).await;
         timeout(Duration::from_secs(5), connection.ping())

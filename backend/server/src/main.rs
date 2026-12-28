@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 use std::{env, path::PathBuf};
 
 mod instance;
+mod verify;
 
 #[derive(Parser)]
 #[command(
@@ -40,6 +41,12 @@ enum Action {
     Migrate,
     /// Check operator settings without starting workers or calling a model.
     Check,
+    /// With the API stopped, replay runs and verify their evidence for configured owners.
+    Verify {
+        /// Verify just this Target. Fail if no configured principal owns it.
+        #[arg(long)]
+        target: Option<uuid::Uuid>,
+    },
 }
 
 fn directory(variable: &str, fallback: &str) -> Result<PathBuf> {
@@ -89,6 +96,13 @@ async fn main() -> Result<()> {
                 .await
                 .context("Could not apply AirStrike migrations")?;
             println!("AirStrike schema is current.");
+        }
+        Action::Verify { target } => {
+            let config = Config::read(&settings(args.config)?)?;
+            let database = env::var("DATABASE_URL")
+                .context("Set DATABASE_URL to the restricted service login")?;
+            let report = verify::installation(&config, &database, target).await?;
+            println!("{}", serde_json::to_string(&report)?);
         }
         Action::Init { data_dir, web_dir } => {
             let config = settings(args.config)?;
