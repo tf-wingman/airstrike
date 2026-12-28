@@ -1,3 +1,4 @@
+use super::capabilities::{Grants, Need};
 use airstrike_model::{Assignment, Definition, Host, Labels, Resource, TestCase};
 use std::collections::BTreeMap;
 
@@ -16,30 +17,47 @@ pub struct Inventory<'a> {
     hosts: &'a [Host],
     resources: BTreeMap<&'a str, &'a Resource>,
     pin: &'a str,
+    grants: Grants<'a>,
 }
 
 impl<'a> Inventory<'a> {
-    pub fn new(def: &'a Definition, pin: &'a str) -> Self {
+    pub fn new(def: &'a Definition, pin: &'a str, grants: Grants<'a>) -> Self {
         Self {
             hosts: &def.hosts,
             resources: def.resources.iter().map(|r| (r.key.as_str(), r)).collect(),
             pin,
+            grants,
         }
     }
 
     /// Add placements to one assignment, regardless of interchangeable Host count.
-    pub fn place(&self, test: &TestCase, assignment: &mut Assignment) {
+    pub fn place(&self, test: &TestCase, assignment: &mut Assignment) -> Result<(), String> {
         assignment.hosts.clear();
         assignment.build_hosts.clear();
+        let needs = self.grants.test_needs(test, assignment)?;
         let mut rejected = Vec::new();
+        let mut build_rejected = Vec::new();
         for host in self.hosts {
             if !test.build.is_empty() && host.build && !host.disabled && !host.binding.is_empty() {
-                assignment.build_hosts.push(host.key.clone());
+                match self
+                    .grants
+                    .check(host, &[Need::Command("build", &test.build)])
+                {
+                    Ok(()) => assignment.build_hosts.push(host.key.clone()),
+                    Err(reason) if build_rejected.len() < 3 => {
+                        build_rejected.push(format!("{} {reason}", host.key));
+                    }
+                    Err(_) => {}
+                }
             }
-            if !self.pin.is_empty() && self.pin != host.key {
+            if (self.pin.is_empty() && !host.test) || (!self.pin.is_empty() && self.pin != host.key)
+            {
                 continue;
             }
-            match self.check(host, test, &assignment.config) {
+            match self
+                .check(host, test, &assignment.config)
+                .and_then(|()| self.grants.check(host, &needs))
+            {
                 Ok(()) => assignment.hosts.push(host.key.clone()),
                 Err(reason) if rejected.len() < 3 => {
                     rejected.push(format!("{} {reason}", host.key))
@@ -56,9 +74,14 @@ impl<'a> Inventory<'a> {
             });
         }
         if !test.build.is_empty() && assignment.build_hosts.is_empty() {
-            blockers.push("No enabled build Host with a binding".into());
+            blockers.push(if build_rejected.is_empty() {
+                "No enabled build Host with a binding".into()
+            } else {
+                format!("No eligible build Host ({})", build_rejected.join(", "))
+            });
         }
         assignment.blocked = blockers.join(". ");
+        Ok(())
     }
 
     fn check(&self, host: &Host, test: &TestCase, config: &Labels) -> Result<(), String> {
@@ -126,12 +149,16 @@ mod tests {
             ..TestCase::default()
         };
         let mut job = Assignment::default();
-        Inventory::new(&def, "alpha").place(&case, &mut job);
+        Inventory::new(&def, "alpha", Grants::default())
+            .place(&case, &mut job)
+            .unwrap();
         assert_eq!(job.hosts, ["alpha"]);
         assert_eq!(job.build_hosts, ["beta"]);
         assert!(job.blocked.is_empty());
         let mut blocked = Assignment::default();
-        Inventory::new(&def, "beta").place(&case, &mut blocked);
+        Inventory::new(&def, "beta", Grants::default())
+            .place(&case, &mut blocked)
+            .unwrap();
         assert!(blocked.hosts.is_empty());
         assert!(blocked.blocked.contains("account"));
     }

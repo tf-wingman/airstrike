@@ -19,7 +19,8 @@ mod scope;
 mod steps;
 mod subset;
 
-use airstrike_model::{Definition, Disposition, LaunchScope, Plan, TargetDetail};
+use airstrike_model::{Binding, Definition, Disposition, LaunchScope, Plan, TargetDetail};
+use capabilities::Grants;
 pub use capabilities::check_binding;
 use configurations::Configurations;
 pub use flow::{
@@ -42,7 +43,7 @@ pub use subset::subset;
 /// Pin the compilation rules, evidence evaluator and immutable Programs.
 pub fn compiler() -> String {
     format!(
-        "airstrike-planner/v6+{}@{}",
+        "airstrike-planner/v7+{}@{}",
         crate::evaluator::VERSION,
         crate::programs::catalog_digest()
     )
@@ -58,16 +59,35 @@ pub fn pinned_evaluator(compiler: &str) -> Option<&str> {
     Some(version)
 }
 
-/// Compile a deterministic preview from one Target revision. The original
-/// snapshot stays immutable while an ordered copy drives selection and hashing.
+/// Offline preview using the declared inventory without operator grant data.
 pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, String> {
+    compile_using(detail, scope, Grants::default())
+}
+
+/// Compile against the operator bindings granted to this Target. An empty
+/// list permits no placements. Only eligible Host keys enter the frozen plan.
+pub fn compile_with_bindings(
+    detail: &TargetDetail,
+    scope: &LaunchScope,
+    bindings: &[Binding],
+) -> Result<Plan, String> {
+    compile_using(detail, scope, Grants::new(bindings)?)
+}
+
+/// The original snapshot stays immutable while an ordered copy drives
+/// selection, placement and hashing.
+fn compile_using(
+    detail: &TargetDetail,
+    scope: &LaunchScope,
+    grants: Grants<'_>,
+) -> Result<Plan, String> {
     crate::validation::validate(&detail.definition)?;
     let mut def = detail.definition.clone();
     identity::normalize(&mut def);
     let mut scope = scope.clone();
     identity::normalize_scope(&mut scope);
     let selection = resolve_scope(&def, &scope)?;
-    let inventory = Inventory::new(&def, &scope.host);
+    let inventory = Inventory::new(&def, &scope.host, grants);
     let matrix = Matrix::declarations(&def, &selection)?;
     let width = matrix.width;
     let can_narrow = !matrix.narrowed

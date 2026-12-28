@@ -1,5 +1,8 @@
 //! Compare operator-owned worker capabilities against Target declarations.
-use airstrike_model::{Binding, Host};
+use super::{active_steps, parameters::expand_url};
+use crate::validation::endpoint;
+use airstrike_model::{Assignment, Binding, Host, Task, TestCase};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Check one worker projection, both during planning and before dispatch.
 /// The server must verify Target grants and physical enrollment separately.
@@ -19,6 +22,128 @@ pub fn check_binding(host: &Host, binding: &Binding) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Index one grant snapshot. A missing entry is different from compiling
+/// without the operator's inventory at all.
+#[derive(Default)]
+pub(super) struct Grants<'a>(Option<BTreeMap<&'a str, Grant<'a>>>);
+
+struct Grant<'a> {
+    binding: &'a Binding,
+    commands: BTreeSet<&'a str>,
+    origins: BTreeSet<String>,
+}
+
+fn granted_origin(raw: &str) -> Option<String> {
+    let authority = raw.split_once("://")?.1;
+    if authority
+        .strip_suffix('/')
+        .unwrap_or(authority)
+        .contains(['/', '?', '#'])
+    {
+        return None;
+    }
+    Some(endpoint(raw).ok()?.origin().ascii_serialization())
+}
+
+impl<'a> Grants<'a> {
+    pub fn new(bindings: &'a [Binding]) -> Result<Self, String> {
+        let mut grants = BTreeMap::new();
+        for binding in bindings {
+            let grant = Grant {
+                binding,
+                commands: binding.commands.iter().map(String::as_str).collect(),
+                origins: binding
+                    .origins
+                    .iter()
+                    .filter_map(|s| granted_origin(s))
+                    .collect(),
+            };
+            if grants.insert(binding.key.as_str(), grant).is_some() {
+                return Err("Duplicate worker binding in operator grants".into());
+            }
+        }
+        Ok(Self(Some(grants)))
+    }
+
+    pub fn check(&self, host: &Host, needs: &[Need<'_>]) -> Result<(), String> {
+        let Some(grants) = &self.0 else { return Ok(()) };
+        let grant = grants
+            .get(host.binding.as_str())
+            .ok_or("has no available worker grant")?;
+        check_binding(host, grant.binding)?;
+        for need in needs {
+            match need {
+                Need::Command(kind, name) if !grant.commands.contains(name) => {
+                    return Err(format!("lacks {kind} command '{name}'"));
+                }
+                Need::Browser if !grant.binding.browser => {
+                    return Err("has no browser grant".into());
+                }
+                Need::Sandbox if !grant.binding.sandbox => {
+                    return Err("has no script sandbox".into());
+                }
+                Need::Origin(origin) if !grant.origins.contains(origin) => {
+                    return Err(format!("has no grant for origin {origin}"));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn test_needs<'t>(
+        &self,
+        case: &'t TestCase,
+        job: &Assignment,
+    ) -> Result<Vec<Need<'t>>, String> {
+        let mut needs = Vec::new();
+        if self.0.is_none() {
+            return Ok(needs);
+        }
+        if !case.fixture.is_empty() {
+            needs.push(Need::Command("fixture", &case.fixture));
+        }
+        for i in active_steps(job, case) {
+            let task = &case.steps[i].task;
+            match task {
+                Task::Command { command } => needs.push(Need::Command("test", command)),
+                Task::Script { .. } => needs.push(Need::Sandbox),
+                Task::Http { url, .. } | Task::Browser { url, .. } => {
+                    let mut initial = url.clone();
+                    expand_url(&mut initial, &job.config)?;
+                    let initial = endpoint(&initial)?;
+                    if let Task::Browser { steps, .. } = task {
+                        needs.push(Need::Browser);
+                        // The browser validates every declared navigation against
+                        // the initial URL before opening the page. It rechecks
+                        // the actual destination at runtime.
+                        for op in steps.iter().filter(|s| s["op"] == "goto") {
+                            let raw = op["url"].as_str().ok_or("Missing browser destination")?;
+                            let url = initial
+                                .join(raw)
+                                .map_err(|_| "Invalid browser destination")?;
+                            needs.push(Need::Origin(url.origin().ascii_serialization()));
+                        }
+                    }
+                    needs.push(Need::Origin(initial.origin().ascii_serialization()));
+                }
+                Task::Agent { .. } | Task::Echo { .. } => {}
+            }
+        }
+        Ok(needs)
+    }
+}
+
+pub(super) enum Need<'a> {
+    Command(&'static str, &'a str),
+    Browser,
+    Sandbox,
+    Origin(String),
+}
+
+#[cfg(test)]
+mod placement;
 
 #[cfg(test)]
 mod tests {

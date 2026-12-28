@@ -104,7 +104,7 @@ impl Matrix {
             super::steps::note_omissions(&mut job, test);
             // Placement must see the actual runnable steps, including required
             // setup, without demanding capabilities of skipped steps.
-            inventory.place(test, &mut job);
+            inventory.place(test, &mut job)?;
             if budget.account(&job).is_err() {
                 self.truncated = true;
                 return Ok(Vec::new());
@@ -152,7 +152,12 @@ mod tests {
         let mut matrix = Matrix::declarations(&def, &selection).unwrap();
         let work = matrix.select(&def, &scope, &selection);
         let jobs = matrix
-            .bind(&def, &work, &Inventory::new(&def, ""), selection.policy)
+            .bind(
+                &def,
+                &work,
+                &Inventory::new(&def, "", Default::default()),
+                selection.policy,
+            )
             .unwrap();
         assert_eq!(jobs.len(), 1);
         let job = &jobs[0];
