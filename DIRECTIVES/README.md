@@ -45,7 +45,7 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 | What happens during a run, interruption or retry? | [Test Executors](EXECUTION.md) |
 | What does a result prove and how can it be replayed? | [Evidence and reporting](RESULTS.md) |
 | When may a Solver intervene and how do we avoid repeating the incident? | [Recovery and learning](RECOVERY.md) |
-| How do people operate AirStrike across clients? | [Web, desktop and TUI](CLIENTS.md) |
+| How do I launch a Campaign, control jobs, read matrix lights and inspect case logs? | [Web, desktop and TUI](CLIENTS.md) |
 | What belongs in the repository and where do live edits go? | [Architecture](ARCHITECTURE.md) |
 | How does PostgreSQL protect independent Targets and history? | [Data and storage](DATA.md) |
 | How can we challenge this design before scaling it? | [Acceptance experiments](ACCEPTANCE.md) |

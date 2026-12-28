@@ -66,6 +66,21 @@ rejects the stale command and accounts for cleanup. Retry after reconciliation.
 The original aborted job remains inspectable beside the linked rerun. Repeat
 a retry request with the same key and verify only one successor exists.
 
+## Client themes and matrix lights
+
+Exercise all six themes in each of the three clients. Switch while a job
+is running, then reopen the client. Verify the selected theme persists,
+white remains visible in light themes and the legend works without color.
+Check the following cells in the same run.
+
+| Evidence | Expected display |
+| --- | --- |
+| Queued, then running, then verified refusal | White, then blue, then green with the refusal label |
+| Unexpected write allowed while another check runs | Red failure and blue activity marker |
+| Worker error, missing prerequisite or inconclusive grade | Yellow with the correct distinct reason |
+| Nine passed and one blocked | Yellow with both counts and a link to the blocker |
+| Outside the selected Campaign | Labeled dash, separate from white unstarted work |
+
 ## Inspect evidence from a matrix cell
 
 Open the failed viewer decision from the Action Matrix. Find the case

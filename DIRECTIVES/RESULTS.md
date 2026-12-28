@@ -40,8 +40,12 @@ host restoration each answer different questions.
 | ERROR | A worker, framework, observer or evidence failure prevents a valid comparison |
 | BLOCKED | A known unmet condition prevented evaluation. Link the cause |
 | INCONCLUSIVE | Valid evidence leaves the declared question unresolved, such as a judge abstention or undecided threshold |
-| NOT RUN | No attempt yet. Record a terminal reason when cancelled or omitted at cutoff |
+| NOT RUN | No attempt yet. Record a terminal reason when aborted or omitted at cutoff |
 | RUNNING | Started and awaiting a terminal result |
+
+The [client status lights](CLIENTS.md) summarize these states. Preserve the
+exact result and cause even when several states share a color. An observer
+error and a failed product assertion must remain distinguishable.
 
 For an interrupted step preserve completed checks. Classify an interrupted
 observation with unusable evidence as ERROR with the interruption reason.

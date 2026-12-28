@@ -56,6 +56,47 @@ attached as context. Return to the same selection after the conversation.
   Switch between working expectations and an identified run's frozen
   expectations with results. Edits apply to future plans.
 
+## Appearance and matrix status lights
+
+Offer the same six themes in the web, desktop and terminal clients.
+
+| Family | Light | Dark |
+| --- | --- | --- |
+| Material | Material Light | Material Dark |
+| Monokai | Monokai Light | Monokai Dark |
+| Solarized | Solarized Light | Solarized Dark |
+
+Apply a theme immediately to navigation, chat, editors, tables, logs and the
+matrix. Remember the user's choice per client across restarts and Target
+switches. Preserve the current selection and scroll position. In terminals
+with limited color support, approximate the palette and retain text and
+symbols even in monochrome.
+
+Show a persistent legend in the Action Matrix. A light describes the
+[result](RESULTS.md) for the displayed scope and run. Show its label or
+symbol on the cell and expose the precise state and reason on focus.
+
+| Light | Symbol | Meaning |
+| --- | --- | --- |
+| Green | ✓ | PASS. All selected obligations in the cell passed. Label a verified refusal as a pass |
+| Yellow | ! | Needs attention. Identify BLOCKED, ERROR, INCONCLUSIVE or partial evaluation explicitly |
+| Red | × | FAIL. Evidence contradicts a required behavior |
+| White | ○ | NOT RUN. Selected work has not started. Show queued or the final reason it never ran |
+| Blue | ▶ | RUNNING. Evaluation is in progress |
+
+Use the same meanings in all themes. Outline white lights on light surfaces.
+Use a labeled dash for excluded, unselected, inapplicable or unspecified
+cells. Never imply these have passed or are queued. Keep job states such
+as Stopped and Aborted alongside the check outcomes they left behind.
+
+A grouped cell shows counts by state. Keep a red light for any failed
+obligation and a blue activity marker while others are still running.
+Without failures, show blue while active. Once idle, show white if every
+selected check is NOT RUN, green if all selected obligations passed, and
+yellow for incomplete or unresolved results. Empty selections use a dash.
+For example, nine passes and one block show yellow
+with both counts. Selecting a light opens the corresponding checks.
+
 ## Start a test run manually
 
 Expose **Start run** on the Target overview, Campaign page, Host page and
