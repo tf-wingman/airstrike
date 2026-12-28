@@ -16,6 +16,8 @@ use tokio_util::sync::CancellationToken;
 
 /// Sizes of individual JSON records, excluding the newline delimiter.
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+/// The only allowance beyond MAX_REQUEST_BYTES is base64 phase file data.
+pub const MAX_REQUEST_WIRE_BYTES: usize = 24 * 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 40 * 1024 * 1024;
 const MAX_WIRE_BYTES: usize = 48 * 1024 * 1024;
 const TRANSPORT_GRACE: Duration = Duration::from_secs(15);
@@ -222,6 +224,23 @@ fn invocation_outcome(reply: Result<Response, Failure>) -> Outcome {
     }
 }
 
+fn encode(request: &Request) -> Result<Vec<u8>, Failure> {
+    use Failure::Blocked;
+    let binary_bytes = match request {
+        Request::Probe {} => 0,
+        Request::Invoke { invocation, .. } | Request::Receipt { invocation, .. } => {
+            crate::handoff::payload_bytes(invocation)
+                .map_err(|_| Blocked("invalid SSH input files"))?
+        }
+    };
+    let mut payload = serde_json::to_vec(request).map_err(|_| Blocked("invalid SSH request"))?;
+    if payload.len() > MAX_REQUEST_WIRE_BYTES || payload.len() > MAX_REQUEST_BYTES + binary_bytes {
+        return Err(Blocked("SSH request too large"));
+    }
+    payload.push(b'\n');
+    Ok(payload)
+}
+
 async fn call(
     mut command: Command,
     request: Request,
@@ -230,11 +249,9 @@ async fn call(
     logs: Option<Sender<WorkerLog>>,
 ) -> Result<Response, Failure> {
     use Failure::{Blocked, Uncertain};
-    let mut payload = serde_json::to_vec(&request).map_err(|_| Blocked("invalid SSH request"))?;
-    if payload.len() > MAX_REQUEST_BYTES {
-        return Err(Blocked("SSH request too large"));
-    }
-    payload.push(b'\n');
+    let payload = encode(&request)?;
+    let probing = matches!(request, Request::Probe {});
+    drop(request);
     if cancel.is_cancelled() {
         return Err(Failure::Cancelled);
     }
@@ -251,7 +268,7 @@ async fn call(
         biased;
         _ = cancel.cancelled() => Err("SSH cancelled during dispatch"),
         _ = tokio::time::sleep(deadline) => Err("SSH worker deadline expired"),
-        result = exchange(&mut child, payload, matches!(request, Request::Probe {}), logs) => result,
+        result = exchange(&mut child, payload, probing, logs) => result,
     };
     if result.is_err() {
         #[cfg(unix)]
@@ -284,6 +301,7 @@ async fn exchange(
         .await
         .map_err(|_| "SSH delivery interrupted")?;
     drop(input);
+    drop(payload);
 
     let mut output = BufReader::new(child.stdout.take().ok_or("missing SSH output")?);
     let mut remaining = MAX_WIRE_BYTES;
@@ -698,6 +716,66 @@ mod tests {
         .await;
         assert!(matches!(
             result,
+            Err(Failure::Blocked("SSH request too large"))
+        ));
+    }
+
+    #[test]
+    fn only_phase_data_extends_the_dispatch_and_receipt_envelopes() {
+        let Request::Invoke {
+            identity,
+            mut invocation,
+        } = request()
+        else {
+            unreachable!()
+        };
+        invocation.task = Task::Command {
+            command: "verify".into(),
+        };
+        invocation.inputs = ["build.bin", "fixture.bin"]
+            .map(|name| WorkerFile {
+                name: name.into(),
+                media_type: "application/octet-stream".into(),
+                data: vec![0; crate::MAX_INPUT_BYTES],
+            })
+            .into();
+        let dispatch = Request::Invoke {
+            identity,
+            invocation,
+        };
+        let bytes = encode(&dispatch).unwrap().len();
+        assert!(bytes > MAX_REQUEST_BYTES && bytes <= MAX_REQUEST_WIRE_BYTES + 1);
+        let Request::Invoke {
+            identity,
+            invocation,
+        } = dispatch
+        else {
+            unreachable!()
+        };
+        let mut lookup = Request::Receipt {
+            identity,
+            invocation,
+        };
+        assert_eq!(encode(&lookup).unwrap().len(), bytes + 1);
+        let Request::Receipt { invocation, .. } = &mut lookup else {
+            unreachable!()
+        };
+        invocation.inputs[0].data.push(0);
+        assert!(matches!(
+            encode(&lookup),
+            Err(Failure::Blocked("invalid SSH input files"))
+        ));
+        if let Request::Receipt {
+            identity,
+            invocation,
+        } = &mut lookup
+        {
+            invocation.inputs.truncate(1);
+            invocation.inputs[0].data.truncate(1);
+            *identity = "x".repeat(MAX_REQUEST_BYTES);
+        }
+        assert!(matches!(
+            encode(&lookup),
             Err(Failure::Blocked("SSH request too large"))
         ));
     }
