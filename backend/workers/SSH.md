@@ -112,17 +112,35 @@ known_hosts = "/etc/airstrike/pins/fixture-01"
   [HTTP](HTTP.md) and [browser](browser/README.md) grants explicitly.
   Keep sensitive configuration on the machine where it is needed.
 
+## Transfer build and fixture files
+
+Use the [file grants](README.md#pass-build-and-fixture-data-between-commands)
+when a command needs a previous phase's output from this attempt. Set
+`publish = true` on each producer in the server profile and `"publish": true`
+in its remote command configuration. Declare the same ordered list of
+`inputs` on both ends for each consumer. The server fetches verified files,
+and the remote worker checks its own grants before staging read-only copies.
+The SSH command line stays fixed. Use nonsecret files because published
+outputs are visible as binary run evidence.
+
 ## Delivery and recovery
 
 Each SSH connection runs the fixed command `airstrike-worker serve`. The
-server sends one JSON line on stdin, then closes stdin. The worker accepts
-up to 1 MiB excluding the newline and checks EOF before dispatch. Requests
-and configuration use named JSON objects with unique decoded keys. A probe
-returns a capability record. An invocation may emit live logs followed by
-one outcome. Live logs are best effort with a bounded channel and a 4 MiB
-budget. A final response can contain up to 40 MiB of JSON including encoded
-attachments. The server requires one complete terminal record, clean EOF
-and a successful SSH exit.
+server sends one JSON line on stdin, then closes stdin. The worker checks
+EOF before dispatch. Requests, input files and configuration use named JSON
+objects with unique decoded keys.
+
+Ordinary requests and all request metadata are limited to 1 MiB excluding
+the newline. Only the base64 data for `build.bin` and `fixture.bin` receives
+additional space. Each file must contain 1 byte through 8 MiB before
+encoding. The complete request must fit within 24 MiB. These limits also
+apply to read-only receipt lookups, which must carry identical input bytes.
+
+A probe returns a capability record. An invocation may emit live logs
+followed by one outcome. Live logs are best effort with a bounded channel
+and a 4 MiB budget. A final response can contain up to 40 MiB of JSON
+including encoded attachments. The server requires one complete terminal
+record, clean EOF and a successful SSH exit.
 
 An interrupted SSH session leaves ownership uncertain. The remote worker
 requests cancellation on Unix hangup, termination, interrupt or a detected
