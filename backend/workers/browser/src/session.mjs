@@ -17,19 +17,28 @@ function locate(page, selector, nth) {
 }
 
 async function waitForMedia(page, match, timeout) {
-  const start = performance.now();
-  await match.waitFor({ timeout, state: "visible" });
-  const remaining = () => Math.max(1, timeout - (performance.now() - start));
-  const element = await match.elementHandle({ timeout: remaining() });
-  try {
-    await page.waitForFunction(node => {
-      if (node instanceof HTMLImageElement) return node.complete && node.naturalWidth > 0;
-      if (node instanceof HTMLMediaElement) return !node.error && node.readyState >= 2;
-      return false;
-    }, element, { timeout: remaining() });
-  } finally {
-    await element.dispose();
-  }
+  const deadline = performance.now() + timeout;
+  const remaining = () => Math.max(1, deadline - performance.now());
+  // A single-page app may replace a placeholder with an entirely new node.
+  // Reacquire the locator on replacement without restarting the deadline.
+  do {
+    await match.waitFor({ state: "visible", timeout: remaining() });
+    const element = await match.elementHandle({ timeout: remaining() });
+    let state;
+    try {
+      state = await page.waitForFunction(node => {
+        if (!node.isConnected) return "replaced";
+        if (node instanceof HTMLImageElement) return node.complete && node.naturalWidth > 0;
+        if (node instanceof HTMLMediaElement) return !node.error && node.readyState >= 2;
+        return false;
+      }, element, { timeout: remaining() });
+      if (await state.jsonValue() === true && await match.isVisible()) return;
+    } finally {
+      await state?.dispose();
+      await element.dispose();
+    }
+  } while (performance.now() < deadline);
+  throw new errors.TimeoutError();
 }
 
 async function act(page, step, config) {

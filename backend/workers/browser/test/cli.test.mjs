@@ -43,6 +43,17 @@ function mockPage(request, response) {
     <img alt="sample" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">
     <script>
       const titleField=document.querySelector('#title');
+      if (location.pathname==='/preview') {
+        const placeholder = document.createElement('img');
+        placeholder.id = 'preview';
+        placeholder.width = placeholder.height = 40;
+        document.body.appendChild(placeholder);
+        setTimeout(() => {
+          const image = document.querySelector('img[alt="sample"]').cloneNode();
+          image.id = 'preview';
+          placeholder.replaceWith(image);
+        }, 200);
+      }
       if (location.pathname==='/external') {
         Promise.all([fetch('/outside').catch(()=>{}),fetch('${denied}').catch(()=>{})])
           .then(()=>result.textContent='Finished');
@@ -141,6 +152,14 @@ test("keep successful receipts when a later assertion fails, without leaking con
   ] });
   assert.equal(result.code, "condition_timeout");
   assert.deepEqual(result.steps.map(step => step.status), ["pass", "pass", "fail"]);
+});
+
+test("wait for a loaded image when the app replaces a visible placeholder", async () => {
+  const result = await run({
+    url: origin + "/preview",
+    steps: [{ op: "media", selector: "#preview", timeout_ms: 2000 }],
+  });
+  assert.equal(result.status, "pass", JSON.stringify(result));
 });
 
 test("separate HTTP errors, network errors and missing browser tooling", async () => {
