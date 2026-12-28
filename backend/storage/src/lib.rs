@@ -13,6 +13,7 @@ mod history;
 mod lease;
 mod run;
 mod streams;
+mod target;
 pub use command::Command;
 pub use lease::Lease;
 
