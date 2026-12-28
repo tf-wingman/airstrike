@@ -5,6 +5,7 @@ mod bindings;
 mod budget;
 mod logs;
 mod receipt;
+mod request;
 mod wakeups;
 
 pub(crate) use bindings::check_host;
