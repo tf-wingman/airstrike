@@ -2,7 +2,7 @@
 use crate::appearance::accent;
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Pos2, RichText, Role, Sense, Shape, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    Ui, WidgetInfo, vec2,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -41,6 +41,33 @@ const GROUPS: &[(&str, &[Page])] = &[
     ),
     ("Manage", &[Page::Agents, Page::Programs, Page::Settings]),
 ];
+pub fn icon() -> eframe::egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/airstrike.png"))
+        .expect("bundled AirStrike icon is a PNG")
+}
+
+pub fn brand(ui: &mut Ui) {
+    use eframe::egui::{ColorImage, Id, TextureHandle, TextureOptions};
+    let id = Id::unique("airstrike-logo");
+    let texture = ui
+        .data(|data| data.get_temp::<TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let icon = icon();
+            let image = ColorImage::from_rgba_unmultiplied(
+                [icon.width as usize, icon.height as usize],
+                &icon.rgba,
+            );
+            let texture = ui
+                .ctx()
+                .load_texture("AirStrike", image, TextureOptions::LINEAR);
+            ui.data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        });
+    ui.horizontal(|ui| {
+        ui.image((texture.id(), vec2(32., 32.)));
+        ui.label(RichText::new("AirStrike").size(21.).strong());
+    });
+}
 
 impl Page {
     pub fn title(self) -> &'static str {
@@ -193,25 +220,6 @@ impl Page {
     }
 }
 
-pub fn brand(ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(30., 30.), Sense::hover());
-        let paint = ui.painter();
-        let point = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
-        let wing = |points: &[(f32, f32)]| {
-            paint.add(Shape::convex_polygon(
-                points.iter().map(|&(x, y)| point(x, y)).collect(),
-                accent(ui),
-                Stroke::NONE,
-            ));
-        };
-        wing(&[(0., 27.), (17., 2.), (20., 9.), (10., 24.)]);
-        wing(&[(15., 19.), (21., 11.), (29., 28.), (21., 25.)]);
-        wing(&[(9., 29.), (14., 21.), (17., 25.)]);
-        ui.label(RichText::new("AirStrike").size(21.).strong());
-    });
-}
-
 pub fn rail(ui: &mut Ui, current: Page) -> Option<Page> {
     let mut selection = None;
     ui.scope(|ui| {
@@ -236,6 +244,7 @@ pub fn rail(ui: &mut Ui, current: Page) -> Option<Page> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::pos2;
     use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput};
     use std::collections::HashSet;
 

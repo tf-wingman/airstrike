@@ -25,7 +25,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1220., 826.])
             .with_min_inner_size([850., 580.])
-            .with_app_id("org.airstrike.desktop"),
+            .with_app_id("org.airstrike.desktop")
+            .with_icon(airstrike_desktop::navigation::icon()),
         ..Default::default()
     };
     eframe::run_native(
