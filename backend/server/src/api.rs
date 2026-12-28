@@ -82,6 +82,34 @@ async fn catalog() -> Json<Catalog> {
     Json(airstrike_core::programs::catalog())
 }
 
+// Path, query and method rejections happen before the handler's Result.
+// Avoid reflecting caller-controlled values and preserve protocol headers.
+async fn normalize_error(mut response: Response) -> Response {
+    let status = response.status();
+    if !status.is_client_error()
+        || response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|v| v == "application/json")
+    {
+        return response;
+    }
+    let (code, message) = match status {
+        StatusCode::METHOD_NOT_ALLOWED => ("method_not_allowed", "Check the allowed HTTP methods"),
+        StatusCode::NOT_FOUND => ("not_found", "Unknown API route"),
+        StatusCode::PAYLOAD_TOO_LARGE => ("too_large", "Request body exceeds the size limit"),
+        _ => ("bad_request", "Check the request path and query parameters"),
+    };
+    let json = Failure(status, code, message.into()).into_response();
+    response.headers_mut().remove(header::CONTENT_LENGTH);
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    *response.body_mut() = json.into_body();
+    response
+}
+
 pub fn router(service: Service) -> Router {
     let protected = Router::new()
         .route("/me", get(current))
@@ -103,6 +131,7 @@ pub fn router(service: Service) -> Router {
     Router::new()
         .route("/health", get(health))
         .nest("/api/v1", protected)
+        .layer(middleware::map_response(normalize_error))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

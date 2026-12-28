@@ -93,6 +93,11 @@ impl App {
             response.status()
         );
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/json",
+            "{route}"
+        );
         let bytes = to_bytes(response.into_body(), 1024 * 1024).await?;
         let value: Value = serde_json::from_slice(&bytes)?;
         if !expected.is_success() {
@@ -147,6 +152,36 @@ async fn health_is_public_but_identity_and_catalog_require_a_bearer() -> Result<
                 .await?,
             json!([])
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn malformed_paths_and_queries_return_safe_json_errors() -> Result<()> {
+    with_app(async |app| {
+        let target = app.target("Validation").await?;
+        for path in [
+            format!("{TARGETS}/not-a-uuid"),
+            format!("{target}/events?limit=invalid-number"),
+            format!("{target}/events?unexpected=value"),
+        ] {
+            let error = app.get(&path, &app.owner, StatusCode::BAD_REQUEST).await?;
+            for supplied in ["not-a-uuid", "invalid-number", "unexpected=value"] {
+                assert!(!error.to_string().contains(supplied));
+            }
+        }
+        let request = Request::post("/api/v1/me")
+            .header(header::AUTHORIZATION, &app.owner)
+            .body(Body::empty())?;
+        let response = app.router.clone().oneshot(request).await?;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        let allowed = response.headers()[header::ALLOW].to_str()?;
+        assert!(allowed.split(',').any(|s| s.trim() == "GET"));
+        let body = to_bytes(response.into_body(), 4_096).await?;
+        let error: Value = serde_json::from_slice(&body)?;
+        assert!(error["code"].is_string() && error["message"].is_string());
         Ok(())
     })
     .await
