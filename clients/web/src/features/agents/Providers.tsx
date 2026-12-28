@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { Agent, Provider, ProviderCatalog } from '../../generated'
 import { Button, Field, Notice, Status } from '../../ui'
@@ -9,8 +10,17 @@ import { useRead } from './useRead'
 const providers: Provider[] = ['codex', 'opencode']
 
 export function useProviders() {
-  const { api, target } = useWorkspace()
-  return useRead(target.id, (signal) => api.models(signal))
+  const { api, target, stale } = useWorkspace()
+  const previous = useRef(stale)
+  const catalog = useRead(target.id, (signal) => api.models(signal))
+  const { reload } = catalog
+  useEffect(() => {
+    if (previous.current && !stale) reload()
+    previous.current = stale
+  }, [reload, stale])
+  return stale
+    ? { ...catalog, error: 'Model availability is unverified while disconnected.' }
+    : catalog
 }
 
 export type Discovery = ReturnType<typeof useProviders>
@@ -21,7 +31,7 @@ export function availability(agent: Agent, discovery: Discovery) {
   const name = providerName[agent.provider]
   let problem: string | undefined
   if (discovery.error) problem = 'Refresh the model catalog to verify this selection.'
-  else if (!discovery.data) problem = 'Checking provider availability…'
+  else if (!discovery.data || discovery.loading) problem = 'Checking provider availability…'
   else if (!provider?.available)
     problem = provider?.message || name + ' is unavailable for this Target.'
   else if (!model) problem = name + ' does not offer ' + agent.model + '.'

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AgentsPage } from './AgentsPage'
@@ -34,13 +34,15 @@ const api = {
 const saveDefinition = vi.fn()
 const navigate = vi.fn()
 let route: { id?: string }
+let stale = false
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     api,
     navigate,
     saveDefinition,
     route,
-    canWrite: true,
+    canWrite: !stale,
+    stale,
     target: { id: 'target' },
     eventTick: 0,
     revision: 4,
@@ -57,6 +59,7 @@ vi.mock('../../workspace', () => ({
 afterEach(cleanup)
 beforeEach(() => {
   route = {}
+  stale = false
   vi.clearAllMocks()
 })
 
@@ -122,4 +125,18 @@ it('avoids assigning existing thread keys to a new Agent', async () => {
   await user.clear(screen.getByLabelText('Key'))
   await user.type(screen.getByLabelText('Key'), 'case_author-2')
   expect(screen.getByText(/resume an existing provider thread/)).toBeTruthy()
+})
+
+it('retains stale model details offline and rediscovers capabilities after reconnect', async () => {
+  const { rerender } = render(<AgentsPage />)
+  await screen.findAllByText('Available')
+  stale = true
+  rerender(<AgentsPage />)
+  expect(screen.getByText(/Model availability is unverified/)).toBeTruthy()
+  expect(screen.getAllByText('gpt-6.1-sol').length).toBeGreaterThan(0)
+  expect(screen.getByRole('button', { name: 'New Agent' }).hasAttribute('disabled')).toBe(true)
+  stale = false
+  rerender(<AgentsPage />)
+  await waitFor(() => expect(api.models).toHaveBeenCalledTimes(2))
+  expect(await screen.findAllByText('Available')).toBeTruthy()
 })

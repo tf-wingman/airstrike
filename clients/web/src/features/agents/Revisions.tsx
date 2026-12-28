@@ -91,7 +91,8 @@ export function RevisionEditor<T extends Entry>({
     event.preventDefault()
     if (busy || restriction || collision || json !== null) return
     if (!draft.name.trim()) return setError('Give this entry a name.')
-    if ('role' in draft && !draft.model.trim()) return setError('Choose a model.')
+    if ('role' in draft && !draft.disabled && !draft.model.trim())
+      return setError('Choose a model.')
     if ('content' in draft && !draft.content.trim()) return setError('Enter the Program content.')
     const issue = validate?.(draft)
     if (issue) return setError(issue)

@@ -35,7 +35,7 @@ interface Edit {
 
 function AgentStatus({ agent, discovery }: { agent: Agent; discovery: Discovery }) {
   if (agent.disabled) return <Status status="disabled" label="Suspended" />
-  if (!discovery.data && discovery.loading) return <Status status="pending" label="Checking" />
+  if (discovery.loading) return <Status status="pending" label="Checking" />
   const { problem } = availability(agent, discovery)
   return (
     <span title={problem}>
@@ -49,6 +49,7 @@ function AgentDetails({
   role,
   discovery,
   messages,
+  historyIssue,
   remove,
   edit,
 }: {
@@ -56,6 +57,7 @@ function AgentDetails({
   role: AgentManifest
   discovery: Discovery
   messages: Message[]
+  historyIssue?: string
   remove: () => void
   edit: () => void
 }) {
@@ -179,7 +181,10 @@ function AgentDetails({
         {chatRole(agent.role) ? (
           <div className="agents-compact">
             <h3>Recent messages</h3>
-            {!messages.length && <span className="muted">No recorded messages.</span>}
+            {historyIssue && <span className="muted">{historyIssue}</span>}
+            {!historyIssue && !messages.length && (
+              <span className="muted">No recorded messages.</span>
+            )}
             {messages
               .slice(-3)
               .reverse()
@@ -539,6 +544,7 @@ function Agents() {
           role={manifest}
           discovery={discovery}
           messages={byAgent.get(selected.key) ?? []}
+          historyIssue={history.error || (!history.data ? 'Loading messages…' : undefined)}
           remove={() => setRemoving(selected)}
           edit={() => setEditing({ role: manifest, initial: selected, creating: false })}
         />
