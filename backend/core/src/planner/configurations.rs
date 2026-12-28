@@ -148,6 +148,14 @@ mod tests {
             })
             .collect();
         assert!(Configurations::new(&dims, &Filters::new(), 1).truncated);
+        let request = ConfigurationSlice {
+            number: 1,
+            rows: MAX_OBLIGATIONS as u32,
+        };
+        assert!(matches!(
+            Configurations::slice(&dims, &Filters::new(), 1, &request),
+            Err(reason) if reason.contains("Too many slices")
+        ));
         let mut filters: Filters = dims
             .iter()
             .map(|d| (d.key.clone(), vec!["b".into()]))
@@ -161,5 +169,36 @@ mod tests {
         assert!(rows.next().is_none());
         filters.insert("d0".into(), Vec::new());
         assert_eq!(Configurations::new(&dims, &filters, 2).count(), 0);
+    }
+
+    #[test]
+    fn oversized_slice_samples_from_its_own_offset_and_preserves_the_requested_bounds() {
+        let dimensions = [Dimension {
+            key: "index".into(),
+            values: (0..601).map(|i| i.to_string()).collect(),
+            ..Default::default()
+        }];
+        let filters = Filters::new();
+        let mut request = ConfigurationSlice {
+            number: 2,
+            rows: 300,
+        };
+        let (rows, range) = Configurations::slice(&dimensions, &filters, 64, &request).unwrap();
+        assert!(rows.truncated);
+        assert_eq!(
+            (range.first, range.last, range.total, range.slices),
+            (301, 600, 601, 3)
+        );
+        let sampled = rows.map(|row| row["index"].clone()).collect::<Vec<_>>();
+        assert_eq!(sampled.len(), SAMPLE_ROWS);
+        assert_eq!(sampled[0], "300");
+        assert_eq!(sampled[SAMPLE_ROWS - 1], (299 + SAMPLE_ROWS).to_string());
+
+        request.number = 3;
+        let (mut rows, range) = Configurations::slice(&dimensions, &filters, 64, &request).unwrap();
+        assert!(!rows.truncated);
+        assert_eq!((range.first, range.last), (601, 601));
+        assert_eq!(rows.next().unwrap()["index"], "600");
+        assert!(rows.next().is_none());
     }
 }
