@@ -11,6 +11,7 @@ use tokio::sync::mpsc::Sender;
 use crate::{Outcome, OutcomeState, WorkerLog};
 
 pub(crate) const MAX_TEXT: usize = 64 * 1024;
+pub(crate) const MAX_FRAME: usize = 4096;
 const MASK: &str = "[redacted]";
 
 static SENSITIVE_KEY: LazyLock<Regex> = LazyLock::new(|| {
@@ -147,7 +148,7 @@ impl Evidence {
         let masked = self.text(text);
         let mut rest = &masked[..masked.floor_char_boundary(MAX_TEXT)];
         while !rest.is_empty() {
-            let (chunk, tail) = rest.split_at(rest.floor_char_boundary(4096));
+            let (chunk, tail) = rest.split_at(rest.floor_char_boundary(MAX_FRAME));
             // Output pipes must drain even if no client is listening. A full
             // live feed drops frames. The final receipt retains the evidence.
             if channel

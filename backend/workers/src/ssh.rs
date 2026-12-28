@@ -2,6 +2,7 @@
 //! Remote effects may outlive the connection, so a lost reply holds the host.
 
 pub use crate::SshConfig;
+use crate::evidence::{MAX_FRAME, MAX_TEXT};
 use crate::{Invocation, Outcome, Probe, WorkerLog};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -286,6 +287,7 @@ async fn exchange(
 
     let mut output = BufReader::new(child.stdout.take().ok_or("missing SSH output")?);
     let mut remaining = MAX_WIRE_BYTES;
+    let mut log_bytes = 0;
     let mut terminal = None;
     loop {
         let mut line = Vec::new();
@@ -305,13 +307,32 @@ async fn exchange(
         let record = serde_json::from_slice(&line).map_err(|_| "malformed SSH reply")?;
         match record {
             Response::Log { log } if !probing => {
+                log_bytes += n;
+                if log_bytes > 4 * 1024 * 1024
+                    || log.text.len() > MAX_FRAME
+                    || !matches!(log.stream.as_str(), "stdout" | "stderr" | "status")
+                {
+                    return Err("invalid SSH log frame");
+                }
                 // A slow log subscriber must never prevent receipt collection.
                 if let Some(sender) = &logs {
                     let _ = sender.try_send(log);
                 }
             }
             Response::Probe { .. } if probing => terminal = Some(record),
-            Response::Outcome { .. } if !probing => terminal = Some(record),
+            Response::Outcome { ref outcome } if !probing => {
+                // Attachments need a larger transport budget. Do not allow
+                // a remote worker to spend that budget on text processing.
+                if outcome.stdout.len() > MAX_TEXT
+                    || outcome.stderr.len() > MAX_TEXT
+                    || outcome.message.len() > MAX_TEXT
+                    || serde_json::to_vec(&outcome.data)
+                        .map_or(true, |data| data.len() > MAX_REQUEST_BYTES)
+                {
+                    return Err("oversized SSH observation");
+                }
+                terminal = Some(record);
+            }
             _ => return Err("unexpected SSH reply"),
         }
     }
@@ -561,6 +582,46 @@ mod tests {
             );
             assert_eq!(result.state, OutcomeState::Uncertain);
             assert!(!result.message.contains("private diagnostic"));
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_logs_and_observations_must_obey_local_text_limits() {
+        let done = line(Response::Outcome {
+            outcome: Outcome::completed(),
+        });
+        for reply in [
+            line(Response::Log {
+                log: WorkerLog {
+                    stream: "executor".into(),
+                    text: "spoof".into(),
+                },
+            }) + &done,
+            line(Response::Log {
+                log: WorkerLog {
+                    stream: "stdout".into(),
+                    text: "x".repeat(MAX_FRAME + 1),
+                },
+            }) + &done,
+            line(Response::Outcome {
+                outcome: Outcome {
+                    stdout: "x".repeat(MAX_TEXT + 1),
+                    ..Outcome::completed()
+                },
+            }),
+        ] {
+            let command = fixture(&request(), &reply, 0);
+            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+            let reply = call(
+                command,
+                request(),
+                TRANSPORT_GRACE,
+                CancellationToken::new(),
+                Some(tx),
+            )
+            .await;
+            assert_eq!(invocation_outcome(reply).state, OutcomeState::Uncertain);
+            assert!(rx.recv().await.is_none());
         }
     }
 
