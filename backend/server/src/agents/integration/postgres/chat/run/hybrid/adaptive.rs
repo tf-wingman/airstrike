@@ -63,10 +63,15 @@ fn mock_assistant(chat: Arc<Chat>, requests: mpsc::UnboundedSender<Value>) -> Ro
     )
 }
 
-#[tokio::test]
-async fn driver_text_is_one_json_value_and_only_product_output_is_graded() -> anyhow::Result<()> {
+struct Dialogue {
+    chat: Arc<Chat>,
+    run: Run,
+    requests: Vec<Value>,
+}
+
+async fn dialogue(question: &str) -> anyhow::Result<Option<Dialogue>> {
     let Some(mut chat) = Chat::new().await? else {
-        return Ok(());
+        return Ok(None);
     };
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let origin = format!("http://{}", listener.local_addr()?);
@@ -75,14 +80,53 @@ async fn driver_text_is_one_json_value_and_only_product_output_is_graded() -> an
     let chat = Arc::new(chat);
     let (requests, mut received) = mpsc::unbounded_channel();
     let app = mock_assistant(chat.clone(), requests);
-    chat.simulator.answer(QUESTION)?;
+    chat.simulator.answer(question)?;
     chat.dispatcher.spawn(chat.scope.clone());
     let run = chat.serve_until_finished(initial.id, listener, app).await?;
     chat.dispatcher.shutdown().await;
     chat.service.shutdown().await;
-    assert_eq!(run.status, State::Finished);
     assert_eq!(run.plan, initial.plan);
     assert_eq!(run.jobs.len(), 1);
+    let requests = std::iter::from_fn(|| received.try_recv().ok()).collect();
+    Ok(Some(Dialogue {
+        chat,
+        run,
+        requests,
+    }))
+}
+
+#[tokio::test]
+async fn a_masked_driver_response_blocks_the_http_request_and_judge() -> anyhow::Result<()> {
+    let Some(Dialogue {
+        chat,
+        run,
+        requests,
+    }) = dialogue("Bearer private-fixture").await?
+    else {
+        return Ok(());
+    };
+    assert!(requests.is_empty());
+    assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
+    assert!(!serde_json::to_string(&run)?.contains("private-fixture"));
+    let steps = &run.jobs[0].trials[0].attempts[0].observations;
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[1].state, airstrike_model::ObservationState::Blocked);
+    assert!(steps[1].grades.is_empty());
+    assert_eq!(run.assessment.counts.blocked, 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn driver_text_is_one_json_value_and_only_product_output_is_graded() -> anyhow::Result<()> {
+    let Some(Dialogue {
+        chat,
+        run,
+        requests,
+    }) = dialogue(QUESTION).await?
+    else {
+        return Ok(());
+    };
+    assert_eq!(run.status, State::Finished);
     let trial = &run.jobs[0].trials[0];
     assert_eq!(trial.attempts.len(), 1);
     let steps = &trial.attempts[0].observations;
@@ -102,11 +146,7 @@ async fn driver_text_is_one_json_value_and_only_product_output_is_graded() -> an
             .iter()
             .all(|check| check.verdict == Verdict::Pass)
     );
-    assert_eq!(
-        received.try_recv()?,
-        json!({"question":QUESTION,"locale":"en"})
-    );
-    assert!(received.try_recv().is_err());
+    assert_eq!(requests, [json!({"question":QUESTION,"locale":"en"})]);
 
     let calls = chat.simulator.calls("turn/start")?;
     assert_eq!(calls.len(), 2);
