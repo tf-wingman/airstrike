@@ -51,6 +51,7 @@ async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> 
     let updated = chat.scope.detail().await?;
     assert_eq!(updated.target.revision, 3);
     assert_eq!(updated.definition.actions[0].origin, Origin::Approved);
+    assert_eq!(chat.send(key, approval).await?, turn);
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
     assert_eq!(chat.scope.messages(None).await?.len(), 4);
     Ok(())

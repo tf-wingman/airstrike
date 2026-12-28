@@ -21,6 +21,11 @@ impl Agents {
         request: SendMessage,
         dispatcher: Dispatcher,
     ) -> Result<Message> {
+        // A successful edit may already have advanced the revision supplied
+        // with the original command. Resolve retries before validating it.
+        if let Some(receipt) = scope.lookup(cmd).await? {
+            return Ok(receipt);
+        }
         let pending = Pending::new(scope.actor_id(), scope.detail().await?, request)?;
         // A previous user may have lost access while an operation was in flight.
         // Settle an orphaned active row before accepting a new one.
