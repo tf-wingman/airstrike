@@ -1,0 +1,471 @@
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+use airstrike_model::{Binding, Task};
+use anyhow::{Result, ensure};
+use tokio::{sync::mpsc, task::spawn_blocking, time::Instant};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    Invocation, Outcome, OutcomeState, Probe, WorkerLog, WorkerProfile,
+    evidence::{Evidence, MAX_TEXT},
+    http,
+    journal::{Delivery, Journal},
+    ssh,
+};
+
+/// The server authorizes Target ownership and scheduling before dispatch.
+/// Each worker independently applies the capabilities of its installed profile.
+#[derive(Clone)]
+pub struct Worker {
+    profile: Arc<WorkerProfile>,
+    journal: Journal,
+}
+
+impl Worker {
+    pub fn new(profile: WorkerProfile, data_dir: PathBuf) -> Result<Self> {
+        validate_profile(&profile)?;
+        let journal = Journal::new(&data_dir, &profile.identity)?;
+        Ok(Self {
+            profile: Arc::new(profile),
+            journal,
+        })
+    }
+
+    pub fn profile(&self) -> &WorkerProfile {
+        &self.profile
+    }
+
+    pub fn binding(&self, key: &str) -> Binding {
+        self.profile.binding(key)
+    }
+
+    pub async fn probe(&self) -> Result<Probe> {
+        let profile = self.profile();
+        if let Some(config) = &profile.ssh {
+            let mut probe = ssh::probe(config).await?;
+            ensure!(
+                probe.identity == profile.identity,
+                "Remote worker identity mismatch"
+            );
+            ensure!(
+                profile.platform.is_empty() || probe.os == profile.platform,
+                "Remote worker platform mismatch"
+            );
+            ensure!(
+                profile.architecture.is_empty() || probe.arch == profile.architecture,
+                "Remote worker architecture mismatch"
+            );
+            probe
+                .commands
+                .retain(|name| profile.commands.contains_key(name));
+            probe.browser &= profile.browser.is_some();
+            return Ok(probe);
+        }
+        Ok(Probe {
+            identity: profile.identity.clone(),
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            cpu_count: std::thread::available_parallelism()?.get() as u32,
+            commands: profile
+                .commands
+                .iter()
+                .filter(|(_, c)| c.executable.is_file())
+                .map(|(key, _)| key.clone())
+                .collect(),
+            browser: profile.browser.as_ref().is_some_and(|b| {
+                b.node.is_file() && b.executable.is_file() && b.chromium.is_file()
+            }),
+        })
+    }
+
+    /// Read only. A lost SSH reply can be reconciled without dispatching the
+    /// operation again. Absence of a receipt never proves cleanup succeeded.
+    pub async fn receipt(&self, req: &Invocation) -> Result<Option<Outcome>> {
+        let mut request = req.clone();
+        normalize(&mut request)?;
+        let journal = self.journal.clone();
+        let lookup = request.clone();
+        let known = spawn_blocking(move || journal.lookup(&lookup)).await??;
+        if let Some(config) = &self.profile.ssh
+            && known
+                .as_ref()
+                .is_none_or(|v| v.state == OutcomeState::Uncertain)
+        {
+            let mut remote = ssh::receipt(config, &self.profile.identity, &request).await;
+            self.evidence(&request.task, None)?.sanitize(&mut remote);
+            return Ok(Some(remote));
+        }
+        Ok(known)
+    }
+
+    pub async fn invoke(
+        &self,
+        mut req: Invocation,
+        cancel: CancellationToken,
+        logs: Option<mpsc::Sender<WorkerLog>>,
+    ) -> Outcome {
+        if let Err(e) = normalize(&mut req) {
+            return Outcome::blocked(&e.to_string());
+        }
+        let journal = self.journal.clone();
+        let request = req.clone();
+        let claim = match spawn_blocking(move || journal.begin(&request)).await {
+            Ok(Ok(Delivery::Launch(claim))) => claim,
+            Ok(Ok(Delivery::Known(outcome))) => return outcome,
+            _ => return Outcome::uncertain("Could not verify dispatch journal"),
+        };
+
+        let start = Instant::now();
+        let mut outcome = match self.evidence(&req.task, logs) {
+            Err(_) => Outcome::blocked("Invalid worker evidence policy"),
+            Ok(evidence) => {
+                let mut result = if cancel.is_cancelled() {
+                    Outcome::aborted("Cancelled before dispatch")
+                } else if let Err(reason) = self.authorize(&req) {
+                    Outcome::blocked(reason)
+                } else if let Some(config) = &self.profile.ssh {
+                    self.remote(config, &req, cancel, &evidence).await
+                } else {
+                    self.local(&req, cancel, &evidence).await
+                };
+                evidence.sanitize(&mut result);
+                if self.profile.ssh.is_none() {
+                    if matches!(req.task, Task::Echo { .. } | Task::Http { .. }) {
+                        evidence.log("stdout", &result.stdout);
+                    }
+                    if let Some(code) = result.exit_code {
+                        evidence.log("status", &format!("Exit code {code}"));
+                    }
+                }
+                result
+            }
+        };
+        if self.profile.ssh.is_none() {
+            outcome.duration_ms = start.elapsed().as_millis() as u64;
+        }
+        match spawn_blocking(move || claim.complete(outcome)).await {
+            Ok(Ok(result)) => result,
+            _ => {
+                Outcome::uncertain("Could not persist the final receipt. Reconcile before retrying")
+            }
+        }
+    }
+
+    fn evidence(&self, task: &Task, logs: Option<mpsc::Sender<WorkerLog>>) -> Result<Evidence> {
+        let spec = match task {
+            Task::Command { command } => self.profile.commands.get(command),
+            _ => None,
+        };
+        Evidence::new(
+            self.profile
+                .redact
+                .iter()
+                .chain(spec.into_iter().flat_map(|spec| spec.env.values())),
+            logs,
+        )
+    }
+
+    fn authorize(&self, req: &Invocation) -> Result<(), &'static str> {
+        let profile = self.profile();
+        if req.timeout_ms > profile.max_timeout_ms {
+            return Err("Step timeout exceeds the host grant");
+        }
+        match &req.task {
+            Task::Agent { .. } => Err("Agent steps require the server's agent driver"),
+            Task::Script { .. } if !profile.allow_scripts => {
+                Err("Scripts are disabled on this host")
+            }
+            Task::Command { command } if !profile.commands.contains_key(command) => {
+                Err("Command is not enrolled on this host")
+            }
+            Task::Browser { .. } if profile.browser.is_none() => {
+                Err("Browser is disabled on this host")
+            }
+            Task::Browser { url, .. } | Task::Http { url, .. }
+                if !http::allowed_url(profile, url) =>
+            {
+                Err("URL is invalid or outside the approved origins")
+            }
+            Task::Echo { text, .. } | Task::Script { script: text } if text.len() > MAX_TEXT => {
+                Err("Step payload exceeds 64 KiB")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn remote(
+        &self,
+        config: &crate::SshConfig,
+        req: &Invocation,
+        cancel: CancellationToken,
+        evidence: &Evidence,
+    ) -> Outcome {
+        // Apply coordinator-side redaction even when the remote worker uses
+        // different secret literals. Do not forward arbitrary stream names.
+        let (sender, mut receiver) = mpsc::channel(32);
+        let transport = ssh::invoke(config, &self.profile.identity, req, cancel, Some(sender));
+        let relay = async {
+            while let Some(log) = receiver.recv().await {
+                evidence.log(&log.stream, &log.text);
+            }
+        };
+        tokio::join!(transport, relay).0
+    }
+
+    async fn local(
+        &self,
+        req: &Invocation,
+        cancel: CancellationToken,
+        _evidence: &Evidence,
+    ) -> Outcome {
+        let timeout = Duration::from_millis(req.timeout_ms);
+        match &req.task {
+            Task::Echo { text, delay_ms } => tokio::select! {
+                biased;
+                _ = cancel.cancelled() => Outcome::aborted("Echo cancelled"),
+                _ = tokio::time::sleep(timeout) => Outcome::error("Echo timed out"),
+                _ = tokio::time::sleep(Duration::from_millis((*delay_ms).into())) => {
+                    Outcome { stdout: text.clone(), exit_code: Some(0), ..Outcome::completed() }
+                }
+            },
+            Task::Http { method, .. } => {
+                let read = matches!(
+                    method.to_ascii_uppercase().as_str(),
+                    "" | "HEAD" | "GET" | "OPTIONS"
+                );
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => if read {
+                        Outcome::aborted("HTTP request cancelled")
+                    } else {
+                        Outcome::uncertain("HTTP write cancelled. Verify effects before retrying")
+                    },
+                    _ = tokio::time::sleep(timeout) => if read {
+                        Outcome::error("HTTP request timed out")
+                    } else {
+                        Outcome::uncertain("HTTP write timed out. Verify effects before retrying")
+                    },
+                    outcome = http::execute(&self.profile, &req.task) => outcome,
+                }
+            }
+            _ => Outcome::blocked("Task requires a process worker"),
+        }
+    }
+}
+
+fn key(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn normalize(req: &mut Invocation) -> Result<()> {
+    ensure!(
+        !req.attempt_id.is_nil()
+            && !req.target_id.is_nil()
+            && (key(&req.step_id) || matches!(req.step_id.as_str(), "_build" | "_fixture")),
+        "Invalid invocation identity"
+    );
+    if req.timeout_ms == 0 {
+        req.timeout_ms = 30_000;
+    }
+    ensure!(req.timeout_ms <= 86_400_000, "Step timeout exceeds one day");
+    ensure!(
+        serde_json::to_vec(req)?.len() <= ssh::MAX_REQUEST_BYTES,
+        "Worker request exceeds 1 MiB"
+    );
+    Ok(())
+}
+
+fn validate_profile(profile: &WorkerProfile) -> Result<()> {
+    ensure!(
+        !profile.identity.trim().is_empty()
+            && profile.identity.len() <= 256
+            && !profile.identity.contains(char::is_control),
+        "A stable worker identity is required"
+    );
+    ensure!(
+        (1..=86_400_000).contains(&profile.max_timeout_ms),
+        "Worker timeout must be between 1 ms and one day"
+    );
+    if let Some(config) = &profile.ssh {
+        config.validate()?;
+    }
+    for origin in &profile.allowed_origins {
+        http::validate_origin(origin)?;
+    }
+    for (name, command) in &profile.commands {
+        ensure!(key(name), "Invalid worker command name");
+        if profile.ssh.is_none() {
+            ensure!(
+                command.executable.is_absolute(),
+                "Command executable must be absolute"
+            );
+        }
+        ensure!(
+            command.env.iter().all(|(name, value)| {
+                !name.is_empty() && !name.contains(['=', '\0']) && !value.contains('\0')
+            }) && command.args.iter().all(|arg| !arg.contains('\0')),
+            "Invalid command argument or environment"
+        );
+    }
+    if let Some(browser) = &profile.browser
+        && profile.ssh.is_none()
+    {
+        ensure!(
+            browser.node.is_absolute()
+                && browser.executable.is_absolute()
+                && browser.chromium.is_absolute()
+                && browser.upload_dir.as_ref().is_none_or(|d| d.is_absolute()),
+            "Browser executable and fixture paths must be absolute"
+        );
+    }
+    Evidence::new(profile.redact.iter(), None)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn request() -> Invocation {
+        Invocation {
+            target_id: Uuid::new_v4(),
+            attempt_id: Uuid::new_v4(),
+            step_id: "_build".into(),
+            task: Task::Echo {
+                text: "message hidden".into(),
+                delay_ms: 0,
+            },
+            timeout_ms: 0,
+        }
+    }
+
+    fn profile() -> WorkerProfile {
+        WorkerProfile {
+            identity: "host".into(),
+            redact: vec!["hidden".into()],
+            ..WorkerProfile::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn probes_defaults_and_recovers_a_redacted_receipt_without_dispatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(profile(), dir.path().into()).unwrap();
+        let probe = worker.probe().await.unwrap();
+        let binding = worker.binding("example");
+        assert_eq!(probe.os, binding.platform);
+        assert_eq!(probe.arch, binding.architecture);
+        assert!(probe.commands.is_empty() && !probe.browser);
+        let req = request();
+        assert!(worker.receipt(&req).await.unwrap().is_none());
+        let (tx, mut rx) = mpsc::channel(4);
+        let result = worker
+            .invoke(req.clone(), CancellationToken::new(), Some(tx))
+            .await;
+        assert_eq!(result.state, OutcomeState::Completed);
+        assert_eq!(result.stdout, "message [redacted]");
+        assert_eq!(rx.recv().await.unwrap().text, result.stdout);
+        let status = rx.recv().await.unwrap();
+        assert_eq!(status.stream, "status");
+        assert_eq!(status.text, "Exit code 0");
+        assert!(rx.recv().await.is_none());
+        let restarted = Worker::new(profile(), dir.path().into()).unwrap();
+        assert_eq!(restarted.receipt(&req).await.unwrap(), Some(result.clone()));
+        let mut changed = req.clone();
+        changed.timeout_ms = 30_000;
+        assert_eq!(
+            restarted
+                .invoke(changed.clone(), CancellationToken::new(), None)
+                .await,
+            result
+        );
+        changed.task = Task::default();
+        assert_eq!(
+            restarted
+                .invoke(changed, CancellationToken::new(), None)
+                .await
+                .state,
+            OutcomeState::Blocked
+        );
+    }
+
+    #[tokio::test]
+    async fn cancellation_and_timeout_are_not_product_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(profile(), dir.path().into()).unwrap();
+        let mut req = request();
+        req.step_id = "_fixture".into();
+        req.task = Task::Echo {
+            text: "must not appear".into(),
+            delay_ms: 10_000,
+        };
+        req.timeout_ms = 5;
+        let result = worker
+            .invoke(req.clone(), CancellationToken::new(), None)
+            .await;
+        assert_eq!(result.state, OutcomeState::Error);
+        assert!(result.stdout.is_empty() && result.exit_code.is_none());
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        req.attempt_id = Uuid::new_v4();
+        let result = worker.invoke(req.clone(), cancel, None).await;
+        assert_eq!(result.state, OutcomeState::Aborted);
+        assert_eq!(worker.receipt(&req).await.unwrap(), Some(result));
+    }
+
+    #[tokio::test]
+    async fn denies_ungranted_operations_and_untrusted_origins() {
+        let dir = tempfile::tempdir().unwrap();
+        for origin in [
+            "http://user:password@example.com",
+            "https://example.com/path",
+        ] {
+            let mut profile = profile();
+            profile.allowed_origins.push(origin.into());
+            assert!(Worker::new(profile, dir.path().into()).is_err());
+        }
+        let worker = Worker::new(profile(), dir.path().into()).unwrap();
+        for task in [
+            Task::Http {
+                url: "https://example.com".into(),
+                method: String::new(),
+                body: String::new(),
+            },
+            Task::Command {
+                command: "test".into(),
+            },
+            Task::Script {
+                script: "exit 0".into(),
+            },
+            Task::Browser {
+                url: "https://example.com".into(),
+                steps: vec![],
+                screenshot: false,
+            },
+            Task::Agent {
+                agent: "agent".into(),
+                goal: String::new(),
+                rationale: String::new(),
+            },
+            Task::Echo {
+                text: "a".repeat(MAX_TEXT + 1),
+                delay_ms: 0,
+            },
+        ] {
+            let result = worker
+                .invoke(
+                    Invocation { task, ..request() },
+                    CancellationToken::new(),
+                    None,
+                )
+                .await;
+            assert_eq!(result.state, OutcomeState::Blocked);
+            assert!(result.stdout.is_empty() && result.exit_code.is_none());
+        }
+    }
+}
