@@ -5,6 +5,7 @@ mod hosts;
 mod identity;
 mod limits;
 mod obligations;
+mod pairwise;
 mod parameters;
 mod scope;
 mod subset;
@@ -17,6 +18,7 @@ pub use limits::{
     check_limits,
 };
 pub use obligations::Matrix;
+pub use pairwise::pairwise;
 pub use parameters::{expand, expand_text};
 pub use scope::{Selection, resolve_scope};
 pub use subset::subset;
