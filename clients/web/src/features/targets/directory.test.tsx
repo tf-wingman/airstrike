@@ -22,10 +22,11 @@ const target: Target = {
 }
 
 function mount(admin: boolean, items: Target[]) {
+  const runs = vi.fn().mockResolvedValue([])
   const api = {
     targets: vi.fn().mockResolvedValue(items),
     create: vi.fn().mockResolvedValue(target),
-    target: () => ({ runs: vi.fn().mockResolvedValue([]) }),
+    target: () => ({ runs }),
   }
   render(
     <Appearance>
@@ -39,10 +40,16 @@ function mount(admin: boolean, items: Target[]) {
       />
     </Appearance>,
   )
-  return api
+  return { ...api, runs }
 }
 
 afterEach(cleanup)
+
+it('requests only the newest run summary for directory activity', async () => {
+  const api = mount(false, [target])
+  await screen.findByText('No runs')
+  expect(api.runs).toHaveBeenCalledExactlyOnceWith({ limit: 1 }, expect.any(AbortSignal))
+})
 
 it('keeps the Target list separate from archived projects and hides creation for a non-admin', async () => {
   const user = userEvent.setup()

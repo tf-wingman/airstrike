@@ -8,6 +8,17 @@ const prefix = origin + '/api/v1/targets/' + id
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('limits run history by cursor and can read one summary independently', async () => {
+  const fetch = vi.fn().mockImplementation(() => Response.json([]))
+  vi.stubGlobal('fetch', fetch)
+  const target = api.target(id)
+  await target.runs({ limit: 50, before: 'abc&limit=100' })
+  await target.runSummary('abc')
+  expect(fetch.mock.calls[0][0]).toBe(prefix + '/runs?limit=50&before=abc%26limit%3D100')
+  expect(fetch.mock.calls[1][0]).toBe(prefix + '/runs/abc/summary')
+  expect(() => target.runSummary('../outside')).toThrow('identifier')
+})
+
 it('keeps command, report and log requests under the active Target', async () => {
   const fetch = vi.fn().mockImplementation(() => Response.json({ ok: true }))
   vi.stubGlobal('fetch', fetch)

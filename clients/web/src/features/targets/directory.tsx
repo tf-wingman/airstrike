@@ -90,7 +90,7 @@ function useActivity(api: Api, visible: Target[]) {
         const id = visible[index++].id
         const runs = await api
           .target(id)
-          .runs(request.signal)
+          .runs({ limit: 1 }, request.signal)
           .catch(() => null)
         if (!request.signal.aborted) {
           setActivity((previous) => ({ ...previous, [id]: runs ? (runs[0] ?? null) : 'unknown' }))

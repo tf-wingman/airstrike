@@ -34,6 +34,7 @@ import { uuid } from './routes'
 export { ApiError }
 
 type Cursor = { after?: number; limit?: number }
+type RunQuery = { limit?: number; before?: string }
 type LogQuery = Cursor & { job_id?: string; attempt_id?: string }
 type EventQuery = Cursor & { wait_ms?: number }
 
@@ -137,8 +138,12 @@ export class TargetApi {
     return this.#request<Run>('/runs', { method: 'POST', data, signal })
   }
 
-  runs(signal?: AbortSignal) {
-    return this.#request<RunSummary[]>('/runs', { signal })
+  runs(options: RunQuery = {}, signal?: AbortSignal) {
+    return this.#request<RunSummary[]>('/runs' + query(options), { signal })
+  }
+
+  runSummary(id: string, signal?: AbortSignal) {
+    return this.#request<RunSummary>('/runs/' + segment(id) + '/summary', { signal })
   }
 
   run(id: string, signal?: AbortSignal) {
