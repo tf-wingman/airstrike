@@ -47,6 +47,8 @@ pub fn digest<T: Serialize + ?Sized>(value: &T) -> String {
 
 mod agent;
 pub use agent::*;
+mod calibration;
+pub use calibration::*;
 mod definition;
 pub use definition::*;
 mod incident;
