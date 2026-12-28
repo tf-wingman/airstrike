@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256" role="img" aria-labelledby="name description">
+  <title id="name">AirStrike</title>
+  <desc id="description">A swept-wing interceptor cuts through a vermilion sun. Its wings form the letter A.</desc>
+  <g fill="#e73845">
+    <path d="M21 157A108 108 0 0 1 105 38L91 78Z"/>
+    <path d="M235 157A108 108 0 0 0 151 38L165 78Z"/>
+    <path d="M64 229 76 202 99 193 87 219ZM192 229 180 202 157 193 169 219Z"/>
+  </g>
+  <path fill="#10264a" d="M128 5 156 84 240 179 246 212 153 176 142 206 114 206 103 176 10 212 16 179 100 84Z"/>
+  <path fill="#203f6d" d="M128 5V206H114L103 176 10 212 16 179 100 84Z"/>
+  <path fill="#fcf7eb" d="M128 54 143 105 128 165 113 105Z"/>
+  <path fill="#e73845" d="M128 92 135 111 128 142 121 111ZM115 216H141L128 251Z"/>
+</svg>
