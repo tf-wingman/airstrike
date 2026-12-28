@@ -1,9 +1,9 @@
-use airstrike_model::{Job, Plan, Run, State, Step, Task, TestCase};
+use airstrike_model::{Job, Labels, Plan, Run, State, Step, Task, TestCase};
 use uuid::Uuid;
 
 /// One durable invocation intent. The dispatcher commits admission before effects.
 /// Reconciliation uses this same identity and the frozen step definition.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Work {
     pub run_id: Uuid,
     pub job_id: Uuid,
@@ -13,6 +13,20 @@ pub struct Work {
     pub host: String,
     pub binding: String,
     pub step: Step,
+    /// Only requested, verified stdout from prior steps in this attempt.
+    pub outputs: Labels,
+}
+
+impl std::fmt::Debug for Work {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Work")
+            .field("run_id", &self.run_id)
+            .field("job_id", &self.job_id)
+            .field("trial_id", &self.trial_id)
+            .field("attempt_id", &self.attempt_id)
+            .field("step", &self.step.key)
+            .finish_non_exhaustive()
+    }
 }
 
 pub(super) const BUILD: &str = "_build";
@@ -95,6 +109,7 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         host: host.clone(),
         binding: binding.clone(),
         step,
+        outputs: Labels::new(),
     })
 }
 
@@ -144,7 +159,10 @@ mod tests {
             (State::Aborting, "verify", "tester"),
         ] {
             run.jobs[0].status = state;
-            let work = pending(&run).unwrap().remove(0);
+            let mut work = pending(&run).unwrap().remove(0);
+            assert!(work.outputs.is_empty());
+            work.outputs.insert("answer".into(), "private input".into());
+            assert!(!format!("{work:?}").contains("private input"));
             assert_eq!(work.attempt_id, id);
             assert_eq!(work.step.key, key);
             assert_eq!(work.host, host);

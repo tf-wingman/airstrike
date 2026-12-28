@@ -125,6 +125,7 @@ mod tests {
             assignment_key: "a".into(),
             host: "test".into(),
             binding: "local".into(),
+            outputs: Default::default(),
             step: Step {
                 key: "send".into(),
                 task: Task::Echo {

@@ -73,6 +73,7 @@ mod tests {
             assignment_key: "assignment".into(),
             host: "builder".into(),
             binding: "dedicated".into(),
+            outputs: Default::default(),
             step: Step {
                 key: "_build".into(),
                 ..Default::default()
