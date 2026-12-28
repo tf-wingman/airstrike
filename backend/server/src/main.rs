@@ -1,0 +1,115 @@
+//! AirStrike service operator entry point.
+
+use airstrike_server::config::{Config, initialize};
+use airstrike_storage::Store;
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use std::{env, path::PathBuf};
+
+#[derive(Parser)]
+#[command(
+    name = "airstrike-server",
+    version,
+    about = "Manage an AirStrike installation"
+)]
+struct Args {
+    /// Path to the private operator TOML file.
+    #[arg(long, env = "AIRSTRIKE_CONFIG", global = true)]
+    config: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Create a local operator login and an echo-only Host profile.
+    Init {
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+        /// Built SPA assets, normally clients/web/dist.
+        #[arg(long)]
+        web_dir: Option<PathBuf>,
+    },
+    /// Apply bundled migrations with AIRSTRIKE_MIGRATION_URL.
+    Migrate,
+    /// Check operator settings without starting workers or calling a model.
+    Check,
+}
+
+fn directory(variable: &str, fallback: &str) -> Result<PathBuf> {
+    if let Some(value) = env::var_os(variable).filter(|s| !s.is_empty()) {
+        let path = PathBuf::from(value);
+        if path.is_absolute() {
+            return Ok(path.join("airstrike"));
+        }
+        bail!("{variable} must be an absolute path");
+    }
+    let home =
+        env::var_os("HOME").context("Specify an absolute configuration and state directory")?;
+    Ok(PathBuf::from(home).join(fallback).join("airstrike"))
+}
+
+fn settings(path: Option<PathBuf>) -> Result<PathBuf> {
+    match path {
+        Some(path) => Ok(std::path::absolute(path)?),
+        None => Ok(directory("XDG_CONFIG_HOME", ".config")?.join("server.toml")),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args = Args::parse();
+    match args.command {
+        Action::Migrate => {
+            let url = env::var("AIRSTRIKE_MIGRATION_URL")
+                .context("Set AIRSTRIKE_MIGRATION_URL for migration only")?;
+            Store::migrate(&url)
+                .await
+                .context("Could not apply AirStrike migrations")?;
+            println!("AirStrike schema is current.");
+        }
+        Action::Init { data_dir, web_dir } => {
+            let config = settings(args.config)?;
+            let data = match data_dir {
+                Some(path) => std::path::absolute(path)?,
+                None => directory("XDG_STATE_HOME", ".local/state")?,
+            };
+            let token = initialize(&config, &data, web_dir)?;
+            println!(
+                "Created {}\nPrivate login token in {}",
+                config.display(),
+                token.display()
+            );
+        }
+        Action::Check => {
+            let path = settings(args.config)?;
+            let config = Config::read(&path)?;
+            config.check_paths(&path)?;
+            let registry = airstrike_server::registry::Registry::new(&config)?;
+            config.agents(&registry)?;
+            println!(
+                "Configuration valid for {} principals and {} Host bindings.",
+                config.principals.len(),
+                registry.workers.len()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn operator_arguments_are_unambiguous() {
+        Args::command().debug_assert();
+        assert!(
+            Args::try_parse_from(["airstrike-server", "migrate", "--database", "secret"]).is_err()
+        );
+        assert!(
+            Args::try_parse_from(["airstrike-server", "init", "--config", "server.toml"]).is_ok()
+        );
+    }
+}
