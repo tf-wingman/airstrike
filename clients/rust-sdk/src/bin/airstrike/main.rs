@@ -183,7 +183,24 @@ fn input_text(path: &Path) -> Result<String> {
 
 fn input_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
     let text = input_text(path)?;
-    // Deserialization errors can include sensitive input values.
+    // Match API ingress before a typed map can collapse duplicate keys or
+    // a defaulted record can interpret an empty array as an empty object.
+    let document = strict_json(&text).map_err(|error| {
+        let reason = if error.is_data() {
+            "duplicate JSON object key"
+        } else {
+            "invalid JSON"
+        };
+        anyhow!(
+            "{reason} at line {}, column {}",
+            error.line(),
+            error.column()
+        )
+    })?;
+    ensure!(document.is_object(), "expected a JSON object");
+    // Decode the original text for precise schema error locations. Keep
+    // input contents out of diagnostics.
+    drop(document);
     serde_json::from_str(&text).map_err(|error| {
         anyhow!(
             "invalid input JSON or unexpected field at line {}, column {}",

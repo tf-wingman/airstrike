@@ -515,3 +515,57 @@ async fn provisional_judge_decisions_require_explicit_ci_acceptance_without_chan
             .contains("--check")
     );
 }
+
+#[tokio::test]
+async fn all_json_inputs_reject_duplicate_decoded_keys_before_contacting_the_server() {
+    let target = Uuid::new_v4().to_string();
+    let (url, _) = server([]).await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    for (args, input, message) in [
+        (
+            vec![
+                "import",
+                &target,
+                path,
+                "--revision",
+                "1",
+                "--reason",
+                "Edit",
+            ],
+            r#"{"hosts":[{"labels":{"private":"x","\u0070rivate":"y"}}]}"#,
+            "duplicate JSON object key",
+        ),
+        (
+            vec!["update", &target, path],
+            r#"{"name":"private","n\u0061me":"other"}"#,
+            "duplicate JSON object key",
+        ),
+        (
+            vec!["start", &target, "--plan", path],
+            r#"{"scope":{"when":{"private":[],"priv\u0061te":[]}}}"#,
+            "duplicate JSON object key",
+        ),
+        (
+            vec![
+                "import",
+                &target,
+                path,
+                "--revision",
+                "1",
+                "--reason",
+                "Edit",
+            ],
+            "[]",
+            "expected a JSON object",
+        ),
+    ] {
+        std::fs::write(file.path(), input).unwrap();
+        let output = cli(&url).args(args).output().await.unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(message), "{error}");
+        assert!(!error.contains("private"));
+    }
+}

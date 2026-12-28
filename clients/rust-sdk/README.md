@@ -54,7 +54,9 @@ For a two-minute walkthrough using the local Echo worker, follow
 
 Use UUIDs for Targets, runs, jobs, attempts, artifacts, incidents and
 principals. Hosts, Campaigns, cases, behaviors and Agents have Target-local
-keys. File inputs accept `-` for stdin.
+keys. File inputs accept `-` for stdin. JSON files must contain one object.
+Every object, including nested labels and filters, must have unique keys
+after JSON escape sequences are decoded.
 
 ## Launch and inspect
 
