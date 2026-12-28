@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 import { Check, Palette } from 'lucide-react'
 import { Button, Dialog, IconButton } from '../ui'
 import { themes, useTheme, type Theme } from '../ui/theme'
+import mark from '../../../../assets/airstrike.svg?raw'
 import './appearance.css'
 
 const ThemeDialog = createContext<(() => void) | null>(null)
@@ -53,13 +54,19 @@ export function Appearance({ children }: { children: ReactNode }) {
   )
 }
 
+const svg = (value: string) => 'data:image/svg+xml,' + encodeURIComponent(value)
+const lightMark = svg(mark)
+export const darkMark = svg(
+  mark
+    .replaceAll('#fcf7eb', '#0d2141')
+    .replaceAll('#10264a', '#fcf7eb')
+    .replaceAll('#203f6d', '#cad5e7'),
+)
 export function Brand() {
   return (
     <span className="brand">
-      <svg aria-hidden viewBox="0 0 36 36" fill="currentColor" width="30" height="30">
-        <path d="M34 2 23.6 33.4 15 23 27 9.4 12.2 19.8 1 15.7z" />
-        <path d="m13.4 25 4.8 5.8-7 2.4z" opacity=".64" />
-      </svg>
+      <img src={lightMark} alt="" width="30" height="30" />
+      <img src={darkMark} alt="" width="30" height="30" />
       AirStrike
     </span>
   )

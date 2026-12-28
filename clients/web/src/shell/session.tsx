@@ -4,7 +4,7 @@ import { Api } from '../api'
 import { deployment, sessionToken } from '../connection'
 import type { Catalog, Me } from '../generated'
 import { Button, Empty, IconButton, Notice, errorMessage } from '../ui'
-import { Brand, ThemeButton } from './appearance'
+import { Brand, ThemeButton, darkMark } from './appearance'
 import './session.css'
 
 export type Session = {
@@ -181,36 +181,29 @@ function FlightPattern() {
     >
       <defs>
         <pattern id="guides" width="32" height="32" x="8" y="12" patternUnits="userSpaceOnUse">
-          <path d="M0 0H32M0 0V32" fill="none" stroke="currentColor" opacity=".24" />
-          <circle r="1.4" fill="currentColor" opacity=".8" />
+          <path d="M0 0H32M0 0V32" fill="none" stroke="currentColor" opacity=".22" />
+          <circle r="1.4" fill="currentColor" opacity=".7" />
         </pattern>
-        <pattern id="pixels" width="8" height="8" x="4" y="4" patternUnits="userSpaceOnUse">
-          <circle r="2.6" fill="currentColor" />
-        </pattern>
-        <g id="wing">
-          <path d="M544 268 420 645 316 520 460 357 283 482 148 432Z" />
-          <path d="m297 544 57 69-84 29Z" />
-        </g>
       </defs>
       <rect width="720" height="920" fill="url(#guides)" />
       <g stroke="currentColor" fill="none">
-        <circle cx="360" cy="460" r="262" opacity=".4" />
-        <circle cx="360" cy="460" r="291" strokeDasharray="2 9" opacity=".75" />
-        <circle cx="360" cy="460" r="377" opacity=".18" />
-        <path d="M-80 870 795 -5M-32 560 790 220M345 940 685 -80" opacity=".4" />
-        <path d="M-50 927 251 630M-50 842 212 582" strokeWidth="2" opacity=".62" />
-        <path className="flight-trace" d="M-50 895 254 592M580 230 765 45" strokeWidth="3" />
+        <circle cx="360" cy="460" r="262" opacity=".44" />
+        <circle cx="360" cy="460" r="291" strokeDasharray="2 9" />
+        <circle cx="360" cy="460" r="377" opacity=".2" />
+        <path
+          d="M360 -40V960M-40 460H760M-124 816 360 267 844 816M130 956 360 267 590 956"
+          opacity=".35"
+        />
+        <path d="M302 928V731M418 928V731M358 0V136" strokeWidth="1.5" opacity=".56" />
+        <path className="flight-trace" d="M360 978V684M360 210V-32" strokeWidth="3" />
         <path
           d="M348 199h24M360 187v24M348 722h24M360 710v24M86 460h24M98 448v24M610 460h24M622 448v24"
           strokeWidth="2"
         />
-        <use href="#wing" opacity=".3" transform="translate(-20 20)" />
-        <use href="#wing" opacity=".6" transform="translate(-10 10)" />
       </g>
-      <use href="#wing" className="flight-base" />
-      <use href="#wing" fill="url(#pixels)" />
-      <circle r="5" cx="544" cy="268" fill="currentColor" />
-      <circle r="12" cx="544" cy="268" stroke="currentColor" fill="none" />
+      <image href={darkMark} width="400" height="400" x="160" y="260" />
+      <circle r="3.5" cx="360" cy="119" fill="currentColor" />
+      <circle r="11" cx="360" cy="119" stroke="currentColor" fill="none" />
     </svg>
   )
 }

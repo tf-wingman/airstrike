@@ -8,8 +8,12 @@
   font-weight: 700;
   line-height: 1;
 }
-.brand > svg {
-  color: var(--accent);
+.brand > img:nth-child(2),
+[data-theme$='-dark'] .brand > img:first-child {
+  display: none;
+}
+[data-theme$='-dark'] .brand > img:nth-child(2) {
+  display: block;
 }
 .theme-options {
   display: grid;
