@@ -1,21 +1,21 @@
 //! Build a bounded view of the requested run from canonical results.
 //! The view contains no raw logs, attachments or private provider receipts.
 
-use airstrike_model::{Run, RunSummary, Verdict};
+use airstrike_model::{Run, Verdict};
 use airstrike_storage::{Result, Scope};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub(super) async fn history(scope: &Scope, request: &str, reference: &str) -> Result<Value> {
-    let (runs, revisions) = tokio::try_join!(scope.runs(), scope.revisions())?;
-    let selected = select(&runs, request, reference);
-    let report = match selected {
+    let ids = requested_runs(request, reference);
+    let history = scope.chat_history(&ids).await?;
+    let report = match history.selected_run {
         Some(id) => report(&scope.run(id).await?),
         None => Value::Null,
     };
-    let recent: Vec<_> = runs
+    let recent: Vec<_> = history
+        .runs
         .iter()
-        .take(8)
         .map(|r| {
             json!({
                 "id":r.id, "status":r.status, "created_at":r.created_at,
@@ -26,23 +26,20 @@ pub(super) async fn history(scope: &Scope, request: &str, reference: &str) -> Re
         .collect();
     Ok(json!({
         "reviewed_run":report,
-        "recent_runs":recent, "total_runs":runs.len(),
-        "recent_revisions":revisions.iter().take(8).collect::<Vec<_>>(),
-        "total_revisions":revisions.len(),
+        "recent_runs":recent, "total_runs":history.run_count,
+        "recent_revisions":history.revisions,
+        "total_revisions":history.revision_count,
     }))
 }
 
-fn select(runs: &[RunSummary], request: &str, reference: &str) -> Option<Uuid> {
-    let mut ids = [request, reference]
+/// Explicit user references take precedence over references supplied by
+/// the client. Storage resolves them in order within this Target only.
+fn requested_runs(request: &str, reference: &str) -> Vec<Uuid> {
+    [request, reference]
         .into_iter()
         .flat_map(|input| input.split(|c: char| c != '-' && !c.is_ascii_hexdigit()))
         .filter_map(|word| word.parse::<Uuid>().ok())
-        .peekable();
-    if ids.peek().is_none() {
-        return runs.first().map(|r| r.id);
-    }
-    let available: std::collections::HashSet<_> = runs.iter().map(|run| run.id).collect();
-    ids.find(|id| available.contains(id))
+        .collect()
 }
 
 fn excerpt(input: &str) -> String {
@@ -87,27 +84,16 @@ mod tests {
     use airstrike_model::CheckResult;
 
     #[test]
-    fn explicit_target_run_wins_over_latest_and_foreign_references_are_ignored() {
-        let runs = [
-            RunSummary {
-                id: Uuid::now_v7(),
-                ..Default::default()
-            },
-            RunSummary {
-                id: Uuid::now_v7(),
-                ..Default::default()
-            },
-        ];
-        let unknown = Uuid::now_v7().to_string();
-        let question = format!("Summarize run {}.", runs[1].id);
-        assert_eq!(select(&runs, &question, &unknown), Some(runs[1].id));
-        assert_eq!(select(&runs, &unknown, &question), Some(runs[1].id));
-        assert_eq!(select(&runs, &unknown, ""), None);
+    fn explicit_target_runs_precede_attached_client_references() {
+        let user = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        let attached = Uuid::now_v7();
+        let question = format!("Summarize run {user}. Compare with ({other}).");
         assert_eq!(
-            select(&runs, "Summarize the latest run", ""),
-            Some(runs[0].id)
+            requested_runs(&question, &format!("Run {attached}")),
+            [user, other, attached]
         );
-        assert_eq!(select(&[], &question, ""), None);
+        assert!(requested_runs("Summarize the latest run", "").is_empty());
     }
 
     #[test]
