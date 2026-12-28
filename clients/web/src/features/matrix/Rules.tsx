@@ -82,12 +82,12 @@ export function Rules({
         />
       ) : (
         <>
-          <div className="table-wrap">
+          <div className="table-wrap inventory-adaptive">
             <table aria-label={caption}>
               <thead>
                 <tr>
                   <th scope="col">Name</th>
-                  <th scope="col">
+                  <th scope="col" className="inventory-secondary">
                     {section === 'dimensions'
                       ? 'Values'
                       : section === 'behaviors'
@@ -96,7 +96,7 @@ export function Rules({
                           ? 'Precondition'
                           : 'Reason'}
                   </th>
-                  <th scope="col">
+                  <th scope="col" className="inventory-secondary">
                     {section === 'dimensions'
                       ? 'Size'
                       : section === 'actions'
@@ -112,7 +112,28 @@ export function Rules({
                 {rows.slice(0, limit).map((request) => {
                   const { value } = request
                   const name = 'name' in value ? value.name || value.key : value.key
-                  const mapped = counts.get(value.key) ?? 0
+                  const detail = (
+                    <>
+                      {'values' in value && value.values.join(' · ')}
+                      {'reason' in value && value.reason}
+                      {'precondition' in value && (value.precondition || '—')}
+                      {'check' in value && (
+                        <>
+                          {humanize(value.expectation)}
+                          {value.critical && ' · Critical'}
+                          {requiresCheck(value) && (
+                            <span className="inventory-caption">{expected(value)}</span>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )
+                  const scope =
+                    'values' in value
+                      ? count(value.values.length, 'value')
+                      : 'when' in value
+                        ? filterText(value.when)
+                        : count(counts.get(value.key) ?? 0, 'behavior')
                   const selection =
                     request.section === 'actions'
                       ? { action: value.key }
@@ -146,26 +167,11 @@ export function Rules({
                         {'description' in value && value.description && (
                           <span className="inventory-caption">{value.description}</span>
                         )}
+                        <span className="inventory-compact inventory-caption">{detail}</span>
+                        <span className="inventory-compact inventory-caption">{scope}</span>
                       </td>
-                      <td>
-                        {'values' in value && value.values.join(' · ')}
-                        {'reason' in value && value.reason}
-                        {'precondition' in value && (value.precondition || '—')}
-                        {'check' in value && (
-                          <>
-                            {humanize(value.expectation)}
-                            {value.critical && ' · Critical'}
-                            {requiresCheck(value) && (
-                              <span className="inventory-caption">{expected(value)}</span>
-                            )}
-                          </>
-                        )}
-                      </td>
-                      <td>
-                        {'values' in value && count(value.values.length, 'value')}
-                        {'when' in value && filterText(value.when)}
-                        {'precondition' in value && count(mapped, 'behavior')}
-                      </td>
+                      <td className="inventory-secondary">{detail}</td>
+                      <td className="inventory-secondary">{scope}</td>
                       <td>
                         {editable && (
                           <div className="row inventory-row-actions">

@@ -155,15 +155,15 @@ function CaseList() {
               }
             />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap inventory-adaptive">
               <table aria-label="Test cases">
                 <thead>
                   <tr>
                     <th>Test case</th>
-                    <th className="case-fact">Configuration</th>
-                    <th className="case-fact">Steps</th>
-                    <th className="case-fact">Checks</th>
-                    <th className="case-fact">Trials</th>
+                    <th className="inventory-secondary">Configuration</th>
+                    <th className="inventory-secondary">Steps</th>
+                    <th className="inventory-secondary">Checks</th>
+                    <th className="inventory-secondary">Trials</th>
                     <th>Last selected</th>
                     <th>
                       <span className="sr-only">Actions</span>
@@ -189,7 +189,7 @@ function CaseList() {
                           <span className="inventory-caption">
                             {item.tags.join(' · ') || item.key}
                           </span>
-                          <span className="inventory-caption case-summary">
+                          <span className="inventory-caption inventory-compact">
                             {scope}
                             <br />
                             {count(item.steps.length, 'step')} · {count(checks, 'check')} ·{' '}
@@ -197,12 +197,12 @@ function CaseList() {
                           </span>
                           {item.disabled && <Status status="disabled" />}
                         </td>
-                        <td className="case-fact">{scope}</td>
-                        <td className="case-fact">{item.steps.length}</td>
-                        <td className="case-fact">
+                        <td className="inventory-secondary">{scope}</td>
+                        <td className="inventory-secondary">{item.steps.length}</td>
+                        <td className="inventory-secondary">
                           {checks || <Status status="warning" label="None" />}
                         </td>
-                        <td className="case-fact">{item.trials || 1}</td>
+                        <td className="inventory-secondary">{item.trials || 1}</td>
                         <td>
                           {last ? (
                             <button
