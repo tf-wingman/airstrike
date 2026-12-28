@@ -5,6 +5,7 @@ use super::diagnostics::excerpt;
 use crate::agents::sanitize;
 use airstrike_model::{Agent, AgentRole, Definition, strict_json};
 use serde::Deserialize;
+use uuid::Uuid;
 
 pub(super) fn select(def: &Definition, role: AgentRole) -> Result<&Agent, String> {
     let canonical = role.to_string();
@@ -51,6 +52,7 @@ Recommend a deterministic case or procedure only when it has a reliable discrimi
 #[serde(deny_unknown_fields)]
 struct Diagnosis {
     findings: String,
+    inspect_attempt: Option<Uuid>,
     proposal: Option<Intervention>,
 }
 
@@ -87,6 +89,7 @@ impl Intervention {
 pub(super) struct Advice {
     pub note: String,
     pub proposal: Option<String>,
+    pub inspect_attempt: Option<Uuid>,
 }
 
 impl Advice {
@@ -94,6 +97,7 @@ impl Advice {
         Self {
             note: excerpt(text, 8192),
             proposal: None,
+            inspect_attempt: None,
         }
     }
 
@@ -112,8 +116,10 @@ impl Advice {
             && (value["proposal"].is_null() || value["proposal"].is_object())
             && let Ok(answer) = serde_json::from_value::<Diagnosis>(value)
             && !answer.findings.trim().is_empty()
+            && (answer.inspect_attempt.is_none() || answer.proposal.is_none())
         {
             let mut advice = Self::note(&answer.findings);
+            advice.inspect_attempt = answer.inspect_attempt;
             if let Some(proposal) = answer.proposal {
                 advice.proposal = proposal.describe();
                 if advice.proposal.is_none() {
@@ -133,6 +139,24 @@ mod tests {
     use super::*;
 
     const ACTION: &str = r#"{"findings":"Lost worker receipt","proposal":{"action":"Verify the session","effect":"Determine activity","risk":"Read only","rollback":"Stop inspection","verification":"Match process identity"}}"#;
+
+    #[test]
+    fn only_a_solver_can_request_one_read_without_a_concurrent_proposal() {
+        let id = Uuid::now_v7();
+        let mut request = serde_json::json!({"findings":"Check the receipt", "inspect_attempt":id});
+        let parse = |role, v: &serde_json::Value| Advice::from_reply(role, &v.to_string());
+        assert_eq!(parse(AgentRole::Solver, &request).inspect_attempt, Some(id));
+        assert!(
+            parse(AgentRole::IncidentReviewer, &request)
+                .inspect_attempt
+                .is_none()
+        );
+        request["proposal"] = strict_json(ACTION).unwrap()["proposal"].clone();
+        let ambiguous = parse(AgentRole::Solver, &request);
+        assert!(ambiguous.inspect_attempt.is_none() && ambiguous.proposal.is_none());
+        request["inspect_attempt"] = "/tmp/unsolicited".into();
+        assert!(parse(AgentRole::Solver, &request).inspect_attempt.is_none());
+    }
 
     #[test]
     fn reviewers_and_free_text_cannot_open_approval_requests() {

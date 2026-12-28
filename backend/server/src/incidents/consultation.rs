@@ -226,6 +226,7 @@ mod tests {
         let advice = Advice {
             note: "Investigating".into(),
             proposal: Some("Change the Host".into()),
+            inspect_attempt: None,
         };
         ticket
             .finish(&mut issue, 1, "solver", &advice, Utc::now())
@@ -282,6 +283,7 @@ mod tests {
         let advice = Advice {
             note: "Check worker identity".into(),
             proposal: Some("Inspect the environment.".into()),
+            inspect_attempt: None,
         };
         ticket
             .finish(&mut issue, 1, "solver", &advice, Utc::now())
