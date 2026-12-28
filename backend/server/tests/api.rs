@@ -22,6 +22,8 @@ use uuid::Uuid;
 
 #[path = "api/definitions.rs"]
 mod definitions;
+#[path = "api/runs.rs"]
+mod runs;
 #[path = "api/targets.rs"]
 mod targets;
 
