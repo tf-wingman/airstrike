@@ -320,6 +320,10 @@ impl Session {
             && (error.is_forbidden() || error.status() == Some(404))
         {
             self.switch(None);
+        } else if slot == Slot::Members && error.is_forbidden() {
+            self.work.settings = settings::Settings::default();
+            self.stale = true;
+            self.refresh_at = Instant::now() + Duration::from_secs(4);
         } else if matches!(slot, Slot::Snapshot | Slot::Targets | Slot::Events)
             || error.status().is_none()
         {
@@ -342,6 +346,20 @@ impl Session {
         self.refresh();
     }
 
+    fn set_detail(&mut self, detail: TargetDetail) {
+        if detail.target.access != Access::Owner
+            && self
+                .work
+                .detail
+                .as_ref()
+                .is_some_and(|prior| prior.target.access == Access::Owner)
+        {
+            self.net.cancel(Slot::Members);
+            self.work.settings = settings::Settings::default();
+        }
+        self.work.detail = Some(Arc::new(detail));
+    }
+
     fn refresh(&mut self) {
         self.refresh_at = Instant::now() + Duration::from_secs(15);
         if let Some(id) = self.selected {
@@ -358,7 +376,7 @@ impl Session {
                         .detail
                         .as_ref()
                         .is_none_or(|prior| prior.target.revision != detail.target.revision);
-                    app.work.detail = Some(Arc::new(detail));
+                    app.set_detail(detail);
                     app.work.runs = Arc::new(runs);
                     if app.work.page == Page::Settings {
                         app.load_settings();
@@ -457,7 +475,7 @@ impl Session {
                     |app, updated| {
                         app.work.editor = None;
                         app.notice = Some(format!("Saved revision {}.", updated.target.revision));
-                        app.work.detail = Some(Arc::new(updated));
+                        app.set_detail(updated);
                         app.refresh();
                         app.load_bindings();
                     },

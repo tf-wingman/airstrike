@@ -171,7 +171,15 @@ impl Session {
                     self.net.submit(
                         move |api| async move { api.change_membership(id, person, &body).await },
                         |app, members| {
-                            app.work.settings.members = members;
+                            app.net.cancel(Slot::Members);
+                            if app
+                                .work
+                                .detail
+                                .as_ref()
+                                .is_some_and(|d| d.target.access == Access::Owner)
+                            {
+                                app.work.settings.members = members;
+                            }
                             app.work.settings.principal.clear();
                             app.work.settings.pending = None;
                             app.work.settings.remove = false;
@@ -255,5 +263,33 @@ impl Session {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn downgrade_discards_owner_data_and_unfinished_membership_changes() {
+        let ctx = Context::default();
+        let client = Client::new(airstrike_sdk::DEFAULT_URL, "test-only-token").unwrap();
+        let mut session = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+        let mut detail = TargetDetail::default();
+        detail.target.access = Access::Owner;
+        session.set_detail(detail.clone());
+        session.work.settings.members.push(Member::default());
+        session.work.settings.principal = Uuid::new_v4().to_string();
+        session.net.read(
+            Slot::Members,
+            |_| std::future::pending::<Result<Vec<Member>, Error>>(),
+            |app, members| app.work.settings.members = members,
+        );
+        detail.target.access = Access::Operator;
+        session.set_detail(detail);
+        assert!(!session.net.busy(Slot::Members));
+        assert!(session.work.settings.members.is_empty());
+        assert!(session.work.settings.principal.is_empty());
+        assert!(session.denial(true).is_some());
     }
 }
