@@ -3,8 +3,9 @@ use super::placement::{Reservations, candidate};
 use super::work::intent;
 use super::{Placement, Work};
 use crate::{evaluator, planner};
-use airstrike_model::{Attempt, Job, Run, State};
+use airstrike_model::{Assignment, Attempt, Job, Run, State, TestCase};
 use chrono::Utc;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Admit at most one step under a Target lease. The caller must commit the
@@ -16,7 +17,29 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
     }
 
     let current = run.plan.compiler == planner::compiler();
-    let reservations = Reservations::snapshot(run, None, others)?;
+    let mut roster = Index {
+        reservations: Reservations::snapshot(run, None, others)?,
+        cases: run
+            .plan
+            .definition
+            .cases
+            .iter()
+            .map(|c| (c.key.as_str(), c))
+            .collect(),
+        assignments: run
+            .plan
+            .assignments
+            .iter()
+            .map(|a| (a.key.as_str(), a))
+            .collect(),
+        jobs: run
+            .jobs
+            .iter()
+            .enumerate()
+            .map(|(i, j)| (j.assignment_key.clone(), i))
+            .collect(),
+        verified: HashMap::new(),
+    };
     let mut changed = false;
     for index in 0..run.jobs.len() {
         let job = &run.jobs[index];
@@ -24,7 +47,7 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
             continue;
         }
         let decision = if current {
-            eligible(run, job, others, &reservations)?
+            roster.eligible(run, job, others)?
         } else {
             Placement::Blocked("The frozen Program versions are no longer available".into())
         };
@@ -88,38 +111,48 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
     Ok(None)
 }
 
-fn eligible(
-    run: &Run,
-    job: &Job,
-    others: &[Run],
-    reservations: &Reservations,
-) -> Result<Placement, String> {
-    let assignment = run
-        .plan
-        .assignments
-        .iter()
-        .find(|a| a.key == job.assignment_key)
-        .ok_or("Missing accepted assignment")?;
-    let mut waiting = false;
-    for key in &assignment.requires {
-        let prior = run
-            .jobs
-            .iter()
-            .find(|j| &j.assignment_key == key)
-            .ok_or("Missing prerequisite job")?;
-        if !prior.status.terminal() {
-            waiting = true;
-        } else if !evaluator::job_passed(run, prior) {
-            return Ok(Placement::Blocked(format!(
-                "Prerequisite {} supplied no verified output",
-                prior.id
-            )));
+// Build lookup tables once per admission scan, even if thousands of
+// assignments are waiting for the same host or prerequisite.
+struct Index<'a> {
+    assignments: HashMap<&'a str, &'a Assignment>,
+    cases: HashMap<&'a str, &'a TestCase>,
+    jobs: HashMap<String, usize>,
+    verified: HashMap<usize, bool>,
+    reservations: Reservations,
+}
+
+impl Index<'_> {
+    fn eligible(&mut self, run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
+        let assignment = self
+            .assignments
+            .get(job.assignment_key.as_str())
+            .ok_or("Missing accepted assignment")?;
+        let case = self
+            .cases
+            .get(assignment.case.as_str())
+            .ok_or("Missing accepted case")?;
+        let mut waiting = false;
+        for key in &assignment.requires {
+            let index = *self.jobs.get(key).ok_or("Missing prerequisite job")?;
+            let prior = &run.jobs[index];
+            if !prior.status.terminal() {
+                waiting = true;
+            } else if !*self
+                .verified
+                .entry(index)
+                .or_insert_with(|| evaluator::job_passed(run, prior))
+            {
+                return Ok(Placement::Blocked(format!(
+                    "Prerequisite {} supplied no verified output",
+                    prior.id
+                )));
+            }
         }
-    }
-    if waiting {
-        Ok(Placement::Wait)
-    } else {
-        candidate(run, job, others, reservations)
+        if waiting {
+            Ok(Placement::Wait)
+        } else {
+            candidate(run, job, others, &self.reservations, assignment, case)
+        }
     }
 }
 

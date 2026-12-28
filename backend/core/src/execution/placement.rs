@@ -1,4 +1,4 @@
-use airstrike_model::{Definition, Job, Plan, Run, TestCase};
+use airstrike_model::{Assignment, Definition, Job, Plan, Run, TestCase};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -58,7 +58,7 @@ fn pool(def: &Definition, host: &str, key: &str) -> (String, String) {
     }
 }
 
-fn case_for<'a>(plan: &'a Plan, job: &Job) -> Result<&'a TestCase, String> {
+fn case_for<'a>(plan: &'a Plan, job: &Job) -> Result<(&'a Assignment, &'a TestCase), String> {
     let assignment = plan
         .assignments
         .iter()
@@ -68,6 +68,7 @@ fn case_for<'a>(plan: &'a Plan, job: &Job) -> Result<&'a TestCase, String> {
         .cases
         .iter()
         .find(|c| c.key == assignment.case)
+        .map(|case| (assignment, case))
         .ok_or_else(|| "Missing case for reservation".into())
 }
 
@@ -99,7 +100,7 @@ impl Reservations {
                 if !reserved(occupied) || (other.id == run.id && Some(occupied.id) == skip) {
                     continue;
                 }
-                let owner = case_for(&other.plan, occupied)?;
+                let (_, owner) = case_for(&other.plan, occupied)?;
                 let mut reserve = |host: &str| {
                     result.slots.entry(host.to_owned()).or_default().add(
                         1,
@@ -186,7 +187,8 @@ impl Reservations {
 /// serializes admission under its scheduler lease and reserves both roles at once.
 pub fn placement(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
     let usage = Reservations::snapshot(run, Some(job.id), others)?;
-    select(run, job, &usage)
+    let (assignment, case) = case_for(&run.plan, job)?;
+    Ok(select(&run.plan.definition, job, &usage, assignment, case))
 }
 
 // Evaluate waiting jobs against one snapshot. A job resuming its own
@@ -196,29 +198,28 @@ pub(super) fn candidate(
     job: &Job,
     others: &[Run],
     usage: &Reservations,
+    assignment: &Assignment,
+    case: &TestCase,
 ) -> Result<Placement, String> {
     if reserved(job) {
         placement(run, job, others)
     } else {
-        select(run, job, usage)
+        Ok(select(&run.plan.definition, job, usage, assignment, case))
     }
 }
 
-fn select(run: &Run, job: &Job, usage: &Reservations) -> Result<Placement, String> {
-    let assignment = run
-        .plan
-        .assignments
-        .iter()
-        .find(|a| a.key == job.assignment_key)
-        .ok_or("Missing assignment for placement")?;
-    let case = case_for(&run.plan, job)?;
-    let def = &run.plan.definition;
-
+fn select(
+    def: &Definition,
+    job: &Job,
+    usage: &Reservations,
+    assignment: &Assignment,
+    case: &TestCase,
+) -> Placement {
     if !assignment.blocked.is_empty() {
-        return Ok(Placement::Blocked(assignment.blocked.clone()));
+        return Placement::Blocked(assignment.blocked.clone());
     }
     if job.quarantined {
-        return Ok(Placement::Blocked("The assignment is quarantined".into()));
+        return Placement::Blocked("The assignment is quarantined".into());
     }
     let (test, host) = usage.choose(def, case, &assignment.hosts, &job.host, false);
     let (build, build_host) = if case.build.is_empty() {
@@ -226,7 +227,7 @@ fn select(run: &Run, job: &Job, usage: &Reservations) -> Result<Placement, Strin
     } else {
         usage.choose(def, case, &assignment.build_hosts, &job.build_host, true)
     };
-    Ok(match test.max(build) {
+    match test.max(build) {
         Availability::Ready => Placement::Ready { host, build_host },
         Availability::Busy => Placement::Wait,
         Availability::Missing => {
@@ -235,13 +236,13 @@ fn select(run: &Run, job: &Job, usage: &Reservations) -> Result<Placement, Strin
         Availability::Quarantined => {
             Placement::Blocked("Required resources are quarantined pending verification".into())
         }
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_model::{Assignment, Host, Resource, State};
+    use airstrike_model::{Host, Resource, State};
     use uuid::Uuid;
 
     fn sample() -> Run {
