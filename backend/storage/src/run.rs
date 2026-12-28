@@ -9,16 +9,50 @@ use uuid::Uuid;
 
 impl Scope {
     pub async fn run(&self, run_id: Uuid) -> Result<Run> {
+        self.read_run(run_id, false).await
+    }
+
+    /// Scheduler projection. Verified releases affect admission without
+    /// rewriting the original record of uncertain work in a historical run.
+    pub async fn active_run(&self, run_id: Uuid) -> Result<Run> {
+        self.read_run(run_id, true).await
+    }
+
+    async fn read_run(&self, run_id: Uuid, active: bool) -> Result<Run> {
         let mut tx = self.read().await?;
-        let Json(run) =
+        let Json(mut run) =
             sqlx::query_scalar("SELECT data FROM execution.run WHERE target_id = $1 AND id = $2")
                 .bind(self.target)
                 .bind(run_id)
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(Error::NotFound)?;
+        if active {
+            mask_releases(&mut tx, &mut run).await?;
+        }
         tx.commit().await?;
         Ok(run)
+    }
+
+    /// Return oldest work first, including terminal runs that still occupy
+    /// resources. The two indexed branches avoid scanning all past runs.
+    pub async fn work(&self) -> Result<Vec<RunSummary>> {
+        let mut tx = self.read().await?;
+        let rows = sqlx::query_scalar::<_, Json<RunSummary>>(
+            "SELECT r.summary FROM execution.run r
+             JOIN (
+                 SELECT id FROM execution.run WHERE target_id = $1
+                     AND status IN ('queued', 'running', 'stopping', 'stopped', 'aborting')
+                 UNION
+                 SELECT run_id FROM execution.pending_quarantine WHERE target_id = $1
+             ) work ON work.id = r.id
+             WHERE r.target_id = $1 ORDER BY r.created_at, r.id",
+        )
+        .bind(self.target)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(rows.into_iter().map(|Json(summary)| summary).collect())
     }
 
     pub async fn runs(&self) -> Result<Vec<RunSummary>> {
@@ -76,15 +110,27 @@ impl Scope {
         .await?
         .ok_or(Error::NotFound)?;
         let mut run = before.clone();
+        let released = if self.lease.is_some() {
+            mask_releases(&mut tx, &mut run).await?
+        } else {
+            HashSet::new()
+        };
         if let Some(successor) = edit(&mut run)? {
             self.insert_run(&mut tx, &successor, Some(run_id)).await?;
             return self.finish(tx, cmd, successor).await;
         }
-        if before == run {
-            return self.finish(tx, cmd, run).await;
+        // The historical record always retains the original quarantine. A
+        // scheduler receives the projected state again after the write.
+        set_quarantines(&mut run, &released, true);
+        if before != run {
+            check_change(&before, &mut run)?;
+            self.save_change(&mut tx, &run, before.revision).await?;
         }
+        set_quarantines(&mut run, &released, false);
+        self.finish(tx, cmd, run).await
+    }
 
-        check_change(&before, &mut run)?;
+    async fn save_change(&self, tx: &mut Tx, run: &Run, revision: i32) -> Result<()> {
         let result = sqlx::query(
             "UPDATE execution.run
              SET revision = $4, status = $5, started_at = $6, finished_at = $7,
@@ -92,23 +138,22 @@ impl Scope {
              WHERE target_id = $1 AND id = $2 AND revision = $3",
         )
         .bind(self.target)
-        .bind(run_id)
-        .bind(before.revision)
+        .bind(run.id)
+        .bind(revision)
         .bind(run.revision)
         .bind(run.status.to_string())
         .bind(run.started_at)
         .bind(run.finished_at)
-        .bind(Json(&run))
-        .bind(Json(RunSummary::from(&run)))
-        .execute(&mut *tx)
+        .bind(Json(run))
+        .bind(Json(RunSummary::from(run)))
+        .execute(&mut **tx)
         .await?;
         if result.rows_affected() != 1 {
             return Err(Error::Conflict(
                 "The run changed. Refresh its state.".into(),
             ));
         }
-        self.record_run(&mut tx, &run, "run.updated").await?;
-        self.finish(tx, cmd, run).await
+        self.record_run(tx, run, "run.updated").await
     }
 
     async fn insert_run(&self, tx: &mut Tx, run: &Run, parent: Option<Uuid>) -> Result<()> {
@@ -249,6 +294,38 @@ impl Scope {
     }
 }
 
+async fn mask_releases(tx: &mut Tx, run: &mut Run) -> Result<HashSet<Uuid>> {
+    if !run.jobs.iter().any(|job| job.quarantined) {
+        return Ok(HashSet::new());
+    }
+    let released: HashSet<_> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT j.id FROM execution.job j
+         WHERE j.target_id = $1 AND j.run_id = $2 AND j.quarantined
+             AND NOT EXISTS (
+                 SELECT FROM execution.pending_quarantine q
+                 WHERE q.target_id = j.target_id AND q.run_id = j.run_id AND q.job_id = j.id
+             )",
+    )
+    .bind(run.target_id)
+    .bind(run.id)
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    set_quarantines(run, &released, false);
+    Ok(released)
+}
+
+fn set_quarantines(run: &mut Run, released: &HashSet<Uuid>, quarantined: bool) {
+    if !released.is_empty() {
+        for job in &mut run.jobs {
+            if released.contains(&job.id) {
+                job.quarantined = quarantined;
+            }
+        }
+    }
+}
+
 fn check_change(before: &Run, run: &mut Run) -> Result<()> {
     if before.status.terminal() {
         return Err(Error::Conflict(
@@ -286,6 +363,7 @@ fn check_change(before: &Run, run: &mut Run) -> Result<()> {
 fn preserves_history(old: &Job, new: &Job) -> bool {
     old.id == new.id
         && old.assignment_key == new.assignment_key
+        && (!old.quarantined || new.quarantined)
         && old.trials.len() <= new.trials.len()
         && old.trials.iter().zip(&new.trials).all(|(old, new)| {
             old.id == new.id
@@ -350,5 +428,29 @@ mod tests {
         assert!(!preserves_history(&next, &job));
         next.trials[0].attempts[0].id = Uuid::now_v7();
         assert!(!preserves_history(&job, &next));
+    }
+
+    #[test]
+    fn only_a_projection_may_clear_a_quarantine() {
+        let job = || Job {
+            id: Uuid::now_v7(),
+            quarantined: true,
+            ..Default::default()
+        };
+        let mut run = Run {
+            jobs: vec![job(), job()],
+            ..Default::default()
+        };
+        let history = run.clone();
+        let released = HashSet::from([run.jobs[0].id]);
+        set_quarantines(&mut run, &released, false);
+        assert!(!run.jobs[0].quarantined);
+        assert!(run.jobs[1].quarantined);
+        assert!(matches!(
+            check_change(&history, &mut run),
+            Err(Error::Invalid(_))
+        ));
+        set_quarantines(&mut run, &released, true);
+        assert_eq!(run, history);
     }
 }
