@@ -103,6 +103,16 @@
   overflow-wrap: anywhere;
 }
 
+@container inventory (max-width: 800px) {
+  .inventory-adaptive .inventory-child th > .row {
+    padding-left: 12px;
+  }
+
+  .inventory-adaptive .inventory-child td {
+    text-align: right;
+  }
+}
+
 @media (max-width: 580px) {
   .inventory-switch {
     width: 100%;

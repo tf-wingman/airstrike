@@ -1,5 +1,7 @@
 .inventory-view {
   min-width: 0;
+  width: 100%;
+  container: inventory / inline-size;
 }
 
 .inventory-pager {
@@ -57,6 +59,47 @@
 .inventory-row-actions {
   justify-content: flex-end;
   white-space: nowrap;
+}
+
+.inventory-action-title {
+  text-align: right;
+}
+
+.inventory-view .inventory-compact {
+  display: none;
+}
+
+@container inventory (max-width: 800px) {
+  .inventory-view .inventory-adaptive > table {
+    min-width: 0;
+  }
+
+  .inventory-adaptive .inventory-secondary {
+    display: none;
+  }
+
+  .inventory-adaptive .inventory-compact {
+    display: block;
+    margin-top: 3px;
+  }
+
+  .inventory-adaptive .inventory-name {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .inventory-adaptive .inventory-link {
+    color: var(--accent-ink);
+  }
+
+  .inventory-adaptive .inventory-action-title {
+    width: 120px;
+  }
+
+  .inventory-adaptive .inventory-row-actions .btn {
+    min-height: 36px;
+    flex: none;
+  }
 }
 
 .inventory-detail {

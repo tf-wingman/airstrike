@@ -30,6 +30,9 @@ function ResourceLink({ item }: { item: Resource }) {
         {item.name || item.key}
       </button>
       {item.name && <code className="inventory-caption">{item.key}</code>}
+      <span className="inventory-compact inventory-caption">
+        {item.kind || 'Resource'} · {item.disabled ? 'Disabled' : 'Enabled'}
+      </span>
     </div>
   )
 }
@@ -52,6 +55,7 @@ function HostTree({
   } = useWorkspace()
   const { operatorReason } = useAccessReasons()
   const [expanded, setExpanded] = useState<string[]>([])
+  const shared = new Set(resources.map((r) => r.key))
   const matching = query ? resources.filter((r) => search(query, r.name, r.key, r.kind)) : []
   const globalMatch = matching.some((r) => r.hosts.length === 0)
   const localMatches = new Set(matching.flatMap((r) => r.hosts))
@@ -81,19 +85,17 @@ function HostTree({
   return (
     <>
       {page.controls}
-      <div className="table-wrap">
+      <div className="table-wrap inventory-adaptive">
         <table aria-label="Host tree">
           <thead>
             <tr>
               <th>Host</th>
-              <th>Connection</th>
-              <th>Platform</th>
-              <th>Roles</th>
-              <th>Capacity</th>
-              <th>State</th>
-              <th>
-                <span className="sr-only">Actions</span>
-              </th>
+              <th className="inventory-secondary">Connection</th>
+              <th className="inventory-secondary">Platform</th>
+              <th className="inventory-secondary">Roles</th>
+              <th className="inventory-secondary">Capacity</th>
+              <th className="inventory-secondary">State</th>
+              <th className="inventory-action-title">Run</th>
             </tr>
           </thead>
           <tbody>
@@ -102,6 +104,15 @@ function HostTree({
               const shown = found ? items : matching.filter((r) => attached(r, host))
               const open = expanded.includes(host.key) || !found
               const reason = launchReason(host, operatorReason)
+              const local = Object.entries(host.capacity).filter(([key]) => !shared.has(key))
+              const label = [
+                items.length && count(items.length, 'resource'),
+                ...local.slice(0, 2).map(([k, v]) => k + ' ' + v),
+                local.length > 2 && '+' + (local.length - 2),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+              const transport = host.transport === 'ssh' ? 'SSH' : 'Local'
               return (
                 <Fragment key={host.key}>
                   <tr>
@@ -130,25 +141,31 @@ function HostTree({
                           >
                             {host.name || host.key}
                           </button>
-                          <span className="inventory-caption">
-                            {count(items.length, 'resource')}
+                          <span className="inventory-caption inventory-secondary">
+                            {label || (host.name && host.key)}
+                          </span>
+                          <span className="inventory-compact inventory-caption">
+                            {[transport, host.platform, roles(host)].filter(Boolean).join(' · ')}
+                          </span>
+                          <span className="inventory-compact">
+                            <Health host={host} probes={probes} activity={activity} />
                           </span>
                         </div>
                       </div>
                     </th>
-                    <td>
-                      {host.transport === 'ssh' ? 'SSH' : 'Local'}
+                    <td className="inventory-secondary">
+                      {transport}
                       <code className="inventory-caption">{host.binding || 'No profile'}</code>
                     </td>
-                    <td>
+                    <td className="inventory-secondary">
                       {host.platform || '—'}
                       <span className="inventory-caption mono">{host.architecture}</span>
                     </td>
-                    <td>{roles(host)}</td>
-                    <td>
+                    <td className="inventory-secondary">{roles(host)}</td>
+                    <td className="inventory-secondary">
                       <Capacity item={host} activity={activity} />
                     </td>
-                    <td>
+                    <td className="inventory-secondary">
                       <Health host={host} probes={probes} activity={activity} />
                     </td>
                     <td>
@@ -156,6 +173,7 @@ function HostTree({
                         <Button
                           small
                           icon={Play}
+                          aria-label={'Start run on ' + (host.name || host.key)}
                           disabled={!!reason}
                           title={reason || undefined}
                           onClick={() => launch({ host_id: host.key })}
@@ -174,14 +192,14 @@ function HostTree({
                             <ResourceLink item={item} />
                           </div>
                         </th>
-                        <td colSpan={3}>
+                        <td colSpan={3} className="inventory-secondary">
                           {item.kind || 'Resource'} ·{' '}
                           {item.hosts.length ? count(item.hosts.length, 'host') : 'All hosts'}
                         </td>
                         <td>
                           <Capacity item={item} activity={activity} />
                         </td>
-                        <td colSpan={2}>
+                        <td colSpan={2} className="inventory-secondary">
                           <Status status={item.disabled ? 'disabled' : 'enabled'} />
                         </td>
                       </tr>
@@ -263,12 +281,12 @@ function ResourceTable({
           {matrix && columns.controls}
         </div>
       )}
-      <div className={'table-wrap' + (matrix ? ' inventory-matrix' : '')}>
+      <div className={'table-wrap' + (matrix ? ' inventory-matrix' : ' inventory-adaptive')}>
         <table aria-label={matrix ? 'Resource matrix' : 'Resources'}>
           <thead>
             <tr>
               <th>Resource</th>
-              <th>Kind</th>
+              <th className="inventory-secondary">Kind</th>
               <th>Total capacity</th>
               {matrix ? (
                 columns.visible.map((h) => (
@@ -280,8 +298,8 @@ function ResourceTable({
                 ))
               ) : (
                 <>
-                  <th>Attached hosts</th>
-                  <th>State</th>
+                  <th className="inventory-secondary">Attached hosts</th>
+                  <th className="inventory-secondary">State</th>
                 </>
               )}
             </tr>
@@ -292,7 +310,7 @@ function ResourceTable({
                 <th scope="row">
                   <ResourceLink item={item} />
                 </th>
-                <td>{item.kind || '—'}</td>
+                <td className="inventory-secondary">{item.kind || '—'}</td>
                 <td>
                   <Capacity item={item} activity={activity} />
                 </td>
@@ -319,7 +337,7 @@ function ResourceTable({
                   })
                 ) : (
                   <>
-                    <td>
+                    <td className="inventory-secondary">
                       {item.hosts.length
                         ? item.hosts.slice(0, 3).map((key, i) => (
                             <Fragment key={key}>
@@ -343,7 +361,7 @@ function ResourceTable({
                         </button>
                       )}
                     </td>
-                    <td>
+                    <td className="inventory-secondary">
                       <Status status={item.disabled ? 'disabled' : 'enabled'} />
                     </td>
                   </>

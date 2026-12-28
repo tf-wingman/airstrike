@@ -88,6 +88,16 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it('surfaces local capacity and scopes the host row action to a test host', async () => {
+  render(<HostsPage />)
+  const tree = within(screen.getByRole('table', { name: 'Host tree' }))
+  expect(tree.getByText('1 resource · cores 4')).toBeTruthy()
+  const builder = tree.getByRole('button', { name: 'Start run on Builder' }) as HTMLButtonElement
+  expect(builder.disabled).toBe(true)
+  await userEvent.setup().click(tree.getByRole('button', { name: 'Start run on Test VM' }))
+  expect(state.launch).toHaveBeenCalledWith({ host_id: 'reader' })
+})
+
 it('clears a draft when the target changes at an identical revision', async () => {
   const user = userEvent.setup()
   state.route.id = '~new'
