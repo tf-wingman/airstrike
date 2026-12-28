@@ -1,5 +1,8 @@
 //! Check the structure and references of working definitions.
 
+mod filters;
+pub use filters::validate_filters;
+
 use regex::{Regex, RegexBuilder};
 
 /// Local keys are stable identifiers, separate from display names.
