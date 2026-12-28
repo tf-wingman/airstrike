@@ -61,9 +61,10 @@ even if one failure already determines the decision.
 A matrix cell can contain several obligations. Show counts and drill down
 to individual results. Keep operational problems alongside the product
 decision. Never let a failed transfer overrule an independently established
-product failure. A scoped pass requires every selected obligation in that
-scope to pass. A full coverage claim additionally requires a known complete
-scope, no specification gaps and no omitted applicable obligations.
+product failure. An empty selection has no verdict. A scoped pass requires
+at least one applicable obligation and a pass on every selected obligation.
+Full evaluated coverage requires a known, nonempty scope, no specification
+gaps and a decision on every applicable obligation, including failures.
 
 | Metric | Numerator | Denominator |
 | --- | --- | --- |
