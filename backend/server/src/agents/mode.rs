@@ -4,6 +4,8 @@
 use airstrike_model::AgentRole;
 use airstrike_storage::{Error, Result};
 
+const DEFAULT_GOAL: &str = "Exercise one important repeat-safe workflow and improve its deterministic coverage if the first run exposes a gap.";
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub(super) enum Mode {
     Chat,
@@ -35,6 +37,8 @@ impl Mode {
             "/discover" => (Self::Discover, rest.trim()),
             "/edit" => (Self::Edit, rest.trim()),
             "/run" => (Self::Run, rest.trim()),
+            "/iterate" if rest.trim().is_empty() => (Self::Iterate, DEFAULT_GOAL),
+            "/iterate" => (Self::Iterate, rest.trim()),
             _ => (Self::Chat, request.trim()),
         };
         if prompt.is_empty() {
@@ -88,6 +92,25 @@ mod tests {
             .is_err()
         );
         assert!(Mode::parse(Coordinator, "").is_err());
+    }
+
+    #[test]
+    fn explicit_iteration_accepts_an_optional_goal_only_on_the_coordinator() {
+        assert_eq!(
+            Mode::parse(Coordinator, "/iterate").unwrap(),
+            (Mode::Iterate, DEFAULT_GOAL, "")
+        );
+        assert_eq!(
+            Mode::parse(Coordinator, "/iterate Check login").unwrap(),
+            (Mode::Iterate, "Check login", "")
+        );
+        for text in ["Explain /iterate", "/iterate-now", "Run\n/iterate"] {
+            assert_eq!(Mode::parse(Coordinator, text).unwrap().0, Mode::Chat);
+        }
+        assert!(Mode::parse(Coordinator, "/run").is_err());
+        for role in AgentRole::ALL {
+            assert_eq!(Mode::parse(*role, "/iterate").is_ok(), *role == Coordinator);
+        }
     }
 
     #[test]
