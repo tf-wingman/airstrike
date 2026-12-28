@@ -182,3 +182,31 @@ async fn takeover_reconciles_only_verified_receipts_and_quarantines_the_rest() -
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Result<()> {
+    let Some(f) = launch(0).await? else {
+        return Ok(());
+    };
+    let lease = f
+        .scope
+        .acquire_lease(Uuid::now_v7(), LEASE_SECONDS)
+        .await?
+        .unwrap();
+    let scope = f.scope.with_lease(lease);
+    let runtime = &f.dispatcher.runtime;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    let (work, plan) = jobs.admit(&scope).await?.unwrap();
+    assert!(jobs.admit(&scope).await?.is_none());
+    let persisted = scope.run(f.run.id).await?;
+    assert_eq!(execution::pending(&persisted).unwrap(), [work.clone()]);
+    let obs = runtime
+        .perform(&scope, &plan, &work, CancellationToken::new())
+        .await?;
+    jobs.record(runtime, &scope, &work, obs).await?;
+    assert!(scope.work().await?.is_empty());
+    assert!(jobs.refresh(&scope, &Default::default()).await?);
+    assert!(jobs.admit(&scope).await?.is_none());
+    scope.release_lease().await?;
+    Ok(())
+}

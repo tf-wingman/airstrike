@@ -9,6 +9,7 @@ mod perform;
 mod permissions;
 mod receipt;
 mod request;
+mod roster;
 #[cfg(all(test, unix))]
 mod tests;
 mod wakeups;
