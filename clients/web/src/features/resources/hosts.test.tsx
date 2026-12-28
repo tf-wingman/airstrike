@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HostsPage } from './hosts'
@@ -81,6 +81,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.target = { id: 'alpha', archived: false }
   state.route = { id: '', sub: '' }
+  state.revision = 7
   state.runs = []
   state.latestRun = null
   state.api.incidents.mockResolvedValue([])
@@ -198,6 +199,37 @@ it('only probes on demand and permits operators to pin a test host', async () =>
   expect(await drawer.findByText('Profile verified')).toBeTruthy()
   await user.click(drawer.getByRole('button', { name: 'Start run' }))
   expect(state.launch).toHaveBeenCalledWith({ host_id: 'reader' })
+})
+
+it('keeps the latest probe when an older revision responds late', async () => {
+  const user = userEvent.setup()
+  state.route.id = 'reader'
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  state.api.probe
+    .mockImplementationOnce(async () => {
+      await pending
+      throw new Error('Previous profile timed out')
+    })
+    .mockResolvedValueOnce({
+      available: true,
+      host: 'reader',
+      message: 'New profile verified',
+      observed_at: '2026-01-01T00:00:00Z',
+    })
+  const mounted = render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  await user.click(drawer.getByRole('button', { name: 'Probe host' }))
+  state.revision++
+  mounted.rerender(<HostsPage />)
+  await user.click(drawer.getByRole('button', { name: 'Probe host' }))
+  expect(await drawer.findByText('New profile verified')).toBeTruthy()
+  await act(async () => {
+    finish()
+  })
+  expect(drawer.getByText('New profile verified')).toBeTruthy()
 })
 
 it('shows current job usage and links to the specific job, including the builder', async () => {

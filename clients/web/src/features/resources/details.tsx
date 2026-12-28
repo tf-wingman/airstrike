@@ -19,8 +19,10 @@ export function useProbes() {
   }
   async function probe(host: string) {
     if (report(host)?.pending) return
-    const update = (value: Probe) => setReports((old) => new Map(old).set(host, value))
-    update({ revision, pending: true })
+    const pending = { revision, pending: true }
+    setReports((old) => new Map(old).set(host, pending))
+    const update = (value: Probe) =>
+      setReports((old) => (old.get(host) === pending ? new Map(old).set(host, value) : old))
     try {
       const result = await api.probe({ host })
       if (result.host !== host) throw new Error('The probe returned a different host.')
