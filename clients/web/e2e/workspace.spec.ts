@@ -6,6 +6,7 @@ test('navigates by keyboard, switches identity boundaries and preserves appearan
 }) => {
   const { failures, requests } = await service(page)
   await login(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox', { name: 'Quick find' }).fill('Request cycle')
   await page.keyboard.press('Enter')
@@ -21,6 +22,19 @@ test('navigates by keyboard, switches identity boundaries and preserves appearan
     'Material Light',
   ]) {
     await page.getByRole('button', { name }).click()
+    const transitions = await page
+      .locator('.work-header .btn.primary')
+      .evaluate(
+        (button) =>
+          button
+            .getAnimations()
+            .filter(
+              (animation) =>
+                animation instanceof CSSTransition &&
+                animation.transitionProperty === 'background-color',
+            ).length,
+      )
+    expect(transitions).toBe(0)
     await expect(page.locator('html')).toHaveAttribute(
       'data-theme',
       name.replace(' ', '-').toLowerCase(),

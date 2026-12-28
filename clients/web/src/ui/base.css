@@ -245,7 +245,7 @@ a.btn.primary:hover {
   border-color: color-mix(in srgb, var(--danger) 32%, transparent);
 }
 .btn.danger:hover:enabled {
-  background-color: color-mix(in srgb, var(--danger) 16%, var(--bg));
+  background-color: color-mix(in srgb, var(--danger) 11%, var(--bg));
   border-color: var(--danger);
 }
 .btn.quiet {
@@ -665,6 +665,9 @@ textarea {
   textarea {
     font-size: 16px;
   }
+}
+:root[data-switching-theme] * {
+  transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

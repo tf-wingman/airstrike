@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 
 export const themes = {
   'material-light': 'Material Light',
@@ -33,8 +33,15 @@ export function useTheme() {
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [])
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    if (root.dataset.theme === theme) return
+    // Keep text and background in the same palette even on controls that
+    // normally animate on hover. Commit the new colors before restoring motion.
+    root.dataset.switchingTheme = ''
+    root.dataset.theme = theme
+    void root.offsetHeight
+    delete root.dataset.switchingTheme
   }, [theme])
   function setTheme(value: Theme) {
     setCurrent(value)
