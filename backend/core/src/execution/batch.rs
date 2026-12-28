@@ -128,6 +128,10 @@ fn continuation_keeps_its_exclusive_claim_until_permanently_blocked() {
     lost.plan.assignments[0].hosts = vec!["remote".into()];
     admit(&mut lost, &[]).unwrap().unwrap();
     recover(&mut lost).unwrap();
+    let mut waiting_first = run.clone();
+    waiting_first.jobs.reverse();
+    let released = admit_many(&mut waiting_first, std::slice::from_ref(&lost), 2).unwrap();
+    assert_eq!(keys(&released), ["job1"]);
     assert_eq!(keys(&admit_many(&mut run, &[lost], 2).unwrap()), ["job1"]);
     assert_eq!(run.jobs[0].status, State::Blocked);
 }

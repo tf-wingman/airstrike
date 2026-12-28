@@ -49,7 +49,11 @@ pub fn admit_many(run: &mut Run, others: &[Run], limit: usize) -> Result<Vec<Wor
     };
     let mut work = Vec::new();
     let mut changed = false;
-    for index in 0..run.jobs.len() {
+    let mut cursor = 0;
+    let mut first_waiter = None;
+    while cursor < run.jobs.len() {
+        let index = cursor;
+        cursor += 1;
         let job = &run.jobs[index];
         if job.status != State::Queued || job.held {
             continue;
@@ -64,8 +68,14 @@ pub fn admit_many(run: &mut Run, others: &[Run], limit: usize) -> Result<Vec<Wor
             Placement::Blocked(reason) => {
                 transition(&mut run.jobs[index], State::Blocked, &reason);
                 changed = true;
+                // A terminal continuation freed its claims. Give earlier
+                // waiters the first chance to use them, even at roster end.
+                if already_reserved && let Some(first) = first_waiter.take() {
+                    cursor = first;
+                }
             }
             Placement::Wait => {
+                first_waiter.get_or_insert(index);
                 if already_reserved {
                     roster.reservations.reserve(&run.plan, job)?;
                 }
