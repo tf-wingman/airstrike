@@ -87,30 +87,42 @@ one trial, one Echo step with zero requested delay and one stdout check.
 Every row requires a passing run, one receipt per job and an identical
 assessment on replay. Build, setup, import, preview and replay are untimed.
 
-Baseline from server and CLI commit `bd12688` using script `3dce5f5`.
-One sample per size on Linux x86-64, AMD Ryzen 9 3950X, Rust 1.99.1,
-PostgreSQL 18.7 with default durability settings.
+Each server and CLI build ran the sequence once on the same Linux x86-64
+machine with an AMD Ryzen 9 3950X, Rust 1.99.1 and PostgreSQL 18.7. Each
+build used a fresh cluster with default durability settings. The baseline
+used script `3dce5f5`. To reproduce either build, copy the script from
+`ea2cf78` into its `scripts/` directory. It measures both storage formats.
 
-| Cases | Run ms | CLI ms | Cases/s | Worker ms | Revisions | Snapshots MiB | WAL MiB |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 | 637 | 1,039 | 12.56 | 8 | 17 | 0.07 | 0.44 |
-| 64 | 6,654 | 7,085 | 9.62 | 49 | 130 | 3.42 | 13.83 |
-| 128 | 14,181 | 15,140 | 9.03 | 125 | 258 | 13.13 | 50.17 |
-| 256 | 41,667 | 42,294 | 6.14 | 251 | 514 | 51.36 | 191.21 |
+| Cases | Commit | Run ms | CLI ms | Cases/s | Worker ms | Revisions | History MiB | WAL MiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | `bd12688` | 637 | 1,039 | 12.56 | 8 | 17 | 0.07 | 0.44 |
+| 8 | `487ffd5` | 313 | 1,047 | 25.56 | 6 | 4 | 0.01 | 0.22 |
+| 64 | `bd12688` | 6,654 | 7,085 | 9.62 | 49 | 130 | 3.42 | 13.83 |
+| 64 | `487ffd5` | 3,131 | 4,100 | 20.44 | 43 | 25 | 0.16 | 3.07 |
+| 128 | `bd12688` | 14,181 | 15,140 | 9.03 | 125 | 258 | 13.13 | 50.17 |
+| 128 | `487ffd5` | 6,533 | 7,140 | 19.59 | 122 | 49 | 0.38 | 8.98 |
+| 256 | `bd12688` | 41,667 | 42,294 | 6.14 | 251 | 514 | 51.36 | 191.21 |
+| 256 | `487ffd5` | 12,836 | 13,204 | 19.94 | 243 | 97 | 1.04 | 30.16 |
 
 - **Run** spans creation through finish and supplies the cases/s denominator.
   **CLI** spans launch through result download, including one-second polling.
   **Worker** sums reported step durations, which can overlap.
-- **Snapshots** sum `pg_column_size(snapshot)` across the run's revisions.
+- **History** sums `pg_column_size(snapshot)` across stored revision rows,
+  including checkpoints and deltas. It excludes indexes and row overhead.
   **WAL** measures the private cluster's write-ahead log growth during the CLI
   interval, including background activity. Neither figure measures disk I/O.
 
-In this baseline each admission and receipt updates the
-[full run](../backend/storage/src/run.rs). The [revision trigger](../backend/db/migrations/0002_execution.sql)
-copies all jobs and the assessment each time. This makes short steps expensive
-as the run grows. Repeat the same sequence on each checkout with the same
-storage and load. PostgreSQL commits and [worker journal](../backend/workers/src/journal.rs)
-syncs are sensitive to filesystem latency.
+At 256 cases the baseline wrote 514 full snapshots. In `487ffd5` the
+[dispatcher](../backend/server/src/dispatcher/supervisor.rs) grouped admissions
+and ready receipts into fewer updates. [PostgreSQL](../backend/db/migrations/0015_run_checkpoints.sql)
+stored a full checkpoint at least every 16 revisions and at completion,
+using smaller deltas where possible. The live [run](../backend/storage/src/run.rs)
+still updates in full.
+
+These samples compare entire builds. CLI polling also narrowed to one run.
+Repeat measurements under comparable load. Receipt timing affects batch
+sizes, and filesystem latency affects both PostgreSQL commits and
+[worker journal](../backend/workers/src/journal.rs) syncs.
 
 ## What would prove the concurrency goal?
 
