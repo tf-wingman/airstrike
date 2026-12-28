@@ -56,6 +56,20 @@ fn publish(path: &Path, data: &str) -> Result<()> {
     Ok(())
 }
 
+/// Prepare a separate non-admin credential for review by the operator. The
+/// principal gains no access until the operator installs its public record.
+pub fn issue_token(path: &Path, name: &str) -> Result<(PathBuf, String)> {
+    let config = Config::read(path)?;
+    config.check_paths(path)?;
+    let parent = private_directory(path.parent().context("Specify a configuration file")?)?;
+    let (record, token) = Principal::issue(name.trim().to_owned(), false);
+    super::Auth::new(std::slice::from_ref(&record))?;
+    let destination = parent.join(format!("token-{}", record.id));
+    let entry = format!("[[principals]]\n{}", toml::to_string_pretty(&record)?);
+    publish(&destination, &format!("{token}\n"))?;
+    Ok((destination, entry))
+}
+
 /// Write an operator profile and a separate first login token. The token never
 /// appears in CLI output, the tracked example or the configuration itself.
 pub fn initialize(path: &Path, data_dir: &Path, web_dir: Option<PathBuf>) -> Result<PathBuf> {
@@ -99,6 +113,42 @@ mod tests {
     use super::*;
     use crate::auth::Auth;
     use axum::http::{HeaderMap, header::AUTHORIZATION};
+
+    #[test]
+    fn additional_login_needs_explicit_installation_and_preserves_first_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config/server.toml");
+        let initial = initialize(&path, &dir.path().join("data"), None).unwrap();
+        let original = fs::read(&initial).unwrap();
+        let before = fs::read_to_string(&path).unwrap();
+        assert!(issue_token(&path, " \t").is_err());
+        assert!(issue_token(&path, "Name\n[workers]").is_err());
+        let (file, entry) = issue_token(&path, " Reviewer ").unwrap();
+        let secret = fs::read_to_string(file).unwrap();
+        assert!(!entry.contains(secret.trim()));
+        assert_eq!(original, fs::read(initial).unwrap());
+        assert_eq!(before, fs::read_to_string(&path).unwrap());
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            AUTHORIZATION,
+            format!("Bearer {}", secret.trim()).parse().unwrap(),
+        );
+        let old = Config::read(&path).unwrap();
+        assert!(
+            Auth::new(&old.principals)
+                .unwrap()
+                .identify(&headers)
+                .is_none()
+        );
+        fs::write(&path, format!("{before}\n{entry}")).unwrap();
+        let added = Config::read(&path).unwrap();
+        let me = Auth::new(&added.principals)
+            .unwrap()
+            .identify(&headers)
+            .unwrap();
+        assert_eq!(me.name, "Reviewer");
+        assert!(!me.admin);
+    }
 
     #[test]
     fn initialize_once_with_private_token_and_no_external_capabilities() {

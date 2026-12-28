@@ -35,6 +35,20 @@ file with mode `0600`. Set `AIRSTRIKE_TOKEN_FILE` to its path in the CLI
 shell. Keep database credentials out of client environments. A principal
 UUID ties a login to its memberships. Keep a configured owner per Target.
 
+## Give a reviewer access
+
+Run `airstrike-server issue-token "Review team"` with the same private
+configuration. The command writes a new token beside the configuration
+and prints a `[[principals]]` entry with a UUID and digest. Only the file
+contains the login secret. Review and append the entry to the configuration,
+run `airstrike-server check`, then restart. The new login has no Targets yet.
+
+As a Target owner, run `airstrike member TARGET_UUID PRINCIPAL_UUID viewer`
+for each permitted Target. Use `operator` for someone who can launch tests.
+Share the private token through a secure channel. A member can verify access
+with `airstrike me` and `airstrike targets`. Use `remove` in place of the role
+to revoke that membership.
+
 ## Grant a command to one Target
 
 1. Create a Target as an administrator. Use `airstrike targets` to find its

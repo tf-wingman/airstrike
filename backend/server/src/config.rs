@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 mod init;
 mod providers;
-pub use init::{initialize, private_directory};
+pub use init::{initialize, issue_token, private_directory};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

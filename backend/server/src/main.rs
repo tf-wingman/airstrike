@@ -1,6 +1,6 @@
 //! AirStrike service operator entry point.
 
-use airstrike_server::config::{Config, initialize};
+use airstrike_server::config::{Config, initialize, issue_token};
 use airstrike_storage::Store;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -26,6 +26,8 @@ struct Args {
 enum Action {
     /// Serve the HTTP API and optional built web client.
     Serve,
+    /// Create a private token file and print the TOML for a non-admin login.
+    IssueToken { name: String },
     /// Create a local operator login and an echo-only Host profile.
     Init {
         #[arg(long)]
@@ -64,6 +66,14 @@ fn settings(path: Option<PathBuf>) -> Result<PathBuf> {
 async fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
+        Action::IssueToken { name } => {
+            let (file, record) = issue_token(&settings(args.config)?, &name)?;
+            eprintln!("Private login token in {}", file.display());
+            eprintln!(
+                "Review and append the principal to your configuration, then check and restart."
+            );
+            print!("{record}");
+        }
         Action::Serve => {
             let path = settings(args.config)?;
             let config = Config::read(&path)?;
