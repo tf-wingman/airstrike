@@ -81,3 +81,14 @@ export function upsert<T extends { key: string }>(items: T[], item: T): T[] {
   if (!items.some((other) => other.key === item.key)) return [...items, item]
   return items.map((other) => (other.key === item.key ? item : other))
 }
+
+export function chatRole(role: AgentRole) {
+  return [
+    'coordinator',
+    'discovery',
+    'specification',
+    'case_author',
+    'program_author',
+    'analyst',
+  ].includes(role)
+}

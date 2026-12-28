@@ -195,3 +195,27 @@
   overflow: auto;
   padding: 8px 4px 8px 14px;
 }
+
+.agents-tree,
+.agents-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.agents-tree ul {
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+
+.agents-table .agents-role-details td {
+  background: var(--surface);
+  padding-left: 36px;
+}
+
+.agents-table tbody + tbody tr:first-child > * {
+  border-top: 1px solid var(--line);
+}

@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { AgentsPage } from './AgentsPage'
+import { newAgent } from './definitions'
+
+const author = {
+  key: 'case_author',
+  name: 'Case Author',
+  kind: 'agent',
+  ownership: 'agent',
+  caller: 'Coordinator',
+  description: 'Write reusable cases.',
+  digest: 'digest',
+  content: 'Write a case.',
+} as const
+const judge = { ...author, key: 'judge', name: 'Judge', caller: 'Results Coordinator' } as const
+const agents = [
+  { ...newAgent(author, []), name: 'Regression' },
+  { ...newAgent(author, []), key: 'author-2', name: 'Explorer', disabled: true },
+  newAgent(judge, []),
+]
+const api = {
+  models: vi
+    .fn()
+    .mockResolvedValue([
+      { provider: 'codex', available: true, models: [{ id: agents[0].model, efforts: ['high'] }] },
+    ]),
+  messages: vi
+    .fn()
+    .mockResolvedValue([{ target_id: 'other', agent: agents[0].key, content: 'unrelated' }]),
+}
+const navigate = vi.fn()
+let route: { id?: string }
+vi.mock('../../workspace', () => ({
+  useWorkspace: () => ({
+    api,
+    navigate,
+    route,
+    canWrite: true,
+    target: { id: 'target' },
+    eventTick: 0,
+    revision: 4,
+    snapshot: { definition: { agents, cases: [], behaviors: [] } },
+    catalog: {
+      roles: [
+        author,
+        judge,
+        { ...author, key: 'case_runner', kind: 'core', ownership: 'core', name: 'Case Runner' },
+      ],
+    },
+  }),
+}))
+afterEach(cleanup)
+beforeEach(() => {
+  route = {}
+  vi.clearAllMocks()
+})
+
+it('groups instances by role and only offers supported conversations', async () => {
+  const user = userEvent.setup()
+  render(<AgentsPage />)
+  const table = within(screen.getByRole('table'))
+  await table.findAllByText('Available')
+  expect(table.getAllByRole('button', { name: 'Chat' })).toHaveLength(2)
+  await user.click(table.getByRole('button', { name: /Case Author/ }))
+  expect(table.getByText(author.description)).toBeTruthy()
+  await user.click(table.getByRole('button', { name: 'Add Agent' }))
+  expect(screen.getByDisplayValue('case_author-2')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await user.selectOptions(screen.getByLabelText('Filter Agents'), 'suspended')
+  expect(table.getByText('Explorer')).toBeTruthy()
+  expect(table.queryByText('Regression')).toBeNull()
+})
+
+it('keeps messages from another Target out of the inspector', async () => {
+  const user = userEvent.setup()
+  route = { id: 'case_author' }
+  render(<AgentsPage />)
+  const dialog = within(screen.getByRole('dialog'))
+  await dialog.findByText('Available')
+  expect(dialog.queryByText('unrelated')).toBeNull()
+  await user.click(dialog.getByRole('button', { name: 'Open chat' }))
+  expect(navigate).toHaveBeenCalledWith('chat', 'case_author')
+})
+
+it('links deterministic roles in the Program Tree to their contracts', async () => {
+  const user = userEvent.setup()
+  render(<AgentsPage />)
+  await user.click(screen.getByRole('button', { name: 'Program Tree' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Case Runner' }))
+  expect(navigate).toHaveBeenCalledWith('programs', 'case_runner')
+})
