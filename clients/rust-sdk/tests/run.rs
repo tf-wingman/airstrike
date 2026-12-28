@@ -147,3 +147,17 @@ async fn inspection_preserves_event_and_log_cursors_and_report_format() {
         assert_eq!(requests[i].line, format!("GET {base}/{path} HTTP/1.1"));
     }
 }
+
+#[tokio::test]
+async fn artifact_download_preserves_binary_data() {
+    let (target, run, artifact) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n\x89\x00\xff\n".to_vec();
+    let (url, requests) = support::server_bytes([reply]).await;
+    let client = Client::new(&url, "test").unwrap();
+    let bytes = client.artifact(target, run, artifact).await.unwrap();
+    assert_eq!(bytes, b"\x89\x00\xff\n");
+    assert_eq!(
+        requests.await.unwrap()[0].line,
+        format!("GET /api/v1/targets/{target}/runs/{run}/artifacts/{artifact} HTTP/1.1")
+    );
+}

@@ -82,4 +82,17 @@ impl Client {
         String::from_utf8(data)
             .map_err(|_| Error::local("protocol", "AirStrike returned a non-UTF-8 report"))
     }
+
+    /// Download evidence by server-issued ID. Treat the contents and the
+    /// recorded artifact name as untrusted data when saving a local copy.
+    pub async fn artifact(
+        &self,
+        target: Uuid,
+        run: Uuid,
+        artifact: Uuid,
+    ) -> Result<Vec<u8>, Error> {
+        let path = format!("targets/{target}/runs/{run}/artifacts/{artifact}");
+        let (data, _) = self.bytes(self.request(Method::GET, &path)).await?;
+        Ok(data)
+    }
 }

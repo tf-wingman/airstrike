@@ -22,6 +22,12 @@ pub fn ok(body: &str) -> String {
 }
 
 pub async fn server<const N: usize>(replies: [String; N]) -> (String, JoinHandle<Vec<Request>>) {
+    server_bytes(replies.map(String::into_bytes)).await
+}
+
+pub async fn server_bytes<const N: usize>(
+    replies: [Vec<u8>; N],
+) -> (String, JoinHandle<Vec<Request>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
@@ -54,7 +60,7 @@ pub async fn server<const N: usize>(replies: [String; N]) -> (String, JoinHandle
                 headers,
                 body: String::from_utf8(body).unwrap(),
             });
-            reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            reader.get_mut().write_all(&reply).await.unwrap();
         }
         captured
     });
