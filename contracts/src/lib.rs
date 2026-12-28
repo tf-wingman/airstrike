@@ -49,6 +49,8 @@ mod agent;
 pub use agent::*;
 mod definition;
 pub use definition::*;
+mod incident;
+pub use incident::*;
 mod run;
 pub use run::*;
 
