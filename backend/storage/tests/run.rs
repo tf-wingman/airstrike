@@ -19,6 +19,47 @@ fn fresh(run: &Run) -> Run {
 }
 
 #[tokio::test]
+async fn history_pages_survive_new_launches_and_never_cross_target_boundaries() -> anyhow::Result<()>
+{
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let first = common::run(&store, &actor, &target).await?;
+    let insert = async || {
+        let run = fresh(&first);
+        let cmd = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
+        scope.create_run(&cmd, target.revision, &run).await
+    };
+    let second = insert().await?;
+    let third = insert().await?;
+    let recent = scope.runs_page(2, None).await?;
+    assert_eq!([recent[0].id, recent[1].id], [third.id, second.id]);
+    assert_eq!(scope.run_summary(second.id).await?, recent[1]);
+    insert().await?;
+    let older = scope.runs_page(2, Some(second.id)).await?;
+    assert_eq!(older, vec![scope.run_summary(first.id).await?]);
+    assert!(scope.runs_page(2, Some(first.id)).await?.is_empty());
+    let other = common::target(&store, &actor).await?;
+    let elsewhere = store.scope(actor.id, other.id);
+    assert!(matches!(
+        elsewhere.run_summary(second.id).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        elsewhere.runs_page(2, Some(second.id)).await,
+        Err(Error::NotFound)
+    ));
+    for limit in [0, 201] {
+        assert!(matches!(
+            scope.runs_page(limit, None).await,
+            Err(Error::Invalid(_))
+        ));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn dispatch_rechecks_ownership_and_control_after_admission() -> anyhow::Result<()> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(());

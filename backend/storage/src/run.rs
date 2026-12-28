@@ -134,6 +134,54 @@ impl Scope {
         Ok(rows.into_iter().map(|Json(summary)| summary).collect())
     }
 
+    /// Poll one Run without loading its evidence or the Target's whole history.
+    pub async fn run_summary(&self, run: Uuid) -> Result<RunSummary> {
+        let mut tx = self.read().await?;
+        let Json(summary) = sqlx::query_scalar(
+            "SELECT summary FROM execution.run WHERE target_id = $1 AND id = $2",
+        )
+        .bind(self.target)
+        .bind(run)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(summary)
+    }
+
+    /// Cursor timestamps come from PostgreSQL to retain its exact precision.
+    /// New launches do not shift a previously returned page boundary.
+    pub async fn runs_page(&self, limit: u16, before: Option<Uuid>) -> Result<Vec<RunSummary>> {
+        if !(1..=200).contains(&limit) {
+            return Err(Error::Invalid("Use a Run page size from 1 to 200".into()));
+        }
+        let mut tx = self.read().await?;
+        let cutoff: Option<chrono::DateTime<chrono::Utc>> = match before {
+            Some(id) => Some(
+                sqlx::query_scalar(
+                    "SELECT created_at FROM execution.run WHERE target_id = $1 AND id = $2",
+                )
+                .bind(self.target)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?,
+            ),
+            None => None,
+        };
+        let rows = sqlx::query_scalar::<_, Json<RunSummary>>(
+            "SELECT summary FROM execution.run
+             WHERE target_id = $1 AND (created_at, id) < (coalesce($2::timestamptz, 'infinity'), $3)
+             ORDER BY created_at DESC, id DESC LIMIT $4",
+        )
+        .bind(self.target)
+        .bind(cutoff)
+        .bind(before.unwrap_or_default())
+        .bind(i64::from(limit))
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(rows.into_iter().map(|Json(summary)| summary).collect())
+    }
+
     pub async fn create_run(
         &self,
         cmd: &Command,
