@@ -41,6 +41,32 @@ fn count(plan: &Plan, status: Disposition) -> usize {
 }
 
 #[test]
+fn a_narrow_scope_retains_required_state_checks_only_when_declared() {
+    let mut detail = documents();
+    let scope = LaunchScope {
+        behaviors: vec!["changed".into()],
+        ..Default::default()
+    };
+    let independent = compile(&detail, &scope).unwrap();
+    assert_eq!(count(&independent, Disposition::Selected), 2);
+    assert_eq!(independent.assignments[0].checks[0].step, "witness");
+    detail.definition.cases[0].steps[1]
+        .requires
+        .push("decision".into());
+    let dependent = compile(&detail, &scope).unwrap();
+    assert_eq!(count(&dependent, Disposition::Selected), 4);
+    for job in &dependent.assignments {
+        assert_eq!(job.checks[0].behavior, "accept");
+        assert_eq!(job.checks[1].behavior, "changed");
+        assert!(
+            job.reasons
+                .iter()
+                .any(|reason| reason.contains("dependencies"))
+        );
+    }
+}
+
+#[test]
 fn one_case_covers_eight_promises_without_multiplying_interchangeable_hosts() {
     let plan = compile(&documents(), &LaunchScope::default()).unwrap();
     assert_eq!(plan.assignments.len(), 4);

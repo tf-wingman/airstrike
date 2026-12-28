@@ -1,4 +1,4 @@
-use airstrike_model::{Assignment, Task, TestCase};
+use airstrike_model::{Assignment, Step, Task, TestCase};
 use std::collections::BTreeSet;
 
 /// Ordered step indices in a frozen assignment. Retain procedural setup and
@@ -9,22 +9,32 @@ pub fn active_steps(assignment: &Assignment, case: &TestCase) -> Vec<usize> {
     if assignment.checks.is_empty() {
         return (0..case.steps.len()).collect();
     }
-    let mut needed: BTreeSet<_> = assignment
+    let observed: BTreeSet<_> = assignment
         .checks
         .iter()
         .map(|check| check.step.as_str())
         .collect();
+    closure(case, |step| observed.contains(step.key.as_str())).0
+}
+
+/// Compute both the runnable sequence and the steps whose outputs are
+/// required. The latter retain their validation checks under narrow scopes.
+pub(super) fn closure(
+    case: &TestCase,
+    observed: impl Fn(&Step) -> bool,
+) -> (Vec<usize>, BTreeSet<&str>) {
+    let mut needed = BTreeSet::new();
     let mut selected = Vec::new();
     // Validation requires every edge to refer to an earlier step.
     for (index, step) in case.steps.iter().enumerate().rev() {
         let procedure = step.behaviors.is_empty() && !matches!(step.task, Task::Agent { .. });
-        if procedure || needed.contains(step.key.as_str()) {
+        if procedure || observed(step) || needed.contains(step.key.as_str()) {
             needed.extend(step.requires.iter().map(String::as_str));
             selected.push(index);
         }
     }
     selected.reverse();
-    selected
+    (selected, needed)
 }
 
 pub(super) fn note_omissions(assignment: &mut Assignment, case: &TestCase) {

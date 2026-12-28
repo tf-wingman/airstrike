@@ -35,7 +35,7 @@ pub use subset::subset;
 
 /// Pin both the compilation rules and the immutable Program implementations.
 pub fn compiler() -> String {
-    format!("airstrike-planner/v2@{}", crate::programs::catalog_digest())
+    format!("airstrike-planner/v3@{}", crate::programs::catalog_digest())
 }
 
 /// Compile a deterministic preview from one Target revision. The original

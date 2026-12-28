@@ -53,17 +53,27 @@ impl Matrix {
             }
             inventory.place(test, &mut job);
 
+            let (_, required_steps) = super::steps::closure(test, |step| {
+                step.behaviors
+                    .iter()
+                    .any(|key| selected.contains(&columns[key]))
+            });
+            let mut inherited = 0;
             for step in &test.steps {
                 for name in &step.behaviors {
                     let &column = columns.get(name).ok_or("Unknown behavior in case")?;
                     let cell = &mut self.obligations[start + column];
-                    if !(selected.contains(&column) || prerequisite)
+                    let direct = selected.contains(&column) || prerequisite;
+                    if !(direct || required_steps.contains(step.key.as_str()))
                         || !matches!(
                             cell.disposition,
                             Disposition::Missing | Disposition::Unselected | Disposition::Selected
                         )
                     {
                         continue;
+                    }
+                    if !direct {
+                        inherited += 1;
                     }
                     checks = checks.saturating_add(trials as usize);
                     if checks > MAX_TRIAL_CHECKS {
@@ -82,6 +92,11 @@ impl Matrix {
                     cell.reason.clear();
                     cell.checks.push(key);
                 }
+            }
+            if inherited > 0 {
+                job.reasons.push(format!(
+                    "Additional checks for step dependencies ({inherited})"
+                ));
             }
             if job.checks.is_empty() && test.steps.iter().any(|step| !step.behaviors.is_empty()) {
                 return Err(format!(
