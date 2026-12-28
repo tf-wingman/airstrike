@@ -110,23 +110,32 @@ impl Runtime {
             // interval. Check local wakes between admissions and yield to
             // persisted controls from other servers when the poll is due.
             let poll = Instant::now() + CONTROL_POLL;
-            while scan
-                && tasks.len() < MAX_ACTIVE
-                && matches!(rx.has_changed(), Ok(false))
-                && (tasks.is_empty() || Instant::now() < poll)
-            {
-                let Some((work, plan)) = jobs.admit(scope).await? else {
-                    scan = false;
-                    break;
-                };
-                let token = cancelled.child_token();
-                active.insert(work.job_id, token.clone());
-                let runtime = self.clone();
-                let scope = scope.clone();
-                tasks.spawn(async move {
-                    let result = runtime.perform(&scope, &plan, &work, token).await;
-                    (work, result)
-                });
+            if scan {
+                scan = false;
+                for index in jobs.candidates() {
+                    if tasks.len() >= MAX_ACTIVE
+                        || !matches!(rx.has_changed(), Ok(false))
+                        || (!tasks.is_empty() && Instant::now() >= poll)
+                    {
+                        scan = true;
+                        break;
+                    }
+                    let slots = MAX_ACTIVE - tasks.len();
+                    let Some((batch, plan)) = jobs.admit_batch(scope, index, slots).await? else {
+                        continue;
+                    };
+                    for work in batch {
+                        let token = cancelled.child_token();
+                        active.insert(work.job_id, token.clone());
+                        let runtime = self.clone();
+                        let scope = scope.clone();
+                        let plan = plan.clone();
+                        tasks.spawn(async move {
+                            let result = runtime.perform(&scope, &plan, &work, token).await;
+                            (work, result)
+                        });
+                    }
+                }
             }
             if tasks.is_empty() {
                 return Ok(());

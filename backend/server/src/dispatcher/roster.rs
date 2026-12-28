@@ -82,28 +82,46 @@ impl Roster {
         shared
     }
 
+    /// Visit each eligible Run once in storage order. A partial admission
+    /// already considered its other jobs against the new reservations.
+    pub fn candidates(&self) -> Vec<usize> {
+        self.runs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, run)| {
+                (matches!(run.status, State::Queued | State::Running)
+                    && run
+                        .jobs
+                        .iter()
+                        .any(|j| j.status == State::Queued && !j.held))
+                .then_some(index)
+            })
+            .collect()
+    }
+
+    pub async fn admit_batch(
+        &mut self,
+        scope: &Scope,
+        index: usize,
+        limit: usize,
+    ) -> Result<Option<(Vec<Work>, Arc<Plan>)>> {
+        let mut next = Vec::new();
+        let updated = scope
+            .update_run(self.runs[index].id, None, |current| {
+                next = execution::admit_many(current, &self.runs, limit).map_err(Error::Invalid)?;
+                Ok(None)
+            })
+            .await?;
+        // No intent escapes before its transaction has committed under lease.
+        let prior = std::mem::replace(&mut self.runs[index], updated);
+        Ok((!next.is_empty()).then(|| (next, self.share_plan(prior.id, prior.plan))))
+    }
+
+    #[cfg(test)]
     pub async fn admit(&mut self, scope: &Scope) -> Result<Option<(Work, Arc<Plan>)>> {
-        for index in 0..self.runs.len() {
-            let run = &self.runs[index];
-            if !matches!(run.status, State::Queued | State::Running)
-                || !run
-                    .jobs
-                    .iter()
-                    .any(|j| j.status == State::Queued && !j.held)
-            {
-                continue;
-            }
-            let mut next = None;
-            let updated = scope
-                .update_run(run.id, None, |current| {
-                    next = execution::admit(current, &self.runs).map_err(Error::Invalid)?;
-                    Ok(None)
-                })
-                .await?;
-            // Only an acknowledged commit permits exposing the work item.
-            let prior = std::mem::replace(&mut self.runs[index], updated);
-            if let Some(work) = next {
-                return Ok(Some((work, self.share_plan(prior.id, prior.plan))));
+        for index in self.candidates() {
+            if let Some((mut work, plan)) = self.admit_batch(scope, index, 1).await? {
+                return Ok(work.pop().map(|item| (item, plan)));
             }
         }
         Ok(None)

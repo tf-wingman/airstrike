@@ -60,3 +60,26 @@ async fn parallel_echoes_commit_each_identity_once() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_single_admission_commit_respects_capacity_and_rejects_a_stale_lease()
+-> anyhow::Result<()> {
+    let Some(f) = matrix(5, 3).await? else {
+        return Ok(());
+    };
+    let runtime = &f.dispatcher.runtime;
+    let stale = f.lease().await?;
+    let mut jobs = roster::Roster::restore(&stale, runtime).await?;
+    stale.release_lease().await?;
+    assert!(jobs.admit_batch(&stale, 0, 5).await.is_err());
+    assert_eq!(f.scope.run(f.run.id).await?, f.run);
+    let scope = f.lease().await?;
+    let (batch, _) = jobs.admit_batch(&scope, 0, 5).await?.unwrap();
+    let persisted = scope.run(f.run.id).await?;
+    assert_eq!(persisted.revision, f.run.revision + 1);
+    assert_eq!(batch.len(), 3);
+    assert_eq!(execution::pending(&persisted).unwrap(), batch);
+    assert!(jobs.admit_batch(&scope, 0, 5).await?.is_none());
+    scope.release_lease().await?;
+    Ok(())
+}
