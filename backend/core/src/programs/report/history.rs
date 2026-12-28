@@ -29,6 +29,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             "Host",
             "Build host",
             "Status",
+            "Trials",
             "Reason",
             "Job",
         ],
@@ -43,13 +44,25 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             if j.quarantined {
                 state.push_str(" · quarantined");
             }
+            let trials = assignment.map_or_else(|| text(j.trials.len()), |a| text(a.trials));
+            let mut reasons = Vec::new();
+            if !j.reason.is_empty() {
+                reasons.push(j.reason.as_str());
+            }
+            if let Some(a) = assignment {
+                if !a.blocked.is_empty() && a.blocked != j.reason {
+                    reasons.push(&a.blocked);
+                }
+                reasons.extend(a.reasons.iter().map(String::as_str));
+            }
             [
                 text(case),
                 config,
                 text(&j.host),
                 text(&j.build_host),
                 text(state),
-                text(&j.reason),
+                trials,
+                text(reasons.join(" · ")),
                 text(j.id),
             ]
         }),
@@ -157,6 +170,23 @@ mod tests {
     use crate::programs::render;
     use airstrike_model::State;
     use uuid::Uuid;
+
+    #[test]
+    fn report_selection_reasons_beside_current_blockers() {
+        use airstrike_model::Assignment;
+        let mut run = Run::default();
+        run.plan.assignments.push(Assignment {
+            trials: 3,
+            reasons: vec!["Required by another case".into()],
+            ..Default::default()
+        });
+        run.jobs.push(Job {
+            reason: "No eligible host".into(),
+            ..Default::default()
+        });
+        let text = render(&run, "text").unwrap();
+        assert!(text.contains("3  |  No eligible host · Required by another case"));
+    }
 
     #[test]
     fn evidence_rows_keep_grade_attribution_and_file_identity() {
