@@ -145,6 +145,7 @@ fn probe_execute_and_recover_use_the_same_private_journal() {
     assert_eq!(host.receipt(&request), outcome);
     assert_eq!(host.outcome(&request), outcome);
     request["invocation"]["task"]["text"] = json!("a different payload");
+    assert_eq!(host.receipt(&request).state, OutcomeState::Uncertain);
     assert_eq!(host.outcome(&request).state, OutcomeState::Blocked);
 }
 
@@ -164,6 +165,34 @@ fn identity_and_target_checks_precede_effects_and_receipt_reads() {
     for request in [&other_host, &other_target] {
         assert_eq!(host.receipt(request).state, OutcomeState::Uncertain);
     }
+}
+
+#[test]
+fn named_command_arguments_belong_to_the_remote_operator() {
+    let mut host = Fixture::new();
+    host.config["profile"]["commands"] = json!({
+        "verify": {
+            "executable": "/bin/echo",
+            "args": ["checked", "fixture-private"],
+            "trusted": true
+        }
+    });
+    fs::write(host.file.path(), host.config.to_string()).unwrap();
+    let mut request = host.request();
+    request["invocation"]["task"] =
+        json!({"kind":"command","command":"verify","args":["override"]});
+    rejected(
+        host.launch(format!("{request}\n").as_bytes())
+            .wait_with_output()
+            .unwrap(),
+    );
+    assert!(!host.has_intent());
+    request["invocation"]["task"] = json!({"kind":"command","command":"verify"});
+    let result = host.outcome(&request);
+    assert_eq!(result.state, OutcomeState::Completed);
+    assert_eq!(result.exit_code, Some(0));
+    assert_eq!(result.stdout, "checked [redacted]\n");
+    assert_eq!(host.receipt(&request), result);
 }
 
 #[test]
