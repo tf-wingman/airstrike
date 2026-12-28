@@ -3,10 +3,26 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it } from 'vitest'
 import { WorkspaceContext } from '../../workspace'
+import { sample, summary } from '../execution/tests/run'
 import { SettingsPage } from './index'
 import { fixture } from './fixture'
 
 afterEach(cleanup)
+
+it('warns before archiving when a stopped run predates loaded history', async () => {
+  const user = userEvent.setup()
+  const workspace = fixture()
+  workspace.openRuns = [{ ...summary(sample('paused')), finished_at: null, status: 'stopped' }]
+  workspace.hasOlderRuns = true
+  render(
+    <WorkspaceContext.Provider value={workspace}>
+      <SettingsPage />
+    </WorkspaceContext.Provider>,
+  )
+  await user.click(screen.getByRole('button', { name: 'Archive Target' }))
+  expect(screen.getByText(/Unfinished runs \(1\)/)).toBeTruthy()
+  expect(workspace.api.update).not.toHaveBeenCalled()
+})
 
 it('sends metadata with the captured revision and without access fields', async () => {
   const user = userEvent.setup()

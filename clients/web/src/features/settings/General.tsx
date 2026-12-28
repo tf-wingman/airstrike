@@ -14,7 +14,7 @@ const labels: Record<Action, string> = {
 }
 
 function ChangeDetails({ action, close }: { action: Action; close: () => void }) {
-  const { api, target, stale, runs, refresh, notice } = useWorkspace()
+  const { api, target, stale, openRuns, refresh, notice } = useWorkspace()
   const [base] = useState(target)
   const [draft, setDraft] = useState<CreateTarget>(() => ({
     name: base.name,
@@ -33,7 +33,7 @@ function ChangeDetails({ action, close }: { action: Action; close: () => void })
           base.archived !== target.archived
         ? 'This Target changed. Copy any edits and reopen the latest revision.'
         : ''
-  const unfinished = runs.filter((run) => !run.finished_at).length
+  const unfinished = openRuns.length
 
   async function submit() {
     if (blocked || busy || !draft.name.trim()) return

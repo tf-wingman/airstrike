@@ -65,8 +65,8 @@ function Navigation({
   switchTarget: () => void
   close?: () => void
 }) {
-  const { route, target, runs } = useWorkspace()
-  const active = runs.filter((run) =>
+  const { route, target, runs, openRuns } = useWorkspace()
+  const active = (openRuns ?? runs).filter((run) =>
     ['queued', 'running', 'stopping', 'aborting'].includes(run.status),
   ).length
   const link = (page: Page) => {
