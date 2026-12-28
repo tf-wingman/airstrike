@@ -102,6 +102,9 @@ fn prepared() -> Run {
     });
     plan.definition.cases[0].build = "compile".into();
     plan.definition.cases[0].fixture = "reset".into();
+    plan.definition.cases[0].steps[0].task = Task::Command {
+        command: "verify".into(),
+    };
     plan.assignments[0].build_hosts.push("builder".into());
     plan.digest = planner::plan_digest(&plan);
     create(plan, "author").unwrap()
@@ -111,25 +114,40 @@ fn prepared() -> Run {
 fn prepare_each_trial_on_the_reserved_builder_and_test_host() {
     let mut run = prepared();
     for trial in 0..2 {
-        for (step, host) in [
-            ("_build", "builder"),
-            ("_fixture", "test"),
-            ("check", "test"),
+        let mut published = Vec::new();
+        for (step, host, output) in [
+            ("_build", "builder", Some("build.bin")),
+            ("_fixture", "test", Some("fixture.bin")),
+            ("check", "test", None),
         ] {
             let work = admit(&mut run, &[]).unwrap().unwrap();
             assert_eq!(work.step.key, step);
             assert_eq!(work.host, host);
             assert_eq!(work.trial_id, run.jobs[0].trials[trial].id);
-            record(
-                &mut run,
-                &work,
-                Observation {
-                    step: step.into(),
-                    exit_code: Some(0),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+            assert_eq!(work.attachments, published);
+            let restored = serde_json::from_slice(&serde_json::to_vec(&run).unwrap()).unwrap();
+            assert_eq!(pending(&restored).unwrap(), std::slice::from_ref(&work));
+            let mut receipt = Observation {
+                step: step.into(),
+                exit_code: Some(0),
+                ..Default::default()
+            };
+            if let Some(name) = output {
+                let file = Artifact {
+                    id: uuid::Uuid::now_v7(),
+                    name: name.into(),
+                    media_type: "application/octet-stream".into(),
+                    digest: digest(&(name, trial)),
+                    bytes: 1,
+                };
+                published.push(file.clone());
+                receipt.files.push(file);
+            } else {
+                let mut altered = work.clone();
+                altered.attachments[0].id = uuid::Uuid::now_v7();
+                assert!(record(&mut run, &altered, receipt.clone()).is_err());
+            }
+            record(&mut run, &work, receipt).unwrap();
         }
         assert_eq!(run.jobs[0].trials[trial].attempts[0].observations.len(), 3);
     }

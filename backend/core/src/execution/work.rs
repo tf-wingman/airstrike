@@ -36,24 +36,31 @@ pub(super) const BUILD: &str = "_build";
 pub(super) const FIXTURE: &str = "_fixture";
 
 // Setup belongs to the Executor. These keys cannot be user-provided step keys.
+pub(super) fn setup(case: &TestCase) -> impl Iterator<Item = (&'static str, &str, &'static str)> {
+    [
+        (BUILD, case.build.as_str(), "build.bin"),
+        (FIXTURE, case.fixture.as_str(), "fixture.bin"),
+    ]
+    .into_iter()
+    .filter(|(_, command, _)| !command.is_empty())
+}
+
 pub(super) fn step_at<'a>(
     case: &'a TestCase,
     selected: &[usize],
     mut index: usize,
 ) -> Option<Cow<'a, Step>> {
-    for (key, command) in [(BUILD, &case.build), (FIXTURE, &case.fixture)] {
-        if !command.is_empty() {
-            if index == 0 {
-                return Some(Cow::Owned(Step {
-                    key: key.into(),
-                    task: Task::Command {
-                        command: command.clone(),
-                    },
-                    ..Step::default()
-                }));
-            }
-            index -= 1;
+    for (key, command, _) in setup(case) {
+        if index == 0 {
+            return Some(Cow::Owned(Step {
+                key: key.into(),
+                task: Task::Command {
+                    command: command.into(),
+                },
+                ..Step::default()
+            }));
         }
+        index -= 1;
     }
     case.steps.get(*selected.get(index)?).map(Cow::Borrowed)
 }
@@ -119,9 +126,9 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         assignment_key: assignment.key.clone(),
         host: host.clone(),
         binding: binding.clone(),
+        attachments: super::handoff::available(case, attempt, &step),
         step: step.into_owned(),
         outputs,
-        attachments: Vec::new(),
     })
 }
 
