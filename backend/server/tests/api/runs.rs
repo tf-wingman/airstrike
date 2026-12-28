@@ -63,7 +63,11 @@ async fn history_filters_and_single_summary_agree_with_target_history() -> Resul
         assert_eq!(older, json!([all[1]]));
         let one = format!("{first}/summary");
         assert_eq!(app.get(&one, &app.owner, StatusCode::OK).await?, all[1]);
-        for invalid in ["limit=0", "limit=201"] {
+        let open = app
+            .get(&format!("{runs}?open=true"), &app.owner, StatusCode::OK)
+            .await?;
+        assert_eq!(open, json!([]));
+        for invalid in ["limit=0", "limit=201", "open=true&limit=1"] {
             app.get(
                 &format!("{runs}?{invalid}"),
                 &app.owner,

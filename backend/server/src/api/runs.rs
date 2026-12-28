@@ -28,6 +28,8 @@ pub(super) fn routes() -> Router<Service> {
 struct History {
     limit: Option<u16>,
     before: Option<Uuid>,
+    #[serde(default)]
+    open: bool,
 }
 
 async fn list(
@@ -37,9 +39,15 @@ async fn list(
     Query(history): Query<History>,
 ) -> Result<Json<Vec<RunSummary>>> {
     let scope = server.store.scope(me.id, id);
-    let runs = match (history.limit, history.before) {
-        (None, None) => scope.runs().await?,
-        (limit, before) => scope.runs_page(limit.unwrap_or(50), before).await?,
+    let runs = match (history.open, history.limit, history.before) {
+        (true, None, None) => scope.open_runs().await?,
+        (true, _, _) => {
+            return Err(
+                Error::Invalid("Use open=true separately from history pagination".into()).into(),
+            );
+        }
+        (false, None, None) => scope.runs().await?,
+        (false, limit, before) => scope.runs_page(limit.unwrap_or(50), before).await?,
     };
     Ok(Json(runs))
 }

@@ -134,6 +134,21 @@ impl Scope {
         Ok(rows.into_iter().map(|Json(summary)| summary).collect())
     }
 
+    /// All nonterminal runs, including those older than a client's history page.
+    pub async fn open_runs(&self) -> Result<Vec<RunSummary>> {
+        let mut tx = self.read().await?;
+        let rows = sqlx::query_scalar::<_, Json<RunSummary>>(
+            "SELECT summary FROM execution.run WHERE target_id = $1
+             AND status IN ('queued', 'running', 'stopping', 'stopped', 'aborting')
+             ORDER BY created_at DESC, id DESC",
+        )
+        .bind(self.target)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(rows.into_iter().map(|Json(summary)| summary).collect())
+    }
+
     /// Poll one Run without loading its evidence or the Target's whole history.
     pub async fn run_summary(&self, run: Uuid) -> Result<RunSummary> {
         let mut tx = self.read().await?;

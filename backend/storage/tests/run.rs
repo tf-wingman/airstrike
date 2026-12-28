@@ -67,6 +67,10 @@ async fn dispatch_rechecks_ownership_and_control_after_admission() -> anyhow::Re
     let scope = store.scope(actor.id, target.id);
     let run = common::run(&store, &actor, &target).await?;
     assert_eq!(scope.run_status(run.id).await?, State::Running);
+    assert_eq!(
+        scope.open_runs().await?,
+        vec![scope.run_summary(run.id).await?]
+    );
     let other = common::target(&store, &actor).await?;
     assert!(matches!(
         store.scope(actor.id, other.id).run_status(run.id).await,
@@ -104,6 +108,7 @@ async fn dispatch_rechecks_ownership_and_control_after_admission() -> anyhow::Re
         .await?;
     assert!(!check().await?);
     assert_eq!(scope.run_status(run.id).await?, State::Aborting);
+    assert_eq!(scope.open_runs().await?[0].status, State::Aborting);
     scheduler.release_lease().await?;
     assert!(matches!(check().await, Err(Error::Conflict(_))));
     Ok(())
