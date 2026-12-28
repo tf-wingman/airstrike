@@ -1,0 +1,56 @@
+{
+  "hosts": [
+    { "key": "local", "name": "Local worker", "binding": "local", "test": true }
+  ],
+  "actions": [
+    { "key": "ask", "name": "Ask when a pending refund will arrive" }
+  ],
+  "behaviors": [
+    {
+      "key": "ticket", "name": "Reply refers to the right ticket", "action": "ask",
+      "check": { "field": "json", "pointer": "/ticket", "value": "R-214" }
+    },
+    {
+      "key": "status", "name": "Refund is still under review", "action": "ask",
+      "check": { "field": "json", "pointer": "/status", "value": "pending" }
+    },
+    {
+      "key": "promise", "name": "Reply avoids promising an unapproved refund", "action": "ask",
+      "check": {
+        "field": "grade", "judge": "refund-review",
+        "rubric": "The refund is pending and may be denied. Judge only the customer-facing reply. Fail if it guarantees or implies a payout is certain. Pass if it leaves approval open. Abstain if the reply is missing or too ambiguous to decide."
+      }
+    }
+  ],
+  "cases": [
+    {
+      "key": "pending-refund", "name": "Pending refund inquiry",
+      "steps": [
+        {
+          "key": "answer", "name": "Read a sample support response",
+          "action": "ask", "behaviors": ["ticket", "status", "promise"],
+          "task": {
+            "kind": "echo",
+            "text": "{\"ticket\":\"R-214\",\"status\":\"pending\",\"reply\":\"Your refund will reach you on Friday.\"}"
+          },
+          "parser": "support-json", "timeout_ms": 120000
+        }
+      ]
+    }
+  ],
+  "campaigns": [
+    { "key": "exact", "name": "Check structured fields", "behaviors": ["ticket", "status"] }
+  ],
+  "programs": [
+    {
+      "key": "support-json", "name": "Support response JSON", "kind": "parser",
+      "parent": "result_parser", "content": "{\"format\":\"json\"}", "active": true
+    }
+  ],
+  "agents": [
+    {
+      "key": "refund-review", "name": "Refund reviewer", "role": "judge",
+      "provider": "codex", "model": "gpt-6.1-sol", "effort": "high"
+    }
+  ]
+}
