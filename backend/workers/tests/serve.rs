@@ -215,6 +215,65 @@ fn malformed_or_multiple_requests_never_start_work_or_disclose_input() {
 }
 
 #[test]
+fn worker_requires_named_records_and_distinct_decoded_keys_before_dispatch() {
+    let host = Fixture::new();
+    let mut request = host.request();
+    request["invocation"]["task"] = json!(["echo", "fixture-private", 0]);
+    let positional_task = request.to_string();
+    let task = json!({"kind":"echo", "text":"fixture-private"});
+    request["invocation"] = json!([
+        host.config["target_id"],
+        Uuid::new_v4(),
+        "exercise",
+        task,
+        8000
+    ]);
+    let mut browser = host.request();
+    browser["invocation"]["task"] = json!({
+        "kind":"browser", "url":"https://example.com",
+        "steps":[{"op":"fill","selector":"#body","value":"fixture-private"}]
+    });
+    let duplicate = browser.to_string().replace(
+        r#""value":"fixture-private""#,
+        r#""value":"fixture-private","valu\u0065":"ignored""#,
+    );
+    for invalid in [
+        r#"["probe"]"#.into(),
+        positional_task,
+        request.to_string(),
+        duplicate,
+    ] {
+        rejected(
+            host.launch(format!("{invalid}\n").as_bytes())
+                .wait_with_output()
+                .unwrap(),
+        );
+    }
+    assert!(!host.has_intent());
+}
+
+#[test]
+fn worker_profile_rejects_ambiguous_command_grants() {
+    let host = Fixture::new();
+    let mut config = host.config.clone();
+    config["profile"]["commands"] = json!({"verify":{"executable":"/usr/bin/true"}});
+    let duplicate = config.to_string().replace(
+        r#""verify":"#,
+        r#""v\u0065rify":{"executable":"/usr/bin/false"},"verify":"#,
+    );
+    config["profile"]["commands"]["verify"] = json!(["/usr/bin/true", [], {}, true]);
+    for invalid in [duplicate, config.to_string()] {
+        fs::write(host.file.path(), invalid).unwrap();
+        rejected(
+            host.launch(b"{\"kind\":\"probe\"}\n")
+                .wait_with_output()
+                .unwrap(),
+        );
+    }
+    assert!(!host.has_intent());
+}
+
+#[test]
 fn configuration_is_private_local_only_and_bound_to_one_real_target_id() {
     let host = Fixture::new();
     let probe = b"{\"kind\":\"probe\"}\n";

@@ -116,7 +116,8 @@ known_hosts = "/etc/airstrike/pins/fixture-01"
 
 Each SSH connection runs the fixed command `airstrike-worker serve`. The
 server sends one JSON line on stdin, then closes stdin. The worker accepts
-up to 1 MiB excluding the newline and checks EOF before dispatch. A probe
+up to 1 MiB excluding the newline and checks EOF before dispatch. Requests
+and configuration use named JSON objects with unique decoded keys. A probe
 returns a capability record. An invocation may emit live logs followed by
 one outcome. Live logs are best effort with a bounded channel and a 4 MiB
 budget. A final response can contain up to 40 MiB of JSON including encoded

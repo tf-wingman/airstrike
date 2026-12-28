@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+use airstrike_model::strict_json;
 use airstrike_workers::{
     Invocation, Outcome, Worker, WorkerLog, WorkerProfile,
     ssh::{MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, Response},
@@ -82,7 +83,14 @@ fn load(path: &Path) -> Result<Config> {
     file.take(MAX_CONFIG_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= MAX_CONFIG_BYTES);
-    let config: Config = serde_json::from_slice(&bytes)?;
+    let value = strict_json(std::str::from_utf8(&bytes)?)?;
+    let profile = &value["profile"];
+    ensure!(profile.is_object());
+    if let Some(commands) = profile["commands"].as_object() {
+        ensure!(commands.values().all(serde_json::Value::is_object));
+    }
+    ensure!(profile["browser"].is_null() || profile["browser"].is_object());
+    let config: Config = serde_json::from_value(value)?;
     ensure!(!config.target_id.is_nil() && config.data_dir.is_absolute());
     ensure!(config.profile.ssh.is_none() && !config.profile.identity.trim().is_empty());
     Ok(config)
@@ -95,7 +103,14 @@ async fn read_request() -> Result<Request> {
     timeout(IO_DEADLINE, stdin.read_to_end(&mut bytes)).await??;
     ensure!(bytes.pop() == Some(b'\n') && bytes.len() <= MAX_REQUEST_BYTES);
     ensure!(!bytes.contains(&b'\n'));
-    Ok(serde_json::from_slice(&bytes)?)
+    // Serde structs and internally tagged enums can also accept positional
+    // arrays. Require named records at every dispatch boundary.
+    let value = strict_json(std::str::from_utf8(&bytes)?)?;
+    ensure!(value.is_object());
+    if let Some(invocation) = value.get("invocation") {
+        ensure!(invocation["task"].is_object());
+    }
+    Ok(serde_json::from_value(value)?)
 }
 
 async fn send(mut bytes: Vec<u8>) -> Result<()> {
