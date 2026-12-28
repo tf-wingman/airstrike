@@ -126,8 +126,15 @@ and private configuration outside the public build.
 - For upgrades, let work finish and stop the server with Ctrl+C or
   SIGTERM. Back up PostgreSQL, the private configuration and `data_dir`
   together. Preserve worker receipts, provider state and evidence objects.
-  Run the new binary's `migrate`, `check` and `serve` in that order. Confirm
-  `curl -fsS http://127.0.0.1:8484/health` and `airstrike me`.
+  Run the new binary's `migrate` and `check` commands before `serve`.
+  Confirm `curl -fsS http://127.0.0.1:8484/health` and `airstrike me`.
+- Follow the [restore drill](../../docs/backup.md) to check a backup in a
+  separate installation. With the API stopped, `airstrike-server verify`
+  replays recorded decisions and verifies registered files for Targets with
+  a configured owner, including archived Targets. Use the restricted service
+  login in `DATABASE_URL`. Add `--target UUID` to inspect one Target or
+  `--history` to reconstruct every revision. Compare counts to the original
+  installation and reconcile open work and quarantines before dispatch.
 - The server locks the data directory and holds a PostgreSQL session
   advisory lock. Use a persistent database connection. If another instance
   owns either resource, locate that process before restarting.

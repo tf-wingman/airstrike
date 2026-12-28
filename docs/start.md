@@ -96,8 +96,8 @@ scripts/local.sh serve
 `serve` starts the private database and the existing build. After a source
 update, stop the server and run `scripts/local.sh` again to rebuild and apply
 migrations. `scripts/local.sh setup` performs that preparation without starting
-the HTTP server. Back up the database, configuration and evidence together
-before upgrading.
+the HTTP server. [Back up the database, configuration and evidence
+together](backup.md) before upgrading.
 
 For an existing PostgreSQL installation or a separate static web host, follow
 the [database guide](../backend/db/README.md) and
