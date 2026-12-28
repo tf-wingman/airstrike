@@ -9,8 +9,8 @@ pub(super) fn recorded<'a>(
     let judge = definition
         .agents
         .iter()
-        .find(|a| a.key == behavior.check.judge && a.role == AgentRole::Judge && !a.disabled)
-        .ok_or("No enabled judge in the accepted plan")?;
+        .find(|a| a.key == behavior.check.judge && a.role == AgentRole::Judge)
+        .ok_or("No matching judge in the accepted plan")?;
     let mut matches = obs.grades.iter().filter(|g| g.behavior == behavior.key);
     let grade = matches.next().ok_or("Missing judge response")?;
     if matches.any(|duplicate| duplicate != grade) {
@@ -21,6 +21,9 @@ pub(super) fn recorded<'a>(
         || (!judge.effort.is_empty() && grade.effort != judge.effort)
     {
         return Err("Grade does not match the accepted judge settings");
+    }
+    if judge.disabled && grade.verdict != Verdict::Blocked {
+        return Err("A disabled judge cannot supply a decision");
     }
     if grade.reason.trim().is_empty() {
         return Err("Missing grade rationale");
@@ -65,7 +68,7 @@ mod tests {
             verdict: Verdict::Inconclusive,
             ..Default::default()
         };
-        let def = Definition {
+        let mut def = Definition {
             agents: vec![judge],
             ..Default::default()
         };
@@ -87,5 +90,13 @@ mod tests {
         obs.grades.pop();
         obs.grades[0].effort = "low".into();
         assert!(recorded(&def, &behavior, &obs).is_err());
+        obs.grades[0].effort = "high".into();
+        def.agents[0].disabled = true;
+        assert!(recorded(&def, &behavior, &obs).is_err());
+        obs.grades[0].verdict = Verdict::Blocked;
+        assert_eq!(
+            recorded(&def, &behavior, &obs).unwrap().verdict,
+            Verdict::Blocked
+        );
     }
 }
