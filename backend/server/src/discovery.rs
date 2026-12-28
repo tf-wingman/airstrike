@@ -14,6 +14,8 @@ mod filesystem;
 mod inventory;
 #[cfg(target_os = "linux")]
 mod rules;
+#[cfg(target_os = "linux")]
+mod selection;
 
 #[derive(Clone, Default)]
 pub struct Sources(Arc<BTreeMap<Uuid, File>>);
