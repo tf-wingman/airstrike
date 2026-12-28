@@ -136,3 +136,25 @@ async fn only_native_confirmation_finishes_a_cancelled_turn() -> anyhow::Result<
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn disconnected_accepted_turn_is_uncertain_and_never_replayed() -> anyhow::Result<()> {
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    std::fs::write(chat.simulator.0.path().join("disconnect"), "")?;
+    let key = Uuid::now_v7();
+    let prompt = "Interpret the report";
+    let first = chat.send(key, prompt).await?;
+    let settled = chat.settled(first.id).await?;
+    assert_eq!(
+        settled.status,
+        MessageStatus::Uncertain,
+        "{}",
+        settled.error
+    );
+    assert_eq!(chat.send(key, prompt).await?.id, first.id);
+    assert_eq!(chat.scope.messages(None).await?.len(), 1);
+    assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
+    Ok(())
+}

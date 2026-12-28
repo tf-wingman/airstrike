@@ -27,6 +27,9 @@ request thread/start thread/resume
 printf '{"id":4,"result":{"thread":{"id":"fixture-thread","status":{"type":"idle"}},"cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never","model":"gpt-6.1-sol","reasoningEffort":"high"}}\n' "$PWD"
 request turn/start
 echo '{"id":5,"result":{"turn":{"id":"fixture-turn","status":"inProgress"}}}'
+if test -f "$fixture/disconnect"; then
+    exit 0
+fi
 if test -f "$fixture/hold"; then
     : >"$fixture/started"
     request turn/interrupt
