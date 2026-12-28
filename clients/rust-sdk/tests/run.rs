@@ -161,3 +161,45 @@ async fn artifact_download_preserves_binary_data() {
         format!("GET /api/v1/targets/{target}/runs/{run}/artifacts/{artifact} HTTP/1.1")
     );
 }
+
+#[tokio::test]
+async fn page_history_and_poll_one_run_within_its_target() {
+    let (target, run) = (Uuid::new_v4(), Uuid::new_v4());
+    let (url, requests) = server([
+        ok(&format!(r#"[{{"id":"{run}"}}]"#)),
+        ok("[]"),
+        ok(&format!(
+            r#"{{"id":"{run}","status":"running","finished_jobs":2}}"#
+        )),
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".into(),
+    ])
+    .await;
+    let client = Client::new(&url, "test").unwrap();
+    for limit in [0, 201] {
+        let error = client.runs_page(target, limit, None).await.unwrap_err();
+        assert_eq!(error.code(), "invalid_limit");
+    }
+    let first = client.runs_page(target, 1, None).await.unwrap();
+    assert_eq!(first[0].id, run);
+    let older = client
+        .runs_page(target, 200, Some(first[0].id))
+        .await
+        .unwrap();
+    assert!(older.is_empty());
+    let summary = client.run_summary(target, run).await.unwrap();
+    assert_eq!(summary.status, State::Running);
+    assert_eq!(summary.finished_jobs, 2);
+    let unknown = client
+        .run_summary(target, Uuid::new_v4())
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.status(), Some(404));
+    let requests = requests.await.unwrap();
+    let base = format!("GET /api/v1/targets/{target}/runs");
+    assert_eq!(requests[0].line, format!("{base}?limit=1 HTTP/1.1"));
+    assert_eq!(
+        requests[1].line,
+        format!("{base}?limit=200&before={run} HTTP/1.1")
+    );
+    assert_eq!(requests[2].line, format!("{base}/{run}/summary HTTP/1.1"));
+}

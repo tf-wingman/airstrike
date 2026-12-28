@@ -1,5 +1,6 @@
 use crate::{Client, Error, model::*};
 use reqwest::Method;
+use serde::Serialize;
 use uuid::Uuid;
 
 impl Client {
@@ -17,8 +18,42 @@ impl Client {
             .await
     }
 
+    /// Read the entire history. Prefer [Self::runs_page] for large Targets.
     pub async fn runs(&self, target: Uuid) -> Result<Vec<RunSummary>, Error> {
         let path = format!("targets/{target}/runs");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Read 1 to 200 summaries, newest first. Pass the last run ID of the
+    /// preceding page to continue strictly before that run in this Target.
+    pub async fn runs_page(
+        &self,
+        target: Uuid,
+        limit: u16,
+        before: Option<Uuid>,
+    ) -> Result<Vec<RunSummary>, Error> {
+        #[derive(Serialize)]
+        struct Page {
+            limit: u16,
+            before: Option<Uuid>,
+        }
+        if !(1..=200).contains(&limit) {
+            return Err(Error::local(
+                "invalid_limit",
+                "use a run page size from 1 to 200",
+            ));
+        }
+        let path = format!("targets/{target}/runs");
+        self.json(
+            self.request(Method::GET, &path)
+                .query(&Page { limit, before }),
+        )
+        .await
+    }
+
+    /// Read a single run's progress without transferring its plan or evidence.
+    pub async fn run_summary(&self, target: Uuid, run: Uuid) -> Result<RunSummary, Error> {
+        let path = format!("targets/{target}/runs/{run}/summary");
         self.json(self.request(Method::GET, &path)).await
     }
 
