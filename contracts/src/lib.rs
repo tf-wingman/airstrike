@@ -47,6 +47,8 @@ pub fn digest<T: Serialize + ?Sized>(value: &T) -> String {
 
 mod definition;
 pub use definition::*;
+mod run;
+pub use run::*;
 
 #[cfg(test)]
 mod tests {
