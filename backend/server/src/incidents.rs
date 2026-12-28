@@ -6,6 +6,7 @@ mod consultation;
 mod context;
 mod decision;
 mod diagnostics;
+mod inspection;
 #[cfg(all(test, unix))]
 mod integration;
 mod resources;

@@ -5,6 +5,7 @@ use super::{
     advice::{self, Advice},
     consultation::{DEADLINE, pending},
     context::Context,
+    inspection::Inspection,
     resources::{Resources, affected},
 };
 use crate::agents::Agents;
@@ -18,13 +19,13 @@ impl Context {
     pub async fn complete(
         mut self,
         scope: Scope,
-        incident: Incident,
+        mut incident: Incident,
         agents: Agents,
         resources: Resources,
         cancel: CancellationToken,
     ) -> Result<()> {
         let (actor, mut advice) = match self
-            .assess(&scope, &incident, &agents, &resources, cancel)
+            .assess(&scope, &mut incident, &agents, &resources, cancel)
             .await
         {
             Ok(result) => result,
@@ -66,7 +67,7 @@ impl Context {
     async fn assess(
         &mut self,
         scope: &Scope,
-        incident: &Incident,
+        incident: &mut Incident,
         agents: &Agents,
         resources: &Resources,
         cancel: CancellationToken,
@@ -99,7 +100,31 @@ impl Context {
             "{} · {} / {} {}",
             agent.key, agent.provider, agent.model, agent.effort
         );
-        let answer = self.consult(scope, incident, agents, agent, cancel).await;
+        let mut answer = self
+            .consult(scope, incident, agents, agent, cancel.clone())
+            .await;
+        if let Some(attempt) = answer.inspect_attempt.take() {
+            if cancel.is_cancelled() || !self.current(scope, incident).await {
+                return Err(Error::Forbidden);
+            }
+            match self.inspect(scope, incident, attempt, &answer.note).await? {
+                Inspection::Stop(reason) => {
+                    answer.note.push('\n');
+                    answer.note.push_str(reason);
+                }
+                Inspection::Collected => {
+                    if cancel.is_cancelled() || !self.current(scope, incident).await {
+                        return Err(Error::Forbidden);
+                    }
+                    answer = self.consult(scope, incident, agents, agent, cancel).await;
+                    if answer.inspect_attempt.take().is_some() {
+                        answer.note.push_str(
+                            "\nInspection complete. Ask the owner if further evidence is needed.",
+                        );
+                    }
+                }
+            }
+        }
         Ok((actor.trim_end().into(), answer))
     }
 

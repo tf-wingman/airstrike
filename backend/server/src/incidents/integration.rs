@@ -13,6 +13,8 @@ use airstrike_workers::WorkerProfile;
 use serde_json::json;
 use tempfile::TempDir;
 
+mod inspection;
+
 struct Fixture {
     service: Incidents,
     store: airstrike_storage::Store,

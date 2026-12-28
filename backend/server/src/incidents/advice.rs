@@ -40,8 +40,9 @@ pub(super) fn select(def: &Definition, role: AgentRole) -> Result<&Agent, String
 pub(super) fn instructions(role: AgentRole) -> &'static str {
     if role == AgentRole::Solver {
         r#"Diagnose the recorded execution blocker. Cite supplied attempt IDs and step keys or executor event sequences. Say when evidence is missing.
-Distinguish symptoms, hypotheses, remaining uncertainty and independent checks. Recommend a manual intervention only when essential. You cannot authorize or perform it. Never include shell code.
-Return only one JSON object with a short "findings" string. If a new manual action is essential, add a "proposal" object with five nonempty string fields "action", "effect", "risk", "rollback" and "verification". Otherwise omit "proposal"."#
+Return only one JSON object with a short "findings" string. Distinguish symptoms, hypotheses, remaining uncertainty and independent checks.
+When more_executor_events is true and missing evidence could change the diagnosis, you may add "inspect_attempt" with one attempt UUID from latest_attempts. Explain the question in findings. The controller reads additional recorded executor events only. Once an inspection is attached, give a final answer.
+Alternatively, if a new manual action is essential, add a "proposal" object with five nonempty string fields "action", "effect", "risk", "rollback" and "verification". You cannot authorize or perform it. Never include shell code."#
     } else {
         "Review recurring symptoms for this Target. Count distinct runs and give the frequency among comparable frozen plans when available. Describe severity, duration and confidence in the cause. Similar symptoms alone cannot establish a shared cause.
 Recommend a deterministic case or procedure only when it has a reliable discriminator. Weigh expected impact against maintenance work, even for a single severe incident. Include prerequisites, verification, false positives, rollback and tests against the original incident, near misses and healthy controls. Keep these recommendations advisory and concise."
