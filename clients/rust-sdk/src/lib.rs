@@ -7,3 +7,5 @@ pub use airstrike_model as model;
 
 mod display;
 pub use display::display_text;
+mod theme;
+pub use theme::{Palette, Theme};
