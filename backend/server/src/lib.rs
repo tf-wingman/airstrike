@@ -1,6 +1,7 @@
 //! AirStrike service and execution supervision.
 
 pub mod agents;
+pub mod api;
 pub mod artifacts;
 pub mod auth;
 pub mod config;
