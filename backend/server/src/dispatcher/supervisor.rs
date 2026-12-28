@@ -9,7 +9,7 @@ use std::{collections::HashMap, time::Duration};
 use tokio::{
     sync::watch,
     task::JoinSet,
-    time::{sleep, timeout},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -19,6 +19,7 @@ type Operations = JoinSet<(Work, Result<Observation>)>;
 // Bound concurrent step supervision. Host and inventory capacity can further
 // restrict admission. Queued steps remain in storage until a slot is free.
 const MAX_ACTIVE: usize = 32;
+const CONTROL_POLL: Duration = Duration::from_millis(250);
 
 impl Dispatcher {
     /// Signal only after committing a launch or control, and once at startup.
@@ -105,7 +106,15 @@ impl Runtime {
         let mut active = HashMap::new();
         let mut scan = true;
         loop {
-            while scan && tasks.len() < MAX_ACTIVE && rx.has_changed().is_ok() {
+            // A batch of large Run updates can take longer than the control
+            // interval. Check local wakes between admissions and yield to
+            // persisted controls from other servers when the poll is due.
+            let poll = Instant::now() + CONTROL_POLL;
+            while scan
+                && tasks.len() < MAX_ACTIVE
+                && matches!(rx.has_changed(), Ok(false))
+                && (tasks.is_empty() || Instant::now() < poll)
+            {
                 let Some((work, plan)) = jobs.admit(scope).await? else {
                     scan = false;
                     break;
@@ -130,7 +139,7 @@ impl Runtime {
                     scan = true;
                 }
                 _ = rx.changed(), if rx.has_changed().is_ok() => (),
-                _ = sleep(Duration::from_millis(250)) => (),
+                _ = sleep_until(poll) => (),
             }
             scan |= jobs.refresh(scope, &active).await?;
         }

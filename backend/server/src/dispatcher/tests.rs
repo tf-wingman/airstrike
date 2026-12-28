@@ -482,6 +482,24 @@ async fn shutdown_drains_the_current_step_and_restart_runs_only_the_remainder() 
 }
 
 #[tokio::test]
+async fn a_wake_during_lease_acquisition_preempts_the_old_admission_pass() -> anyhow::Result<()> {
+    let Some(f) = launch(0, 1).await? else {
+        return Ok(());
+    };
+    let (tx, mut rx) = tokio::sync::watch::channel(f.scope.clone());
+    let scope = f.lease().await?;
+    tx.send_replace(f.scope.clone());
+    assert!(f.dispatcher.runtime.hold(&scope, &mut rx).await?);
+    assert!(rx.has_changed()?);
+    assert_eq!(f.scope.run(f.run.id).await?.status, State::Queued);
+    rx.borrow_and_update();
+    let current = f.lease().await?;
+    assert!(f.dispatcher.runtime.hold(&current, &mut rx).await?);
+    assert_eq!(f.scope.run(f.run.id).await?.status, State::Finished);
+    Ok(())
+}
+
+#[tokio::test]
 async fn owner_wake_survives_revocation_of_the_current_scheduler_actor() -> anyhow::Result<()> {
     let Some(f) = launch(20_000, 1).await? else {
         return Ok(());
