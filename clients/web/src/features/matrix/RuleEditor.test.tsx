@@ -32,6 +32,24 @@ const open = (request: RuleEdit) => (
 )
 
 describe('matrix editor', () => {
+  it.each(['inferred', 'approved'] as const)(
+    'explains how direct edits affect an %s dimension',
+    async (origin) => {
+      const user = userEvent.setup()
+      const dimension = { ...definition.dimensions[0], origin }
+      render(open({ section: 'dimensions', value: dimension }))
+      expect(
+        screen.getByText(/dimension\. Editing it here changes its origin to Manual/),
+      ).toBeTruthy()
+      expect(screen.queryByLabelText('Source')).toBeNull()
+      expect(screen.queryByLabelText('Origin')).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'JSON' }))
+      expect(
+        JSON.parse((screen.getByLabelText('Dimension JSON') as HTMLTextAreaElement).value),
+      ).toEqual(dimension)
+    },
+  )
+
   it('explains the limits of completion checks and the critical threshold', async () => {
     const user = userEvent.setup()
     render(open({ section: 'behaviors', value: newBehavior('read'), creating: true }))

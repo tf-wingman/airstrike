@@ -109,6 +109,7 @@ export function Editor<T extends Entry>({
   const id = useId()
   const form = useRef<HTMLFormElement>(null)
   const name = sections[section]
+  const dimensionOrigin = 'values' in base.value ? base.value.origin : undefined
   const blockers = removing ? references(base.definition, section, base.value.key) : []
   const verb = removing ? 'Remove' : creating ? 'Add' : 'Edit'
   const disabled = stale
@@ -237,6 +238,11 @@ export function Editor<T extends Entry>({
       }
     >
       <form ref={form} id={id} className="stack inventory-form" onSubmit={submit}>
+        {!removing && dimensionOrigin && dimensionOrigin !== 'manual' && (
+          <Notice>
+            {humanize(dimensionOrigin)} dimension. Editing it here changes its origin to Manual.
+          </Notice>
+        )}
         <fieldset disabled={busy} className="stack">
           {removing ? (
             <>
