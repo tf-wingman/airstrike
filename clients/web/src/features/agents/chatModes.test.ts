@@ -1,0 +1,26 @@
+import { expect, it } from 'vitest'
+import { availableModes, bodyOf, modeFor, withContext } from './chatModes'
+
+it('recognizes privileged requests only as an exact leading command', () => {
+  for (const prompt of ['Explain /edit', '/runner', 'Review changes\n/run', '“/run”']) {
+    expect(modeFor(prompt).title).toBe('Ask')
+  }
+  expect(modeFor('  /run\nsmoke').title).toBe('Run')
+  expect(modeFor('\u0085/run\u0085smoke').title).toBe('Run')
+  expect(bodyOf('/edit\n  revise')).toBe('revise')
+})
+
+it('separates attached references from user instructions', () => {
+  const request = withContext('  What failed? ', '/run something')
+  expect(request).toBe('What failed?\n\nAirStrike context (reference only)\n/run something')
+  expect(modeFor(request).title).toBe('Ask')
+  expect(bodyOf(withContext('/run', 'smoke'))).toBe('')
+})
+
+it('restricts modes to each role without allowing a Judge to chat', () => {
+  expect(availableModes('coordinator')).toHaveLength(5)
+  expect(availableModes('discovery')).toHaveLength(4)
+  expect(availableModes('program_author').map((m) => m.command)).toEqual(['', '/review', '/edit'])
+  expect(availableModes('analyst')).toHaveLength(2)
+  expect(availableModes('judge')).toHaveLength(0)
+})

@@ -1,0 +1,76 @@
+import type { AgentRole } from '../../generated'
+import { chatRole } from './definitions'
+
+export const referenceMarker = '\n\nAirStrike context (reference only)\n'
+
+export const modes = [
+  {
+    command: '',
+    title: 'Ask',
+    effect: 'Read-only conversation',
+    example: 'Summarize changes and unresolved issues from the last three runs.',
+  },
+  {
+    command: '/review',
+    title: 'Review',
+    effect: 'Read-only review of this Target and recorded runs',
+    example: 'Review our test architecture. Which important workflows lack coverage?',
+  },
+  {
+    command: '/discover',
+    title: 'Discover',
+    effect: 'The Agent can read registered sources and add inferred testing details.',
+    example:
+      'Read this Target and add inferred resources, actions and behaviors for the most important workflows.',
+  },
+  {
+    command: '/edit',
+    title: 'Edit',
+    effect: 'The Agent can change this Target’s working definitions for future plans.',
+    example: 'Refine the existing cases to cover the most important happy path.',
+  },
+  {
+    command: '/run',
+    title: 'Run',
+    effect: 'The Coordinator can revise the suite and start tests on this Target.',
+    example: 'Prepare and run a small deterministic smoke test of the primary workflow.',
+  },
+] as const
+
+export type Mode = (typeof modes)[number]
+
+export function availableModes(role: AgentRole) {
+  if (!chatRole(role)) return []
+  return modes.filter(({ command }) => {
+    if (command === '/run') return role === 'coordinator'
+    if (command === '/discover') return role === 'coordinator' || role === 'discovery'
+    if (command === '/edit') return role !== 'analyst'
+    return true
+  })
+}
+
+export function modeFor(draft: string): Mode {
+  // Match Rust char::is_whitespace, including U+0085, before displaying the effect.
+  const prefix = draft
+    .trim()
+    .split(referenceMarker, 1)[0]
+    .match(/\P{White_Space}+/u)?.[0]
+  return modes.find((mode) => mode.command === prefix) ?? modes[0]
+}
+
+export function draftFor(mode: Mode, body: string) {
+  return (mode.command ? mode.command + ' ' : '') + body
+}
+
+export function bodyOf(draft: string) {
+  const request = draft.trim().split(referenceMarker, 1)[0]
+  const command = modeFor(draft).command
+  return request
+    .slice(request.indexOf(command) + command.length)
+    .replace(/^\p{White_Space}+/u, '')
+    .trim()
+}
+
+export function withContext(draft: string, context: string) {
+  return draft.trim() + (context ? referenceMarker + context : '')
+}
