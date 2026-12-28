@@ -1,0 +1,96 @@
+[
+  {
+    "key": "access_controller", "name": "Access Controller",
+    "ownership": "core", "kind": "core", "caller": "Backend",
+    "description": "Check who may perform an operation on a Target."
+  },
+  {
+    "key": "resource_registrar", "name": "Resource Registrar",
+    "ownership": "core", "kind": "core", "caller": "Backend",
+    "description": "Enroll dedicated hosts, resolve aliases and verify capabilities."
+  },
+  {
+    "key": "plan_compiler", "name": "Plan Compiler",
+    "ownership": "core", "kind": "core", "caller": "Coordinator or user",
+    "description": "Resolve matrix obligations, case assignments, coverage gaps and placement constraints."
+  },
+  {
+    "key": "test_executor", "name": "Test Executor",
+    "ownership": "core", "kind": "core", "caller": "Coordinator or user",
+    "description": "Own a run from acceptance to completion, including interruption and cleanup."
+  },
+  {
+    "key": "scheduler", "name": "Scheduler",
+    "ownership": "core", "kind": "core", "caller": "Test Executor",
+    "description": "Order work by readiness and dependencies and explain why jobs are waiting."
+  },
+  {
+    "key": "resource_allocator", "name": "Resource Allocator",
+    "ownership": "core", "kind": "core", "caller": "Test Executor",
+    "description": "Reserve capacity, enforce exclusivity and hold resources with uncertain ownership."
+  },
+  {
+    "key": "build_worker", "name": "Build Worker",
+    "ownership": "core", "kind": "core", "caller": "Test Executor",
+    "description": "Prepare the artifact using its approved build recipe and return a receipt."
+  },
+  {
+    "key": "environment_manager", "name": "Environment Manager",
+    "ownership": "core", "kind": "core", "caller": "Test Executor",
+    "description": "Prepare fixtures and private workspaces, reset trials and verify cleanup."
+  },
+  {
+    "key": "case_runner", "name": "Case Runner",
+    "ownership": "core", "kind": "core", "caller": "Test Executor",
+    "description": "Exercise one prepared trial, enforcing scope, interruption and timeouts."
+  },
+  {
+    "key": "recovery_controller", "name": "Recovery Controller",
+    "ownership": "core", "kind": "core", "caller": "Test Executor",
+    "description": "Reconcile ownership, apply authorized remedies and escalate unresolved incidents."
+  },
+  {
+    "key": "evidence_recorder", "name": "Evidence Recorder",
+    "ownership": "core", "kind": "core", "caller": "Backend",
+    "description": "Verify, deduplicate and preserve observations, receipts and artifacts."
+  },
+  {
+    "key": "results_coordinator", "name": "Results Coordinator",
+    "ownership": "core", "kind": "core", "caller": "Backend",
+    "description": "Join evidence to the plan and coordinate collection, parsing, grading and reporting."
+  },
+  {
+    "key": "evaluator", "name": "Evaluator",
+    "ownership": "core", "kind": "core", "caller": "Results Coordinator",
+    "description": "Decide checks, obligations and coverage from the accepted rules and recorded evidence."
+  },
+  {
+    "key": "result_collector", "name": "Result Collector",
+    "ownership": "default", "kind": "collector", "caller": "Results Coordinator",
+    "description": "Verify the evidence manifest and require specified outputs from selected steps.",
+    "content": {"require": [], "steps": []}
+  },
+  {
+    "key": "result_parser", "name": "Result Parser",
+    "ownership": "default", "kind": "parser", "caller": "Results Coordinator",
+    "description": "Preserve worker data or parse a stream as JSON, JSON lines or key-value pairs.",
+    "content": {"format": "preserve", "source": "stdout"}
+  },
+  {
+    "key": "report_renderer", "name": "Report Renderer",
+    "ownership": "default", "kind": "renderer", "caller": "Results Coordinator",
+    "description": "Present the official assessment with a custom title, subtitle and color.",
+    "content": {"title": "AirStrike run report", "subtitle": "Run {{run_id}}", "accent": "indigo"}
+  },
+  {
+    "key": "scripted_test_case", "name": "Scripted Test Case",
+    "ownership": "target", "kind": "script", "caller": "Case Runner",
+    "description": "Exercise a scenario through approved interfaces. Edit the steps in a test case."
+  },
+  {
+    "key": "recovery_procedure", "name": "Recovery Procedure",
+    "ownership": "target", "kind": "recovery", "caller": "Recovery Controller",
+    "description": "Allow limited retries for named cases after independent safety checks.",
+    "content": {"max_retries": 0, "cases": []}
+  }
+]
