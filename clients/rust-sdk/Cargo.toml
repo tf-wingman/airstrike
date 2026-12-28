@@ -9,8 +9,7 @@ description = "Shared AirStrike Rust client SDK"
 [dependencies]
 airstrike-model.workspace = true
 anyhow.workspace = true
-chrono.workspace = true
-futures.workspace = true
+clap.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,3 +17,6 @@ thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

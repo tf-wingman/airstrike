@@ -9,3 +9,7 @@ mod display;
 pub use display::display_text;
 mod theme;
 pub use theme::{Palette, Theme};
+mod error;
+pub use error::Error;
+mod credentials;
+pub use credentials::token_from_env;
