@@ -203,6 +203,8 @@ pub(crate) async fn receipt(config: &SshConfig, identity: &str, req: &Invocation
 
 #[derive(Debug, thiserror::Error)]
 enum Failure {
+    #[error("SSH dispatch cancelled before launch")]
+    Cancelled,
     #[error("{0}")]
     Blocked(&'static str),
     #[error("{0}")]
@@ -213,6 +215,7 @@ fn invocation_outcome(reply: Result<Response, Failure>) -> Outcome {
     match reply {
         Ok(Response::Outcome { outcome }) => outcome,
         Ok(_) => Outcome::uncertain("unexpected SSH response"),
+        Err(Failure::Cancelled) => Outcome::aborted("SSH dispatch cancelled before launch"),
         Err(Failure::Blocked(reason)) => Outcome::blocked(reason),
         Err(Failure::Uncertain(reason)) => Outcome::uncertain(reason),
     }
@@ -232,7 +235,7 @@ async fn call(
     }
     payload.push(b'\n');
     if cancel.is_cancelled() {
-        return Err(Blocked("SSH dispatch cancelled before launch"));
+        return Err(Failure::Cancelled);
     }
     #[cfg(unix)]
     command.process_group(0);
@@ -262,7 +265,8 @@ async fn call(
             }
         }
         let _ = child.start_kill();
-        let _ = child.wait().await;
+        // A stuck local SSH process cannot delay quarantine indefinitely.
+        let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
     }
     result.map_err(Uncertain)
 }
@@ -558,6 +562,21 @@ mod tests {
             assert_eq!(result.state, OutcomeState::Uncertain);
             assert!(!result.message.contains("private diagnostic"));
         }
+    }
+
+    #[tokio::test]
+    async fn cancellation_before_launch_cannot_start_ssh() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let reply = call(
+            Command::new("/missing"),
+            request(),
+            TRANSPORT_GRACE,
+            cancel,
+            None,
+        )
+        .await;
+        assert_eq!(invocation_outcome(reply).state, OutcomeState::Aborted);
     }
 
     #[tokio::test]
