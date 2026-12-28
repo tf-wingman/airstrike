@@ -80,3 +80,12 @@ it('registers a project only after explicit form submission', async () => {
   })
   expect(location.hash).toBe('#/targets/' + id + '/overview')
 })
+
+it('reveals only the signed-in principal ID even without a Target', async () => {
+  const user = userEvent.setup()
+  mount(false, [])
+  await screen.findByText('No Targets assigned')
+  await user.click(screen.getByRole('button', { name: 'Account' }))
+  await user.click(screen.getByRole('button', { name: 'Copy principal ID' }))
+  expect(await navigator.clipboard.readText()).toBe('actor')
+})

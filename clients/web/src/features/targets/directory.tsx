@@ -4,13 +4,13 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderKanban,
-  LogOut,
   Plus,
   RefreshCw,
 } from 'lucide-react'
 import type { Api } from '../../api'
 import type { RunSummary, Target } from '../../generated'
 import { pathFor } from '../../routes'
+import { AccountButton } from '../../shell/account'
 import { Brand, ThemeButton } from '../../shell/appearance'
 import { Loading, type Session } from '../../shell/session'
 import {
@@ -122,7 +122,7 @@ function LastRun({ run }: { run?: Activity }) {
 const pageSize = 20
 
 export function TargetDirectory({ session }: { session: Session }) {
-  const { api, me, signOut } = session
+  const { api, me } = session
   const { targets, error, loading, refresh } = useDirectory(api)
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
@@ -169,9 +169,8 @@ export function TargetDirectory({ session }: { session: Session }) {
         <div className="spread">
           <Brand />
           <div className="row">
-            <span className="truncate">{me.name}</span>
+            <AccountButton session={session} />
             <ThemeButton compact />
-            <IconButton label="Sign out" icon={LogOut} onClick={signOut} />
           </div>
         </div>
       </header>
