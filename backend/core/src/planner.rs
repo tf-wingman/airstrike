@@ -7,7 +7,8 @@ mod subset;
 
 pub use identity::plan_digest;
 pub use limits::{
-    MAX_ASSIGNMENTS, MAX_TRIAL_CHECKS, MAX_TRIALS, MAX_TRIALS_PER_ASSIGNMENT, check_limits,
+    MAX_ASSIGNMENTS, MAX_OBLIGATIONS, MAX_TRIAL_CHECKS, MAX_TRIALS, MAX_TRIALS_PER_ASSIGNMENT,
+    check_limits,
 };
 pub use parameters::{expand, expand_text};
 pub use subset::subset;
