@@ -14,6 +14,8 @@ use axum::{
 use serde_json::json;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+mod input;
+
 struct Failure(StatusCode, &'static str, String);
 type Result<T> = std::result::Result<T, Failure>;
 
