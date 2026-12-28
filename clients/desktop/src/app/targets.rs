@@ -133,6 +133,12 @@ impl Session {
             if ui.button("Hosts & resources").clicked() {
                 self.navigate(Page::Hosts);
             }
+            if ui.button("Test cases").clicked() {
+                self.navigate(Page::Cases);
+            }
+            if ui.button("Campaigns").clicked() {
+                self.navigate(Page::Campaigns);
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }
