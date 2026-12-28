@@ -14,6 +14,9 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
+mod init;
+pub use init::{initialize, private_directory};
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
