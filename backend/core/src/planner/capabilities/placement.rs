@@ -91,3 +91,42 @@ fn grant_revocation_or_an_incompatible_pin_blocks_work_without_hiding_checks() {
     bindings.push(bindings[0].clone());
     assert!(compile_with_bindings(&detail, &scope, &bindings).is_err());
 }
+
+#[test]
+fn browser_and_http_require_the_full_set_of_declared_origins() {
+    let (mut detail, mut bindings) = project();
+    let scope = LaunchScope {
+        host: "browser".into(),
+        ..Default::default()
+    };
+    let blocked = |detail: &TargetDetail, bindings: &[Binding]| {
+        compile_with_bindings(detail, &scope, bindings)
+            .unwrap()
+            .assignments
+            .remove(0)
+            .blocked
+    };
+    bindings[1].browser = false;
+    assert!(blocked(&detail, &bindings).contains("browser grant"));
+    bindings[1].browser = true;
+    for malformed in [
+        "http://app.example.org",
+        "https://app.example.org:8443",
+        "https://app.example.org/home",
+        "https://app.example.org.evil",
+    ] {
+        bindings[1].origins[1] = malformed.into();
+        assert!(blocked(&detail, &bindings).contains("origin https://app.example.org"));
+    }
+    detail.definition.cases[0].steps[0].task = airstrike_model::Task::Http {
+        url: "https://app.example.org/home?q=private".into(),
+        method: "GET".into(),
+        body: String::new(),
+    };
+    let reason = blocked(&detail, &bindings);
+    assert!(reason.contains("origin https://app.example.org"));
+    assert!(!reason.contains("private"));
+    bindings[1].browser = false;
+    bindings[1].origins[1] = "https://app.example.org".into();
+    assert!(blocked(&detail, &bindings).is_empty());
+}
