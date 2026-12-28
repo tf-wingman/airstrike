@@ -29,7 +29,8 @@ or a database. Tests that require PostgreSQL return early by default. Add
   [database checks](../backend/db/README.md) compare a fresh schema with
   an upgraded one. Rust tests then use a separate temporary cluster.
   The script clears inherited login URLs, uses private sockets and stops
-  its clusters on exit.
+  its clusters on exit. Database checks use up to eight Rust test threads
+  by default. Set `RUST_TEST_THREADS` to override that setting.
 - For `--web` or `--e2e`, use Node.js LTS, npm, GNU tar and sandboxed
   Chromium. Each run uses `npm ci` in a temporary copy and leaves your
   checkout's `node_modules` and `dist` directories alone. Set

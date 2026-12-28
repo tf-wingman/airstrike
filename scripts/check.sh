@@ -66,6 +66,9 @@ run_rust_tests() (
         export AIRSTRIKE_TEST_DATABASE_URL="${DATABASE_URL:?}"
         export AIRSTRIKE_TEST_MIGRATION_URL="${AIRSTRIKE_MIGRATION_URL:?}"
         unset DATABASE_URL AIRSTRIKE_MIGRATION_URL
+        # Each integration test may open several connections. Using every CPU
+        # on large build hosts exhausts a stock PostgreSQL cluster.
+        export RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}"
     else
         echo 'Database tests are inactive. Use --postgres for a disposable cluster.'
     fi
