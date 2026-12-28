@@ -60,6 +60,7 @@ Use the actual keys and revision shown in your Target.
 | `/edit Remove the obsolete inferred legacy-health case.` | Remove the specified inference. Fix any references in the same request. |
 | `/approve behavior ready-flag @7` | Endorse exactly one entry in revision 7. A changed revision rejects this request. |
 | `/run Run the readiness case on Host api.` | Prepare and launch a scoped run within current grants. |
+| `/iterate Check service readiness on Host api.` | Launch a scoped run and allow one follow-up if the evidence supports adding a new deterministic check. |
 
 Use `/approve action KEY`, `/approve behavior KEY` or `/approve case KEY`
 with the Coordinator. Append `@REVISION` to pin the version you inspected.
@@ -78,6 +79,38 @@ preserves existing assertions, prerequisites, step order, applicable
 configurations and pass thresholds. Use `/edit` for a deliberate change to an
 inferred expectation. Always inspect important changes in revision history.
 
+## Allow one unattended follow-up
+
+Use `/iterate` on a disposable fixture where repeating the **whole selected
+workflow** is safe. A repeat can include setup, writes and model calls.
+Use `/run` for a single launch. For example, suppose the readiness case
+only checks the JSON flag and you also require a successful HTTP status.
+
+```text
+/iterate Exercise only the readiness case on Host api.
+GET http://127.0.0.1:8080/ready must return HTTP 200 and {"ready":true}.
+Add a missing check if the first run reveals a gap.
+```
+
+You can omit the goal to let the Coordinator pick an important repeat-safe
+workflow. The Coordinator stays busy while the first run finishes. You can
+close the client and inspect the run later. With complete evidence and an
+eligible inferred case, the Coordinator gets one opportunity to improve
+coverage. It can append distinct deterministic checks to steps that already
+have selected checks. AirStrike verifies that the first run captured enough
+data to evaluate them. The follow-up keeps the same scope, operations,
+configurations, Hosts and existing checks.
+
+With no new check to add, the first run stands on its own.
+AirStrike also stops on incomplete evidence, recovery attempts, Target
+edits or changed authority. **Interrupt** cancels the pending iteration.
+Control already launched jobs from the run view. After a server restart,
+AirStrike can resume waiting under the original user's grants. It never
+automatically resubmits a review that may have reached the provider.
+
+The chat receipt identifies the first run and any linked follow-up. Ask
+for a report when you want the results.
+
 ## Choose the right Program
 
 Each Target has its own Agents. A Target operator or owner can send a
@@ -86,7 +119,7 @@ change Host or Resource inventory, including through chat.
 
 | Chat role | Allowed authoring |
 | --- | --- |
-| Coordinator | Discover and edit across areas. Only this role handles `/run` and `/approve`. |
+| Coordinator | Discover and edit across areas. Only this role handles `/run`, `/iterate` and `/approve`. |
 | Discovery | Add inventory requirements, dimensions, actions and behaviors through `/discover` or `/edit`. |
 | Specification | Use `/edit` for dimensions, actions and behaviors. |
 | Case Author | Use `/edit` for cases and new Campaigns. |
