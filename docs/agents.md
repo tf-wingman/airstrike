@@ -1,0 +1,151 @@
+# Steering a Target with Agents
+
+Start with one important workflow. Ask the Coordinator to discover the
+requirements, run a small test and leave the evidence in AirStrike. Once
+the test expresses the right promise, run it from the client whenever you
+need it. A scripted case with deterministic comparisons runs without
+calling a model.
+
+## Try a readiness check
+
+Suppose your test service responds to `GET /ready` with HTTP 200 and
+`{"ready":true}`. The service in this example listens on the worker's
+loopback interface at http://127.0.0.1:8080. Substitute your fixture and
+the behavior you expect.
+
+1. Create a Target as an administrator and copy its UUID. As the server
+   operator, connect [Codex or OpenCode](../backend/providers/README.md)
+   for that UUID. For repository discovery, configure a
+   [source snapshot](../backend/server/src/discovery/README.md) in the same
+   Target entry. A source label in the client grants no file access.
+2. Give a [dedicated worker](../backend/workers/README.md) access to the
+   fixture origin. This grant covers all supported HTTP methods and paths
+   on that origin. Use a disposable test service. Restart the server after
+   changing the operator configuration.
+3. In the Target, enroll that binding on a test Host named `api` and probe
+   it. Open **Agents**, refresh the provider catalog, and select an available
+   model and reasoning setting for the Coordinator. An unsupported preference
+   blocks its work. The initial preference is Codex `gpt-6.1-sol` at `high`.
+4. Open Coordinator chat and send this one request.
+
+```text
+/run On Host api, check GET http://127.0.0.1:8080/ready once.
+Create a case called readiness if needed. Check HTTP 200 and the JSON
+boolean at /ready separately. Use deterministic checks. Run only that case.
+```
+
+Look for the saved revision and run ID in the reply. Open the run to see
+the frozen definition, jobs, attempts, log and individual checks. A message
+acknowledgment only confirms that the server received the request. When
+a capability is missing, check the reply or turn error before retrying.
+
+A run completes in the run view. AirStrike does not send a second chat
+message with results. Ask `Summarize the latest run and cite any failures`
+when you want an interpretation. Include a run UUID to select older evidence.
+The Agent receives canonical counts and a sample of up to 24 checks, with
+priority given to failures, gaps and provisional judgments. Inspect the
+recorded evidence for the complete result.
+
+## Discover, correct and approve
+
+The first word of your message controls what AirStrike can do. Ordinary
+questions and `/review` are read-only. Send each example separately.
+Use the actual keys and revision shown in your Target.
+
+| Request to the Coordinator | Effect |
+| --- | --- |
+| `/discover Find the main API workflows and missing Host requirements. Cite the source lines.` | Save inferred additions to the working definition. Existing rows stay intact. |
+| `/review Which of these checks could miss a service that returns 200 while unhealthy?` | Analyze the available evidence without editing or launching. |
+| `/edit Correct ready-flag to require the boolean at /ready. Keep the HTTP check.` | Revise an inferred behavior. The complete definition must still validate. |
+| `/edit Remove the obsolete inferred legacy-health case.` | Remove the specified inference. Fix any references in the same request. |
+| `/approve behavior ready-flag @7` | Endorse exactly one entry in revision 7. A changed revision rejects this request. |
+| `/run Run the readiness case on Host api.` | Prepare and launch a scoped run within current grants. |
+
+Use `/approve action KEY`, `/approve behavior KEY` or `/approve case KEY`
+with the Coordinator. Append `@REVISION` to pin the version you inspected.
+Approval is a direct user operation and makes no model call. It protects
+the entry from later Agent edits. It grants no execution privileges.
+
+Agent additions are working records that you can exercise before approval.
+Use the Target editor to change manual or approved items or restore removed
+keys. A later scan cannot reinsert a removed key. A run request can add
+checks, resolve unspecified expectations and repair inferred steps. It
+preserves existing assertions, prerequisites, step order, applicable
+configurations and pass thresholds. Use `/edit` for a deliberate change to an
+inferred expectation. Always inspect important changes in revision history.
+
+## Choose the right Program
+
+Each Target has its own Agents. A Target operator or owner can send a
+message to a chat role. Viewers can read Target history. Only an owner can
+change Host or Resource inventory, including through chat.
+
+| Chat role | Allowed authoring |
+| --- | --- |
+| Coordinator | Discover and edit across areas. Only this role handles `/run` and `/approve`. |
+| Discovery | Add inventory requirements, dimensions, actions and behaviors through `/discover` or `/edit`. |
+| Specification | Use `/edit` for dimensions, actions and behaviors. |
+| Case Author | Use `/edit` for cases and new Campaigns. |
+| Program Author | Use `/edit` to clone [extension Programs](../defaults/README.md) under new Target keys. |
+| Analyst | Answer questions and review evidence. |
+
+An Agent can add unbound Hosts and disabled Resources. A human enrolls
+Hosts and enables capacity. Agent proposals cannot edit other Agent
+settings, grant worker access, alter exclusions or replace shipped Programs.
+A recovery clone needs human activation.
+
+Four roles run outside chat. The **Test Driver** generates a fresh input.
+The **Judge** evaluates a specific rubric against visible evidence. The
+**Solver** investigates an incident within the recovery controls. The
+**Incident Reviewer** looks for recurring problems that could benefit from
+a deterministic procedure. Their consultations use fresh conversations.
+
+## Choose when a model should run
+
+Keep scripted checks for HTTP status, JSON fields, exact answers and known
+refusals, even in an AI product. Add a Judge for a property such as an
+unsupported promise in a customer reply. A pass or fail requires a reason
+and an evidence reference. The Judge can abstain. Generated grades remain
+provisional. Replay uses recorded observations and grades without another
+model call.
+
+Use a Test Driver when varying the next input in response to the product
+will materially improve coverage. One example is an ambiguous question
+about the most recent order. The Driver reads a synthetic order summary,
+composes a question, then the HTTP worker submits it. Check the actual
+service response. A Driver's text alone cannot prove that a product
+interaction took place.
+
+The case author declares the dependency in `requires` and writes a marker
+such as `{{step:question.stdout}}`. Only successful HTTP and Driver outputs
+from the same attempt are eligible. An output can go to a quoted JSON data
+value, an ordinary browser text field or another Driver's goal. These are
+real data transfers to the configured service or model. Use synthetic input
+and keep credentials out of the fixture. A masked or missing output blocks
+the dependent step. See the [complete cases and input limits](definitions.md#using-step-output).
+
+## Conversation and recovery
+
+- Chat history is shared within the Target. A provider connection can relay
+  source excerpts, test evidence and conversation history to a remote
+  model. Review the provider and source grants before enabling them.
+- Each chat Agent accepts one active message at a time. Reusing the same
+  Agent key, role and provider can resume its earlier thread. Changing
+  the model or reasoning setting keeps that conversation. Choose a new
+  Agent key for a separate conversation.
+- Interrupt requests cancellation of a turn. The initiating user or the
+  Target owner can request it. Use job controls separately to stop or abort
+  an already launched test. A saved revision can survive a launch failure.
+- If a turn is **uncertain**, inspect Target history, runs and provider
+  activity before trying again. AirStrike avoids resubmitting interrupted
+  work on restart.
+
+For a terminal workflow, set `target` to the Target UUID and use the
+[configured CLI](../clients/rust-sdk/README.md). Read the history again
+after the provider replies.
+
+```bash
+airstrike models "$target"
+printf '%s\n' '/review What checks cover service readiness?' | airstrike message "$target" -
+airstrike messages "$target" --agent coordinator
+```
