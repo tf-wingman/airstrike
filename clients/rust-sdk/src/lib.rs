@@ -19,3 +19,5 @@ mod inspection;
 mod run;
 mod target;
 pub use inspection::{EventQuery, LogQuery, ReportFormat};
+mod light;
+pub use light::{Light, light, verdict_light};
