@@ -123,6 +123,12 @@ async fn verified_release_preserves_historical_quarantine_and_rejects_dismissal(
         f.act(IncidentCommand::Dismiss, "Ignore").await,
         Err(Error::Conflict(_))
     ));
+    assert!(matches!(
+        f.act(IncidentCommand::Resolve, "password=secret\nBearer private")
+            .await,
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(f.scope.incident(f.incident.id).await?, f.incident);
     assert!(f.scope.active_run(id).await?.jobs[0].quarantined);
     let item = f
         .act(

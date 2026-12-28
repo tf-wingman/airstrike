@@ -124,6 +124,15 @@ impl Incidents {
                 "Remove sensitive values from the proposal.".into(),
             ));
         }
+        if matches!(
+            input.command,
+            IncidentCommand::Resolve | IncidentCommand::Dismiss
+        ) && input.note.replace("[redacted]", "").trim().is_empty()
+        {
+            return Err(Error::Invalid(
+                "Describe the decision without including sensitive values.".into(),
+            ));
+        }
         let user = format!("{} ({})", sanitize(actor), scope.actor_id());
         let verification = self
             .resources
