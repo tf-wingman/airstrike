@@ -47,8 +47,8 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
   const { signal } = controller
   const target = api.target(targetId, signal)
   let state = initial
-  let cursor = 0
-  let wait = 0
+  let cursor: number | undefined
+  let wait = 20_000
   let timer: ReturnType<typeof setTimeout> | undefined
   let active: Promise<void> | undefined
   let requested = false
@@ -69,6 +69,16 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
     do {
       requested = false
       try {
+        // Capture the cursor before the first snapshot so changes made during
+        // that read are observed without replaying the Target's event history.
+        if (cursor === undefined) {
+          const tail = await target.events({ tail: true })
+          if (signal.aborted) return
+          const start = Number(tail.next)
+          if (!Number.isSafeInteger(start) || start < 0 || tail.more)
+            throw new Error('The server returned an invalid event cursor.')
+          cursor = start
+        }
         const data = await load(target, state.data)
         if (signal.aborted) return
         if (data.snapshot.target.id !== targetId) {
@@ -93,6 +103,14 @@ export function monitor(api: Api, targetId: string, update: (state: State) => vo
   }
 
   async function poll() {
+    if (cursor === undefined) {
+      timer = setTimeout(() => {
+        void refresh().then(() => {
+          if (!signal.aborted) void poll()
+        })
+      }, 4_000)
+      return
+    }
     const started = Date.now()
     let delay = 0
     try {

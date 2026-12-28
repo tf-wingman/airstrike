@@ -24,17 +24,42 @@ afterEach(() => vi.useRealTimers())
 it('resumes a Target cursor, drains pending pages and coalesces notifications', async () => {
   const { bound, api, update, target } = fixture()
   bound.events
-    .mockResolvedValueOnce({ next: 3, more: true })
-    .mockResolvedValueOnce({ next: 6, more: false })
+    .mockResolvedValueOnce({ next: 1000000, more: false })
+    .mockResolvedValueOnce({ next: 1000003, more: true })
+    .mockResolvedValueOnce({ next: 1000006, more: false })
   const feed = monitor(api, id, update)
   await vi.advanceTimersByTimeAsync(5)
-  expect(bound.events).toHaveBeenNthCalledWith(2, expect.objectContaining({ after: 3, wait_ms: 0 }))
+  expect(bound.events).toHaveBeenNthCalledWith(1, { tail: true })
+  expect(bound.events.mock.invocationCallOrder[0]).toBeLessThan(
+    bound.detail.mock.invocationCallOrder[0],
+  )
+  expect(bound.events).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ after: 1000000, wait_ms: 20000 }),
+  )
+  expect(bound.events).toHaveBeenNthCalledWith(
+    3,
+    expect.objectContaining({ after: 1000003, wait_ms: 0 }),
+  )
   expect(update).toHaveBeenCalledTimes(2)
   expect(update.mock.calls[1][0].eventTick).toBe(2)
   feed.close()
   expect(target.mock.calls[0][1].aborted).toBe(true)
   await vi.advanceTimersByTimeAsync(30_000)
-  expect(bound.events).toHaveBeenCalledTimes(2)
+  expect(bound.events).toHaveBeenCalledTimes(3)
+})
+
+it('retries a failed initial cursor without requesting the full event history', async () => {
+  const { bound, api, update } = fixture()
+  bound.events.mockRejectedValueOnce(new ApiError('Offline', 'offline'))
+  const feed = monitor(api, id, update)
+  await vi.advanceTimersByTimeAsync(5)
+  expect(update.mock.lastCall?.[0].error).toBe('Offline')
+  expect(bound.detail).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(bound.events).toHaveBeenNthCalledWith(2, { tail: true })
+  expect(update.mock.lastCall?.[0].error).toBe('')
+  feed.close()
 })
 
 it('keeps stale data during a disconnect, clears it when access is denied', async () => {

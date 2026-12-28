@@ -36,9 +36,9 @@ export { ApiError }
 type Cursor = { after?: number; limit?: number }
 type RunQuery = { limit?: number; before?: string }
 type LogQuery = Cursor & { job_id?: string; attempt_id?: string }
-type EventQuery = Cursor & { wait_ms?: number }
+type EventQuery = (Cursor & { wait_ms?: number }) | { tail: true }
 
-function query(options: Record<string, string | number | undefined>) {
+function query(options: Record<string, string | number | boolean | undefined>) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(options)) {
     if (value !== undefined) params.set(key, String(value))

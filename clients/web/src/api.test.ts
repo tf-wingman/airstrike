@@ -14,8 +14,10 @@ it('limits run history by cursor and can read one summary independently', async 
   const target = api.target(id)
   await target.runs({ limit: 50, before: 'abc&limit=100' })
   await target.runSummary('abc')
+  await target.events({ tail: true })
   expect(fetch.mock.calls[0][0]).toBe(prefix + '/runs?limit=50&before=abc%26limit%3D100')
   expect(fetch.mock.calls[1][0]).toBe(prefix + '/runs/abc/summary')
+  expect(fetch.mock.calls[2][0]).toBe(prefix + '/events?tail=true')
   expect(() => target.runSummary('../outside')).toThrow('identifier')
 })
 
