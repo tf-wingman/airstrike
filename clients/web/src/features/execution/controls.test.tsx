@@ -85,6 +85,12 @@ describe('scoped execution commands', () => {
     expect(control).not.toHaveBeenCalled()
   })
 
+  it('distinguishes manual retries from automatic infrastructure recovery', () => {
+    setup(baseRun, { ...job, status: 'error' })
+    click('Retry job')
+    expect(screen.getByText(/linked run for this job and its prerequisites/)).toBeTruthy()
+  })
+
   it('reports rejected commands and reconciles state without optimistic changes', async () => {
     const { control, refresh, onUpdate } = setup(baseRun)
     control.mockRejectedValue(new Error('Revision conflict'))

@@ -34,7 +34,7 @@ interface Props {
   stale: boolean
 }
 
-function describe(command: CommandKind, run: Run, job?: Job) {
+function describe(command: CommandKind, job?: Job) {
   const subject = job ? 'job' : 'run'
   switch (command) {
     case 'start':
@@ -46,10 +46,9 @@ function describe(command: CommandKind, run: Run, job?: Job) {
     case 'abort':
       return 'End this ' + subject + ' permanently and initiate cleanup. Keep all partial results.'
     case 'retry':
-      if (job && !terminal(run.status) && ['error', 'blocked'].includes(job.status)) {
-        return 'Request a new attempt in this run if the Executor verifies a safe starting state.'
-      }
-      return 'Start a linked run for this ' + subject + '. Keep the original evidence and verdict.'
+      return job
+        ? 'Start a linked run for this job and its prerequisites. Keep the original evidence and verdict.'
+        : 'Start a linked run for the original scope. Keep the original evidence and verdict.'
     case 'rerun':
       return (
         'Test this ' + subject + ' again in a new linked run. This can repeat external effects.'
@@ -63,7 +62,7 @@ function unavailable(command: CommandKind, run: Run, job: Job | undefined, chang
   const paused = run.status === 'stopping' || run.status === 'stopped'
   const outdated = 'The Target definition changed. Preview a new run.'
   if (job && run.status === 'aborting') return 'The run is aborting.'
-  if (job && paused && ['start', 'resume'].includes(command)) return 'Resume the run first.'
+  if (job && paused && command !== 'abort') return 'Resume the run first.'
   if (job?.quarantined && ['start', 'resume', 'retry', 'rerun'].includes(command)) {
     return 'Resolve the quarantine before dispatching new work.'
   }
@@ -80,7 +79,6 @@ function unavailable(command: CommandKind, run: Run, job: Job | undefined, chang
       return ended || state === 'aborting' ? 'Work has ended or is already aborting.' : ''
     case 'retry':
       if (!ended) return 'Wait until work ends before retrying.'
-      if (job && !terminal(run.status) && ['error', 'blocked'].includes(state)) return ''
       return changed ? outdated : ''
     case 'rerun':
       if (!ended) return 'Wait until work ends before rerunning.'
@@ -110,7 +108,7 @@ export function Controls({ run, job, onUpdate, stale }: Props) {
     .map((command) => ({
       command,
       reason: blocked || unavailable(command, run, job, changed),
-      description: describe(command, run, job),
+      description: describe(command, job),
       title: !job && command === 'rerun' ? 'Run again' : humanize(command) + ' ' + subject,
     }))
   const current = actions.find(({ command }) => command === pending?.command)
