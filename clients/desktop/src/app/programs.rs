@@ -55,11 +55,10 @@ impl Session {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(provider.provider.to_string());
                 if provider.available {
-                    ui.label(format!(
-                        "{}   •   {} models",
-                        provider.version,
-                        provider.models.len()
-                    ));
+                    ui.label(details([
+                        provider.version.as_str(),
+                        &quantity(provider.models.len(), "model"),
+                    ]));
                 } else {
                     ui.colored_label(ui.visuals().warn_fg_color, "Unavailable");
                 }
@@ -244,7 +243,11 @@ impl Session {
         }) {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(&role.name);
-                ui.weak(format!("{}   •   {}", role.ownership, role.kind));
+                ui.weak(if role.ownership == role.kind {
+                    role.ownership.clone()
+                } else {
+                    format!("{}   •   {}", role.ownership, role.kind)
+                });
                 if let Some(copy) = template(role)
                     && action(ui, "Clone into Target", self.denial(false))
                 {

@@ -342,9 +342,9 @@ impl Session {
         }
         for trial in &job.trials {
             ui.strong(format!(
-                "Trial {}   •   {} attempts",
+                "Trial {}   •   {}",
                 trial.ordinal,
-                trial.attempts.len()
+                quantity(trial.attempts.len(), "attempt")
             ));
             for attempt in &trial.attempts {
                 ui.push_id(attempt.id, |ui| {

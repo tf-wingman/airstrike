@@ -582,12 +582,11 @@ impl Session {
                     }
                     if let Some(current) = &detail {
                         ui.separator();
-                        ui.label(format!(
-                            "{}   •   r{}   •   {}",
-                            current.target.access,
-                            current.target.revision,
-                            current.target.source_revision
-                        ));
+                        ui.label(widgets::details([
+                            current.target.access.to_string().as_str(),
+                            &format!("r{}", current.target.revision),
+                            &current.target.source_revision,
+                        ]));
                     }
                     if self.net.busy(Slot::Write) || self.net.busy(Slot::Snapshot) {
                         ui.spinner();

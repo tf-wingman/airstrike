@@ -59,11 +59,11 @@ impl Session {
             }
         });
         ui.label(format!(
-            "{} evaluated   •   {} selected   •   {} applicable   •   {} gaps   •   {} excluded",
+            "{} evaluated   •   {} selected   •   {} applicable   •   {}   •   {} excluded",
             coverage.evaluated,
             coverage.selected,
             coverage.applicable,
-            coverage.gaps,
+            quantity(coverage.gaps as usize, "gap"),
             coverage.excluded
         ));
         if coverage.truncated {

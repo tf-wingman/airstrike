@@ -35,10 +35,10 @@ impl Session {
     pub(super) fn launch_page(&mut self, ui: &mut Ui, current: &TargetDetail) {
         ui.horizontal_wrapped(|ui| {
             title(ui, Page::Plan.title());
-            ui.weak(format!(
-                "{}  /  {}",
-                current.target.name, current.target.source_revision
-            ));
+            ui.weak(details([
+                current.target.name.as_str(),
+                &current.target.source_revision,
+            ]));
         });
         ui.weak("Preview the intersection of your selections before accepting a frozen plan.");
         let d = &current.definition;
@@ -175,13 +175,14 @@ pub(super) fn configuration(labels: &Labels) -> String {
 
 pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
     section(ui, "Resolved plan");
-    ui.label(format!(
-        "Revision {}  •  {}  •  {}",
-        plan.revision, plan.source, plan.source_revision
-    ));
+    ui.label(details([
+        format!("Revision {}", plan.revision).as_str(),
+        &plan.source,
+        &plan.source_revision,
+    ]));
     ui.monospace(format!("{}   {}", plan.compiler, plan.digest));
     ui.horizontal_wrapped(|ui| {
-        ui.strong(format!("{} jobs", plan.assignments.len()));
+        ui.strong(quantity(plan.assignments.len(), "job"));
         let mut counts = BTreeMap::new();
         for o in &plan.obligations {
             *counts.entry(o.disposition).or_insert(0) += 1;
@@ -274,9 +275,9 @@ pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
             }
             ui.collapsing(
                 format!(
-                    "{} checks   ·   {} trials   ·   Requirements and placement",
-                    job.checks.len(),
-                    job.trials
+                    "{}   ·   {}   ·   Requirements and placement",
+                    quantity(job.checks.len(), "check"),
+                    quantity(job.trials as usize, "trial")
                 ),
                 |ui| {
                     if !job.requires.is_empty() {

@@ -135,7 +135,7 @@ impl Session {
             ui.label(display_text(&entry.resolution));
         }
         ui.collapsing(
-            format!("Timeline   •   {} actions", entry.actions.len()),
+            format!("Timeline   •   {}", quantity(entry.actions.len(), "action")),
             |ui| {
                 for record in &entry.actions {
                     ui.strong(format!(

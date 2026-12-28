@@ -105,8 +105,10 @@ impl Session {
                 self.work.settings.metadata = None;
             }
         } else {
-            ui.label(format!("{}   •   {}", target.name, target.source_revision));
-            ui.monospace(&target.source);
+            ui.label(details([target.name.as_str(), &target.source_revision]));
+            if !target.source.is_empty() {
+                ui.monospace(&target.source);
+            }
             ui.weak("Source metadata identifies the build. Local file access requires separate server authorization.");
             if action(ui, "Edit source", denial) {
                 self.work.settings.metadata = Some(metadata(target));

@@ -63,10 +63,23 @@ pub(super) fn light(ui: &mut Ui, theme: Theme, light: Light, label: &str) {
     ui.colored_label(rgb(text_color), format!("{} {label}", light.symbol()));
 }
 
+pub(super) fn quantity(n: usize, unit: &str) -> String {
+    let suffix = if n == 1 { "" } else { "s" };
+    format!("{n} {unit}{suffix}")
+}
+
+pub(super) fn details<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("   •   ")
+}
+
 pub(super) fn counts(c: &Counts) -> String {
     [
         (c.fail, "failed"),
-        (c.error, "errors"),
+        (c.error, if c.error == 1 { "error" } else { "errors" }),
         (c.blocked, "blocked"),
         (c.inconclusive, "inconclusive"),
         (c.running, "running"),
@@ -91,4 +104,23 @@ pub(super) fn json(ui: &mut Ui, value: &impl serde::Serialize) {
         ui.ctx().copy_text(text.clone());
     }
     ui.monospace(text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_job_and_optional_metadata_have_clear_labels() {
+        assert_eq!(quantity(1, "job"), "1 job");
+        assert_eq!(quantity(0, "trial"), "0 trials");
+        assert_eq!(details(["author", "", "  ", "4s"]), "author   •   4s");
+        assert_eq!(
+            counts(&Counts {
+                error: 1,
+                ..Default::default()
+            }),
+            "1 error"
+        );
+    }
 }

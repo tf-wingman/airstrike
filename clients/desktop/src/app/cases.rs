@@ -124,8 +124,9 @@ impl Session {
             case.min_pass
         };
         ui.label(format!(
-            "Pass threshold   {threshold} of {trials} trials   •   {} steps",
-            case.steps.len()
+            "Pass threshold   {threshold} of {}   •   {}",
+            quantity(trials as usize, "trial"),
+            quantity(case.steps.len(), "step")
         ));
         if !case.fixture.is_empty() {
             ui.label(format!("Fixture   {}", case.fixture));
@@ -140,11 +141,10 @@ impl Session {
             ui.push_id(&step.key, |ui| {
                 ui.collapsing(
                     format!(
-                        "{}. {}   /   {}   ·   {} checks",
+                        "{}. {}   ·   {}",
                         i + 1,
-                        step.name,
-                        step.action,
-                        step.behaviors.len()
+                        details([step.name.as_str(), step.action.as_str()]),
+                        quantity(step.behaviors.len(), "check")
                     ),
                     |ui| {
                         if let Some(a) = d.actions.iter().find(|a| a.key == step.action) {
@@ -200,12 +200,11 @@ impl Session {
                     self.open_run(summary.id, None);
                 }
                 ui.weak(summary.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
-                ui.label(format!(
-                    "{}  •  {}  •  {}",
-                    summary.status,
-                    summary.source_revision,
-                    summary.hosts.join(", ")
-                ));
+                ui.label(details([
+                    summary.status.to_string().as_str(),
+                    &summary.source_revision,
+                    &summary.hosts.join(", "),
+                ]));
                 if !summary.scope.campaign.is_empty() {
                     ui.weak(&summary.scope.campaign);
                 }

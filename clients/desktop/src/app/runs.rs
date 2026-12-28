@@ -49,6 +49,8 @@ pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) 
         .max(0);
     if ms < 1000 {
         format!("{ms} ms")
+    } else if ms < 60_000 {
+        format!("{}s", ms / 1000)
     } else {
         format!("{}m {}s", ms / 60_000, (ms / 1_000) % 60)
     }
@@ -161,7 +163,11 @@ impl Session {
                 let signal = airstrike_sdk::light(&run.counts, run.status == State::Running);
                 light(ui, self.theme, signal, signal.label());
                 ui.label(counts(&run.counts));
-                ui.weak(format!("{} / {} jobs", run.finished_jobs, run.job_count));
+                ui.weak(format!(
+                    "{} / {}",
+                    run.finished_jobs,
+                    quantity(run.job_count as usize, "job")
+                ));
             });
             ui.horizontal_wrapped(|ui| {
                 ui.weak(run.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
@@ -227,12 +233,11 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             ui.monospace(run.id.to_string());
             ui.strong(run.status.to_string());
-            ui.weak(format!(
-                "{}   ·   {}   ·   {}",
-                run.actor,
-                run.plan.source_revision,
-                elapsed(run.started_at, run.finished_at)
-            ));
+            ui.weak(details([
+                run.actor.as_str(),
+                &run.plan.source_revision,
+                &elapsed(run.started_at, run.finished_at),
+            ]));
             if let Some(parent) = run.parent_run_id
                 && ui.link(format!("Parent {}", short(parent))).clicked()
             {

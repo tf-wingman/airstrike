@@ -169,8 +169,8 @@ impl Session {
                 *saved = Some((run.id, run.revision, Arc::new(matrix_cells(run))));
             }
             let c = &run.assessment.coverage;
-            ui.label(format!("Frozen revision {}    •    {} applicable    •    {} selected    •    {} evaluated    •    {} gaps",
-                run.plan.revision,c.applicable,c.selected,c.evaluated,c.gaps));
+            ui.label(format!("Frozen revision {}    •    {} applicable    •    {} selected    •    {} evaluated    •    {}",
+                run.plan.revision,c.applicable,c.selected,c.evaluated,quantity(c.gaps as usize, "gap")));
             if c.truncated {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
@@ -238,10 +238,10 @@ impl Session {
         state.columns = state.columns.min(column_pages.saturating_sub(1));
         ui.horizontal_wrapped(|ui| {
             ui.weak(format!(
-                "{} of {} grouped cells   •   {} rows",
+                "{} of {}   •   {}",
                 grid.cells.len(),
-                cells.len(),
-                grid.rows.len()
+                quantity(cells.len(), "grouped cell"),
+                quantity(grid.rows.len(), "row")
             ));
             if pages > 1 {
                 if action(ui, "Previous", (state.page == 0).then_some("First page.")) {

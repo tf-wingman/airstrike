@@ -137,7 +137,9 @@ impl Session {
         if !current.target.description.is_empty() {
             ui.label(&current.target.description);
         }
-        ui.monospace(&current.target.source);
+        if !current.target.source.is_empty() {
+            ui.monospace(&current.target.source);
+        }
         if let Some(reason) = self.denial(false) {
             ui.weak(reason);
         }
@@ -186,41 +188,39 @@ impl Session {
                 .filter(|c| c.origin == Origin::Inferred)
                 .count();
         if approvals > 0 {
-            ui.label(format!(
-                "{approvals} inferred entries available for review."
-            ));
+            ui.label(format!("Inferred entries awaiting review   {approvals}"));
         }
         for (page, summary) in [
             (
                 Page::Hosts,
                 format!(
-                    "{} Hosts    ·    {} resources",
-                    d.hosts.len(),
-                    d.resources.len()
+                    "{}    ·    {}",
+                    quantity(d.hosts.len(), "Host"),
+                    quantity(d.resources.len(), "resource")
                 ),
             ),
             (
                 Page::Matrix,
                 format!(
-                    "{} actions    ·    {} behaviors    ·    {} dimensions",
-                    d.actions.len(),
-                    d.behaviors.len(),
-                    d.dimensions.len()
+                    "{}    ·    {}    ·    {}",
+                    quantity(d.actions.len(), "action"),
+                    quantity(d.behaviors.len(), "behavior"),
+                    quantity(d.dimensions.len(), "dimension")
                 ),
             ),
             (
                 Page::Cases,
                 format!(
-                    "{} cases    ·    {} disabled",
-                    d.cases.len(),
+                    "{}    ·    {} disabled",
+                    quantity(d.cases.len(), "case"),
                     d.cases.iter().filter(|c| c.disabled).count()
                 ),
             ),
             (
                 Page::Campaigns,
-                format!(
-                    "{} active campaigns",
-                    d.campaigns.iter().filter(|c| !c.retired).count()
+                quantity(
+                    d.campaigns.iter().filter(|c| !c.retired).count(),
+                    "active campaign",
                 ),
             ),
         ] {
