@@ -18,7 +18,7 @@ impl Scope {
         use AgentRole::*;
         use Mode::*;
         match (role, mode) {
-            (Coordinator, Run | Discover | Edit)
+            (Coordinator, Run | Iterate | Discover | Edit)
             | (Discovery, Discover | Edit)
             | (Specification | CaseAuthor | ProgramAuthor, Edit) => {}
             _ => return None,
@@ -30,7 +30,7 @@ impl Scope {
             programs: matches!(role, Coordinator | ProgramAuthor) && mode == Edit,
             replace: mode != Discover && role != Discovery,
             delete: mode == Edit && role != Discovery,
-            launch: mode == Run,
+            launch: mode.launches(),
         })
     }
 
@@ -77,11 +77,11 @@ mod tests {
     #[test]
     fn only_the_coordinator_can_request_a_run() {
         for role in AgentRole::ALL {
-            for mode in [Chat, Review, Discover, Edit, Run] {
+            for mode in [Chat, Review, Discover, Edit, Run, Iterate] {
                 let scope = Scope::for_request(*role, mode);
                 assert_eq!(
                     scope.as_ref().is_some_and(|s| s.launch),
-                    *role == Coordinator && mode == Run
+                    *role == Coordinator && matches!(mode, Run | Iterate)
                 );
                 if matches!(mode, Chat | Review) || *role == Analyst {
                     assert!(scope.is_none());

@@ -58,9 +58,13 @@ For an adaptive interaction, explicitly include "requires":["ask"] on the consum
     if scope.launch {
         text.push_str("Keep existing checks, criticality and applicable configurations intact during a run. You may resolve an unspecified expectation with evidence. Explain why each refinement is needed. Ask for /edit if an existing assertion needs correction.\n");
         text.push_str("Retain case scope, setup, prerequisites, step order, parsers, browser assertions and sample thresholds. Repair selectors and add useful checks. Keep deterministic steps deterministic.\n");
-        text.push_str(
-            r#"Use top-level "launch" to request one run after any changes. Prefer the smallest useful scope such as {"cases":["open-test"]}. Optional filters include campaign, host, cases, behaviors and when. An empty object targets the entire project. If there is no grounded runnable case, explain the gap and omit launch."#,
-        );
+        if mode == Mode::Iterate {
+            text.push_str(r#"Use a "launch" object with explicit "cases" or "campaign". Select one focused, repeat-safe workflow within the user's goal. A second run may repeat its steps to test additional assertions. Avoid destructive actions and irreversible effects. Do not use Echo. If no grounded scoped run can be safely repeated, return only an answer."#);
+        } else {
+            text.push_str(
+                r#"Use top-level "launch" to request one run after any changes. Prefer the smallest useful scope such as {"cases":["open-test"]}. Optional filters include campaign, host, cases, behaviors and when. An empty object targets the entire project. If there is no grounded runnable case, explain the gap and omit launch."#,
+            );
+        }
     }
     text
 }

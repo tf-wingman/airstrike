@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::Pending;
-use crate::agents::{Agents, isolated::verify_settings};
+use crate::agents::{Agents, Mode, isolated::verify_settings};
 
 #[derive(Debug)]
 pub(super) struct Failure(pub MessageStatus, pub String);
@@ -48,6 +48,14 @@ fn binding_key(target: Uuid, agent: &Agent) -> String {
 impl Pending {
     pub(super) async fn authorized(&self, scope: &Scope) -> Result<(), Failure> {
         let current = scope.authorize(Access::Operator).await?;
+        if self.mode == Mode::Iterate
+            && (current.revision != self.detail.target.revision
+                || current.access != self.detail.target.access)
+        {
+            return Err(Failure::failed(
+                "The Target or access changed. Iteration stopped.",
+            ));
+        }
         if current.archived
             || current.id != self.message.target_id
             || scope.actor_id() != self.message.actor

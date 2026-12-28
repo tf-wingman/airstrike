@@ -11,9 +11,14 @@ pub(super) enum Mode {
     Discover,
     Edit,
     Run,
+    Iterate,
 }
 
 impl Mode {
+    pub(super) fn launches(self) -> bool {
+        self == Self::Run || self == Self::Iterate
+    }
+
     pub(super) fn parse(role: AgentRole, content: &str) -> Result<(Self, &str, &str)> {
         if content.len() > 64 * 1024 || content.contains('\0') {
             return Err(Error::Invalid("Use a text request of up to 64 KiB.".into()));
@@ -39,7 +44,7 @@ impl Mode {
         }
         let enabled = match role {
             AgentRole::Coordinator => true,
-            AgentRole::Discovery => mode != Self::Run,
+            AgentRole::Discovery => !mode.launches(),
             AgentRole::Specification | AgentRole::CaseAuthor | AgentRole::ProgramAuthor => {
                 matches!(mode, Self::Chat | Self::Review | Self::Edit)
             }

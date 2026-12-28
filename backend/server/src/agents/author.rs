@@ -70,7 +70,14 @@ pub(super) fn parse(
         return Err("A proposal needs an explanation.".into());
     }
     if launch.is_some() && !scope.launch {
-        return Err("Only a Coordinator responding to /run can start a run.".into());
+        return Err("Only a Coordinator with a launch request can start a run.".into());
+    }
+    if mode == Mode::Iterate
+        && launch.as_ref().is_some_and(|Object(selection)| {
+            selection.cases.is_empty() && selection.campaign.trim().is_empty()
+        })
+    {
+        return Err("Iteration requires an explicit case or Campaign.".into());
     }
     scope.check(&changes)?;
     if !(scope.delete && scope.matrix)
@@ -80,7 +87,7 @@ pub(super) fn parse(
         return Err("The proposed removals exceed this Agent's role or request.".into());
     }
     validate_changes(&mut changes, current)?;
-    if mode == Mode::Run {
+    if mode.launches() {
         refinement::preserve_checks(current, &changes)?;
     }
 
@@ -140,6 +147,9 @@ pub(super) fn parse(
         agents: current.agents.clone(),
         exclusions: current.exclusions.clone(),
     };
+    if mode == Mode::Iterate && launch.is_none() && &next != current {
+        return Err("An iteration cannot save changes without a scoped run.".into());
+    }
     Ok(Outcome {
         answer: answer.trim().into(),
         changes: (&next != current).then_some(next),

@@ -19,6 +19,26 @@ fn read_only_turns_never_parse_commands() {
 }
 
 #[test]
+fn iterations_need_a_scoped_launch_before_any_edit() {
+    let empty = Definition::default();
+    for proposal in [
+        r#"{"answer":"All","launch":{}}"#,
+        r#"{"answer":"Host","launch":{"host":"test"}}"#,
+        r#"{"answer":"No run","changes":{"actions":[{"key":"open","source":"user"}]}}"#,
+    ] {
+        assert!(parse(Coordinator, Iterate, proposal, &empty).is_err());
+        assert!(parse(Coordinator, Run, proposal, &empty).is_ok());
+    }
+    for proposal in [
+        r#"{"answer":"No change"}"#,
+        r#"{"answer":"One","launch":{"cases":["ready"]}}"#,
+        r#"{"answer":"Suite","launch":{"campaign":"smoke"}}"#,
+    ] {
+        assert!(parse(Coordinator, Iterate, proposal, &empty).is_ok());
+    }
+}
+
+#[test]
 fn malformed_run_selectors_cannot_default_to_the_whole_target() {
     for reply in [
         r#"{"answer":"Run","launch":[]}"#,
