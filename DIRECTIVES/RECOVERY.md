@@ -43,7 +43,8 @@ resource generation. A lease permits only its defined operation.
 | Restart an owned disposable helper explicitly covered by recovery policy | Recheck identity, execute via the controller and verify the result |
 | A broader action could help | Show the requested change, reason, consequences, rollback, affected work and expiry to an authorized reviewer |
 | Approval denied, expired or invalidated by drift | Do not proceed. Record the reason and offer remaining safe options |
-| Ownership uncertain, another Target involved or a core policy would be bypassed | Block the action. Approval cannot turn an unverifiable or prohibited operation into an authorized one |
+| Resource ownership uncertain on a verified Target host | Permit only authorized read-only reconciliation. Block mutation and release until ownership is proven |
+| Host identity uncertain, another Target involved or a core policy would be bypassed | Block the action. Approval cannot override these boundaries |
 
 A grant covers the reviewed request and its digest. New scope needs a new
 decision. No permanent privilege inheritance. The Solver cannot approve
