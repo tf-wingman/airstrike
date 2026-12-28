@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn approving_each_draft_offline_changes_only_its_origin() -> anyhow::Result<()> {
+async fn offline_approval_locks_drafts_without_enabling_them() -> anyhow::Result<()> {
     let Some(mut chat) = with_drafts().await? else {
         return Ok(());
     };
@@ -43,7 +43,8 @@ async fn approving_each_draft_offline_changes_only_its_origin() -> anyhow::Resul
     );
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
     assert!(chat.scope.runs().await?.is_empty());
-    Ok(())
+    chat.service = chat.simulator.service(chat.scope.target_id());
+    reject_overrides(&chat).await
 }
 
 async fn reject_overrides(chat: &Chat) -> anyhow::Result<()> {
