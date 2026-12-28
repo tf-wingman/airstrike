@@ -16,7 +16,7 @@ use crate::{
     workbench::{Update, Workbench},
 };
 use airstrike_model::{Incident, IncidentCommand};
-use airstrike_sdk::{Client, ReportFormat, Theme, save_export};
+use airstrike_sdk::{Client, ReportFormat, Theme, save_export, validate_url};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
@@ -72,6 +72,7 @@ pub struct App {
     pub theme: Theme,
     depth: Depth,
     server: String,
+    origin: String,
     dialog: Option<Dialog>,
     overlay: Option<Overlay>,
     pub quit: bool,
@@ -84,13 +85,15 @@ impl App {
         requested: Option<Uuid>,
         theme: Theme,
         depth: Depth,
-    ) -> Self {
+    ) -> Result<Self, airstrike_sdk::Error> {
+        let origin = validate_url(&server)?.origin().ascii_serialization();
         let mut app = Self {
             work: Workbench::new(requested),
             client,
             theme,
             depth,
             server,
+            origin,
             dialog: None,
             overlay: None,
             quit: false,
@@ -100,7 +103,7 @@ impl App {
         } else {
             app.login();
         }
-        app
+        Ok(app)
     }
 
     fn login(&mut self) {

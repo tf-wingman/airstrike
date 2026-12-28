@@ -73,7 +73,7 @@ async fn main() -> Result<()> {
         args.target,
         args.theme.unwrap_or_else(theme::load),
         Depth::detect(args.no_color),
-    );
+    )?;
     let mut terminal = ratatui::try_init()?;
     let _restore = Restore;
     execute!(io::stdout(), EnableBracketedPaste)?;

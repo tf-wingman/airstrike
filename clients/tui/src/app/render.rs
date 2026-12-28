@@ -141,15 +141,8 @@ impl App {
                 inline(crate::views::source_revision(&target.source_revision))
             )
         } else {
-            // Show the recipient before asking for a token. Never echo an
-            // unvalidated URL, path credentials, or a query string.
-            url::Url::parse(&self.server)
-                .ok()
-                .filter(|url| matches!(url.scheme(), "https" | "http"))
-                .map_or_else(
-                    || " Invalid server origin".to_owned(),
-                    |url| format!(" {}", url.origin().ascii_serialization()),
-                )
+            // Show only the validated origin before asking for a token.
+            format!(" {}", self.origin)
         };
         let theme = format!("{}  ", self.theme);
         let [info, theme_area] = Layout::horizontal([

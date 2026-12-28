@@ -28,7 +28,8 @@ fn ready(access: Access) -> App {
         None,
         Theme::MaterialLight,
         Depth::Mono,
-    );
+    )
+    .unwrap();
     let request = app.work.queue.outgoing.pop_front().unwrap();
     let target = Target {
         id: Uuid::new_v4(),
@@ -190,17 +191,35 @@ fn read_only_keyboard_actions_remain_disabled_in_a_narrow_terminal() {
 #[test]
 fn sign_in_shows_the_origin_without_echoing_secrets_or_path_components() {
     let mut app = App::new(
-        "https://name:password@test.example:8443/proxy?credential=secret".into(),
+        "https://test.example:8443/proxy".into(),
         None,
         None,
         Theme::MaterialLight,
         Depth::Mono,
-    );
+    )
+    .unwrap();
     app.paste("private-token");
     let screen = render(&mut app, 120, 30);
     assert!(screen.contains("https://test.example:8443"));
-    for secret in ["password", "proxy", "secret", "private-token"] {
+    for secret in ["proxy", "private-token"] {
         assert!(!screen.contains(secret));
+    }
+}
+
+#[test]
+fn invalid_credential_destinations_fail_before_showing_a_token_prompt() {
+    for server in [
+        "https://name:password@test.example:8443/proxy",
+        "https://test.example:8443/proxy?credential=secret",
+        "http://test.example",
+    ] {
+        let error = App::new(server.into(), None, None, Theme::MaterialLight, Depth::Mono)
+            .err()
+            .expect("invalid origin")
+            .to_string();
+        for secret in ["password", "proxy", "secret", "test.example"] {
+            assert!(!error.contains(secret));
+        }
     }
 }
 
