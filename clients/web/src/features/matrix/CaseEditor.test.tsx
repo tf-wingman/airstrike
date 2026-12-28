@@ -91,3 +91,40 @@ it('prevents switching away from an invalid task and rejects unsupported task sh
   await user.click(screen.getByRole('button', { name: 'Form' }))
   expect(screen.getByRole('alert').textContent).toContain('Check the JSON')
 })
+
+it('inserts only an explicit earlier output in an HTTP JSON value, never its field name', async () => {
+  const user = userEvent.setup()
+  const draft = newCase(definition.behaviors[0])
+  draft.name = 'Review reply'
+  draft.key = 'review'
+  const response = draft.steps[0]
+  response.task = { kind: 'http', method: 'GET', url: 'https://example.org/', body: '' }
+  draft.steps.push({
+    ...response,
+    key: 'step-2',
+    task: {
+      kind: 'http',
+      method: 'POST',
+      url: 'https://example.org/review',
+      body: '{"text":"reply"}',
+    },
+  })
+  render(<CaseEditor creating value={draft} onSaved={vi.fn()} onClose={vi.fn()} />)
+  await user.selectOptions(screen.getByLabelText('Editing step'), '1')
+  expect(screen.queryByLabelText('Insert step output into Request body')).toBeNull()
+  await user.click(screen.getByLabelText('step-1'))
+  const field = screen.getByLabelText('Request body') as HTMLTextAreaElement
+  const picker = screen.getByLabelText('Insert step output into Request body')
+  field.setSelectionRange(2, 6)
+  await user.selectOptions(picker, 'step-1')
+  expect(screen.getByRole('alert').textContent).toContain('quoted JSON value')
+  expect(field.value).toBe('{"text":"reply"}')
+  field.setSelectionRange(9, 14)
+  await user.selectOptions(picker, 'step-1')
+  expect(field.value).toBe('{"text":"{{step:step-1.stdout}}"}')
+  await user.click(screen.getByRole('button', { name: 'Add test case' }))
+  expect(workspace.saveDefinition.mock.calls[0][0].cases.at(-1).steps[1]).toMatchObject({
+    requires: ['step-1'],
+    task: { body: field.value },
+  })
+})

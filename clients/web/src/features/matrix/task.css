@@ -12,3 +12,9 @@
   min-height: 34px;
   height: 34px;
 }
+select.case-insert {
+  max-width: 100%;
+  width: auto;
+  color: var(--accent-ink);
+  font-size: 12px;
+}

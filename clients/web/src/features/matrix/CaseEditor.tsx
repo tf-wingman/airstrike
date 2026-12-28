@@ -23,6 +23,8 @@ function Steps({
   const [position, setPosition] = useState(0)
   const fields = useRef<HTMLDivElement>(null)
   const step = steps[position]
+  const earlier = steps.slice(0, position)
+  const outputs = earlier.filter((item) => ['http', 'agent'].includes(item.task.kind))
   const before = steps[position - 1]
   const after = steps[position + 1]
   const links = steps.filter((other) => other.requires.includes(step?.key))
@@ -176,8 +178,25 @@ function Steps({
               empty="This action has no observable behaviors. Add one in the matrix."
             />
           )}
+          {position > 0 && (
+            <Selection
+              label="Prerequisite steps"
+              selected={step.requires}
+              items={earlier.map((item) => ({ key: item.key, name: item.name || item.key }))}
+              onChange={(requires) => patch({ requires })}
+              all="None required"
+              empty="No earlier steps"
+            />
+          )}
+          {outputs.length > 0 && ['agent', 'browser', 'http'].includes(step.task.kind) && (
+            <p className="muted small-text">
+              Choose an HTTP or agent prerequisite to insert its output into a goal, a JSON value or
+              a non-sensitive browser input in the same attempt.
+            </p>
+          )}
           <TaskFields
             task={step.task}
+            sources={outputs.filter((item) => step.requires.includes(item.key))}
             agents={definition.agents}
             onChange={(task) => patch({ task })}
           />
@@ -206,18 +225,6 @@ function Steps({
               </select>
             </Field>
           </div>
-          {position > 0 && (
-            <Selection
-              label="Prerequisite steps"
-              selected={step.requires}
-              items={steps
-                .slice(0, position)
-                .map((item) => ({ key: item.key, name: item.name || item.key }))}
-              onChange={(requires) => patch({ requires })}
-              all="None required"
-              empty="No earlier steps"
-            />
-          )}
         </div>
       )}
       {!steps.some((item) => item.behaviors.length > 0) && (

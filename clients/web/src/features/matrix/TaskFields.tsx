@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import type { Agent, JsonValue, Task } from '../../generated'
+import type { Agent, JsonValue, Step, Task } from '../../generated'
 import { Button, Field, IconButton, Notice } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { keyPattern, newTask } from './declarations'
@@ -40,14 +40,98 @@ function record(value: JsonValue): value is JsonRecord {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+// Only an explicit prerequisite can supply text. The executor resolves this
+// reference in a single attempt and enforces source and destination policy.
+function StepText({
+  label,
+  value,
+  change,
+  sources,
+  rows,
+  required,
+  json,
+  invalid,
+}: {
+  label: string
+  value: string
+  change: (value: string) => void
+  sources: Step[]
+  rows: number
+  required?: boolean
+  json?: boolean
+  invalid?: string
+}) {
+  const input = useRef<HTMLTextAreaElement>(null)
+  const [error, setError] = useState('')
+  function insert(key: string) {
+    if (!input.current || !key) return
+    const { selectionStart: start, selectionEnd: end } = input.current
+    const reference = '{{step:' + key + '.stdout}}'
+    const text = json && !value.trim() ? JSON.stringify(reference) : reference
+    const next = value.slice(0, start) + text + value.slice(end)
+    if (json) {
+      try {
+        JSON.parse(next, (name, value) => {
+          if (name.includes(reference)) throw new Error()
+          return value
+        })
+      } catch {
+        setError('Place the cursor inside a quoted JSON value.')
+        return
+      }
+    }
+    setError('')
+    change(next)
+    queueMicrotask(() => {
+      input.current?.focus()
+      input.current?.setSelectionRange(start + text.length, start + text.length)
+    })
+  }
+  const picker = sources.length > 0 && (
+    <select
+      aria-label={'Insert step output into ' + label}
+      className="case-insert"
+      value=""
+      onChange={(event) => insert(event.target.value)}
+    >
+      <option value="">Insert step output…</option>
+      {sources.map((item) => (
+        <option key={item.key} value={item.key}>
+          {item.name || item.key} · {taskNames[item.task.kind]}
+        </option>
+      ))}
+    </select>
+  )
+  return (
+    <Field label={label} hint={invalid || picker} error={error}>
+      <textarea
+        required={required}
+        className={json ? 'mono' : undefined}
+        rows={rows}
+        ref={(element) => {
+          input.current = element
+          element?.setCustomValidity(invalid || '')
+        }}
+        value={value}
+        onChange={(event) => {
+          setError('')
+          change(event.target.value)
+        }}
+      />
+    </Field>
+  )
+}
+
 function Operation({
   value,
   update,
   index,
+  sources,
 }: {
   value: JsonValue
   update: (v: JsonRecord) => void
   index: number
+  sources: Step[]
 }) {
   if (!record(value) || typeof value.op !== 'string' || !Object.hasOwn(operations, value.op))
     return (
@@ -160,33 +244,35 @@ function Operation({
         ) : (
           <Notice tone="warning">Review the selector in JSON.</Notice>
         ))}
-      {argument && (
-        <Field
-          label={
-            argument === 'file'
-              ? 'Staged filename'
-              : argument === 'key'
-                ? 'Key to press'
-                : argument === 'url'
-                  ? 'Destination'
-                  : 'Value'
-          }
-        >
-          {argument === 'value' ? (
-            <textarea
-              rows={1}
-              required={op !== 'fill'}
-              value={String(value[argument] ?? '')}
-              onChange={(e) => update({ ...value, [argument]: e.target.value })}
-            />
-          ) : (
+      {argument === 'value' ? (
+        <StepText
+          label="Value"
+          value={String(value.value ?? '')}
+          change={(text) => update({ ...value, value: text })}
+          sources={op === 'fill' ? sources : []}
+          required={op !== 'fill'}
+          rows={1}
+        />
+      ) : (
+        argument && (
+          <Field
+            label={
+              argument === 'file'
+                ? 'Staged filename'
+                : argument === 'key'
+                  ? 'Key to press'
+                  : argument === 'url'
+                    ? 'Destination'
+                    : 'Value'
+            }
+          >
             <input
               required
               value={String(value[argument] ?? '')}
               onChange={(e) => update({ ...value, [argument]: e.target.value })}
             />
-          )}
-        </Field>
+          </Field>
+        )
       )}
     </>
   )
@@ -231,10 +317,12 @@ export function CommandField({
 export function TaskFields({
   task,
   agents,
+  sources = [],
   onChange,
 }: {
   task: Task
   agents: Agent[]
+  sources?: Step[]
   onChange: (task: Task) => void
 }) {
   const drivers = agents.filter((agent) => agent.role === 'test_driver')
@@ -314,22 +402,15 @@ export function TaskFields({
             </select>
           </Field>
           {(writes || !!task.body) && (
-            <Field
+            <StepText
               label="Request body"
-              hint={!writes ? 'Clear the body or choose a write method.' : undefined}
-            >
-              <textarea
-                rows={4}
-                className="mono"
-                value={task.body}
-                onChange={(e) => onChange({ ...task, body: e.target.value })}
-                ref={(element) => {
-                  element?.setCustomValidity(
-                    writes || !task.body ? '' : 'This method does not allow a request body.',
-                  )
-                }}
-              />
-            </Field>
+              invalid={!writes ? 'Clear the body or choose a write method.' : undefined}
+              json
+              rows={4}
+              value={task.body}
+              sources={sources}
+              change={(body) => onChange({ ...task, body })}
+            />
           )}
         </>
       )}
@@ -339,6 +420,7 @@ export function TaskFields({
             <div key={index} className="matrix-operation">
               <Operation
                 index={index + 1}
+                sources={sources}
                 value={value}
                 update={(operation) =>
                   onChange({ ...task, steps: task.steps.with(index, operation) })
@@ -398,14 +480,14 @@ export function TaskFields({
               ))}
             </select>
           </Field>
-          <Field label="Goal">
-            <textarea
-              required
-              rows={3}
-              value={task.goal}
-              onChange={(e) => onChange({ ...task, goal: e.target.value })}
-            />
-          </Field>
+          <StepText
+            label="Goal"
+            required
+            rows={3}
+            value={task.goal}
+            sources={sources}
+            change={(goal) => onChange({ ...task, goal })}
+          />
           <Field
             label="Why use an agent?"
             hint="Describe the impact and the evidence a scripted task would miss."

@@ -3,18 +3,26 @@ import { useState } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { Agent, Task } from '../../generated'
-import { newTask } from './declarations'
+import type { Agent, Step, Task } from '../../generated'
+import { newStep, newTask } from './declarations'
 import { TaskFields } from './TaskFields'
 
 vi.mock('../../workspace', () => ({ useWorkspace: () => ({ bindings: [] }) }))
 afterEach(cleanup)
 
-function Setup({ initial, agents = [] }: { initial: Task; agents?: Agent[] }) {
+function Setup({
+  initial,
+  agents = [],
+  sources,
+}: {
+  initial: Task
+  agents?: Agent[]
+  sources?: Step[]
+}) {
   const [task, change] = useState(initial)
   return (
     <form aria-label="Task editor">
-      <TaskFields task={task} agents={agents} onChange={change} />
+      <TaskFields task={task} agents={agents} sources={sources} onChange={change} />
       <output>{JSON.stringify(task)}</output>
     </form>
   )
@@ -93,4 +101,20 @@ it('requires a driver, goal and rationale before using an agent', async () => {
   expect(valid()).toBe(false)
   await user.type(screen.getByLabelText('Why use an agent?'), 'Adapt to ambiguous replies')
   expect(valid()).toBe(true)
+})
+
+it('offers prerequisite outputs for goals and browser fills, keeping assertions independent', async () => {
+  const user = userEvent.setup()
+  const source = { ...newStep([]), task: newTask('agent') }
+  render(<Setup initial={newTask('agent')} sources={[source]} />)
+  await user.type(screen.getByLabelText('Goal'), 'Review ')
+  await user.selectOptions(screen.getByLabelText('Insert step output into Goal'), 'step-1')
+  expect(current().goal).toEqual('Review {{step:step-1.stdout}}')
+  await user.selectOptions(screen.getByLabelText('Task'), 'browser')
+  await user.click(screen.getByText('Add browser operation'))
+  await user.selectOptions(screen.getByLabelText('Operation 1'), 'text')
+  expect(screen.queryByLabelText(/Insert step output/)).toBeNull()
+  await user.selectOptions(screen.getByLabelText('Operation 1'), 'fill')
+  await user.selectOptions(screen.getByLabelText('Insert step output into Value'), 'step-1')
+  expect(current().steps[0].value).toEqual('{{step:step-1.stdout}}')
 })
