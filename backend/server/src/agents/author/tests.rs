@@ -51,6 +51,26 @@ fn edit_replies_are_strict_and_do_not_echo_bad_input() {
 }
 
 #[test]
+fn automatic_cases_cannot_pass_by_repeating_the_expected_text() {
+    let proposal = serde_json::json!({
+        "answer":"Check the greeting.",
+        "changes":{"cases":[{"key":"smoke","source":"user","steps":[{
+            "key":"test","action":"greet","behaviors":["greeting"],
+            "task":{"kind":"echo","text":"Hello"}
+        }]}]}
+    })
+    .to_string();
+    for (role, mode) in [
+        (CaseAuthor, Edit),
+        (Coordinator, Discover),
+        (Coordinator, Run),
+    ] {
+        let result = parse(role, mode, &proposal, &Definition::default());
+        assert!(result.err().unwrap().contains("Echo"));
+    }
+}
+
+#[test]
 fn an_inference_cannot_override_user_decisions() {
     let add =
         r#"{"answer":"From documentation","changes":{"actions":[{"key":"open","source":"docs"}]}}"#;

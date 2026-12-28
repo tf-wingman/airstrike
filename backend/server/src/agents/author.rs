@@ -7,7 +7,7 @@ mod scope;
 
 use super::Mode;
 use airstrike_core::programs::catalog;
-use airstrike_model::{AgentRole, Definition, LaunchScope, Origin, ProgramKind};
+use airstrike_model::{AgentRole, Definition, LaunchScope, Origin, ProgramKind, Task};
 use merge::merge;
 use object::Object;
 use scope::Scope;
@@ -146,6 +146,16 @@ pub(super) fn parse(
 }
 
 fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<(), String> {
+    if changes
+        .cases
+        .iter()
+        .flat_map(|case| &case.steps)
+        .any(|step| matches!(step.task, Task::Echo { .. }))
+    {
+        return Err(
+            "An Agent-authored test needs a product task. Echo is a synthetic fixture.".into(),
+        );
+    }
     for (origin, source) in changes
         .actions
         .iter_mut()
