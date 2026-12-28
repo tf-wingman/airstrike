@@ -106,7 +106,7 @@ function HostTree({
               const reason = launchReason(host, operatorReason)
               const local = Object.entries(host.capacity).filter(([key]) => !shared.has(key))
               const label = [
-                items.length && count(items.length, 'resource'),
+                items.length && count(items.length, 'shared resource'),
                 ...local.slice(0, 2).map(([k, v]) => k + ' ' + v),
                 local.length > 2 && '+' + (local.length - 2),
               ]
@@ -371,7 +371,9 @@ function ResourceTable({
             {visibleLocal.map((key) => (
               <tr key={'local/' + key}>
                 <th scope="row">
-                  <code>{key}</code>
+                  <div className="inventory-name">
+                    <code>{key}</code>
+                  </div>
                 </th>
                 <td>Local capacity</td>
                 <td>
@@ -463,7 +465,9 @@ function Inventory() {
     <div className="inventory-view">
       <PageHeader
         title="Hosts & resources"
-        description={count(hosts.length, 'host') + ' · ' + count(resources.length, 'resource')}
+        description={
+          count(hosts.length, 'host') + ' · ' + count(resources.length, 'shared resource')
+        }
         actions={
           <>
             <Button

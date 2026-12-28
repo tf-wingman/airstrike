@@ -92,7 +92,8 @@ afterEach(cleanup)
 it('surfaces local capacity and scopes the host row action to a test host', async () => {
   render(<HostsPage />)
   const tree = within(screen.getByRole('table', { name: 'Host tree' }))
-  expect(tree.getByText('1 resource · cores 4')).toBeTruthy()
+  expect(screen.getByText('2 hosts · 1 shared resource')).toBeTruthy()
+  expect(tree.getByText('1 shared resource · cores 4')).toBeTruthy()
   const builder = tree.getByRole('button', { name: 'Start run on Builder' }) as HTMLButtonElement
   expect(builder.disabled).toBe(true)
   await userEvent.setup().click(tree.getByRole('button', { name: 'Start run on Test VM' }))
