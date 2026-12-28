@@ -21,8 +21,12 @@ function readDraft<T extends Entry>(json: string, original: T, creating: boolean
   if ('role' in original) {
     if (candidate.role !== original.role) throw new Error('Create a new Agent to change the role.')
     if (!['codex', 'opencode'].includes(candidate.provider)) throw new Error('Unknown provider.')
-  } else if (candidate.kind !== original.kind || candidate.parent !== original.parent) {
-    throw new Error('Keep the Program kind and origin unchanged.')
+  } else if (
+    candidate.kind !== original.kind ||
+    candidate.parent !== original.parent ||
+    candidate.origin !== original.origin
+  ) {
+    throw new Error('Keep the Program kind, parent and origin unchanged.')
   }
   return candidate
 }

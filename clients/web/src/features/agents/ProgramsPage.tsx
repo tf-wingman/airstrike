@@ -10,6 +10,7 @@ import {
   PageHeader,
   Search,
   Status,
+  humanize,
   timestamp,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -42,6 +43,14 @@ const impact: Record<Program['kind'], string> = {
 function owner({ role, program }: Row) {
   if (program || role.ownership === 'target') return 'Target'
   return role.ownership === 'default' ? 'Shipped default' : 'AirStrike core'
+}
+
+function origin(program: Program) {
+  return humanize(program.origin ?? 'manual')
+}
+
+function becomesManual(program: Program) {
+  return program.origin === 'inferred' || program.origin === 'approved'
 }
 
 function usage({ role, program }: Row, definition: Definition) {
@@ -115,7 +124,7 @@ function PriorVersion({
       {prior && (
         <>
           <p className="muted">
-            {prior.name} · {prior.active ? 'Active' : 'Inactive'} in revision {n}
+            {prior.name} · {origin(prior)} · {prior.active ? 'Active' : 'Inactive'} in revision {n}
           </p>
           <RevisionDiff before={prior.content} after={program.content} />
           <div>
@@ -204,6 +213,8 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
               <dt>Snapshot</dt>
               <dd>Target revision {revision}</dd>
               <dt>Origin</dt>
+              <dd>{origin(program)}</dd>
+              <dt>Parent</dt>
               <dd>
                 <button
                   type="button"
@@ -293,6 +304,7 @@ function ProgramEditor({ edit, close }: { edit: Edit; close: () => void }) {
     <RevisionEditor {...edit} validate={validateProgram} onClose={close}>
       {(draft, patch, base) => {
         const replaces = base.programs.filter((p) => replacedBy(draft, p))
+        const promoted = replaces.filter(becomesManual)
         const previous = base.programs.find((p) => p.key === draft.key)
         const linked =
           draft.kind === 'parser'
@@ -300,6 +312,16 @@ function ProgramEditor({ edit, close }: { edit: Edit; close: () => void }) {
             : []
         return (
           <>
+            {edit.creating ? (
+              <p className="small-text muted">
+                This Program derives from <code>{draft.parent}</code> and starts as Manual.
+              </p>
+            ) : becomesManual(draft) ? (
+              <Notice>
+                This Program is {origin(draft)}. Saving a direct change, including a change to its
+                binding, makes it Manual.
+              </Notice>
+            ) : null}
             <ProgramFields program={draft} base={base} onChange={(content) => patch({ content })} />
             <p className="small-text muted">{impact[draft.kind]}</p>
             <label className="row agents-check">
@@ -313,6 +335,8 @@ function ProgramEditor({ edit, close }: { edit: Edit; close: () => void }) {
             {!!replaces.length && (
               <Notice tone="warning">
                 Activation will replace {replaces.map((p) => p.name).join(', ')}.
+                {!!promoted.length &&
+                  ' This also makes ' + promoted.map((p) => p.name).join(', ') + ' Manual.'}
               </Notice>
             )}
             {!!linked.length && (
@@ -369,7 +393,15 @@ function Programs() {
     const { role, program } = row
     return (
       (!filter || filter === owner(row)) &&
-      [role.name, role.key, role.caller, role.description, program?.name, program?.key]
+      [
+        role.name,
+        role.key,
+        role.caller,
+        role.description,
+        program?.name,
+        program?.key,
+        program && origin(program),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(query.trim().toLowerCase())
@@ -461,7 +493,10 @@ function Programs() {
                         </div>
                       </th>
                       <td className="agents-extra">{owner(row)}</td>
-                      <td>{usage(row, definition)}</td>
+                      <td>
+                        {usage(row, definition)}
+                        {program && <div className="muted small-text">{origin(program)}</div>}
+                      </td>
                       <td className="mono small-text muted agents-extra" title={role.digest}>
                         {program ? 'r' + revision : role.digest.slice(0, 8) || '—'}
                       </td>

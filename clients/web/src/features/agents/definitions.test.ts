@@ -42,10 +42,17 @@ describe('Target program revisions', () => {
 
   it('clones into an inactive draft with a new key while preserving its role and contents', () => {
     const draft = newProgram(role, [])
-    const source = { ...draft, active: true, key: 'x'.repeat(64), content: 'custom' }
+    const source: Program = {
+      ...draft,
+      origin: 'approved',
+      active: true,
+      key: 'x'.repeat(64),
+      content: 'custom',
+    }
     const copy = newProgram(role, [source], source)
     expect(draft).toMatchObject({ active: false, parent: role.key, content: role.content })
     expect(copy).toMatchObject({ active: false, parent: source.key, content: source.content })
+    expect(copy).not.toHaveProperty('origin')
     expect(keyError(copy.key, [source])).toBeUndefined()
     expect(keyError(source.key, [source])).toBeTruthy()
     expect(keyError('~new', [])).toBeTruthy()

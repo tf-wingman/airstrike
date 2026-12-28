@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ProgramsPage } from './ProgramsPage'
@@ -38,11 +38,12 @@ const api = {
 }
 let route: { id?: string; sub?: string }
 let canWrite: boolean
+let origin: 'approved' | 'inferred' | undefined
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     target: { id: 'target' },
     catalog: { roles: [core, role, { ...role, ownership: 'agent', name: 'Judge' }] },
-    snapshot: { definition: { programs: [program], cases: [] } },
+    snapshot: { definition: { programs: [origin ? { ...program, origin } : program], cases: [] } },
     route,
     canWrite,
     revision: 2,
@@ -54,6 +55,7 @@ vi.mock('../../workspace', () => ({
 beforeEach(() => {
   route = {}
   canWrite = true
+  origin = undefined
   vi.clearAllMocks()
 })
 afterEach(cleanup)
@@ -69,24 +71,60 @@ it('keeps core read-only and excludes Agent roles from the deterministic catalog
   await user.selectOptions(screen.getByLabelText('Program ownership'), 'Target')
   expect(screen.queryByRole('button', { name: 'Test Executor' })).toBeNull()
   expect(screen.getByRole('button', { name: program.name })).toBeTruthy()
+  expect(within(screen.getByRole('table')).getByText('Manual')).toBeTruthy()
 })
+
+it.each(['inferred', 'approved'] as const)(
+  'protects %s attribution during direct edits and explains promotion',
+  async (tag) => {
+    const user = userEvent.setup()
+    origin = tag
+    route = { id: role.key, sub: program.key }
+    render(<ProgramsPage />)
+    const label = tag === 'inferred' ? 'Inferred' : 'Approved'
+    expect(within(screen.getByRole('table')).getByText(label)).toBeTruthy()
+    const detail = within(screen.getByRole('dialog'))
+    expect(detail.getByText(label)).toBeTruthy()
+    expect(detail.getByRole('button', { name: role.key })).toBeTruthy()
+    await user.click(detail.getByRole('button', { name: 'Edit Program' }))
+    expect(screen.getByText(/makes it Manual/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'JSON' }))
+    const editor = screen.getByLabelText('Report Renderer JSON')
+    const edited = { ...program, name: 'Adjusted report', origin }
+    fireEvent.change(editor, { target: { value: JSON.stringify({ ...edited, origin: 'manual' }) } })
+    await user.click(screen.getByRole('button', { name: 'Review changes' }))
+    expect(screen.getByRole('alert').textContent).toContain('origin unchanged')
+    expect(saveDefinition).not.toHaveBeenCalled()
+    fireEvent.change(editor, { target: { value: JSON.stringify(edited) } })
+    await user.click(screen.getByRole('button', { name: 'Review changes' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(saveDefinition).toHaveBeenCalledWith(
+      { cases: [], programs: [edited] },
+      expect.stringContaining('Edit Program'),
+      2,
+    )
+  },
+)
 
 it('requires explicit activation of a copy and warns about the replaced renderer', async () => {
   const user = userEvent.setup()
+  origin = 'approved'
   render(<ProgramsPage />)
   await user.click(screen.getByRole('button', { name: 'Clone' }))
   const activate = screen.getByRole('checkbox', {
     name: 'Activate for future plans',
   }) as HTMLInputElement
   expect(activate.checked).toBe(false)
+  expect(screen.getByText(/starts as Manual/)).toBeTruthy()
   await user.click(activate)
   expect(screen.getByText(/replace Custom report/)).toBeTruthy()
+  expect(screen.getByText(/also makes Custom report Manual/)).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(saveDefinition).toHaveBeenCalledWith(
     {
       cases: [],
       programs: [
-        { ...program, active: false },
+        { ...program, origin: 'approved', active: false },
         expect.objectContaining({ parent: role.key, content: role.content, active: true }),
       ],
     },
