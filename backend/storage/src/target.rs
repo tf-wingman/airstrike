@@ -3,7 +3,8 @@
 
 use crate::{Command, Error, Result, Scope, Store, Tx};
 use airstrike_model::{
-    Access, CreateTarget, Definition, Revision, SaveDefinition, Target, TargetDetail, digest,
+    Access, CreateTarget, Definition, Revision, SaveDefinition, Target, TargetDetail, UpdateTarget,
+    digest,
 };
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -69,6 +70,86 @@ fn next_revision(current: &Target, expected: i32) -> Result<i32> {
 }
 
 impl Scope {
+    /// Changes to Target metadata advance the same optimistic revision as
+    /// definition edits, invalidating stale previews even when cases are unchanged.
+    pub async fn update_target(&self, cmd: &Command, req: &UpdateTarget) -> Result<Target> {
+        let (mut tx, current) = self.write_as(Access::Owner, true).await?;
+        if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
+            return Ok(response);
+        }
+        let revision = next_revision(&current, req.revision)?;
+        let (kind, reason) = match (current.archived, req.archived) {
+            (true, true) => {
+                return Err(Error::Conflict(
+                    "Restore the archived Target before editing".into(),
+                ));
+            }
+            (true, false) => ("target.restored", "Target restored"),
+            (false, true) => {
+                self.prepare_archive(&mut tx).await?;
+                ("target.archived", "Target archived")
+            }
+            (false, false) => ("target.updated", "Target metadata updated"),
+        };
+
+        let definition = self.definition_in(&mut tx, req.revision).await?;
+        // RLS admits a new definition only while the Target is active.
+        // The head foreign key is deferred until this transaction commits.
+        if !current.archived {
+            self.insert_revision(&mut tx, revision, reason, &definition)
+                .await?;
+        }
+        let result = sqlx::query(
+            "UPDATE access.target SET revision=revision+1, name=$3, source=$4, details=$5,
+                    deleted_at=CASE WHEN $6 THEN clock_timestamp() END
+             WHERE id=$1 AND revision=$2",
+        )
+        .bind(self.target)
+        .bind(req.revision)
+        .bind(&req.name)
+        .bind(&req.source)
+        .bind(details(&req.description, &req.source_revision))
+        .bind(req.archived)
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(Error::Conflict("Target revision changed".into()));
+        }
+        if current.archived {
+            self.insert_revision(&mut tx, revision, reason, &definition)
+                .await?;
+        }
+        let target = self.target_in(&mut tx, Access::Owner).await?;
+        self.event(&mut tx, kind, None, json!({"revision":revision}))
+            .await?;
+        self.finish(tx, Some(cmd), target).await
+    }
+
+    async fn prepare_archive(&self, tx: &mut Tx) -> Result<()> {
+        self.require_idle(tx).await?;
+        let active_turn: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM agent.message
+             WHERE target_id=$1 AND status IN ('queued','running'))",
+        )
+        .bind(self.target)
+        .fetch_one(&mut **tx)
+        .await?;
+        if active_turn {
+            return Err(Error::Conflict(
+                "Wait for active agent turns to finish".into(),
+            ));
+        }
+        // An old scheduler must not resume if the owner restores quickly.
+        sqlx::query(
+            "UPDATE execution.lease SET expires_at=clock_timestamp()
+             WHERE target_id=$1 AND expires_at>clock_timestamp()",
+        )
+        .bind(self.target)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
     pub async fn save_definition(
         &self,
         cmd: &Command,

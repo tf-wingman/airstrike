@@ -49,3 +49,56 @@ async fn concurrent_target_creation_commits_once_and_replays_the_original_respon
     assert_eq!(scope.detail().await?.definition, definition);
     Ok(())
 }
+
+#[tokio::test]
+async fn archive_is_readable_and_restore_does_not_revive_old_leases() -> anyhow::Result<()> {
+    use airstrike_model::UpdateTarget;
+
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let request = |revision, archived| UpdateTarget {
+        revision,
+        archived,
+        name: "New name".into(),
+        description: "Description".into(),
+        source: "project".into(),
+        source_revision: "v2".into(),
+    };
+    let command = |req: &UpdateTarget| Command::new("patch", Uuid::now_v7(), req);
+    let metadata = request(1, false);
+    let updated = scope.update_target(&command(&metadata)?, &metadata).await?;
+    assert_eq!(updated.name, metadata.name);
+    assert_eq!(updated.source_revision, metadata.source_revision);
+    assert_eq!(updated.revision, 2);
+    let lease = scope.acquire_lease(Uuid::now_v7(), 60).await?.unwrap();
+    let archive = request(2, true);
+    let cmd = command(&archive)?;
+    let archived = scope.update_target(&cmd, &archive).await?;
+    assert_eq!(scope.update_target(&cmd, &archive).await?, archived);
+    assert!(archived.archived);
+    assert_eq!(scope.detail().await?.target, archived);
+    assert!(matches!(
+        scope.acquire_lease(Uuid::now_v7(), 10).await,
+        Err(Error::Conflict(_))
+    ));
+    let restore = request(3, false);
+    let restored = scope.update_target(&command(&restore)?, &restore).await?;
+    assert!(!restored.archived);
+    assert_eq!(scope.revisions().await?.len(), 4);
+    assert_eq!(scope.definition(4).await?, scope.definition(1).await?);
+    assert!(matches!(
+        scope.with_lease(lease).renew_lease(30).await,
+        Err(Error::Conflict(_))
+    ));
+    let next = scope.acquire_lease(Uuid::now_v7(), 30).await?.unwrap();
+    assert!(next.generation > lease.generation);
+    common::run(&store, &actor, &restored).await?;
+    let again = request(4, true);
+    assert!(matches!(
+        scope.update_target(&command(&again)?, &again).await,
+        Err(Error::Conflict(_))
+    ));
+    Ok(())
+}
