@@ -1,6 +1,6 @@
 //! Exercise Agent conversations with a local protocol simulator and isolated storage.
 
-pub(super) mod postgres;
+pub(crate) mod postgres;
 
 use super::{Agents, defaults};
 use airstrike_model::{AgentRole, Provider};
@@ -11,10 +11,10 @@ use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-pub(super) struct Simulator(TempDir);
+pub(crate) struct Simulator(TempDir);
 
 impl Simulator {
-    pub(super) fn new() -> anyhow::Result<Self> {
+    pub(crate) fn new() -> anyhow::Result<Self> {
         let dir = tempfile::tempdir()?;
         let binary = dir.path().join("fake-codex");
         fs::write(&binary, include_str!("integration/codex.sh"))?;
@@ -22,7 +22,7 @@ impl Simulator {
         Ok(Self(dir))
     }
 
-    pub(super) fn service(&self, target: Uuid) -> Agents {
+    pub(crate) fn service(&self, target: Uuid) -> Agents {
         let connection = Connection::Codex {
             binary: self.0.path().join("fake-codex"),
             state_dir: self.0.path().join("state"),
@@ -33,12 +33,12 @@ impl Simulator {
         )
     }
 
-    pub(super) fn answer(&self, text: &str) -> anyhow::Result<()> {
+    pub(crate) fn answer(&self, text: &str) -> anyhow::Result<()> {
         fs::write(self.0.path().join("answer"), serde_json::to_vec(text)?)?;
         Ok(())
     }
 
-    pub(super) fn calls(&self, method: &str) -> anyhow::Result<Vec<Value>> {
+    pub(crate) fn calls(&self, method: &str) -> anyhow::Result<Vec<Value>> {
         let mut calls = Vec::new();
         for line in fs::read_to_string(self.0.path().join("calls"))?.lines() {
             let request: Value = serde_json::from_str(line)?;
