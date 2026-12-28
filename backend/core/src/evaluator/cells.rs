@@ -49,15 +49,20 @@ pub fn cells(plan: &Plan, checks: &[CheckResult]) -> Vec<Cell> {
                 invalid = true;
                 continue;
             };
-            let Some(results) = by_key.remove(key.as_str()) else {
+            let Some(mut results) = by_key.remove(key.as_str()) else {
                 invalid = true;
                 continue;
             };
+            results.sort_unstable_by_key(|r| r.trial_id);
             if route.obligation != obligation.key
                 || route.behavior != obligation.behavior
                 || results.len() != assignment.trials as usize
+                || results
+                    .windows(2)
+                    .any(|pair| !pair[0].trial_id.is_nil() && pair[0].trial_id == pair[1].trial_id)
                 || results.iter().any(|r| {
-                    r.assignment_key != assignment.key
+                    (r.trial_id.is_nil() && r.verdict != Verdict::Error)
+                        || r.assignment_key != assignment.key
                         || r.behavior != route.behavior
                         || r.step != route.step
                 })
@@ -70,11 +75,19 @@ pub fn cells(plan: &Plan, checks: &[CheckResult]) -> Vec<Cell> {
             } else {
                 assignment.min_pass
             };
+            let columns: &mut Vec<Vec<&CheckResult>> =
+                grouped.entry((&assignment.key, minimum)).or_default();
+            if let Some(first) = columns.first()
+                && first
+                    .iter()
+                    .map(|r| (r.trial_id, r.attempt_id))
+                    .ne(results.iter().map(|r| (r.trial_id, r.attempt_id)))
+            {
+                invalid = true;
+                continue;
+            }
             records.extend(results.iter().copied());
-            grouped
-                .entry((&assignment.key, minimum))
-                .or_default()
-                .push(results);
+            columns.push(results);
         }
         if invalid {
             cells.push(unavailable(
@@ -135,6 +148,7 @@ pub fn cells(plan: &Plan, checks: &[CheckResult]) -> Vec<Cell> {
 mod tests {
     use super::*;
     use Verdict::*;
+    use uuid::Uuid;
 
     #[test]
     fn two_checks_must_agree_on_the_same_trial() {
@@ -156,15 +170,22 @@ mod tests {
                 .into(),
             ..Default::default()
         });
-        let mut checks =
-            [("a", Pass), ("b", Fail), ("a", Fail), ("b", Pass)].map(|(key, verdict)| {
-                CheckResult {
-                    key: key.into(),
-                    verdict,
-                    ..Default::default()
-                }
-            });
+        let mut checks = [
+            ("a", Pass, 1),
+            ("b", Fail, 1),
+            ("a", Fail, 2),
+            ("b", Pass, 2),
+        ]
+        .map(|(key, verdict, id)| CheckResult {
+            key: key.into(),
+            verdict,
+            trial_id: Uuid::from_u128(id),
+            ..Default::default()
+        });
         assert_eq!(cells(&plan, &checks)[0].verdict, Fail);
+        checks.swap(1, 3);
+        assert_eq!(cells(&plan, &checks)[0].verdict, Fail);
+        checks.swap(1, 3);
         checks[1].verdict = Pass;
         assert_eq!(cells(&plan, &checks)[0].verdict, Pass);
         plan.definition.behaviors[0].critical = true;
@@ -175,5 +196,7 @@ mod tests {
         assert!(failed.active);
         assert_eq!(failed.counts.running, 1);
         assert_eq!(cells(&plan, &checks[..3])[0].verdict, Error);
+        checks[0].attempt_id = Some(Uuid::now_v7());
+        assert_eq!(cells(&plan, &checks)[0].verdict, Error);
     }
 }
