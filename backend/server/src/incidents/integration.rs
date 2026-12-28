@@ -1,6 +1,6 @@
 //! Opt in with the two disposable database URLs used by the storage tests.
-//! The local worker is probed. The uncertain observation is injected after
-//! admission to exercise recovery without dispatching a destructive operation.
+//! The local worker is probed. Receipts are supplied after admission without
+//! making an HTTP request or delivering work to the Target.
 
 use super::*;
 use crate::agents::{
@@ -13,6 +13,7 @@ use airstrike_workers::WorkerProfile;
 use serde_json::json;
 use tempfile::TempDir;
 
+mod adoption;
 mod inspection;
 
 struct Fixture {
@@ -26,6 +27,15 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> anyhow::Result<Option<Self>> {
+        Self::with_receipt(Observation {
+            state: ObservationState::Uncertain,
+            message: "Worker receipt lost".into(),
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn with_receipt(mut receipt: Observation) -> anyhow::Result<Option<Self>> {
         let Some((scope, store)) = project().await? else {
             return Ok(None);
         };
@@ -35,8 +45,8 @@ impl Fixture {
         let mut definition: Definition = serde_json::from_value(json!({
             "hosts":[{"key":"test","name":"Local","binding":"local","test":true}],
             "actions":[{"key":"open","name":"Open"}],
-            "behaviors":[{"key":"response","name":"Responded","action":"open","check":{"field":"exit_code","value":"0"}}],
-            "cases":[{"key":"smoke","name":"Smoke","steps":[{"key":"first","action":"open","behaviors":["response"],"task":{"kind":"echo","text":"ok"}}]}]
+            "behaviors":[{"key":"response","name":"Responded","action":"open","check":{"field":"http_status","value":"200"}}],
+            "cases":[{"key":"smoke","name":"Smoke","steps":[{"key":"first","action":"open","behaviors":["response"],"task":{"kind":"http","url":"https://example.com/health","method":"GET"}}]}]
         }))?;
         definition.agents = defaults();
         let save = SaveDefinition {
@@ -50,23 +60,19 @@ impl Fixture {
         let run = execution::create(plan, "tester").map_err(anyhow::Error::msg)?;
         let cmd = Command::new("run", Uuid::now_v7(), &run.plan.digest)?;
         scope.create_run(&cmd, detail.target.revision, &run).await?;
+        let uncertain = receipt.state == ObservationState::Uncertain;
         let run = scope
             .update_run(run.id, None, |run| {
                 let work = execution::admit(run, &[])
                     .map_err(Error::Invalid)?
                     .expect("ready test worker");
-                let lost = Observation {
-                    step: work.step.key.clone(),
-                    state: ObservationState::Uncertain,
-                    message: "Worker receipt lost".into(),
-                    observed_at: Utc::now(),
-                    ..Default::default()
-                };
-                execution::record(run, &work, lost).map_err(Error::Invalid)?;
+                receipt.step = work.step.key.clone();
+                receipt.observed_at = Utc::now();
+                execution::record(run, &work, receipt).map_err(Error::Invalid)?;
                 Ok(None)
             })
             .await?;
-        assert!(run.jobs[0].quarantined);
+        assert_eq!(run.jobs[0].quarantined, uncertain);
         let incident = scope
             .create_incident(&Incident {
                 id: Uuid::now_v7(),
@@ -74,7 +80,7 @@ impl Fixture {
                 revision: 1,
                 run_id: run.id,
                 job_id: Some(run.jobs[0].id),
-                title: "Worker lost".into(),
+                title: "Execution interrupted".into(),
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
                 ..Default::default()
