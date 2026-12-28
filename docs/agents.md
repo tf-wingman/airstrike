@@ -68,9 +68,9 @@ Approval is a direct user operation and makes no model call. It protects
 the entry from later Agent edits. It grants no execution privileges.
 
 Agent additions are working records that you can exercise before approval.
-When correcting a record in the editor, set **Origin** to **Manual** or
-**Approved** to protect the correction. Leaving **Inferred** selected
-allows the Coordinator to keep refining it.
+When correcting an action, behavior or case in the editor, set **Origin**
+to **Manual** or **Approved** to protect the correction. Leaving **Inferred**
+selected allows the Coordinator to keep refining it.
 
 Use the Target editor to change manual or approved items or restore removed
 keys. A later scan cannot reinsert a removed key. A run request can add
@@ -79,12 +79,38 @@ preserves existing assertions, prerequisites, step order, applicable
 configurations and pass thresholds. Use `/edit` for a deliberate change to an
 inferred expectation. Always inspect important changes in revision history.
 
+### Correct an inventory or planning draft
+
+As a Target owner, you can ask the Coordinator to revise or remove these
+inferred entries with `/edit`. Approve them individually when ready. The
+examples use revision 12. Substitute the revision you have reviewed.
+
+| Eligible draft | Example approval |
+| --- | --- |
+| Host with no binding | `/approve host builder @12` |
+| Disabled Resource | `/approve resource cache @12` |
+| Dimension | `/approve dimension locale @12` |
+| Campaign that has not been retired | `/approve campaign smoke @12` |
+| Inactive Target Program clone | `/approve program parse-ready @12` |
+
+For example, send `/edit Correct the cache requirement to 16 GiB and keep
+it disabled.` Review the saved revision before sending the approval. A
+Program correction preserves its parent, kind and inactive state. Remove
+dependencies in the same edit or the request will fail validation.
+
+Approval leaves Host bindings, capacity and activation unchanged. For these
+five collections, directly changing an inferred or approved record in the
+editor while keeping its previous origin marks the correction **Manual**.
+Older records without an origin have the same protection. Discovery and
+run requests cannot overwrite these drafts.
+
 ## Allow one unattended follow-up
 
 Use `/iterate` on a disposable fixture where repeating the **whole selected
 workflow** is safe. A repeat can include setup, writes and model calls.
-Use `/run` for a single launch. For example, suppose the readiness case
-only checks the JSON flag and you also require a successful HTTP status.
+Use `/run` for a single launch or a synthetic Echo fixture. For example,
+suppose the readiness case only checks the JSON flag and you also require
+a successful HTTP status.
 
 ```text
 /iterate Exercise only the readiness case on Host api.
@@ -122,14 +148,15 @@ change Host or Resource inventory, including through chat.
 | Coordinator | Discover and edit across areas. Only this role handles `/run`, `/iterate` and `/approve`. |
 | Discovery | Add inventory requirements, dimensions, actions and behaviors through `/discover` or `/edit`. |
 | Specification | Use `/edit` for dimensions, actions and behaviors. |
-| Case Author | Use `/edit` for cases and new Campaigns. |
-| Program Author | Use `/edit` to clone [extension Programs](../defaults/README.md) under new Target keys. |
+| Case Author | Use `/edit` for cases and Campaigns. |
+| Program Author | Use `/edit` to clone [extension Programs](../defaults/README.md) under new Target keys or revise an inactive draft. |
 | Analyst | Answer questions and review evidence. |
 
 An Agent can add unbound Hosts and disabled Resources. A human enrolls
 Hosts and enables capacity. Agent proposals cannot edit other Agent
 settings, grant worker access, alter exclusions or replace shipped Programs.
-A recovery clone needs human activation.
+Request a new clone as inactive to review it before activation. A recovery
+clone always needs human activation.
 
 Four roles run outside chat. The **Test Driver** generates a fresh input.
 The **Judge** evaluates a specific rubric against visible evidence. The
