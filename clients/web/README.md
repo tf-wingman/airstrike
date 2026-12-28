@@ -45,9 +45,10 @@ When browser storage is disabled, the current page keeps both in memory.
 
 Owners manage access in **Target settings**. A new user can copy their
 principal ID from **Account** on the Target list before receiving access.
-Use **Ctrl+K** or **⌘K** inside a Target to search pages, Hosts, cases,
-Campaigns and recent runs. Arrow keys move through results and Enter opens
-a selection.
+Use **Ctrl+K** or **⌘K** inside a Target to find pages, Hosts, resources,
+behaviors, cases, Campaigns, Agents and recent runs. You can paste a record
+key or a complete run ID. Arrow keys move through the results and Enter
+opens a selection.
 
 When an operation's delivery is uncertain, check the latest state before
 retrying. The current session reuses the original request key for an

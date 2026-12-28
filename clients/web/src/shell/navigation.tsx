@@ -127,7 +127,7 @@ function Navigation({
   )
 }
 
-type Place = { name: string; section: string; href: string; icon: LucideIcon }
+type Place = { name: string; identifier?: string; section: string; href: string; icon: LucideIcon }
 
 function Jump({
   title,
@@ -146,7 +146,14 @@ function Jump({
   const listId = useId()
   const needle = query.trim().toLowerCase()
   const matches = items
-    .filter((item) => (item.name + ' ' + item.section).toLowerCase().includes(needle))
+    .filter(({ name, section, identifier }) =>
+      [name, section, identifier].join(' ').toLowerCase().includes(needle),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.identifier?.toLowerCase() === needle) -
+        Number(a.identifier?.toLowerCase() === needle),
+    )
     .slice(0, 50)
   const selected = Math.min(cursor, matches.length - 1)
   const current = matches[selected]
@@ -192,9 +199,11 @@ function Jump({
           />
         </div>
         <div role="listbox" aria-label="Destinations" id={listId}>
-          {matches.map(({ name, href, section, icon: Icon }, index) => (
+          {matches.map(({ name, identifier, href, section, icon: Icon }, index) => (
             <a
               href={href}
+              title={identifier}
+              aria-label={name + ', ' + section}
               key={href}
               role="option"
               tabIndex={-1}
@@ -220,6 +229,7 @@ function TargetSwitcher({ session, close }: { session: Session; close: () => voi
   const { target } = useWorkspace()
   const items: Place[] = (targets ?? []).map((t) => ({
     name: t.name,
+    identifier: t.id,
     href: pathFor(t.id),
     icon: t.id === target.id ? Check : FolderKanban,
     section: t.archived ? 'Archived' : humanize(t.access),
@@ -245,18 +255,36 @@ function QuickFind({ close }: { close: () => void }) {
     href: pathFor(target.id, page),
     icon: icons[page],
   }))
-  for (const key of ['cases', 'hosts', 'campaigns'] as const) {
+  for (const key of ['cases', 'hosts', 'campaigns', 'agents'] as const) {
     for (const item of definition[key])
       items.push({
-        name: item.name,
+        name: item.name || item.key,
+        identifier: item.key,
         section: pages[key],
         href: pathFor(target.id, key, item.key),
         icon: icons[key],
       })
   }
+  for (const item of definition.resources)
+    items.push({
+      name: item.name || item.key,
+      identifier: item.key,
+      section: 'Resource',
+      href: pathFor(target.id, 'hosts', '~resource', item.key),
+      icon: icons.hosts,
+    })
+  for (const item of definition.behaviors)
+    items.push({
+      name: item.name || item.key,
+      identifier: item.key,
+      section: 'Behavior',
+      href: pathFor(target.id, 'matrix', undefined, item.key),
+      icon: icons.matrix,
+    })
   for (const run of runs)
     items.push({
       name: shortId(run.id),
+      identifier: run.id,
       section: 'Run',
       href: pathFor(target.id, 'runs', run.id),
       icon: ScrollText,

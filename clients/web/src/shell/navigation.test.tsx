@@ -41,6 +41,32 @@ it('finds a case by keyboard without an external search service', async () => {
   expect(location.hash).toBe('#/targets/project/cases/request')
 })
 
+it('opens the working matrix by behavior key even if the display name differs', async () => {
+  const user = userEvent.setup()
+  const state = mount()
+  const behavior = state.snapshot.definition.behaviors[0]
+  behavior.key = 'receipt-2026'
+  await user.keyboard('{Control>}k{/Control}')
+  await user.type(screen.getByRole('combobox'), behavior.key)
+  expect(screen.getByRole('option', { name: /Acknowledge request/ })).toBeTruthy()
+  await user.keyboard('{Enter}')
+  expect(location.hash).toBe('#/targets/project/matrix//receipt-2026')
+})
+
+it('keeps imported key-only cases and complete run IDs searchable', async () => {
+  const user = userEvent.setup()
+  const state = mount()
+  state.snapshot.definition.cases[0].name = ''
+  await user.keyboard('{Control>}k{/Control}')
+  const search = screen.getByRole('combobox')
+  await user.type(search, 'request')
+  expect(screen.getByRole('option', { name: 'request, Test cases' })).toBeTruthy()
+  await user.clear(search)
+  await user.type(search, 'first-run')
+  await user.keyboard('{Enter}')
+  expect(location.hash).toBe('#/targets/project/runs/first-run')
+})
+
 it('leaves navigation available to viewers but disables launch', async () => {
   const state = mount(false)
   const user = userEvent.setup()
