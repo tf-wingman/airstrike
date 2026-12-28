@@ -6,6 +6,7 @@ use airstrike_model::{
 };
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 fn fresh(run: &Run) -> Run {
@@ -104,9 +105,26 @@ async fn resolved_quarantines_release_only_the_verified_jobs() -> anyhow::Result
     };
     scope.create_incident(&verified(None)).await?;
     assert_eq!(scope.active_run(held.id).await?, held);
+    let snapshot = scope.scheduler_snapshot().await?;
+    assert!(snapshot[0].1.is_empty());
+    assert_eq!(
+        snapshot[1].1,
+        HashSet::from([held.jobs[0].id, held.jobs[1].id])
+    );
+    let other = common::target(&store, &actor).await?;
+    assert!(
+        store
+            .scope(actor.id, other.id)
+            .scheduler_snapshot()
+            .await?
+            .is_empty()
+    );
     scope
         .create_incident(&verified(Some(held.jobs[0].id)))
         .await?;
+    let released = scope.scheduler_snapshot().await?;
+    assert_eq!(released[1].0, snapshot[1].0);
+    assert_eq!(released[1].1, HashSet::from([held.jobs[1].id]));
 
     let lease = scope.acquire_lease(Uuid::now_v7(), 60).await?.unwrap();
     let scheduler = scope.with_lease(lease);

@@ -67,25 +67,44 @@ impl Scope {
         Ok(run)
     }
 
-    /// Return oldest work first, including terminal runs that still occupy
-    /// resources. The two indexed branches avoid scanning all past runs.
+    /// Return oldest work first, including terminal runs that still occupy resources.
     pub async fn work(&self) -> Result<Vec<RunSummary>> {
+        Ok(self
+            .scheduler_snapshot()
+            .await?
+            .into_iter()
+            .map(|(summary, _)| summary)
+            .collect())
+    }
+
+    /// Read unresolved job IDs and Run summaries in one snapshot. Verified
+    /// releases change these IDs without advancing a historical Run revision.
+    pub async fn scheduler_snapshot(&self) -> Result<Vec<(RunSummary, HashSet<Uuid>)>> {
         let mut tx = self.read().await?;
-        let rows = sqlx::query_scalar::<_, Json<RunSummary>>(
-            "SELECT r.summary FROM execution.run r
+        let rows = sqlx::query_as::<_, (Json<RunSummary>, Vec<Uuid>)>(
+            "WITH pending AS (
+                 SELECT run_id, array_agg(job_id) AS jobs
+                 FROM execution.pending_quarantine WHERE target_id = $1
+                 GROUP BY run_id
+             )
+             SELECT r.summary, coalesce(p.jobs, '{}'::uuid[]) FROM execution.run r
              JOIN (
                  SELECT id FROM execution.run WHERE target_id = $1
                      AND status IN ('queued', 'running', 'stopping', 'stopped', 'aborting')
                  UNION
-                 SELECT run_id FROM execution.pending_quarantine WHERE target_id = $1
+                 SELECT run_id FROM pending
              ) work ON work.id = r.id
+             LEFT JOIN pending p ON p.run_id = r.id
              WHERE r.target_id = $1 ORDER BY r.created_at, r.id",
         )
         .bind(self.target)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(rows.into_iter().map(|Json(summary)| summary).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(Json(summary), jobs)| (summary, jobs.into_iter().collect()))
+            .collect())
     }
 
     pub async fn runs(&self) -> Result<Vec<RunSummary>> {
