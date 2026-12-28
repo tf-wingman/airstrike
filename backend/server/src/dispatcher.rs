@@ -4,6 +4,7 @@ mod alerts;
 mod bindings;
 mod budget;
 mod logs;
+mod permissions;
 mod receipt;
 mod request;
 mod wakeups;
