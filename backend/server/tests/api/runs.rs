@@ -39,6 +39,71 @@ impl App {
 }
 
 #[tokio::test]
+async fn a_reviewed_slice_can_launch_and_replay_without_scheduling_adjacent_rows() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Large matrix").await?;
+        let mut definition = definitions::document_cases();
+        let values = (0..1024).map(|n| n.to_string()).collect::<Vec<_>>();
+        for key in ["source", "destination"] {
+            definition["dimensions"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "key":key, "name":key, "values":values
+                }));
+        }
+        app.save(&path, 1, definition).await?;
+        let endpoint = format!("{path}/preview");
+        let scope = json!({"campaign":"viewer","slice":{"number":1_048_576,"rows":1}});
+        let plan = app.post(&endpoint, scope, StatusCode::OK).await?;
+        assert_eq!(
+            plan["configuration_range"],
+            json!({
+                "first":1_048_576,"last":1_048_576,"total":1_048_576,"slices":1_048_576
+            })
+        );
+        assert_eq!(plan["assignments"].as_array().unwrap().len(), 1);
+        assert_eq!(plan["assignments"][0]["config"]["source"], "1023");
+        assert_eq!(plan["assignments"][0]["config"]["destination"], "1023");
+        let runs = format!("{path}/runs");
+        let mut alternate = plan["scope"].clone();
+        alternate["slice"]["number"] = json!(1);
+        app.post(
+            &runs,
+            json!({"scope":alternate,"digest":plan["digest"]}),
+            StatusCode::CONFLICT,
+        )
+        .await?;
+        let launched = app
+            .post(
+                &runs,
+                json!({"scope":plan["scope"],"digest":plan["digest"]}),
+                StatusCode::OK,
+            )
+            .await?;
+        let detail = format!("{runs}/{}", launched["id"].as_str().unwrap());
+        let done = app.wait_for(&detail, State::Finished).await?;
+        assert_eq!(done.jobs.len(), 1);
+        assert_eq!(done.assessment.counts.pass, 2);
+        assert_eq!(json!(done.plan), plan);
+        let summaries = app.get(&runs, &app.owner, StatusCode::OK).await?;
+        assert_eq!(summaries.as_array().unwrap().len(), 1);
+        assert_eq!(summaries[0]["scope"], plan["scope"]);
+        assert_eq!(
+            app.json(
+                Request::post(format!("{detail}/replay")).header(header::AUTHORIZATION, &app.owner),
+                Value::Null,
+                StatusCode::OK
+            )
+            .await?,
+            json!(done.assessment)
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn history_filters_and_single_summary_agree_with_target_history() -> Result<()> {
     with_app(async |app| {
         let path = app.target("History").await?;
