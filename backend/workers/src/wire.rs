@@ -5,6 +5,9 @@ use airstrike_model::Task;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Maximum decoded length of a single build or fixture handoff.
+pub const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Probe {

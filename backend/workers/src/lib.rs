@@ -3,6 +3,7 @@
 mod browser;
 mod dispatch;
 mod evidence;
+mod handoff;
 mod http;
 mod journal;
 mod process;

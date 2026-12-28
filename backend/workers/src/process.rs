@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     Invocation, Outcome, OutcomeState, WorkerProfile,
     evidence::{Evidence, MAX_TEXT},
-    sandbox,
+    handoff, sandbox,
 };
 
 pub(crate) fn executable(path: &Path) -> bool {
@@ -83,13 +83,21 @@ pub(crate) async fn execute(
     let Ok(work) = workspace() else {
         return Outcome::error("Could not create the private workspace");
     };
+    if handoff::stage(work.path(), &req.inputs).await.is_err() {
+        return cleanup(work, Outcome::error("Failed to stage command inputs"));
+    }
     let (command, sandbox): (Command, Option<sandbox::Sandbox>) =
         if let Some(spec) = spec.filter(|spec| spec.trusted) {
             let mut command = isolated(&spec.executable, work.path());
             command.args(&spec.args).envs(&spec.env);
             (command, None)
         } else {
-            let Ok((command, sandbox)) = sandbox::prepare(spec, req.timeout_ms) else {
+            let preparation = if req.inputs.is_empty() {
+                sandbox::prepare(spec, req.timeout_ms)
+            } else {
+                sandbox::prepare_files(spec, req.timeout_ms, work.path())
+            };
+            let Ok((command, sandbox)) = preparation else {
                 return cleanup(
                     work,
                     Outcome::blocked("Sandbox or enrolled executable unavailable"),

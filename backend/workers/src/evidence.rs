@@ -137,6 +137,14 @@ impl LiveStream<'_> {
 }
 
 impl Evidence {
+    /// Bytes are immutable. If an installed literal occurs anywhere, including
+    /// next to an invalid UTF-8 sequence, withhold the entire file.
+    pub(crate) fn safe_file(&self, data: &[u8]) -> bool {
+        self.literals.as_ref().is_none_or(|literals| {
+            regex::bytes::Regex::new(literals.as_str()).is_ok_and(|mask| !mask.is_match(data))
+        })
+    }
+
     pub(crate) fn safe_input(&self, input: &str) -> bool {
         !input.to_ascii_lowercase().contains(MASK) && self.text(input) == input
     }

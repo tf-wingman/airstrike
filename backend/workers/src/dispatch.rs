@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     Invocation, Outcome, OutcomeState, Probe, WorkerLog, WorkerProfile, browser,
     evidence::{Evidence, MAX_TEXT},
-    http,
+    handoff, http,
     journal::{Delivery, Journal},
     process, sandbox, ssh,
 };
@@ -175,11 +175,6 @@ impl Worker {
 
     fn authorize(&self, req: &Invocation, evidence: &Evidence) -> Result<(), &'static str> {
         let profile = self.profile();
-        if !req.inputs.is_empty()
-            || matches!(&req.task, Task::Command{ command } if profile.commands.get(command).is_some_and(|spec| spec.publish || !spec.inputs.is_empty()))
-        {
-            return Err("Worker does not support file handoff");
-        }
         if req.timeout_ms > profile.max_timeout_ms {
             return Err("Step timeout exceeds the host grant");
         }
@@ -191,8 +186,12 @@ impl Worker {
             Task::Script { script } if script.trim().is_empty() || script.contains('\0') => {
                 Err("Scripts require nonblank text without NUL bytes")
             }
-            Task::Command { command } if !profile.commands.contains_key(command) => {
-                Err("Command is not enrolled on this host")
+            Task::Command { command } => {
+                let spec = profile
+                    .commands
+                    .get(command)
+                    .ok_or("Command is not enrolled on this host")?;
+                handoff::authorize(req, spec, evidence)
             }
             Task::Browser { .. } if profile.browser.is_none() => {
                 Err("Browser is disabled on this host")
@@ -320,9 +319,10 @@ fn normalize(req: &mut Invocation) -> Result<()> {
         req.timeout_ms = 30_000;
     }
     ensure!(req.timeout_ms <= 86_400_000, "Step timeout exceeds one day");
+    let payload = handoff::payload_bytes(req)?;
     ensure!(
-        serde_json::to_vec(req)?.len() <= ssh::MAX_REQUEST_BYTES,
-        "Worker request exceeds 1 MiB"
+        serde_json::to_vec(req)?.len() <= ssh::MAX_REQUEST_BYTES + payload,
+        "Worker request metadata exceeds 1 MiB"
     );
     Ok(())
 }
@@ -347,6 +347,7 @@ fn validate_profile(profile: &WorkerProfile) -> Result<()> {
     }
     for (name, command) in &profile.commands {
         ensure!(key(name), "Invalid worker command name");
+        handoff::validate(command)?;
         if profile.ssh.is_none() {
             ensure!(
                 command.executable.is_absolute(),
