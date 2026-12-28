@@ -86,3 +86,32 @@ async fn operator_can_draft_but_cannot_revise_or_remove_planning_records() -> an
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn owners_can_correct_all_five_drafts_together() -> anyhow::Result<()> {
+    let Some(chat) = with_drafts().await? else {
+        return Ok(());
+    };
+    let mut updates = drafts();
+    updates["hosts"][0]["platform"] = json!("macos");
+    updates["resources"][0]["capacity"] = json!(4);
+    updates["dimensions"][0]["values"] = json!(["dark", "light"]);
+    updates["campaigns"][0]["name"] = json!("Themes");
+    updates["programs"][0]["content"] = json!(r#"{"format":"json"}"#);
+    let reply = json!({"answer":"Correct the suite.", "changes": updates});
+    let done = propose(&chat, &chat.scope, "/edit Correct the draft", reply).await?;
+    assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    let saved = chat.scope.detail().await?;
+    assert_eq!(saved.target.revision, 3);
+    let rows = serde_json::to_value(saved.definition)?;
+    for (kind, _) in DRAFTS {
+        let group = format!("{kind}s");
+        let entries = rows[&group].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["origin"], "inferred", "{group}");
+        for (field, value) in updates[&group][0].as_object().unwrap() {
+            assert_eq!(&entries[0][field], value, "{group}.{field}");
+        }
+    }
+    Ok(())
+}
