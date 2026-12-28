@@ -2,3 +2,39 @@
 
 mod catalog;
 pub use catalog::{catalog, catalog_digest, starter_instructions};
+
+mod recovery;
+pub use recovery::retry_limit;
+
+use airstrike_model::{Definition, Program, ProgramKind};
+use serde::de::DeserializeOwned;
+
+/// Select by kind only for roles with one binding per Target.
+fn active(def: &Definition, kind: ProgramKind) -> Result<Option<&Program>, String> {
+    let mut matches = def.programs.iter().filter(|p| p.active && p.kind == kind);
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(format!("Only one {kind} can be active"));
+    }
+    Ok(first)
+}
+
+/// Every extension accepts a small, strictly typed JSON object. Serde also
+/// accepts struct fields by position in arrays, which this API disallows.
+fn decode<T: DeserializeOwned>(program: &Program) -> Result<T, String> {
+    if program.content.len() > 16 * 1024 || !program.content.trim_start().starts_with('{') {
+        return Err(format!(
+            "Program {} requires a JSON object up to 16 KiB",
+            program.key
+        ));
+    }
+    serde_json::from_str(&program.content).map_err(|e| {
+        format!(
+            "Invalid {} configuration for {} at line {}, column {}",
+            program.kind,
+            program.key,
+            e.line(),
+            e.column()
+        )
+    })
+}
