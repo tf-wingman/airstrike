@@ -1,7 +1,13 @@
 //! One redaction policy for live logs, durable receipts and remote results.
 //! Screenshots are opaque sensitive attachments, never written into log text.
 
-use std::{borrow::Cow, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use anyhow::{Result, ensure};
 use regex::Regex;
@@ -42,14 +48,15 @@ pub fn sanitize_text(input: &str) -> String {
     Evidence {
         literals: None,
         channel: None,
+        gap: AtomicBool::new(false),
     }
     .text(input)
 }
 
-#[derive(Clone)]
 pub(crate) struct Evidence {
     literals: Option<Regex>,
     channel: Option<Sender<WorkerLog>>,
+    gap: AtomicBool,
 }
 
 /// A remote frame boundary can split a credential. A PEM block can span
@@ -69,6 +76,7 @@ impl LiveStream<'_> {
         }
         if self.pending.len() + text.len() > MAX_TEXT {
             self.overflow = true;
+            self.evidence.gap.store(true, Ordering::Relaxed);
             self.pending.clear();
             return;
         }
@@ -148,7 +156,17 @@ impl Evidence {
                     .map_err(|_| anyhow::anyhow!("Invalid worker redaction policy"))?,
             )
         };
-        Ok(Self { literals, channel })
+        Ok(Self {
+            literals,
+            channel,
+            gap: AtomicBool::new(false),
+        })
+    }
+
+    pub(crate) fn account_for_logs(&self, outcome: &mut Outcome) {
+        if self.gap.load(Ordering::Relaxed) {
+            outcome.note_log_gap();
+        }
     }
 
     fn plain(&self, input: &str) -> String {
@@ -227,6 +245,9 @@ impl Evidence {
             return;
         }
         let masked = self.text(text);
+        if masked.len() > MAX_TEXT {
+            self.gap.store(true, Ordering::Relaxed);
+        }
         let mut rest = &masked[..masked.floor_char_boundary(MAX_TEXT)];
         while !rest.is_empty() {
             let (chunk, tail) = rest.split_at(rest.floor_char_boundary(MAX_FRAME));
@@ -239,6 +260,7 @@ impl Evidence {
                 })
                 .is_err()
             {
+                self.gap.store(true, Ordering::Relaxed);
                 break;
             }
             rest = tail;

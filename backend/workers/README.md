@@ -150,7 +150,8 @@ use an independent resolver and client.
 - Requests are bounded at 1 MiB, including transport framing fields. Echo
   text, scripts, HTTP bodies and each process output stream have a 64 KiB
   limit. Invalid or excessive output produces an error. A full live log
-  queue can drop frames while the final receipt retains the observations.
+  queue can drop frames. The receipt marks gaps with `Live log incomplete`
+  and retains the observations.
 - The worker masks configured `redact` literals, the selected command's
   environment values and common credential patterns before storing text
   evidence. Matchers see the masked text. Pattern matching cannot guarantee

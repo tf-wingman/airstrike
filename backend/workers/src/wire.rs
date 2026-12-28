@@ -94,6 +94,22 @@ impl Outcome {
     pub fn aborted(message: &str) -> Self {
         Self::new(OutcomeState::Aborted, message)
     }
+
+    const GAP: &str = "Live log incomplete. Inspect the saved observation.";
+
+    pub(crate) fn has_log_gap(&self) -> bool {
+        self.message.ends_with(Self::GAP)
+    }
+
+    /// Preserve the product observation when a live log segment is missing.
+    pub fn note_log_gap(&mut self) {
+        if !self.has_log_gap() {
+            if !self.message.is_empty() {
+                self.message.push(' ');
+            }
+            self.message.push_str(Self::GAP);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

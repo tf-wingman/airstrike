@@ -288,6 +288,7 @@ async fn exchange(
     let mut output = BufReader::new(child.stdout.take().ok_or("missing SSH output")?);
     let mut remaining = MAX_WIRE_BYTES;
     let mut log_bytes = 0;
+    let mut dropped = false;
     let mut terminal = None;
     loop {
         let mut line = Vec::new();
@@ -315,12 +316,14 @@ async fn exchange(
                     return Err("invalid SSH log frame");
                 }
                 // A slow log subscriber must never prevent receipt collection.
-                if let Some(sender) = &logs {
-                    let _ = sender.try_send(log);
+                if let Some(sender) = &logs
+                    && !dropped
+                {
+                    dropped = sender.try_send(log).is_err();
                 }
             }
             Response::Probe { .. } if probing => terminal = Some(record),
-            Response::Outcome { ref outcome } if !probing => {
+            Response::Outcome { mut outcome } if !probing => {
                 // Attachments need a larger transport budget. Do not allow
                 // a remote worker to spend that budget on text processing.
                 if outcome.stdout.len() > MAX_TEXT
@@ -331,7 +334,10 @@ async fn exchange(
                 {
                     return Err("oversized SSH observation");
                 }
-                terminal = Some(record);
+                if dropped {
+                    outcome.note_log_gap();
+                }
+                terminal = Some(Response::Outcome { outcome });
             }
             _ => return Err("unexpected SSH reply"),
         }
@@ -550,6 +556,7 @@ mod tests {
             Some(tx),
         )
         .await;
+        result.note_log_gap();
         assert_eq!(invocation_outcome(actual), result);
         assert_eq!(rx.recv().await.unwrap().text, "running");
         assert!(rx.recv().await.is_none());

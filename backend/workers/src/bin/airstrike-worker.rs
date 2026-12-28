@@ -110,16 +110,19 @@ async fn send(mut bytes: Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-async fn stream(mut rx: mpsc::Receiver<WorkerLog>) -> Result<()> {
+async fn stream(mut rx: mpsc::Receiver<WorkerLog>) -> Result<bool> {
     let mut remaining = MAX_LIVE_LOG_BYTES;
+    let mut dropped = false;
     while let Some(log) = rx.recv().await {
         let bytes = serde_json::to_vec(&Response::Log { log })?;
-        if bytes.len() < remaining {
+        if !dropped && bytes.len() < remaining {
             remaining -= bytes.len() + 1;
             send(bytes).await?;
+        } else {
+            dropped = true;
         }
     }
-    Ok(())
+    Ok(dropped)
 }
 
 #[cfg(unix)]
@@ -169,11 +172,13 @@ async fn invoke(worker: &Worker, invocation: Invocation) -> Result<Outcome> {
             }
             result
         };
-        let (outcome, logs) = tokio::join!(
+        let (mut outcome, logs) = tokio::join!(
             worker.invoke(invocation, cancel.clone(), Some(tx)),
             delivery
         );
-        logs?;
+        if logs? {
+            outcome.note_log_gap();
+        }
         Ok(outcome)
     };
     tokio::pin!(work);

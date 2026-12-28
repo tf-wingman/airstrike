@@ -137,6 +137,7 @@ impl Worker {
                         evidence.log("status", &format!("Exit code {code}"));
                     }
                 }
+                evidence.account_for_logs(&mut result);
                 result
             }
         };
@@ -222,7 +223,7 @@ impl Worker {
             [stdout, stderr, status]
         };
         let (outcome, streams) = tokio::join!(transport, relay);
-        if outcome.state != OutcomeState::Uncertain {
+        if outcome.state != OutcomeState::Uncertain && !outcome.has_log_gap() {
             for stream in streams {
                 stream.finish();
             }
@@ -547,5 +548,25 @@ mod tests {
             assert!(result.message.contains("nonblank"));
             assert!(result.exit_code.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn the_durable_receipt_marks_live_gaps_without_corrupting_stdout() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(profile(), dir.path().into()).unwrap();
+        let mut req = request();
+        let expected = "a".repeat(MAX_TEXT);
+        req.task = Task::Echo {
+            text: expected.clone(),
+            delay_ms: 0,
+        };
+        let (tx, _slow_client) = mpsc::channel(1);
+        let result = worker
+            .invoke(req.clone(), CancellationToken::new(), Some(tx))
+            .await;
+        assert_eq!(result.state, OutcomeState::Completed);
+        assert_eq!(result.stdout, expected);
+        assert!(result.message.contains("Live log incomplete"));
+        assert_eq!(Some(result), worker.receipt(&req).await.unwrap());
     }
 }
