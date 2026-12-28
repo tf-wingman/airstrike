@@ -1,13 +1,45 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WorkspaceContext } from '../../workspace'
 import { RunsPage } from './index'
-import { sample, workspace } from './tests/sample'
+import { sample, summary, workspace } from './tests/sample'
 
 afterEach(cleanup)
 
 describe('Runs workspace', () => {
+  it('limits search to loaded history while keeping older open runs reachable', () => {
+    const run = sample()
+    const context = workspace(run, {
+      route: { page: 'runs', targetId: run.target_id },
+      openRuns: [
+        {
+          ...summary(run),
+          id: 'old',
+          actor: 'Paused operator',
+          status: 'stopped',
+          finished_at: null,
+        },
+      ],
+      hasOlderRuns: true,
+      loadOlderRuns: vi.fn(),
+    })
+    render(
+      <WorkspaceContext.Provider value={context}>
+        <RunsPage />
+      </WorkspaceContext.Provider>,
+    )
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'different' } })
+    expect(screen.getByText('No matches in loaded runs')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load older runs' }))
+    expect(context.loadOlderRuns).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'View all open runs' }))
+    expect(screen.getByRole('link', { name: /Paused operator/ }).getAttribute('href')).toBe(
+      '#/targets/project/runs/old',
+    )
+    expect(screen.queryByRole('button', { name: 'Load older runs' })).toBeNull()
+  })
+
   it('uses the shared launch action and filters historical runs without losing scope', () => {
     const run = sample()
     const context = workspace(run, { route: { page: 'runs', targetId: run.target_id } })

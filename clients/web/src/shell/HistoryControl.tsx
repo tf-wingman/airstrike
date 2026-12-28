@@ -2,7 +2,7 @@ import { History } from 'lucide-react'
 import { Button, Notice } from '../ui'
 import { useWorkspace } from '../workspace'
 
-export function HistoryControl() {
+export function HistoryControl({ onLoad }: { onLoad?: () => void }) {
   const { runs, hasOlderRuns, loadOlderRuns, loadingOlder, olderError, stale } = useWorkspace()
   if (!hasOlderRuns) return null
   return (
@@ -15,7 +15,10 @@ export function HistoryControl() {
         icon={History}
         disabled={stale || loadingOlder}
         title={stale ? 'Reconnect to load history.' : undefined}
-        onClick={() => void loadOlderRuns()}
+        onClick={() => {
+          onLoad?.()
+          void loadOlderRuns()
+        }}
       >
         {loadingOlder ? 'Loading history…' : 'Load older runs'}
       </Button>

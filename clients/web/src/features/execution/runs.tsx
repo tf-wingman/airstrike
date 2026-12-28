@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import type { Counts, Job, Run, State } from '../../generated'
 import { pathFor } from '../../routes'
+import { HistoryControl } from '../../shell/HistoryControl'
+import { pageSize } from '../../shell/history'
 import {
   Button,
   Empty,
@@ -33,7 +35,7 @@ import { useRun } from './run-data'
 import { Breakdown, Elapsed, scopeLabel } from './summary'
 import './runs.css'
 
-const emptyFilter = { query: '', state: '', host: '', limit: 50 }
+const emptyFilter = { query: '', state: '', host: '', limit: pageSize }
 type Filter = typeof emptyFilter
 
 function matches(filter: Filter, row: { status: State; hosts: string[] }, terms: string[]) {
@@ -114,7 +116,11 @@ function Filters({
 }
 
 function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filter) => void }) {
-  const { target, runs, canWrite, stale } = useWorkspace()
+  const { target, runs: recent, openRuns, hasOlderRuns, canWrite, stale } = useWorkspace()
+  const [openOnly, setOpenOnly] = useState(false)
+  const active = openRuns ?? recent.filter((run) => !terminal(run.status))
+  const runs = openOnly ? active : recent
+  const partial = hasOlderRuns && !openOnly
   const filtered = runs.filter((run) =>
     matches(filter, { status: run.status, hosts: [...run.hosts, run.scope.host] }, [
       run.id,
@@ -124,7 +130,6 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
       ...run.cases,
     ]),
   )
-  const active = runs.filter((run) => !terminal(run.status)).length
   const reason = stale
     ? 'Reconnect to start a run.'
     : target.archived
@@ -137,12 +142,32 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
       <PageHeader
         title="Runs"
         description={
-          runs.length
-            ? runs.length + (runs.length === 1 ? ' run' : ' runs') + ' · ' + active + ' open'
-            : 'Run history for ' + target.name
+          hasOlderRuns || openOnly
+            ? active.length + ' open across this Target'
+            : runs.length
+              ? runs.length +
+                (runs.length === 1 ? ' run' : ' runs') +
+                ' · ' +
+                active.length +
+                ' open'
+              : 'Run history for ' + target.name
+        }
+        actions={
+          (openOnly || (hasOlderRuns && active.length > 0)) && (
+            <Button
+              onClick={() => {
+                setOpenOnly(!openOnly)
+                setFilter(emptyFilter)
+              }}
+            >
+              {openOnly ? 'Back to history' : 'View all open runs'}
+            </Button>
+          )
         }
       />
-      {!runs.length ? (
+      {openOnly && !active.length ? (
+        <Empty title="No open runs" />
+      ) : !runs.length ? (
         <Empty
           icon={ClipboardList}
           title="No runs yet"
@@ -150,17 +175,29 @@ function History({ filter, setFilter }: { filter: Filter; setFilter: (next: Filt
         />
       ) : (
         <div className="stack">
+          {!openOnly && (
+            <HistoryControl
+              onLoad={() => setFilter({ ...filter, limit: filter.limit + pageSize })}
+            />
+          )}
           <Filters
             filter={filter}
             setFilter={setFilter}
-            label="runs"
+            label={partial ? 'loaded runs' : openOnly ? 'open runs' : 'runs'}
             states={runs.map((run) => run.status)}
             hosts={runs.flatMap((run) => [...run.hosts, run.scope.host])}
             total={runs.length}
             visible={Math.min(filtered.length, filter.limit)}
           />
           {!filtered.length ? (
-            <Empty title="No matching runs" description="Try a different Host, case or state." />
+            <Empty
+              title={partial ? 'No matches in loaded runs' : 'No matching runs'}
+              description={
+                partial
+                  ? 'Load older runs or adjust the filters.'
+                  : 'Try a different Host, case or state.'
+              }
+            />
           ) : (
             <div className="table-wrap">
               <table className="execution-table" aria-label="Run history">
