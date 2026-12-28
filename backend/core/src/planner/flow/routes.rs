@@ -135,12 +135,21 @@ fn normalized(value: &str) -> String {
 }
 
 fn sensitive(value: &str) -> bool {
+    let words = value.to_ascii_lowercase();
     let key = normalized(value);
-    matches!(key.as_str(), "sig" | "key" | "auth" | "pin" | "otp")
+    let protected = [
+        "pw", "pwd", "pin", "otp", "totp", "mfa", "2fa", "cvv", "cvc", "ssn", "auth", "key", "sig",
+    ];
+    words
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| protected.contains(&word))
         || [
             "authorization",
+            "bearer",
             "cookie",
             "password",
+            "passcode",
+            "passkey",
             "passwd",
             "secret",
             "token",
@@ -151,8 +160,20 @@ fn sensitive(value: &str) -> bool {
             "credential",
             "passphrase",
             "sessionid",
+            "securitykey",
             "creditcard",
-            "onetimecode",
+            "cardnumber",
+            "ccnumber",
+            "onetime",
+            "pincode",
+            "verificationcode",
+            "recoverycode",
+            "securitycode",
+            "username",
+            "email",
+            "login",
+            "signin",
+            "webauthn",
         ]
         .iter()
         .any(|fragment| key.contains(fragment))
@@ -161,11 +182,27 @@ fn sensitive(value: &str) -> bool {
 fn control(value: &str) -> bool {
     let key = normalized(value);
     [
-        "url", "uri", "path", "selector", "script", "tool", "command", "header", "endpoint",
-        "callback", "webhook",
+        "role",
+        "method",
+        "model",
+        "provider",
+        "system",
+        "developer",
+        "instruction",
+        "instructions",
+        "origin",
+        "host",
+        "port",
+        "domain",
+        "href",
     ]
-    .iter()
-    .any(|fragment| key.starts_with(fragment) || key.ends_with(fragment))
+    .contains(&key.as_str())
+        || [
+            "url", "uri", "path", "selector", "script", "tool", "command", "header", "endpoint",
+            "callback", "webhook", "function", "shell", "redirect", "filename",
+        ]
+        .iter()
+        .any(|fragment| key.starts_with(fragment) || key.ends_with(fragment))
 }
 
 #[cfg(test)]
@@ -194,12 +231,32 @@ mod tests {
             r#"{"password":{"value":"{{step:ask.stdout}}"}}"#,
             r#"{"{{step:ask.stdout}}":1}"#,
             r#"{"tools":[{"value":"{{step:ask.stdout}}"}]}"#,
+            r#"{"messages":[{"role":"{{step:ask.stdout}}"}]}"#,
             r#"{"source_url":"{{step:ask.stdout}}"}"#,
         ] {
             let task = Task::Http {
                 url: "https://example.org".into(),
                 method: "POST".into(),
                 body: body.into(),
+            };
+            assert!(Routes::task(&task).is_err());
+        }
+    }
+
+    #[test]
+    fn credential_fields_and_browser_controls_never_receive_step_bytes() {
+        for operation in [
+            json!({"op":"fill","selector":{"label":"PIN"},"value":"{{step:x.stdout}}"}),
+            json!({"op":"fill","selector":"input[name=otp]","value":"{{step:x.stdout}}"}),
+            json!({"op":"fill","selector":{"role":"textbox","name":"API key"},"value":"{{step:x.stdout}}"}),
+            json!({"op":"click","selector":{"text":"{{step:x.stdout}}"}}),
+            json!({"op":"goto","url":"https://example.org/{{step:x.stdout}}"}),
+            json!({"op":"text","selector":"p","value":"{{step:x.stdout}}"}),
+        ] {
+            let task = Task::Browser {
+                url: "https://example.org".into(),
+                steps: vec![operation],
+                screenshot: false,
             };
             assert!(Routes::task(&task).is_err());
         }
