@@ -102,8 +102,10 @@ https://builder.aws.com/content/3Ev0vH0hfkcUizISUWYTvHibtcp/leader-election-in-d
 Allow an infrastructure retry only under a declared rule with a verified
 safe starting state. Never turn a product contradiction into a transient
 infrastructure error. If the original trial already produced a valid response,
-a second response counts as another sample. Keep the original failure visible.
-Escalate uncertain or exhausted recovery with the evidence collected so far.
+a second response is a distinct sample. Keep unplanned samples as supplemental
+evidence outside the official trial count and score. Only an authorized trial
+in the frozen protocol may contribute to that score. Preserve the original
+failure and escalate uncertain or exhausted recovery with the evidence so far.
 
 ## Faults the Executor must withstand
 
