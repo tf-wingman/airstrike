@@ -405,3 +405,35 @@ async fn a_closed_output_pipe_cannot_mask_a_failed_ci_gate() {
     let output = process.wait_with_output().await.unwrap();
     assert_eq!(output.status.code(), Some(5));
 }
+
+#[tokio::test]
+async fn each_control_keeps_the_reviewed_revision_and_the_explicit_job_scope() {
+    let (target, run, job) = (
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+    );
+    let commands = ["start", "stop", "resume", "abort", "retry", "rerun"];
+    let (url, requests) = server(commands.map(|_| ok("{}"))).await;
+    for command in commands {
+        let mut process = cli(&url);
+        process.args(["control", &target, &run, command, "--revision", "11"]);
+        if command != "rerun" {
+            process.args(["--job", &job]);
+        }
+        let output = process.output().await.unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    for (request, command) in requests.await.unwrap().into_iter().zip(commands) {
+        assert_eq!(
+            request.line,
+            format!("POST /api/v1/targets/{target}/runs/{run}/control HTTP/1.1")
+        );
+        let scope = (command != "rerun").then_some(&job);
+        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"command":command,"job_id":scope,"revision":11})
+        );
+    }
+}
