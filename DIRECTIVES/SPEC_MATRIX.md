@@ -98,7 +98,9 @@ that a second session survives requires a real second session.
    Reject selected checks with no valid implementation. A well-defined case
    missing a live resource can still be planned and blocked.
 5. Estimate placements, peak demand, critical dependencies, elapsed time,
-   trials, Agent calls, spend and evidence volume. Mark uncertainty. Respect
+   trials, Agent calls, token use, spend and evidence volume. Identify each
+   high-impact gap requiring an Agent and the cheaper methods considered.
+   Usage estimates inform review and never cap execution. Mark uncertainty. Respect
    explicit expansion limits. If exact enumeration is infeasible, report
    bounds or unknown counts and request narrower scope. Never silently truncate.
 
@@ -114,13 +116,13 @@ https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/faqs
 
 A preview compares its base revisions with the accepted state. Group added,
 changed, removed and uncovered obligations by shared cause. Highlight changed
-expectations, weaker checks, new privileges, budget growth and loss of a
+expectations, weaker checks, new privileges, cost growth and loss of a
 previous regression case. Reject a stale acceptance and regenerate the diff.
 
 Freeze the Target source, declaration revisions, coverage algorithm and seed,
 logical mappings, case and Program revisions, fixture identities, resource
 predicates, deadlines, build recipe, evidence requirements, evaluation rules
-and budgets. If the artifact exists, pin its digest. Otherwise freeze the
+and stopping conditions. If the artifact exists, pin its digest. Otherwise freeze the
 recipe and inputs, then attach a verified build receipt and digest before any
 dependent case starts. Record actual placements and observations separately.
 

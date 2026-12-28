@@ -9,6 +9,13 @@ A reviewer should be able to add a supported environment, reject a mistaken
 expectation or investigate a regression without reading a script for every
 combination. More generated cases alone do not count as progress.
 
+**Prefer a deterministic test wherever it can establish the promise.** An
+Agent can write a reusable test once and stay out of every subsequent run.
+Reserve Agent participation during testing for high-impact decisions where
+it adds evidence that cheaper methods cannot reasonably supply. Apply this
+rule even when the Target itself uses AI. Track tokens to inform judgment.
+AirStrike imposes no token ceiling.
+
 ## Standing of this specification
 
 These directives describe the proposed product. They do not claim an
@@ -60,7 +67,8 @@ a specification change can withdraw the promise that needs it.
    It shows what each new case proves, what existing work it reuses and
    which obligations still lack a means of observation.
 4. Deterministic Programs compile a preview. A reviewer or delegated policy
-   selects coverage, budgets and allowed effects. Acceptance fixes the plan.
+   selects coverage, stopping conditions and allowed effects. Acceptance fixes
+   the plan.
 5. Test Executors obtain resources, build or fetch the Target, prepare the
    environment, run the cases and verify release. A case gets the context
    needed to test one scenario.
@@ -101,7 +109,7 @@ so a failed restart does not erase proof that the write succeeded.
   judge, environment or sampling policy.
 - A scripted suite still runs and reports during an agent outage. An AI-heavy
   suite exposes its uncertainty, cost and remaining gaps.
-- Repeated incidents consume a bounded budget and leave reusable evidence.
+- Repeated incidents reach a stopping condition and leave reusable evidence.
   A failure cannot authorize a loop that edits the expectation until it passes.
 
 Track the number of reviewed declarations and case revisions per new promise,

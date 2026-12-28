@@ -9,7 +9,7 @@ This is an ownership rule independent of whether a run currently holds a lease.
 ## Onboard a project
 
 1. Create a Target with an owner, name, source locator, allowed paths, data
-   access policy and default limits. Record a revision and content identity.
+   access policy and recovery policy. Record a revision and content identity.
    For a working copy, identify included local changes. A branch name alone
    cannot identify tested inputs.
 2. Give the discovery Agent a read-only snapshot and a fresh Target chat.

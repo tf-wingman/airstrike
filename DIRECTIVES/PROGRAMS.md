@@ -34,7 +34,7 @@ request. An accepted run survives the loss of that Agent's thread.
 Dependencies form a separate graph. A build can supply several cases and one
 case can supply several reports. Do not duplicate a build or inherit scheduling
 order from the tree. Forbid cycles in required work. Bound dynamic delegation
-by allowed roles, depth, fan-out and the remaining parent budget. Automation,
+by allowed roles, depth, fan-out and the parent deadline. Automation,
 a human or a schedule may invoke an authorized deterministic workflow directly.
 
 ## Release and Target ownership
@@ -44,7 +44,7 @@ a human or a schedule may invoke an authorized deterministic workflow directly.
 | Core | Authorization, enrollment, compiler, scheduler, Test Executor, lease and recovery controllers, evidence ledger, official decision rules | Reviewed AirStrike code commit and release | Inspect version, configure documented inputs and invoke. No replacement or editable fork in a core role |
 | Shipped default | Result collector, format parser, summary template, report renderer, starter Agent instructions | AirStrike commit and release | Use a pinned revision or clone an extension into this Target |
 | Target Program | Custom parser, template, case implementation, Agent instructions or approved recovery procedure | New Target revision through the service | Edit a draft, test, activate, retire or restore a previous revision |
-| Agent instance | A local provider thread acting in a configured role | Target-scoped configuration and conversation events | Select model, effort, permissions and budget, inspect activity and stop |
+| Agent instance | A local provider thread acting in a configured role | Target-scoped configuration and conversation events | Select model, effort and grants, inspect usage and stop |
 
 An Agent instance runs a pinned instruction revision. It cannot edit its own
 effective permissions. The default implementation of an extension remains
@@ -62,7 +62,7 @@ digest. Resolve dependencies to immutable revisions. Reject incompatible
 substitutions before dispatch. A role grants no ambient operating system access.
 
 An invocation carries Target, actor, parent, request ID, pinned revision,
-purpose, permitted handles, deadline and remaining budget. When relevant it
+purpose, permitted handles, deadline and retry state. When relevant it
 also carries run, assignment, trial and attempt IDs. Outputs identify their
 source and can include typed observations, evidence references, proposed edits
 and incidents. Validate output before accepting it. Keep invalid output as
