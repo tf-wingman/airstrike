@@ -298,6 +298,42 @@ async fn roster_commits_intent_before_dispatch_and_settles_once() -> anyhow::Res
 }
 
 #[tokio::test]
+async fn a_second_run_waits_for_the_first_to_release_the_only_host_slot() -> anyhow::Result<()> {
+    let Some(f) = launch(0, 1).await? else {
+        return Ok(());
+    };
+    let run = execution::create(f.run.plan.clone(), "second").map_err(anyhow::Error::msg)?;
+    let command = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
+    let second = f
+        .scope
+        .create_run(&command, run.plan.revision, &run)
+        .await?;
+    let scope = f.lease().await?;
+    let runtime = &f.dispatcher.runtime;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    let (first, plan) = jobs.admit(&scope).await?.unwrap();
+    assert_eq!(first.run_id, f.run.id);
+    assert!(jobs.admit(&scope).await?.is_none());
+    let waiting = scope.run(second.id).await?;
+    assert_eq!(waiting.status, State::Queued);
+    assert!(waiting.jobs[0].trials[0].attempts.is_empty());
+    let obs = runtime
+        .perform(&scope, &plan, &first, CancellationToken::new())
+        .await?;
+    jobs.record(runtime, &scope, &first, obs).await?;
+    let (next, plan) = jobs.admit(&scope).await?.unwrap();
+    assert_eq!(next.run_id, second.id);
+    assert_ne!(next.attempt_id, first.attempt_id);
+    let obs = runtime
+        .perform(&scope, &plan, &next, CancellationToken::new())
+        .await?;
+    jobs.record(runtime, &scope, &next, obs).await?;
+    assert!(scope.work().await?.is_empty());
+    scope.release_lease().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn simultaneous_wakes_dispatch_one_terminal_receipt() -> anyhow::Result<()> {
     let Some(f) = launch(50, 1).await? else {
         return Ok(());
