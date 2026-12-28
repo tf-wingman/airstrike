@@ -103,7 +103,13 @@ impl Advice {
         {
             let mut advice = Self::note(&answer.findings);
             if let Some(proposal) = answer.proposal {
-                advice.proposal = proposal.describe();
+                // Serde also accepts positional arrays for structs. Require
+                // named fields before presenting risks and rollback to an owner.
+                if serde_json::from_str::<serde_json::Value>(reply)
+                    .is_ok_and(|value| value["proposal"].is_object())
+                {
+                    advice.proposal = proposal.describe();
+                }
                 if advice.proposal.is_none() {
                     advice.note.push_str("\nThe proposal was incomplete, oversized or contained sensitive data. No approval requested.");
                 }
@@ -134,6 +140,8 @@ mod tests {
         );
         for text in [
             r#"{"command":"resolve","findings":"verified"}"#.into(),
+            r#"{"findings":"ok","proposal":["action","effect","risk","rollback","verify"]}"#.into(),
+            ACTION.replace(r#""risk":"#, r#""risk":"omitted","risk":"#),
             ACTION.replace("Read only", " "),
             ACTION.replace("Read only", "password=credential"),
             ACTION.replace("Read only", &"x".repeat(1537)),
