@@ -40,6 +40,8 @@ fn count(plan: &Plan, status: Disposition) -> usize {
         .count()
 }
 
+mod slices;
+
 #[test]
 fn pairwise_covers_each_behavior_independently_after_excluding_invalid_rows() {
     use airstrike_model::{Coverage, Dimension, Exclusion};

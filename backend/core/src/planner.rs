@@ -43,7 +43,7 @@ pub use subset::subset;
 /// Pin the compilation rules, evidence evaluator and immutable Programs.
 pub fn compiler() -> String {
     format!(
-        "airstrike-planner/v7+{}@{}",
+        "airstrike-planner/v8+{}@{}",
         crate::evaluator::VERSION,
         crate::programs::catalog_digest()
     )
@@ -152,11 +152,17 @@ fn materialize(
         scope: scope.clone(),
         assignments,
         obligations: matrix.obligations,
+        configuration_range: matrix.range,
         // Reserve the serialized space before verifying the size limit.
         digest: "0".repeat(64),
         ..Plan::default()
     };
-    if matrix.narrowed {
+    if let (Some(request), Some(range)) = (&scope.slice, &plan.configuration_range) {
+        plan.warnings.push(format!(
+            "Configuration slice {} of {} covers rows {}–{} of {} before exclusions. Counts apply to this slice only.",
+            request.number, range.slices, range.first, range.last, range.total
+        ));
+    } else if matrix.narrowed {
         plan.warnings.push("Coverage totals include the selected configuration slice only. Global totals are unknown".into());
     }
     if matrix.truncated || requested.truncated {

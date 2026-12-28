@@ -1,6 +1,6 @@
 use super::hosts;
 use crate::validation;
-use airstrike_model::{Coverage, Definition, Filters, LaunchScope};
+use airstrike_model::{ConfigurationSlice, Coverage, Definition, Filters, LaunchScope};
 use std::collections::BTreeSet;
 
 /// Resolved selectors. An empty set here means that the intersection is empty.
@@ -9,6 +9,7 @@ pub struct Selection<'a> {
     pub behaviors: BTreeSet<&'a str>,
     pub when: Filters,
     pub policy: Coverage,
+    pub slice: Option<ConfigurationSlice>,
     pub cases_restricted: bool,
 }
 
@@ -61,11 +62,16 @@ pub fn resolve_scope<'a>(
             when.insert(dim.key.clone(), values);
         }
     }
+    let policy = scope
+        .policy
+        .or_else(|| campaign.map(|c| c.policy))
+        .unwrap_or_default();
+    if scope.slice.is_some() && policy == Coverage::Pairwise {
+        return Err("Pairwise selection needs the whole grid. Remove the slice or select a different coverage policy".into());
+    }
     Ok(Selection {
-        policy: scope
-            .policy
-            .or_else(|| campaign.map(|c| c.policy))
-            .unwrap_or_default(),
+        policy,
+        slice: scope.slice.clone(),
         when,
         cases_restricted: !scope.cases.is_empty() || campaign.is_some_and(|c| !c.cases.is_empty()),
         cases: members(

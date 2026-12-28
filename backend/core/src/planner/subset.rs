@@ -28,6 +28,11 @@ pub fn subset(plan: &Plan, assignment_key: &str) -> Result<Plan, String> {
     }
 
     let mut next = plan.clone();
+    if next.scope.slice.take().is_some() {
+        next.configuration_range = None;
+        next.warnings
+            .retain(|w| !w.starts_with("Configuration slice "));
+    }
     next.assignments.retain(|a| keep.contains(a.key.as_str()));
     next.scope.cases = vec![root.case.clone()];
     next.scope.when = root

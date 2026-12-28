@@ -74,7 +74,10 @@ record!(
 
 record!(LaunchScope {
     campaign: String, host: String, cases: Vec<String>, behaviors: Vec<String>,
-    when: Filters, policy: Option<Coverage>, seed: u32
+    when: Filters, policy: Option<Coverage>, seed: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    slice: Option<ConfigurationSlice>
 });
 record!(StartRun {
     scope: LaunchScope,
@@ -85,7 +88,10 @@ record!(Control { revision: i32, job_id: Option<Uuid>, command: CommandKind });
 record!(Plan {
     target_id: Uuid, revision: i32, source: String, source_revision: String,
     digest: String, compiler: String, definition: Definition, scope: LaunchScope,
-    assignments: Vec<Assignment>, obligations: Vec<Obligation>, warnings: Vec<String>, truncated: bool
+    assignments: Vec<Assignment>, obligations: Vec<Obligation>, warnings: Vec<String>, truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    configuration_range: Option<ConfigurationRange>
 });
 record!(Assignment {
     key: String, case: String, config: Labels, hosts: Vec<String>, build_hosts: Vec<String>,

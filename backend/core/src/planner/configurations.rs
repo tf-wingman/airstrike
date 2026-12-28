@@ -1,5 +1,5 @@
 use super::MAX_OBLIGATIONS;
-use airstrike_model::{Dimension, Filters, Labels};
+use airstrike_model::{ConfigurationRange, ConfigurationSlice, Dimension, Filters, Labels};
 
 // A known-incomplete preview needs enough examples to narrow its scope.
 // Avoid filling the full manifest budget with rows that cannot be accepted.
@@ -10,8 +10,8 @@ const SAMPLE_ROWS: usize = 128;
 /// For a larger grid the caller must disclose a narrowed denominator.
 pub struct Configurations<'a> {
     axes: Vec<(&'a str, &'a [String])>,
-    next: usize,
-    limit: usize,
+    next: u64,
+    limit: u64,
     pub narrowed: bool,
     pub truncated: bool,
 }
@@ -41,13 +41,71 @@ impl<'a> Configurations<'a> {
             axes,
             next: 0,
             limit: if rows > ceiling {
-                ceiling.min(SAMPLE_ROWS)
+                ceiling.min(SAMPLE_ROWS) as u64
             } else {
-                rows
+                rows as u64
             },
             narrowed,
             truncated: rows > ceiling,
         }
+    }
+
+    /// Jump to a mixed-radix offset directly. The axes contain only values
+    /// admitted by all three filters, in the author's original value order.
+    pub fn slice(
+        dims: &'a [Dimension],
+        filters: &'a Filters,
+        columns: usize,
+        request: &ConfigurationSlice,
+    ) -> Result<(Self, ConfigurationRange), String> {
+        if request.number == 0 || !(1..=MAX_OBLIGATIONS as u32).contains(&request.rows) {
+            return Err(format!(
+                "Slices start at 1 and contain 1 to {MAX_OBLIGATIONS} configuration rows"
+            ));
+        }
+        let axes: Vec<_> = dims
+            .iter()
+            .map(|dim| {
+                let values = filters.get(&dim.key).unwrap_or(&dim.values);
+                (dim.key.as_str(), values.as_slice())
+            })
+            .collect();
+        if axes.iter().any(|(_, values)| values.is_empty()) {
+            return Err("No configuration matches all of the selected filters".into());
+        }
+        let total = axes
+            .iter()
+            .fold(1u64, |n, (_, values)| n.saturating_mul(values.len() as u64));
+        let size = u64::from(request.rows);
+        let slices = u32::try_from(total.div_ceil(size))
+            .map_err(|_| "Too many slices. Narrow the configuration filters first")?;
+        if request.number > slices {
+            return Err(format!("Select a slice between 1 and {slices}"));
+        }
+        let next = u64::from(request.number - 1) * size;
+        let last = (next + size).min(total);
+        let ceiling = (MAX_OBLIGATIONS / columns.max(1)) as u64;
+        let truncated = last - next > ceiling;
+        let limit = if truncated {
+            next + ceiling.min(SAMPLE_ROWS as u64)
+        } else {
+            last
+        };
+        Ok((
+            Self {
+                axes,
+                next,
+                limit,
+                narrowed: true,
+                truncated,
+            },
+            ConfigurationRange {
+                first: next + 1,
+                last,
+                total,
+                slices,
+            },
+        ))
     }
 }
 
@@ -62,9 +120,9 @@ impl Iterator for Configurations<'_> {
         self.next += 1;
         let mut config = Labels::new();
         for (name, values) in self.axes.iter().rev() {
-            let index = ordinal % values.len();
-            config.insert((*name).into(), values[index].clone());
-            ordinal /= values.len();
+            let index = ordinal % values.len() as u64;
+            config.insert((*name).into(), values[index as usize].clone());
+            ordinal /= values.len() as u64;
         }
         Some(config)
     }

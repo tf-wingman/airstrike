@@ -1,6 +1,7 @@
 use super::{Configurations, Selection, limits::Budget};
 use airstrike_model::{
-    Behavior, Definition, Disposition, Expectation, Filters, Labels, Obligation, digest,
+    Behavior, ConfigurationRange, Definition, Disposition, Expectation, Filters, Labels,
+    Obligation, digest,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +19,7 @@ pub struct Matrix {
     pub width: usize,
     pub narrowed: bool,
     pub truncated: bool,
+    pub range: Option<ConfigurationRange>,
 }
 
 impl Matrix {
@@ -45,11 +47,24 @@ impl Matrix {
             }
         }
         if columns.is_empty() {
+            if selection.slice.is_some() {
+                return Err("Declare an action before slicing the matrix".into());
+            }
             return Ok(Self::default());
         }
 
-        let rows = Configurations::new(dimensions, &selection.when, columns.len());
+        let (rows, range) = if let Some(request) = &selection.slice {
+            let (rows, range) =
+                Configurations::slice(dimensions, &selection.when, columns.len(), request)?;
+            (rows, Some(range))
+        } else {
+            (
+                Configurations::new(dimensions, &selection.when, columns.len()),
+                None,
+            )
+        };
         let mut result = Self {
+            range,
             width: columns.len(),
             narrowed: rows.narrowed,
             truncated: rows.truncated,

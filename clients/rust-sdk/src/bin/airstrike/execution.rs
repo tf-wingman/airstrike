@@ -130,6 +130,7 @@ impl From<Selection> for LaunchScope {
             when,
             policy: selection.policy,
             seed: selection.seed.unwrap_or_default(),
+            slice: None,
         }
     }
 }
