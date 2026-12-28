@@ -6,7 +6,7 @@ use airstrike_core::execution::{self, Work};
 use airstrike_model::{Observation, Plan, Run, State};
 use airstrike_storage::{Error, Result, Scope};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Weak},
 };
 use tokio_util::sync::CancellationToken;
@@ -127,6 +127,33 @@ impl Roster {
         Ok(None)
     }
 
+    /// A worker set can finish jobs from several Runs at once. Each Run has
+    /// its own locked revision, spill allowance and assessment.
+    pub async fn record_ready(
+        &mut self,
+        runtime: &Runtime,
+        scope: &Scope,
+        receipts: Vec<(&Work, Observation)>,
+    ) -> Result<()> {
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for (work, obs) in receipts {
+            groups.entry(work.run_id).or_default().push((work, obs));
+        }
+        for (id, batch) in groups {
+            let current = self
+                .runs
+                .iter_mut()
+                .find(|r| r.id == id)
+                .ok_or(Error::NotFound)?;
+            *current = self
+                .ledger
+                .record_many(runtime, scope, current, batch)
+                .await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
     pub async fn record(
         &mut self,
         runtime: &Runtime,
@@ -134,16 +161,7 @@ impl Roster {
         work: &Work,
         obs: Observation,
     ) -> Result<()> {
-        let current = self
-            .runs
-            .iter_mut()
-            .find(|r| r.id == work.run_id)
-            .ok_or(Error::NotFound)?;
-        *current = self
-            .ledger
-            .record_many(runtime, scope, current, vec![(work, obs)])
-            .await?;
-        Ok(())
+        self.record_ready(runtime, scope, vec![(work, obs)]).await
     }
 }
 

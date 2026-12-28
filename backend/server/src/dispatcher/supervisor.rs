@@ -142,9 +142,20 @@ impl Runtime {
             }
             tokio::select! {
                 Some(done) = tasks.join_next() => {
-                    let (work, result) = done.map_err(|error| Error::Internal(error.into()))?;
-                    active.remove(&work.job_id);
-                    jobs.record(self, scope, &work, result?).await?;
+                    // Take only already-complete receipts. A slow job must not
+                    // hold up publication or delay controls on other jobs.
+                    let mut ready = Some(done);
+                    let mut works = Vec::new();
+                    let mut observations = Vec::new();
+                    while let Some(joined) = ready {
+                        let (work, result) = joined.map_err(|e| Error::Internal(e.into()))?;
+                        active.remove(&work.job_id);
+                        works.push(work);
+                        observations.push(result?);
+                        ready = tasks.try_join_next();
+                    }
+                    let receipts = works.iter().zip(observations).collect();
+                    jobs.record_ready(self, scope, receipts).await?;
                     scan = true;
                 }
                 _ = rx.changed(), if rx.has_changed().is_ok() => (),

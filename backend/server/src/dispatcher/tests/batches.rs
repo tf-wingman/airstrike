@@ -119,3 +119,40 @@ async fn recovered_receipts_share_one_commit_with_distinct_log_identities() -> a
     next.release_lease().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn interleaved_completions_advance_each_run_by_one_revision() -> anyhow::Result<()> {
+    let Some(f) = matrix(2, 4).await? else {
+        return Ok(());
+    };
+    let run = execution::create(f.run.plan.clone(), "second").map_err(anyhow::Error::msg)?;
+    let command = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
+    f.scope
+        .create_run(&command, run.plan.revision, &run)
+        .await?;
+    let runtime = &f.dispatcher.runtime;
+    let scope = f.lease().await?;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    let mut pending = Vec::new();
+    for index in jobs.candidates() {
+        let (items, plan) = jobs.admit_batch(&scope, index, 4).await?.unwrap();
+        assert_eq!(items.len(), 2);
+        pending.extend(items.into_iter().map(|work| (work, Arc::clone(&plan))));
+    }
+    let mut ready = Vec::new();
+    for index in [2, 1, 3, 0] {
+        let (work, plan) = &pending[index];
+        let obs = runtime
+            .perform(&scope, plan, work, CancellationToken::new())
+            .await?;
+        ready.push((work, obs));
+    }
+    jobs.record_ready(runtime, &scope, ready).await?;
+    for initial in [&f.run, &run] {
+        let finished = scope.run(initial.id).await?;
+        assert_eq!(finished.revision, initial.revision + 2);
+        assert_eq!(finished.assessment.verdict, Verdict::Pass);
+    }
+    scope.release_lease().await?;
+    Ok(())
+}
