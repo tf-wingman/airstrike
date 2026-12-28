@@ -23,11 +23,10 @@ pub(super) fn routes() -> Router<Service> {
 #[serde(deny_unknown_fields)]
 struct EventCursor {
     #[serde(default)]
-    after: i64,
-    #[serde(default = "page_size")]
-    limit: i32,
-    #[serde(default)]
-    wait_ms: u64,
+    tail: bool,
+    after: Option<i64>,
+    limit: Option<i32>,
+    wait_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -51,14 +50,30 @@ async fn events(
     Path(id): Path<Uuid>,
     Query(cursor): Query<EventCursor>,
 ) -> Result<Json<EventPage>> {
-    if cursor.wait_ms > 25000 {
+    let scope = server.store.scope(me.id, id);
+    if cursor.tail {
+        if cursor.wait_ms.is_some() || cursor.after.is_some() || cursor.limit.is_some() {
+            return Err(Error::Invalid(
+                "Use tail=true on its own to read the current cursor".into(),
+            )
+            .into());
+        }
+        return Ok(Json(EventPage {
+            entries: vec![],
+            next: scope.event_cursor().await?,
+            more: false,
+        }));
+    }
+    let wait_ms = cursor.wait_ms.unwrap_or_default();
+    if wait_ms > 25000 {
         return Err(Error::Invalid("Use wait_ms from 0 to 25000".into()).into());
     }
-    let scope = server.store.scope(me.id, id);
-    let deadline = Instant::now() + Duration::from_millis(cursor.wait_ms);
+    let deadline = Instant::now() + Duration::from_millis(wait_ms);
+    let after = cursor.after.unwrap_or_default();
+    let limit = cursor.limit.unwrap_or_else(page_size);
     let mut delay = Duration::from_millis(150);
     loop {
-        let page = scope.events(cursor.after, cursor.limit).await?;
+        let page = scope.events(after, limit).await?;
         if !page.entries.is_empty() || Instant::now() >= deadline {
             return Ok(Json(page));
         }

@@ -90,6 +90,16 @@ async fn paged_logs_and_evidence_stay_with_their_target() -> Result<()> {
                 .await?,
         )?;
         assert!(events.entries.iter().any(|e| e.run_id == Some(done.id)));
+        let tail = format!("{path}/events?tail=true");
+        let end = app.get(&tail, &app.member, StatusCode::OK).await?;
+        assert_eq!(end, json!({"entries":[],"next":events.next,"more":false}));
+        app.get(&tail, &app.outsider, StatusCode::NOT_FOUND).await?;
+        app.get(
+            &format!("{tail}&after=1"),
+            &app.member,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await?;
         app.get(
             &format!("{path}/events"),
             &app.outsider,

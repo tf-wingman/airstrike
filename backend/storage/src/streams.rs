@@ -54,6 +54,20 @@ impl Scope {
         .await?)
     }
 
+    /// Take the current cursor before reading a workspace. Changes committed
+    /// while the client fetches the initial view remain visible after it.
+    pub async fn event_cursor(&self) -> Result<i64> {
+        let mut tx = self.read().await?;
+        let next = sqlx::query_scalar(
+            "SELECT coalesce(max(sequence), 0) FROM audit.event WHERE target_id = $1",
+        )
+        .bind(self.target)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(next)
+    }
+
     pub async fn events(&self, after: i64, limit: i32) -> Result<EventPage> {
         validate_cursor(after, limit)?;
         let mut tx = self.read().await?;
