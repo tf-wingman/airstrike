@@ -3,9 +3,16 @@
 mod identity;
 mod limits;
 mod parameters;
+mod subset;
 
 pub use identity::plan_digest;
 pub use limits::{
     MAX_ASSIGNMENTS, MAX_TRIAL_CHECKS, MAX_TRIALS, MAX_TRIALS_PER_ASSIGNMENT, check_limits,
 };
 pub use parameters::{expand, expand_text};
+pub use subset::subset;
+
+/// Pin both the compilation rules and the immutable Program implementations.
+pub fn compiler() -> String {
+    format!("airstrike-planner/v1@{}", crate::programs::catalog_digest())
+}
