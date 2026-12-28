@@ -24,6 +24,23 @@ function proposal() {
   return { workspace, props }
 }
 
+it.each(['inferred', 'approved'] as const)(
+  'explains how a changed %s entry will be recorded',
+  (origin) => {
+    const { workspace, props } = proposal()
+    props.base.definition.dimensions.push({ key: 'os', name: 'System', values: ['linux'], origin })
+    props.proposed = structuredClone(props.base.definition)
+    props.proposed.dimensions[0].values.push('bsd')
+    props.changes = changesBetween(props.base.definition, props.proposed)
+    render(
+      <WorkspaceContext.Provider value={workspace}>
+        <Review {...props} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(screen.getByText(/as Manual/)).toBeTruthy()
+  },
+)
+
 it('keeps directional controls visible in JSON and round-trips their stored value', () => {
   const source = { name: 'entry\u202e' }
   expect(formatJson(source)).toContain('\\u202e')

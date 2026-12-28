@@ -94,6 +94,18 @@ type ReviewProps = {
   close: () => void
 }
 
+function resetsOrigin({ kind, section, before, after }: Change) {
+  if (
+    kind !== 'Changed' ||
+    !['hosts', 'resources', 'dimensions', 'campaigns', 'programs'].includes(section)
+  )
+    return false
+  const origin = (entry: unknown) =>
+    entry && typeof entry === 'object' && 'origin' in entry ? entry.origin : undefined
+  const prior = origin(before)
+  return (prior === 'inferred' || prior === 'approved') && prior === origin(after)
+}
+
 export function Review({ base, proposed, changes, reason, back, close }: ReviewProps) {
   const { target, stale, canWrite, saveDefinition, notice } = useWorkspace()
   const [note, setNote] = useState(reason)
@@ -147,6 +159,12 @@ export function Review({ base, proposed, changes, reason, back, close }: ReviewP
         <p className="muted">
           The new revision applies to future plans. Existing runs keep their original definitions.
         </p>
+        {changes.some(resetsOrigin) && (
+          <Notice>
+            The server marks changed Hosts, resources, dimensions, Campaigns and Programs as Manual
+            when the proposed JSON keeps their previous Inferred or Approved origin.
+          </Notice>
+        )}
         <Field label="Reason for change">
           <input value={note} required disabled={busy} onChange={(e) => setNote(e.target.value)} />
         </Field>
