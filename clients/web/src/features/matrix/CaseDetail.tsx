@@ -1,0 +1,446 @@
+import { useState } from 'react'
+import { ArrowLeft, Copy, MessageSquare, Pencil, Play, ScrollText } from 'lucide-react'
+import type { Definition, Run, TestCase } from '../../generated'
+import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
+import { useWorkspace } from '../../workspace'
+import { Check, RunLogs } from '../execution/evidence'
+import { Output } from '../execution/output'
+import { scopeLabel } from '../execution/summary'
+import { count } from '../resources/shared'
+import { CaseEditor } from './CaseEditor'
+import { configLabel } from './projection'
+import { filterText } from './Rules'
+import { expected } from './RuleEditor'
+import { taskNames } from './TaskFields'
+
+function DefinitionView({
+  test,
+  definition,
+  run,
+}: {
+  test: TestCase
+  definition: Definition
+  run?: Run
+}) {
+  const { navigate } = useWorkspace()
+  const actions = new Map(definition.actions.map((item) => [item.key, item]))
+  const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
+  const trials = test.trials || 1
+  return (
+    <div className="stack inventory-detail">
+      {test.description && <p>{test.description}</p>}
+      <dl className="inventory-facts">
+        <dt>Origin</dt>
+        <dd>
+          {humanize(test.origin)}
+          {test.source && ' · ' + test.source}
+        </dd>
+        <dt>Configuration</dt>
+        <dd>{filterText(test.when)}</dd>
+        <dt>Hosts</dt>
+        <dd>
+          {test.hosts.join(', ') || 'Any eligible host'}
+          {test.exclusive && ' · Exclusive'}
+        </dd>
+        {!!Object.keys(test.labels).length && (
+          <>
+            <dt>Labels</dt>
+            <dd>{configLabel(test.labels)}</dd>
+          </>
+        )}
+        {!!Object.keys(test.claims).length && (
+          <>
+            <dt>Claims</dt>
+            <dd>
+              {Object.entries(test.claims)
+                .map(([key, value]) => key + ' × ' + value)
+                .join(' · ')}
+            </dd>
+          </>
+        )}
+        {test.build && (
+          <>
+            <dt>Build</dt>
+            <dd>
+              <code>{test.build}</code>
+            </dd>
+          </>
+        )}
+        {test.fixture && (
+          <>
+            <dt>Fixture</dt>
+            <dd>
+              <code>{test.fixture}</code>
+            </dd>
+          </>
+        )}
+        {!!test.requires.length && (
+          <>
+            <dt>Requires</dt>
+            <dd className="toolbar">
+              {test.requires.map((key) => (
+                <button
+                  className="inventory-link"
+                  key={key}
+                  onClick={() => navigate('cases', key, run?.id)}
+                >
+                  {key}
+                </button>
+              ))}
+            </dd>
+          </>
+        )}
+        <dt>Pass threshold</dt>
+        <dd>
+          {test.min_pass || trials} of {count(trials, 'trial')}
+        </dd>
+        {!!test.tags.length && (
+          <>
+            <dt>Tags</dt>
+            <dd>{test.tags.join(' · ')}</dd>
+          </>
+        )}
+      </dl>
+      <h2>
+        Steps <span className="inventory-count">{test.steps.length}</span>
+      </h2>
+      {test.steps.map((step, i) => {
+        const action = actions.get(step.action)
+        return (
+          <section key={step.key}>
+            <div className="toolbar">
+              <h3>
+                {i + 1}. {step.name || action?.name || step.key}
+              </h3>
+              <span className="muted small-text">
+                {taskNames[step.task.kind]} · <code>{step.key}</code>
+              </span>
+            </div>
+            <div className="muted">
+              Action {action?.name || step.action} · {step.timeout_ms || 30000} ms ·{' '}
+              {step.parser || 'Default parser'}
+            </div>
+            {action?.precondition && <p>{action.precondition}</p>}
+            {!!step.requires.length && <span>Requires {step.requires.join(', ')}</span>}
+            {step.behaviors.map((key) => {
+              const item = behaviors.get(key)
+              return (
+                <div className="inventory-line" key={key}>
+                  <button
+                    className="inventory-link"
+                    onClick={() => navigate('matrix', run?.id, key)}
+                  >
+                    {item?.name || key}
+                  </button>
+                  {item && (
+                    <span className="muted">
+                      {humanize(item.expectation)} · {expected(item)}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+            <details>
+              <summary>Task inputs</summary>
+              <pre>
+                <Output text={JSON.stringify(step.task, null, 2)} />
+              </pre>
+            </details>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function comparedInputs(test: TestCase, definition: Definition) {
+  const actions = new Set(test.steps.map((step) => step.action))
+  const behaviors = new Set(test.steps.flatMap((step) => step.behaviors))
+  return {
+    ...test,
+    actions: definition.actions.filter((item) => actions.has(item.key)),
+    behaviors: definition.behaviors.filter((item) => behaviors.has(item.key)),
+  }
+}
+
+function Compare({ test, run }: { test: TestCase; run: Run }) {
+  const { snapshot, revision } = useWorkspace()
+  const current = snapshot.definition.cases.find((item) => item.key === test.key)
+  if (!current)
+    return (
+      <Notice>
+        This case is absent from the working revision. The frozen definition is still available.
+      </Notice>
+    )
+  const old = comparedInputs(test, run.plan.definition)
+  const next = comparedInputs(current, snapshot.definition)
+  const fields = (Object.keys(old) as Array<keyof typeof old>).filter(
+    (key) => JSON.stringify(old[key]) !== JSON.stringify(next[key]),
+  )
+  if (!fields.length)
+    return <Notice>The case, actions and behaviors match working revision {revision}.</Notice>
+  return (
+    <div className="stack">
+      <h3>{count(fields.length, 'changed field')}</h3>
+      {fields.map((key) => (
+        <details key={key}>
+          <summary>{humanize(key)}</summary>
+          <div className="case-diff">
+            <div>
+              Frozen revision {run.plan.revision}
+              <pre>
+                <Output text={JSON.stringify(old[key], null, 2)} />
+              </pre>
+            </div>
+            <div>
+              Working revision {revision}
+              <pre>
+                <Output text={JSON.stringify(next[key], null, 2)} />
+              </pre>
+            </div>
+          </div>
+        </details>
+      ))}
+    </div>
+  )
+}
+
+function Execution({ test, run }: { test: TestCase; run: Run }) {
+  const { navigate } = useWorkspace()
+  const [key, setKey] = useState('')
+  const [logs, setLogs] = useState(false)
+  const [limit, setLimit] = useState(12)
+  const jobs = new Map(run.jobs.map((job) => [job.assignment_key, job]))
+  const assignments = run.plan.assignments.filter((item) => item.case === test.key)
+  const assignment = assignments.find((item) => item.key === key) ?? assignments[0]
+  if (!assignment)
+    return (
+      <Notice>This case was present in the frozen definition and outside the run selection.</Notice>
+    )
+  const job = jobs.get(assignment.key)
+  const checks = run.assessment.checks.filter((item) => item.assignment_key === assignment.key)
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <select
+          aria-label="Case configuration and host"
+          value={assignment.key}
+          onChange={(e) => {
+            setKey(e.target.value)
+            setLimit(12)
+          }}
+        >
+          {assignments.map((item) => (
+            <option key={item.key} value={item.key}>
+              {configLabel(item.config)} · {jobs.get(item.key)?.host || 'Unassigned'}
+            </option>
+          ))}
+        </select>
+        {job && (
+          <>
+            <Status status={job.status} />
+            <Button onClick={() => navigate('runs', run.id, job.id)}>Open job</Button>
+            <Button icon={ScrollText} aria-expanded={logs} onClick={() => setLogs(!logs)}>
+              {logs ? 'Hide logs' : 'View logs'}
+            </Button>
+          </>
+        )}
+      </div>
+      {(job?.reason || assignment.blocked) && (
+        <Notice tone="warning">
+          <Output text={job?.reason || assignment.blocked} />
+        </Notice>
+      )}
+      {!job && <Notice tone="warning">No job record is available for this assignment.</Notice>}
+      {job && logs && <RunLogs run={run} job={job} />}
+      <h3>
+        Checks <span className="inventory-count">{checks.length}</span>
+      </h3>
+      {!checks.length && <p className="muted">No check results have been recorded.</p>}
+      {checks.slice(0, limit).map((result, index) => (
+        <div key={assignment.key + result.key + result.trial_id + index}>
+          <div className="small-text muted">
+            Step {result.step} · Trial{' '}
+            {job?.trials.find((trial) => trial.id === result.trial_id)?.ordinal ??
+              shortId(result.trial_id)}
+          </div>
+          <Check result={result} run={run} job={job} />
+        </div>
+      ))}
+      {checks.length > limit && (
+        <Button onClick={() => setLimit(limit + 12)}>Show more checks</Button>
+      )}
+    </div>
+  )
+}
+
+export function CaseDetail({ test, run }: { test: TestCase; run?: Run }) {
+  const { runs, navigate, launch, canWrite, ask, revision, snapshot, notice, stale } =
+    useWorkspace()
+  const [view, setView] = useState(run ? 'Execution' : 'Definition')
+  const [editing, setEditing] = useState<'edit' | 'copy'>()
+  const history = runs.filter((item) => item.cases.includes(test.key))
+  const reason = stale
+    ? 'Reconnect to make changes.'
+    : !canWrite
+      ? 'Operator access is required on an active target.'
+      : ''
+  const blocked = reason || (test.disabled ? 'Enable this case to start a run.' : '')
+  let copyKey = test.key.slice(0, 55) + '-copy'
+  if (editing === 'copy') {
+    const keys = new Set(snapshot.definition.cases.map((item) => item.key))
+    for (let n = 2; keys.has(copyKey); n++) copyKey = test.key.slice(0, 53) + '-copy-' + n
+  }
+  const source = run
+    ? `Run ${shortId(run.id)} · Frozen revision ${run.plan.revision} · ${run.plan.source_revision}`
+    : `Working revision ${revision}`
+  return (
+    <>
+      <Button variant="quiet" small icon={ArrowLeft} onClick={() => navigate('cases')}>
+        Test cases
+      </Button>
+      <PageHeader
+        title={test.name || test.key}
+        description={source + ' · ' + test.key + (test.disabled ? ' · Disabled' : '')}
+        actions={
+          <>
+            <Button
+              icon={MessageSquare}
+              onClick={() => ask(`Test case ${test.key} · ${run ? 'Run ' + run.id : source}`)}
+            >
+              Ask in chat
+            </Button>
+            {run ? (
+              <>
+                <Button onClick={() => navigate('matrix', run.id)}>Frozen matrix</Button>
+                {snapshot.definition.cases.some((item) => item.key === test.key) && (
+                  <Button onClick={() => navigate('cases', test.key)}>Working case</Button>
+                )}
+              </>
+            ) : (
+              <>
+                <Button
+                  icon={Copy}
+                  disabled={!canWrite}
+                  title={reason || undefined}
+                  onClick={() => setEditing('copy')}
+                >
+                  Duplicate
+                </Button>
+                <Button
+                  icon={Pencil}
+                  disabled={!canWrite}
+                  title={reason || undefined}
+                  onClick={() => setEditing('edit')}
+                >
+                  Edit
+                </Button>
+                <Button
+                  variant="primary"
+                  icon={Play}
+                  disabled={!!blocked}
+                  title={blocked || undefined}
+                  onClick={() => launch({ case_id: test.key })}
+                >
+                  Start run
+                </Button>
+              </>
+            )}
+          </>
+        }
+      />
+      <div className="stack case-detail">
+        {!run && blocked && <p className="muted small-text">{blocked}</p>}
+        <nav className="matrix-tabs" aria-label="Case views">
+          {[
+            ...(run ? ['Execution'] : []),
+            'Definition',
+            'History',
+            ...(run ? ['Compare'] : []),
+          ].map((label) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={view === label}
+              onClick={() => setView(label)}
+            >
+              {label}{' '}
+              {label === 'History' && <span className="inventory-count">{history.length}</span>}
+            </button>
+          ))}
+        </nav>
+        {view === 'Execution' && run && <Execution test={test} run={run} />}
+        {view === 'Definition' && (
+          <DefinitionView
+            test={test}
+            definition={run?.plan.definition ?? snapshot.definition}
+            run={run}
+          />
+        )}
+        {view === 'Compare' && run && <Compare test={test} run={run} />}
+        {view === 'History' &&
+          (!history.length ? (
+            <Empty
+              title="No runs for this case"
+              description="Start a run to freeze the case and collect its checks."
+            />
+          ) : (
+            <div className="table-wrap">
+              <table aria-label="Runs containing this case">
+                <thead>
+                  <tr>
+                    <th>Run</th>
+                    <th>Scope</th>
+                    <th>Source revision</th>
+                    <th>Run hosts</th>
+                    <th>Run state</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <button
+                          className="inventory-link"
+                          onClick={() =>
+                            item.id === run?.id
+                              ? setView('Execution')
+                              : navigate('cases', test.key, item.id)
+                          }
+                        >
+                          {shortId(item.id)}
+                          <span className="inventory-caption">{timestamp(item.created_at)}</span>
+                        </button>
+                      </td>
+                      <td>{scopeLabel(item.scope)}</td>
+                      <td>{item.source_revision || '—'}</td>
+                      <td>{item.hosts.join(', ') || '—'}</td>
+                      <td>
+                        <Status status={item.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+      </div>
+      {editing && (
+        <CaseEditor
+          creating={editing === 'copy'}
+          value={
+            editing === 'copy'
+              ? { ...test, key: copyKey, name: test.name + ' copy', origin: 'manual' }
+              : test
+          }
+          onClose={() => setEditing(undefined)}
+          onSaved={(item) => {
+            setEditing(undefined)
+            notice(item ? 'Test case saved.' : 'Test case removed.')
+            if (item?.key !== test.key) navigate('cases', item?.key)
+          }}
+        />
+      )}
+    </>
+  )
+}

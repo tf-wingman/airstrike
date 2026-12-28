@@ -1,0 +1,29 @@
+.case-detail {
+  overflow-wrap: anywhere;
+}
+.case-list td,
+.case-detail td {
+  max-width: 340px;
+  overflow-wrap: anywhere;
+}
+.case-detail pre {
+  margin-block: 8px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  font-size: 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.case-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+@media (max-width: 680px) {
+  .case-diff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
