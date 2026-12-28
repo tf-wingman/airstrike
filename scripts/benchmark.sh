@@ -95,15 +95,18 @@ for n in 8 64 128 256; do
     client run "$target" "$run" --check > "$work/result"
     elapsed=$(( $(date +%s%3N) - started ))
     stats=$(query -F, -v run="$run" -v before="$before" <<'SQL'
+-- Measure the stored payload even when run_revision reconstructs full snapshots.
+SELECT coalesce(to_regclass('execution.run_revision_record'),
+                'execution.run_revision'::regclass) AS history \gset
 SELECT count(*), sum(pg_column_size(snapshot)),
        pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'before'::pg_lsn)
-FROM execution.run_revision WHERE run_id = :'run'
+FROM :history WHERE run_id = :'run'
 HAVING count(*) > 0;
 SQL
 )
     [[ -n $stats ]] || fail 'Missing run revisions.'
-    jq -e --argjson n "$n" '
-        .status == "finished" and .assessment.verdict == "pass" and
+    jq -e --argjson n "$n" --argjson revisions "${stats%%,*}" '
+        .revision == $revisions and .status == "finished" and .assessment.verdict == "pass" and
         (.assessment.checks | length == $n) and (.jobs | length == $n) and
         all(.assessment.checks[]; .verdict == "pass") and
         all(.jobs[]; .status == "finished" and (.trials | length == 1) and
