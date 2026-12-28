@@ -79,6 +79,33 @@ async fn reviewed_scope_and_digest_are_kept_and_control_can_return_a_successor()
 }
 
 #[tokio::test]
+async fn event_cursor_requests_only_the_tail_and_never_skips_an_event_page() {
+    let target = Uuid::new_v4();
+    let (url, requests) = server([
+        ok(r#"{"entries":[],"next":0,"more":false}"#),
+        ok(r#"{"entries":[],"next":87000000000000001,"more":false}"#),
+        ok(r#"{"entries":[{"sequence":3}],"next":3,"more":true}"#),
+    ])
+    .await;
+    let client = Client::new(&url, "test").unwrap();
+    assert_eq!(client.event_cursor(target).await.unwrap(), 0);
+    assert_eq!(
+        client.event_cursor(target).await.unwrap(),
+        87000000000000001
+    );
+    assert_eq!(
+        client.event_cursor(target).await.unwrap_err().code(),
+        "protocol"
+    );
+    for request in requests.await.unwrap() {
+        assert_eq!(
+            request.line,
+            format!("GET /api/v1/targets/{target}/events?tail=true HTTP/1.1")
+        );
+    }
+}
+
+#[tokio::test]
 async fn inspection_preserves_event_and_log_cursors_and_report_format() {
     use airstrike_sdk::{EventQuery, LogQuery, ReportFormat};
 

@@ -67,6 +67,19 @@ impl Client {
             .await
     }
 
+    /// Read the latest event sequence, or zero for an empty Target. Call
+    /// before fetching initial state, then start [Self::events] at this
+    /// cursor to include changes made while the initial requests ran.
+    pub async fn event_cursor(&self, target: Uuid) -> Result<i64, Error> {
+        let path = format!("targets/{target}/events");
+        let request = self.request(Method::GET, &path).query(&[("tail", true)]);
+        let page: EventPage = self.json(request).await?;
+        if page.more || !page.entries.is_empty() || page.next < 0 {
+            return Err(Error::local("protocol", "invalid event cursor response"));
+        }
+        Ok(page.next)
+    }
+
     /// Fetch a report verbatim for export. Render as inert text in clients.
     pub async fn report(
         &self,
