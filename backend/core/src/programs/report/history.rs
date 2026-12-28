@@ -24,6 +24,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         out,
         "Jobs",
         [
+            "Job",
             "Case",
             "Configuration",
             "Host",
@@ -31,9 +32,8 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             "Status",
             "Trials",
             "Reason",
-            "Job",
         ],
-        run.jobs.iter().map(|j| {
+        run.jobs.iter().enumerate().map(|(i, j)| {
             let assignment = assignments.get(&j.assignment_key);
             let case = assignment.map(|a| &a.case).unwrap_or(&j.assignment_key);
             let config = assignment.map_or_else(|| text("Unknown"), |a| configuration(&a.config));
@@ -56,6 +56,10 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 reasons.extend(a.reasons.iter().map(String::as_str));
             }
             [
+                Field::Job {
+                    number: i + 1,
+                    id: j.id,
+                },
                 text(case),
                 config,
                 text(&j.host),
@@ -63,7 +67,6 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 text(state),
                 trials,
                 text(reasons.join(" · ")),
-                text(j.id),
             ]
         }),
     );

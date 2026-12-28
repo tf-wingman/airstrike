@@ -53,7 +53,7 @@ airstrike report "$TARGET_ID" "$RUN_ID" --format html --output report.html
 airstrike report "$TARGET_ID" "$RUN_ID" --format json --output report.json
 ```
 
-The HTML file works offline and prints without navigation links. Select a check’s attempt ID to see its place in trial history. The report lists file references. Fetch a particular attachment using its artifact ID and a new output filename.
+The HTML file works offline and prints without navigation links. Under **Checks**, select the job and trial to see the configuration, placement and any blocker. This link works before a trial starts. Select an attempt ID to see its place in trial history. Fetch an attachment using its artifact ID and a new output filename.
 
 ```sh
 airstrike artifact "$TARGET_ID" "$RUN_ID" "$ARTIFACT_ID" --output evidence.png

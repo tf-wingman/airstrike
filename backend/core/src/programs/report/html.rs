@@ -46,10 +46,10 @@ impl Encoder for Html {
 
     fn row(&mut self, values: &[Field]) {
         let body = &mut self.body;
-        if let Some(Field::Attempt(id)) = values.first() {
-            write!(body, "<tr id=\"attempt-{id}\">").unwrap();
-        } else {
-            body.push_str("<tr>");
+        match values.first() {
+            Some(Field::Job { number, .. }) => write!(body, "<tr id=\"job-{number}\">").unwrap(),
+            Some(Field::Attempt(id)) => write!(body, "<tr id=\"attempt-{id}\">").unwrap(),
+            _ => body.push_str("<tr>"),
         }
         for (label, field) in self.labels.iter().zip(values) {
             write!(body, "<td data-label=\"{}\">", escape(label)).unwrap();
@@ -60,7 +60,12 @@ impl Encoder for Html {
                 Field::AttemptRef(id) => {
                     write!(body, "<a href=\"#attempt-{id}\">{id}</a>").unwrap()
                 }
-                Field::Attempt(id) => write!(body, "<code>{id}</code>").unwrap(),
+                Field::JobRef { number, .. } => {
+                    write!(body, "<a href=\"#job-{number}\">{}</a>", field.display()).unwrap()
+                }
+                Field::Job { .. } | Field::Attempt(_) => {
+                    write!(body, "<code>{}</code>", field.display()).unwrap()
+                }
                 Field::Text(s) => body.push_str(&escape(s)),
             }
             body.push_str("</td>");
@@ -134,6 +139,32 @@ mod tests {
         assert!(html.contains("default-src 'none'"));
         assert!(html.contains("&lt;img src=&quot;x&quot;&gt;&amp;"));
         assert!(html.contains("class=\"teal\""));
+    }
+
+    #[test]
+    fn unstarted_checks_link_to_the_matching_job_and_trial() {
+        let mut run = Run::default();
+        run.jobs.push(Job::default());
+        let trial = Trial {
+            id: Uuid::now_v7(),
+            ordinal: 3,
+            ..Default::default()
+        };
+        run.assessment.checks.push(CheckResult {
+            trial_id: trial.id,
+            assignment_key: "mobile".into(),
+            ..Default::default()
+        });
+        run.jobs.push(Job {
+            assignment_key: "mobile".into(),
+            trials: vec![trial],
+            ..Default::default()
+        });
+        let html = render(&run).unwrap();
+        assert!(html.contains("No attempt"));
+        assert!(html.contains("href=\"#job-2\">Job 2 · trial 3</a>"));
+        assert!(html.contains("id=\"job-2\""));
+        assert!(!html.contains("href=\"#attempt-"));
     }
 
     #[test]

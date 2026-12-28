@@ -24,6 +24,8 @@ pub(super) fn clean(value: impl Display) -> String {
 pub(super) enum Field {
     Text(String),
     Decision(Verdict),
+    Job { number: usize, id: uuid::Uuid },
+    JobRef { number: usize, trial: u32 },
     AttemptRef(uuid::Uuid),
     Attempt(uuid::Uuid),
 }
@@ -32,6 +34,8 @@ impl Field {
     pub fn display(&self) -> String {
         match self {
             Self::Text(s) => s.clone(),
+            Self::Job { number, id } => format!("{number} · {id}"),
+            Self::JobRef { number, trial } => format!("Job {number} · trial {trial}"),
             Self::AttemptRef(id) | Self::Attempt(id) => id.to_string(),
             Self::Decision(v) => v.to_string().replace('_', " ").to_uppercase(),
         }

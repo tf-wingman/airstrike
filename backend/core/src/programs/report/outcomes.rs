@@ -94,11 +94,24 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
     );
 
     let cases: BTreeMap<_, _> = plan.assignments.iter().map(|a| (&a.key, &a.case)).collect();
+    // A trial exists before its first attempt. Keep blocked and unstarted
+    // checks traceable to a specific configuration of a repeated case.
+    let trials: BTreeMap<_, _> = run
+        .jobs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, job)| {
+            job.trials
+                .iter()
+                .map(move |trial| ((&job.assignment_key, trial.id), (i + 1, trial.ordinal)))
+        })
+        .collect();
     table(
         out,
         "Checks",
         [
             "Case / step",
+            "Job and trial",
             "Behavior",
             "Verdict",
             "Expected",
@@ -114,6 +127,10 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             let note = if c.provisional { "Provisional. " } else { "" };
             [
                 text(format!("{case} / {}", c.step)),
+                trials.get(&(&c.assignment_key, c.trial_id)).map_or_else(
+                    || text("Unknown"),
+                    |&(number, trial)| Field::JobRef { number, trial },
+                ),
                 text(&c.behavior),
                 Field::Decision(c.verdict),
                 text(&c.expected),
