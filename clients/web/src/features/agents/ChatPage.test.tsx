@@ -314,6 +314,21 @@ it('offers owners eligible drafts and idempotent endorsements without changing b
   )
 })
 
+it('stages a Program approval from its inspector and requires review again on drift', async () => {
+  isOwner = true
+  route = { id: agent.key, sub: '~approve-program~draft~1' }
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  expect(screen.getByDisplayValue('/approve program draft @1')).toBeTruthy()
+  expect(screen.getByText(/Review Draft in Target revision 1/)).toBeTruthy()
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  tick++
+  rerender(<ChatPage />)
+  expect(screen.getByText(/Revision changed/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
+  expect(api.sendMessage).not.toHaveBeenCalled()
+})
+
 it('blocks owner-only approval when authority changes before submission', async () => {
   const user = userEvent.setup()
   isOwner = true

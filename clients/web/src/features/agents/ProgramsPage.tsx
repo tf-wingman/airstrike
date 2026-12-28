@@ -150,6 +150,7 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
     snapshot: { definition },
     revision,
     canWrite,
+    isOwner,
     stale,
     navigate,
   } = useWorkspace()
@@ -163,6 +164,7 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
         )
       : []
   const restriction = editRestriction(canWrite, stale)
+  const coordinator = definition.agents.find((a) => a.role === 'coordinator' && !a.disabled)
   return (
     <Drawer
       title={program?.name ?? role.name}
@@ -241,6 +243,36 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
           <Notice>AirStrike maintains this Program through code releases.</Notice>
         )}
         {extension(role) && <Notice>{impact[role.kind]}</Notice>}
+        {program?.origin === 'inferred' && !program.active && (
+          <Notice>
+            A Target owner can approve this draft in Coordinator chat. Approval leaves it inactive.
+            {isOwner && canWrite && (
+              <div className="toolbar">
+                <code>
+                  /approve program {program.key} @{revision}
+                </code>
+                {coordinator ? (
+                  <Button
+                    small
+                    onClick={() =>
+                      navigate(
+                        'chat',
+                        coordinator.key,
+                        '~approve-program~' + program.key + '~' + revision,
+                      )
+                    }
+                  >
+                    Review in Chat
+                  </Button>
+                ) : (
+                  <Button small onClick={() => navigate('agents')}>
+                    Set up Coordinator
+                  </Button>
+                )}
+              </div>
+            )}
+          </Notice>
+        )}
         {role.kind === 'parser' && (
           <div className="agents-compact">
             <h3>Linked cases · {affected.length}</h3>

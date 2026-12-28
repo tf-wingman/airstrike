@@ -59,6 +59,11 @@ function Thread({ agent }: { agent: Agent }) {
   const modes = availableModes(agent.role)
   const [draftRevision, setDraftRevision] = useState(revision)
   const [draft, updateDraft] = useState(() => {
+    const approval = route.sub?.match(
+      /^~approve-program~([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})~([1-9]\d{0,9})$/,
+    )
+    if (approval && isOwner && agent.role === 'coordinator')
+      return '/approve program ' + approval[1] + ' @' + approval[2]
     const discover = modes.find((m) => m.command === '/discover')
     return route.sub === '~discover' && discover ? draftFor(discover, discover.example) : ''
   })

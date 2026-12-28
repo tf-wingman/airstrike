@@ -30,6 +30,8 @@ const core = {
 }
 const saveDefinition = vi.fn()
 const notice = vi.fn()
+const navigate = vi.fn()
+const agents = [{ role: 'coordinator', key: 'lead', disabled: false }]
 const api = {
   revisions: vi.fn(async () => [{ revision: 1, reason: 'Earlier' }]),
   revision: vi.fn(async () => ({
@@ -39,12 +41,21 @@ const api = {
 let route: { id?: string; sub?: string }
 let canWrite: boolean
 let origin: 'approved' | 'inferred' | undefined
+let active: boolean
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     target: { id: 'target' },
     catalog: { roles: [core, role, { ...role, ownership: 'agent', name: 'Judge' }] },
-    snapshot: { definition: { programs: [origin ? { ...program, origin } : program], cases: [] } },
+    snapshot: {
+      definition: {
+        programs: [origin ? { ...program, active, origin } : program],
+        cases: [],
+        agents,
+      },
+    },
     route,
+    isOwner: true,
+    navigate,
     canWrite,
     revision: 2,
     saveDefinition,
@@ -56,6 +67,7 @@ beforeEach(() => {
   route = {}
   canWrite = true
   origin = undefined
+  active = true
   vi.clearAllMocks()
 })
 afterEach(cleanup)
@@ -99,12 +111,24 @@ it.each(['inferred', 'approved'] as const)(
     await user.click(screen.getByRole('button', { name: 'Review changes' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(saveDefinition).toHaveBeenCalledWith(
-      { cases: [], programs: [edited] },
+      { cases: [], programs: [edited], agents },
       expect.stringContaining('Edit Program'),
       2,
     )
   },
 )
+
+it('opens a pinned Coordinator draft for an inactive inferred Program without editing it', async () => {
+  const user = userEvent.setup()
+  origin = 'inferred'
+  active = false
+  route = { id: role.key, sub: program.key }
+  render(<ProgramsPage />)
+  expect(screen.getByText('/approve program custom @2')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Review in Chat' }))
+  expect(navigate).toHaveBeenCalledWith('chat', 'lead', '~approve-program~custom~2')
+  expect(saveDefinition).not.toHaveBeenCalled()
+})
 
 it('requires explicit activation of a copy and warns about the replaced renderer', async () => {
   const user = userEvent.setup()
@@ -123,6 +147,7 @@ it('requires explicit activation of a copy and warns about the replaced renderer
   expect(saveDefinition).toHaveBeenCalledWith(
     {
       cases: [],
+      agents,
       programs: [
         { ...program, origin: 'approved', active: false },
         expect.objectContaining({ parent: role.key, content: role.content, active: true }),
@@ -146,7 +171,7 @@ it('loads a selected previous revision and restores it through a new reviewed ed
   expect(screen.getByDisplayValue('Prior report')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(saveDefinition).toHaveBeenCalledWith(
-    { cases: [], programs: [{ ...program, content: '{"title":"Prior report"}' }] },
+    { cases: [], programs: [{ ...program, content: '{"title":"Prior report"}' }], agents },
     expect.stringContaining('Restore'),
     2,
   )
