@@ -105,7 +105,28 @@ pub(super) fn conversational(role: AgentRole) -> bool {
     )
 }
 
+fn coordinator<'a>(agents: &'a [Agent], previous: &str) -> Option<&'a Agent> {
+    agents
+        .iter()
+        .filter(|a| a.role == AgentRole::Coordinator && !a.disabled)
+        .min_by_key(|a| a.key != previous)
+}
+
 impl Session {
+    pub(super) fn ask_coordinator(&mut self, reference: Option<String>) {
+        let Some(detail) = &self.work.detail else {
+            return;
+        };
+        let Some(agent) = coordinator(&detail.definition.agents, &self.work.chat.agent) else {
+            self.notice =
+                Some("Add or enable a Coordinator for this Target to open its chat.".into());
+            self.navigate(Page::Agents);
+            return;
+        };
+        let key = agent.key.clone();
+        self.conversation(Some(&key), reference);
+    }
+
     pub(super) fn refresh_messages(&mut self) {
         let Some(id) = self.selected else { return };
         let agent = self.work.chat.agent.clone();
@@ -131,13 +152,16 @@ impl Session {
         let selected = key
             .map(str::to_owned)
             .or_else(|| {
-                if reference.is_none() && !self.work.chat.agent.is_empty() {
-                    return Some(self.work.chat.agent.clone());
-                }
                 let agents = &current.definition.agents;
                 agents
                     .iter()
-                    .find(|a| a.role == AgentRole::Coordinator && !a.disabled)
+                    .find(|a| a.key == self.work.chat.agent && conversational(a.role))
+                    .or_else(|| coordinator(agents, &self.work.chat.agent))
+                    .or_else(|| {
+                        agents
+                            .iter()
+                            .find(|a| conversational(a.role) && !a.disabled)
+                    })
                     .or_else(|| agents.iter().find(|a| conversational(a.role)))
                     .map(|a| a.key.clone())
             })
@@ -336,6 +360,32 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_the_coordinator_never_reuses_an_unrelated_thread() {
+        let mut agents = [
+            Agent {
+                key: "audit".into(),
+                role: AgentRole::Analyst,
+                ..Default::default()
+            },
+            Agent {
+                key: "first".into(),
+                role: AgentRole::Coordinator,
+                ..Default::default()
+            },
+            Agent {
+                key: "other".into(),
+                role: AgentRole::Coordinator,
+                ..Default::default()
+            },
+        ];
+        assert_eq!(coordinator(&agents, "other").unwrap().key, "other");
+        assert_eq!(coordinator(&agents, "audit").unwrap().key, "first");
+        agents[1].disabled = true;
+        agents[2].disabled = true;
+        assert!(coordinator(&agents, "other").is_none());
+    }
 
     #[test]
     fn iteration_needs_explicit_coordinator_submission_and_ignores_attached_commands() {

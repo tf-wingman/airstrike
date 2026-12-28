@@ -117,13 +117,10 @@ impl Session {
                 self.open_run(entry.run_id, entry.job_id);
             }
             if ui.link("Ask Coordinator").clicked() {
-                self.conversation(
-                    None,
-                    Some(format!(
-                        "Incident {} revision {} • run {}",
-                        entry.id, entry.revision, entry.run_id
-                    )),
-                );
+                self.ask_coordinator(Some(format!(
+                    "Incident {} revision {} • run {}",
+                    entry.id, entry.revision, entry.run_id
+                )));
             }
         });
         ui.label(display_text(&entry.detail));

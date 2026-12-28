@@ -131,7 +131,7 @@ impl Session {
                 self.plan(LaunchScope::default());
             }
             if ui.button("Ask Coordinator").clicked() {
-                self.conversation(None, None);
+                self.ask_coordinator(None);
             }
         });
         if !current.target.description.is_empty() {

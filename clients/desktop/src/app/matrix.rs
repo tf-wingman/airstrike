@@ -358,18 +358,15 @@ impl Session {
             light(ui, self.theme, cell.light, cell.status_label());
             ui.label(counts(&cell.counts));
             if ui.button("Ask Coordinator").clicked() {
-                self.conversation(
-                    None,
-                    Some(format!(
-                        "Action {} at {} • {}",
-                        cell.action,
-                        cell.row_label(),
-                        run.map_or_else(
-                            || format!("working revision {}", current.target.revision),
-                            |r| format!("run {}", r.id)
-                        )
-                    )),
-                );
+                self.ask_coordinator(Some(format!(
+                    "Action {} at {} • {}",
+                    cell.action,
+                    cell.row_label(),
+                    run.map_or_else(
+                        || format!("working revision {}", current.target.revision),
+                        |r| format!("run {}", r.id)
+                    )
+                )));
             }
             if run.is_none() {
                 self.edit_button(ui, current, Kind::Action, &cell.action);
