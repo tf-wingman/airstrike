@@ -88,12 +88,7 @@ impl Runtime {
         let Ok(request) = Request::prepare(plan, work, &self.workers, &self.grants) else {
             return Ok(None);
         };
-        match scope.check_bindings(&plan.definition).await {
-            Err(Error::Invalid(_) | Error::Conflict(_)) => return Ok(None),
-            result => result?,
-        }
-        logs::status(scope, work, "Checking the original worker receipt").await?;
-        let Some(outcome) = request.lookup().await else {
+        let Some(outcome) = request.verified_receipt(scope).await? else {
             return Ok(None);
         };
         let mut obs = request.ingest(scope, &self.artifacts, outcome).await;

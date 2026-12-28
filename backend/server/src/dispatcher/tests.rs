@@ -216,6 +216,37 @@ async fn only_a_current_lease_can_invoke_and_retrieve_a_step() -> anyhow::Result
 }
 
 #[tokio::test]
+async fn a_lost_reply_recovers_only_an_authorized_existing_receipt() -> anyhow::Result<()> {
+    use airstrike_workers::{Outcome, OutcomeState};
+    let Some(f) = launch(0, 1).await? else {
+        return Ok(());
+    };
+    let (scope, work) = f.admit().await?;
+    let runtime = &f.dispatcher.runtime;
+    let plan = &f.run.plan;
+    let request = Request::prepare(plan, &work, &runtime.workers, &runtime.grants)
+        .map_err(anyhow::Error::msg)?;
+    let lost = Outcome::uncertain("Reply interrupted");
+    assert_eq!(request.reconcile_reply(&scope, lost.clone()).await, lost);
+    assert!(request.lookup().await.is_none());
+    let original = runtime
+        .perform(&scope, plan, &work, CancellationToken::new())
+        .await?;
+    let recovered = request.reconcile_reply(&scope, lost.clone()).await;
+    assert_eq!(recovered.state, OutcomeState::Completed);
+    assert_eq!(recovered.stdout, original.stdout);
+    assert!(recovered.message.contains("Live log incomplete"));
+    let failed = Outcome::error("Confirmed failure");
+    assert_eq!(
+        request.reconcile_reply(&scope, failed.clone()).await,
+        failed
+    );
+    scope.release_lease().await?;
+    assert_eq!(request.reconcile_reply(&scope, lost.clone()).await, lost);
+    Ok(())
+}
+
+#[tokio::test]
 async fn takeover_reconciles_only_verified_receipts_and_quarantines_the_rest() -> anyhow::Result<()>
 {
     use airstrike_model::Verdict;
