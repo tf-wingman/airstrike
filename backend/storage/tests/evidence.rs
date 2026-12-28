@@ -25,6 +25,9 @@ async fn immutable_evidence_retries_are_bound_to_a_single_producer() -> anyhow::
     put().await?;
     put().await?;
     assert!(scope.artifact_recorded(run.id, file.id).await?);
+    assert_eq!(scope.artifact_ids(run.id, None).await?, [file.id]);
+    assert!(scope.artifact_ids(run.id, Some(file.id)).await?.is_empty());
+    assert!(scope.artifact_ids(Uuid::now_v7(), None).await?.is_empty());
     assert_eq!(
         scope.artifact(run.id, file.id).await?,
         ("key".into(), file.clone())
@@ -37,6 +40,7 @@ async fn immutable_evidence_retries_are_bound_to_a_single_producer() -> anyhow::
     ));
     let other = common::target(&store, &actor).await?;
     let other_scope = store.scope(actor.id, other.id);
+    assert!(other_scope.artifact_ids(run.id, None).await?.is_empty());
     assert!(matches!(
         other_scope.artifact(run.id, file.id).await,
         Err(Error::NotFound)

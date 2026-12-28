@@ -159,6 +159,24 @@ impl Scope {
         Ok((key, artifact))
     }
 
+    /// Enumerate every registered object for a Run during an offline audit.
+    /// Interrupted steps may have committed objects outside the final receipt.
+    pub async fn artifact_ids(&self, run_id: Uuid, after: Option<Uuid>) -> Result<Vec<Uuid>> {
+        let (mut tx, _) = self.read_as(Access::Owner).await?;
+        let ids = sqlx::query_scalar(
+            "SELECT id FROM evidence.object_version
+             WHERE target_id=$1 AND run_id=$2 AND ($3::uuid IS NULL OR id>$3)
+             ORDER BY id LIMIT 256",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .bind(after)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(ids)
+    }
+
     /// Owner-only reconciliation waits for pending reference writes and can
     /// inspect archived Targets. A negative result is not a deletion grant.
     pub async fn artifact_recorded(&self, run_id: Uuid, id: Uuid) -> Result<bool> {
