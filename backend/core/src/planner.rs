@@ -1,10 +1,12 @@
 //! Compile versioned definitions into reproducible, scoped launch plans.
 
+mod hosts;
 mod identity;
 mod limits;
 mod parameters;
 mod subset;
 
+pub use hosts::Inventory;
 pub use identity::plan_digest;
 pub use limits::{
     MAX_ASSIGNMENTS, MAX_OBLIGATIONS, MAX_TRIAL_CHECKS, MAX_TRIALS, MAX_TRIALS_PER_ASSIGNMENT,
