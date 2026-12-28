@@ -746,6 +746,9 @@ CREATE TABLE evidence.object_version (
     content_type text NOT NULL CHECK (content_type <> ''),
     data jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(data) = 'object'),
     created_at timestamptz NOT NULL DEFAULT now(),
+    producer_key text CHECK (
+        producer_key IS NULL OR (btrim(producer_key) <> '' AND job_id IS NOT NULL AND attempt_id IS NOT NULL)
+    ),
     UNIQUE (target_id, id),
     UNIQUE (target_id, storage_key),
     FOREIGN KEY (target_id, run_id) REFERENCES execution.run (target_id, id) ON DELETE RESTRICT,
@@ -756,6 +759,8 @@ CREATE TABLE evidence.object_version (
 
 
 CREATE INDEX run_objects ON evidence.object_version (target_id, run_id, job_id, attempt_id);
+CREATE UNIQUE INDEX evidence_receipt ON evidence.object_version (target_id, run_id, job_id, attempt_id, producer_key)
+    WHERE producer_key IS NOT NULL;
 SELECT access.protect('execution.log_entry');
 SELECT access.protect('evidence.object_version');
 
