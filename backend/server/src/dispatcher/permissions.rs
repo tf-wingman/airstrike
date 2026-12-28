@@ -8,7 +8,7 @@ use airstrike_model::{
 use airstrike_storage::{Result, Scope};
 use tokio_util::sync::CancellationToken;
 
-pub(super) fn allowed(
+pub(crate) fn allowed(
     frozen: &Definition,
     current: &Definition,
     key: &str,
