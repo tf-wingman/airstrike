@@ -5,6 +5,9 @@ tour checks the decision and the reopened document separately. The local
 worker emits fixed sample receipts using `echo`. AirStrike plans, executes,
 logs and evaluates the checks. No document service or model is involved.
 
+For an AI product, try [the refund reply](refund-reply.md). Two fields
+pass while the assistant promises a payout that nobody approved.
+
 Use a running server with its default `local` binding free, the `airstrike`
 CLI, Bash and `jq`. Set `AIRSTRIKE_TOKEN_FILE` to your administrator token
 file. Run the blocks in order from the repository root in one terminal.
