@@ -1,8 +1,8 @@
 <h1 align="center"><img src="assets/airstrike-banner.svg" width="100%" alt="AirStrike — Agentic Testing Framework · Project Wingman / Agent Fleet"></h1>
 
 <p align="center">
-  <a href="examples/README.md"><img src="assets/buttons/run-demo.svg" alt="Run demo"></a>
-  <a href="docs/definitions.md"><img src="assets/buttons/field-guide.svg" alt="Field guide"></a>
+  <a href="examples/README.md"><img src="assets/buttons/run-demo.svg" width="142" alt="Run demo"></a>
+  <a href="docs/definitions.md"><img src="assets/buttons/field-guide.svg" width="142" alt="Field guide"></a>
 </p>
 
 **AirStrike** is an **Agentic Testing Framework** built to break the cycle of
