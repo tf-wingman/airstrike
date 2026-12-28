@@ -34,6 +34,8 @@ struct Proposal {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Removals {
+    hosts: Vec<String>,
+    resources: Vec<String>,
     dimensions: Vec<String>,
     actions: Vec<String>,
     behaviors: Vec<String>,
@@ -88,6 +90,8 @@ pub(super) fn parse(
             || !remove.behaviors.is_empty())
         || !(scope.delete && scope.cases)
             && (!remove.cases.is_empty() || !remove.campaigns.is_empty())
+        || !(scope.delete && scope.inventory)
+            && (!remove.hosts.is_empty() || !remove.resources.is_empty())
     {
         return Err("The proposed removals exceed this Agent's role or request.".into());
     }
@@ -134,13 +138,19 @@ pub(super) fn parse(
             |v| &v.key,
             |v| scope.editable_draft(v.origin) && !v.retired,
         )?,
-        hosts: merge(&current.hosts, changes.hosts, &[], |v| &v.key, |_| false)?,
+        hosts: merge(
+            &current.hosts,
+            changes.hosts,
+            &remove.hosts,
+            |v| &v.key,
+            |v| scope.editable_draft(v.origin) && v.binding.is_empty(),
+        )?,
         resources: merge(
             &current.resources,
             changes.resources,
-            &[],
+            &remove.resources,
             |v| &v.key,
-            |_| false,
+            |v| scope.editable_draft(v.origin) && v.disabled,
         )?,
         programs: merge(
             &current.programs,
@@ -212,7 +222,9 @@ fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<()
     if changes.hosts.iter().any(|h| !h.binding.is_empty())
         || changes.resources.iter().any(|r| !r.disabled)
     {
-        return Err("Agents may add unbound Hosts and disabled resource requirements only.".into());
+        return Err(
+            "Agents may propose only unbound Hosts and disabled resource requirements.".into(),
+        );
     }
     if changes.campaigns.iter().any(|c| c.retired) {
         return Err("Retire Campaigns directly in the Target.".into());

@@ -59,3 +59,32 @@ fn an_agent_cannot_retire_or_restore_a_campaign() {
         assert!(parse(Coordinator, Edit, request, &current).is_err());
     }
 }
+
+#[test]
+fn inventory_corrections_keep_hosts_unbound_and_resources_disabled() {
+    revise(
+        "hosts",
+        json!({"key":"draft","origin":"inferred","test":true}),
+        json!({"key":"draft","build":true}),
+        Coordinator,
+    );
+    revise(
+        "resources",
+        json!({"key":"draft","origin":"inferred","capacity":8,"disabled":true}),
+        json!({"key":"draft","capacity":12,"disabled":true}),
+        Coordinator,
+    );
+    let current = serde_json::from_value(json!({
+        "hosts":[{"key":"runner","origin":"inferred","binding":"local"}],
+        "resources":[{"key":"disk","origin":"inferred","capacity":8}]
+    }))
+    .unwrap();
+    for request in [
+        r#"{"answer":"Unbind","changes":{"hosts":[{"key":"runner"}]}}"#,
+        r#"{"answer":"Disable","changes":{"resources":[{"key":"disk","disabled":true}]}}"#,
+        r#"{"answer":"Remove","remove":{"hosts":["runner"]}}"#,
+        r#"{"answer":"Remove","remove":{"resources":["disk"]}}"#,
+    ] {
+        assert!(parse(Coordinator, Edit, request, &current).is_err());
+    }
+}
