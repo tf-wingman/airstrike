@@ -1,6 +1,7 @@
 //! Check the structure and references of working definitions.
 
 mod agents;
+mod cases;
 mod dependencies;
 mod filters;
 mod inventory;
@@ -43,6 +44,12 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
         .iter()
         .map(|d| (d.key.clone(), "1".into()))
         .collect();
+    for case in &definition.cases {
+        domains
+            .check(&case.when)
+            .and_then(|_| cases::check(case, &actions, &behaviors))
+            .map_err(|e| format!("{e} in case '{}'", case.key))?;
+    }
     for behavior in &definition.behaviors {
         if !actions.contains_key(behavior.action.as_str()) {
             return Err(format!("Unknown action in behavior '{}'", behavior.key));
