@@ -84,7 +84,7 @@ export function MatrixPage() {
   const history = useRun(route.id)
   const { run } = history
   const definition = frozen ? run?.plan.definition : snapshot.definition
-  const preview = usePreview(!frozen && !!definition?.behaviors.length)
+  const preview = usePreview(!frozen && !!definition?.actions.length)
   const plan = frozen ? run?.plan : preview.plan
   const error = frozen ? history.error : preview.error
   const facts = useMemo(
@@ -96,7 +96,12 @@ export function MatrixPage() {
   const latest = runs[0]
   const activeTab = route.sub ? 'matrix' : tab
   const hasAction = !!definition?.actions.length
-  const next = activeTab === 'matrix' ? 'actions' : activeTab
+  const next =
+    activeTab === 'matrix'
+      ? hasAction && !definition?.behaviors.length
+        ? 'behaviors'
+        : 'actions'
+      : activeTab
   function create(section: RuleEdit['section']) {
     if (section === 'behaviors') {
       const action = definition?.actions.length === 1 ? definition.actions[0].key : ''
@@ -112,7 +117,7 @@ export function MatrixPage() {
   }
   const showAdd =
     definition &&
-    (activeTab === 'matrix' ? !!definition.behaviors.length : !!definition[activeTab].length)
+    (activeTab === 'matrix' ? !!definition.actions.length : !!definition[activeTab].length)
   const source = run
     ? `Frozen revision ${run.plan.revision} · ${scopeLabel(run.plan.scope)}`
     : frozen
@@ -270,24 +275,16 @@ export function MatrixPage() {
                   </ul>
                 </details>
               )}
-              {!definition.behaviors.length ? (
+              {!definition.actions.length ? (
                 <Empty
                   icon={Grid2X2}
-                  title={hasAction ? 'Define an observable behavior' : 'Define the first action'}
-                  description={
-                    hasAction
-                      ? 'Each behavior names an outcome and the evidence needed to verify it.'
-                      : 'Start with an operation the target supports, then define the behavior each test should verify.'
-                  }
+                  title="Define the first action"
+                  description="Start with an operation the target supports, then define the behavior each test should verify."
                   action={
                     editable && (
                       <>
-                        <Button
-                          variant="primary"
-                          icon={Plus}
-                          onClick={() => create(hasAction ? 'behaviors' : 'actions')}
-                        >
-                          Add {hasAction ? 'behavior' : 'action'}
+                        <Button variant="primary" icon={Plus} onClick={() => create('actions')}>
+                          Add action
                         </Button>
                         <Button
                           icon={MessageSquare}

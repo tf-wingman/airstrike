@@ -82,3 +82,31 @@ it('starts from an empty declaration without requesting a plan', async () => {
   expect(screen.getByRole('dialog', { name: 'Add action' })).toBeTruthy()
   expect(workspace.api.preview).not.toHaveBeenCalled()
 })
+
+it('previews actions without rules and offers an editor for the exact gap', async () => {
+  const user = userEvent.setup()
+  const definition = { ...run.plan.definition, behaviors: [], cases: [] }
+  workspace.snapshot.definition = definition
+  workspace.route = { sub: JSON.stringify({ action: 'read', configuration: { mode: 'safe' } }) }
+  workspace.api.preview.mockResolvedValueOnce({
+    ...run.plan,
+    definition,
+    revision: 2,
+    assignments: [],
+    obligations: [
+      {
+        ...run.plan.obligations[0],
+        behavior: '',
+        checks: [],
+        disposition: 'unspecified',
+        reason: 'No behavior declared for this action',
+      },
+    ],
+  })
+  render(<MatrixPage />)
+  await user.click(
+    await screen.findByRole('button', { name: 'Add behavior for this configuration' }),
+  )
+  expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('read')
+  expect((screen.getByLabelText('safe') as HTMLInputElement).checked).toBe(true)
+})

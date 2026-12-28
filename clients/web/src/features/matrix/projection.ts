@@ -1,4 +1,4 @@
-import type { Cell, Disposition, Obligation, Verdict } from '../../generated'
+import type { Cell, Definition, Disposition, Obligation, Verdict } from '../../generated'
 
 export type Fact = Obligation & { result?: Cell }
 type Configuration = Obligation['config']
@@ -126,6 +126,34 @@ export function matchingFacts(facts: Fact[], selection: Selection) {
 }
 
 export type Axis = 'action' | 'behavior'
+// An undeclared behavior has no key. Keep each action's gap separate from
+// other gaps and from ordinary behavior keys in the expanded view.
+const gapKey = (action: string) => '~' + action
+
+type Column = { key: string; name: string; group?: string; selection: Selection }
+
+export function columnsFor(definition: Definition, axis: Axis): Column[] {
+  if (axis === 'action')
+    return definition.actions.map((item) => ({
+      key: item.key,
+      name: item.name || item.key,
+      selection: { action: item.key },
+    }))
+  const byAction = new Map<string, Column[]>()
+  for (const item of definition.behaviors) {
+    const columns = byAction.get(item.action) ?? []
+    columns.push({ key: item.key, name: item.name || item.key, selection: { behavior: item.key } })
+    byAction.set(item.action, columns)
+  }
+  return definition.actions.flatMap((item) => {
+    const group = item.name || item.key
+    const columns = byAction.get(item.key)
+    return columns
+      ? columns.map((column) => ({ ...column, group }))
+      : [{ key: gapKey(item.key), name: 'No behavior', group, selection: { action: item.key } }]
+  })
+}
+
 export type MatrixRow = { key: string; config: Configuration; columns: Map<string, Fact[]> }
 
 // Keep the backend's obligation as the unit of account across every pivot.
@@ -139,7 +167,7 @@ export function groupRows(facts: Fact[], axis: Axis, dimension: string) {
         : fact.config
     const key = JSON.stringify(Object.entries(config).sort(([a], [b]) => a.localeCompare(b)))
     const row = rows.get(key) ?? { key, config, columns: new Map<string, Fact[]>() }
-    const column = fact[axis]
+    const column = fact[axis] || gapKey(fact.action)
     const cell = row.columns.get(column) ?? []
     cell.push(fact)
     row.columns.set(column, cell)

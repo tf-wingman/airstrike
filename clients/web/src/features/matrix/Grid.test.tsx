@@ -103,3 +103,35 @@ describe('action matrix grid', () => {
     expect(screen.getByRole('table')).toBeTruthy()
   })
 })
+
+it('keeps explicit action gaps visible after expanding the behavior axis', async () => {
+  const user = userEvent.setup()
+  const inspect = vi.fn()
+  const actions = [...definition.actions, { ...blankEntries.actions, key: 'write', name: 'Write' }]
+  const gaps: Fact[] = actions.map((item) => ({
+    key: item.key,
+    action: item.key,
+    behavior: '',
+    config: {},
+    disposition: 'unspecified',
+    reason: 'No behavior declared',
+    digest: '',
+    checks: [],
+  }))
+  render(
+    <MatrixGrid
+      definition={{ ...definition, behaviors: [], actions }}
+      frozen={false}
+      inspect={inspect}
+      facts={gaps}
+    />,
+  )
+  await user.selectOptions(screen.getByLabelText('Group columns'), 'behavior')
+  await user.click(
+    screen.getByRole('button', { name: /Write · No behavior · Default · Unspecified/ }),
+  )
+  expect(inspect).toHaveBeenCalledWith({ action: 'write', configuration: {} })
+  expect(
+    screen.getByRole('button', { name: /Read · No behavior · Default · Unspecified/ }),
+  ).toBeTruthy()
+})

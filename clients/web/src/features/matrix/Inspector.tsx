@@ -6,7 +6,7 @@ import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../
 import { useWorkspace } from '../../workspace'
 import { displayOutput } from '../execution/output'
 import { count } from '../resources/shared'
-import { requiresCheck } from './declarations'
+import { newBehavior, requiresCheck } from './declarations'
 import { Light } from './Grid'
 import { expected, type RuleEdit } from './RuleEditor'
 import {
@@ -23,10 +23,8 @@ type Evidence = { assignment: Assignment; check: PlannedCheck; job?: Job; result
 function checkIndex(plan: Plan, run?: Run) {
   const jobs = new Map(run?.jobs.map((job) => [job.assignment_key, job]))
   const results = new Map<string, CheckResult[]>()
-  const key = (assignment: string, record: PlannedCheck | CheckResult) =>
-    JSON.stringify([assignment, record.step, record.behavior])
   for (const result of run?.assessment.checks ?? []) {
-    const id = key(result.assignment_key, result)
+    const id = result.key
     const entries = results.get(id) ?? []
     entries.push(result)
     results.set(id, entries)
@@ -40,7 +38,7 @@ function checkIndex(plan: Plan, run?: Run) {
         assignment,
         check,
         job,
-        results: results.get(key(assignment.key, check)) ?? [],
+        results: results.get(check.key) ?? [],
       })
       index.set(check.obligation, entries)
     }
@@ -207,7 +205,7 @@ export function Inspector({
               return (
                 <section key={fact.key}>
                   <div className="inventory-line">
-                    <h3>{rule?.name || fact.behavior}</h3>
+                    <h3>{rule?.name || fact.behavior || 'No behavior declared'}</h3>
                     <Light
                       state={state}
                       label={
@@ -256,6 +254,21 @@ export function Inspector({
                       caseName={cases.get(data.assignment.case) || data.assignment.case}
                     />
                   ))}
+                  {editable && !rule && fact.disposition === 'unspecified' && (
+                    <Button
+                      small
+                      icon={Plus}
+                      onClick={() => {
+                        const value = newBehavior(fact.action)
+                        value.when = Object.fromEntries(
+                          Object.entries(fact.config).map(([key, val]) => [key, [val]]),
+                        )
+                        edit({ section: 'behaviors', value, creating: true })
+                      }}
+                    >
+                      Add behavior for this configuration
+                    </Button>
+                  )}
                   {editable && rule && (
                     <div className="toolbar">
                       <Button

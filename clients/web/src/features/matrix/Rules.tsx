@@ -114,7 +114,7 @@ export function Rules({
                   const name = 'name' in value ? value.name || value.key : value.key
                   const mapped = counts.get(value.key) ?? 0
                   const selection =
-                    request.section === 'actions' && mapped
+                    request.section === 'actions'
                       ? { action: value.key }
                       : request.section === 'behaviors'
                         ? { behavior: value.key }

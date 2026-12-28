@@ -4,6 +4,7 @@ import type { Definition } from '../../generated'
 import { Button, Empty, IconButton, Search, Status } from '../../ui'
 import {
   configLabel,
+  columnsFor,
   groupRows,
   markerLabels,
   stateOf,
@@ -142,8 +143,7 @@ export function MatrixGrid({
   const [focus, setFocus] = useState('')
   const [focused, setFocused] = useState(false)
   let description = ''
-  const columns = axis === 'action' ? definition.actions : definition.behaviors
-  const byAction = new Map(definition.actions.map((action) => [action.key, action.name]))
+  const columns = useMemo(() => columnsFor(definition, axis), [definition, axis])
   const current = definition.dimensions.find((item) => item.key === dimension)
   const groupBy = current?.key ?? ''
   const grouped = useMemo(() => groupRows(facts, axis, groupBy), [facts, axis, groupBy])
@@ -266,12 +266,10 @@ export function MatrixGrid({
                     <th scope="col" key={col.key}>
                       <button
                         type="button"
-                        onClick={() => inspect({ [axis]: col.key })}
+                        onClick={() => inspect(col.selection)}
                         title={`Inspect ${col.name} across all configurations`}
                       >
-                        {'action' in col && (
-                          <span className="muted small-text">{byAction.get(col.action)}</span>
-                        )}
+                        {col.group && <span className="muted small-text">{col.group}</span>}
                         {col.name}
                       </button>
                     </th>
@@ -312,6 +310,7 @@ export function MatrixGrid({
                         (reason.disposition === 'selected' && reason.result?.reason) ||
                         reason.reason
                       const label = [
+                        col.group,
                         col.name,
                         configLabel(row.config),
                         markerLabels[summary.state],
@@ -335,7 +334,7 @@ export function MatrixGrid({
                               setFocused(true)
                             }}
                             onBlur={() => setFocused(false)}
-                            onClick={() => inspect({ [axis]: col.key, configuration: row.config })}
+                            onClick={() => inspect({ ...col.selection, configuration: row.config })}
                           >
                             <span className="row">
                               <Light state={summary.state} />
