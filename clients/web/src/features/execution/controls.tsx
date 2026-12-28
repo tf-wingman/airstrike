@@ -34,14 +34,18 @@ interface Props {
   stale: boolean
 }
 
-function describe(command: CommandKind, job?: Job) {
+function describe(command: CommandKind, run: Run, job?: Job) {
   const subject = job ? 'job' : 'run'
   switch (command) {
     case 'start':
       return 'Queue this stopped job after verifying its environment.'
     case 'stop':
-      return 'Pause at a safe boundary. You can resume later.'
+      return job
+        ? 'Pause at a safe boundary. Resuming the whole run leaves this job paused.'
+        : 'Pause at a safe boundary. You can resume later.'
     case 'resume':
+      if (!job && run.jobs.some((item) => item.held && !item.cutoff))
+        return 'Resume remaining work. Jobs paused individually will stay stopped.'
       return 'Verify the environment and continue remaining work.'
     case 'abort':
       return 'End this ' + subject + ' permanently and initiate cleanup. Keep all partial results.'
@@ -62,6 +66,8 @@ function unavailable(command: CommandKind, run: Run, job: Job | undefined, chang
   const paused = run.status === 'stopping' || run.status === 'stopped'
   const outdated = 'The Target definition changed. Preview a new run.'
   if (job && run.status === 'aborting') return 'The run is aborting.'
+  if (job?.cutoff && (command === 'start' || command === 'resume'))
+    return 'This job reached a permanent cutoff.'
   if (job && paused && command !== 'abort') return 'Resume the run first.'
   if (job?.quarantined && ['start', 'resume', 'retry', 'rerun'].includes(command)) {
     return 'Resolve the quarantine before dispatching new work.'
@@ -110,7 +116,7 @@ export function Controls({ run, job, onUpdate, stale }: Props) {
     .map((command) => ({
       command,
       reason: blocked || unavailable(command, run, job, changed),
-      description: describe(command, job),
+      description: describe(command, run, job),
       title: !job && command === 'rerun' ? 'Run again' : humanize(command) + ' ' + subject,
     }))
   const current = actions.find(({ command }) => command === pending?.command)

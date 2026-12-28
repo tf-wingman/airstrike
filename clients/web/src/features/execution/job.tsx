@@ -164,6 +164,15 @@ export function JobDetail({
         actions={<Controls run={run} job={job} stale={stale} onUpdate={onUpdate} />}
       />
       <div className="stack">
+        {job.cutoff ? (
+          <Notice tone="warning">
+            This job reached a permanent cutoff. No more steps can start.
+          </Notice>
+        ) : (
+          job.held && (
+            <Notice>This job was paused individually. Resume it separately from the run.</Notice>
+          )
+        )}
         {job.quarantined && (
           <Notice tone="warning">
             This job has quarantined resources.{' '}

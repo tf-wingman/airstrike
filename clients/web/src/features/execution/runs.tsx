@@ -345,6 +345,11 @@ function JobState({ job, current }: { job: Job; current?: string }) {
   return (
     <>
       <Status status={job.status} />
+      {(job.cutoff || job.held) && (
+        <div className="muted small-text">
+          {job.cutoff ? 'Permanent cutoff' : 'Paused individually'}
+        </div>
+      )}
       {job.quarantined && (
         <div>
           <Status status="quarantined" />

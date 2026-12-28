@@ -6,8 +6,9 @@ import { WorkspaceContext, type Workspace } from '../../workspace'
 import { Controls } from './controls'
 import { sample, workspace } from './tests/sample'
 
-const baseRun = { id: 'run', revision: 5, plan: { revision: 2 }, status: 'running' } as Run
-const job = { id: 'job', status: 'running' } as Job
+const baseRun: Run = { ...sample('run'), revision: 5, status: 'running' }
+baseRun.plan.revision = 2
+const job: Job = { ...baseRun.jobs[0], status: 'running' }
 
 function setup(run: Run, job?: Job, overrides?: Partial<Workspace>) {
   const control = vi.fn().mockResolvedValue(run)
@@ -76,6 +77,20 @@ describe('scoped execution commands', () => {
     expect(confirm('Start job').hasAttribute('disabled')).toBe(true)
     expect(confirm('Resume job').getAttribute('title')).toBe('Resume the run first.')
     expect(confirm('Abort job').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('preserves individually held jobs when resuming a run', () => {
+    setup({ ...baseRun, status: 'stopped', jobs: [{ ...job, status: 'stopped', held: true }] })
+    click('Resume run')
+    expect(screen.getByText(/Jobs paused individually will stay stopped/)).toBeTruthy()
+  })
+
+  it('distinguishes a permanent cutoff from a resumable pause', () => {
+    const { control } = setup(baseRun, { ...job, status: 'stopping', cutoff: true })
+    click('Job controls')
+    expect(confirm('Resume job').getAttribute('title')).toBe('This job reached a permanent cutoff.')
+    fireEvent.click(confirm('Start job'))
+    expect(control).not.toHaveBeenCalled()
   })
 
   it('requires operator access', () => {
