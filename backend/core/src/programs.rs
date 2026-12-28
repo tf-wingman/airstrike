@@ -10,7 +10,7 @@ mod collector;
 pub use collector::collect;
 
 mod parser;
-pub use parser::{parse, valid_data};
+pub use parser::{json_present, parse, valid_data};
 
 mod recovery;
 pub use recovery::retry_limit;

@@ -50,6 +50,37 @@ pub fn valid_data(value: &Value) -> bool {
     valid(value, 0)
 }
 
+fn resolve(def: &Definition, step: &Step) -> Result<Parser, String> {
+    if matches!(step.parser.as_str(), "" | "result_parser") {
+        return Ok(Parser::default());
+    }
+    let mut matches = def.programs.iter().filter(|p| p.key == step.parser);
+    let Some(program) = matches.next() else {
+        return Err("Step parser is missing".into());
+    };
+    if !program.active || program.kind != ProgramKind::Parser || matches.next().is_some() {
+        return Err("Step requires exactly one active parser with this key".into());
+    }
+    decode(program)
+}
+
+/// An explicit JSON null can be distinguished from missing data only by
+/// checking the stream selected by this step's frozen parser.
+pub fn json_present(def: &Definition, step: &Step, obs: &Observation) -> bool {
+    if !obs.data.is_null() {
+        return true;
+    }
+    let Ok(parser) = resolve(def, step) else {
+        return false;
+    };
+    let input = match (parser.format, parser.source) {
+        (Format::Preserve, _) | (Format::Json, Source::Stdout) => &obs.stdout,
+        (Format::Json, Source::Stderr) => &obs.stderr,
+        (Format::KeyValue | Format::JsonLines, _) => return false,
+    };
+    input.trim_matches([' ', '\n', '\r', '\t']) == "null"
+}
+
 /// Parse a step's selected stream without changing the worker's receipts.
 /// Publish a derived value only if the entire input validates.
 pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(), String> {
@@ -59,19 +90,16 @@ pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(),
     if !valid_data(&obs.data) {
         return Err("Worker data is too deeply nested or contains a null character".into());
     }
-    if obs.state != ObservationState::Completed
-        || matches!(step.parser.as_str(), "" | "result_parser")
-    {
+    if obs.state != ObservationState::Completed {
         return Ok(());
     }
-    let mut matches = def.programs.iter().filter(|p| p.key == step.parser);
-    let Some(program) = matches.next() else {
-        return Err("Step parser is missing".into());
+    let parser = resolve(def, step)?;
+    let read = match parser.format {
+        Format::Preserve => return Ok(()),
+        Format::Json => json::read,
+        Format::JsonLines => json_lines,
+        Format::KeyValue => key_value,
     };
-    if !program.active || program.kind != ProgramKind::Parser || matches.next().is_some() {
-        return Err("Step requires exactly one active parser with this key".into());
-    }
-    let parser = decode::<Parser>(program)?;
     let input = match parser.source {
         Source::Stdout => &obs.stdout,
         Source::Stderr => &obs.stderr,
@@ -79,12 +107,7 @@ pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(),
     if input.len() > 64 * 1024 || input.contains('\0') {
         return Err("Parser input exceeds 64 KiB or contains a null character".into());
     }
-    let data = match parser.format {
-        Format::Preserve => return Ok(()),
-        Format::Json => json::read(input)?,
-        Format::JsonLines => json_lines(input)?,
-        Format::KeyValue => key_value(input)?,
-    };
+    let data = read(input)?;
     if !valid_data(&data) {
         return Err("Parsed data is too deeply nested or contains a null character".into());
     }
@@ -158,6 +181,35 @@ mod tests {
             assert_eq!(obs.data, json!("original"));
         }
         result.map(|_| obs)
+    }
+
+    #[test]
+    fn null_is_evidence_only_on_the_selected_stream() {
+        let def = Definition {
+            programs: vec![Program {
+                key: "err".into(),
+                kind: ProgramKind::Parser,
+                active: true,
+                content: r#"{"format":"json","source":"stderr"}"#.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut obs = Observation {
+            stderr: "null\n".into(),
+            ..Default::default()
+        };
+        let mut step = Step::default();
+        assert!(!json_present(&def, &step, &obs));
+        step.parser = "err".into();
+        assert!(json_present(&def, &step, &obs));
+        obs.stderr.clear();
+        obs.stdout = "null".into();
+        assert!(!json_present(&def, &step, &obs));
+        step.parser = "result_parser".into();
+        assert!(json_present(&def, &step, &obs));
+        obs.stdout = "null\u{a0}".into();
+        assert!(!json_present(&def, &step, &obs));
     }
 
     #[test]
