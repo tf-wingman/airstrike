@@ -3,8 +3,8 @@
 
 use super::{advice::Advice, decision};
 use airstrike_model::{
-    AgentRole, Incident, IncidentAction, IncidentCommand as Action, IncidentStatus as Status,
-    digest,
+    AgentRole, Incident, IncidentAction, IncidentCommand as Action, IncidentEntry,
+    IncidentStatus as Status, digest,
 };
 use airstrike_storage::{Error, Result};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -12,6 +12,40 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub(super) const DEADLINE: TimeDelta = TimeDelta::minutes(10);
+
+pub(super) fn pending(history: &[IncidentEntry]) -> Option<&IncidentEntry> {
+    let request = history.iter().rev().find(|e| {
+        e.request_id.is_some() && matches!(e.command, Action::Investigate | Action::Review)
+    })?;
+    let settled = history
+        .iter()
+        .rev()
+        .any(|e| e.command == Action::Note && e.request_id == request.request_id);
+    (!settled).then_some(request)
+}
+
+/// A previous server may have delivered a turn before losing its receipt.
+/// Record uncertainty without repeating that external operation.
+pub(super) fn abandon(incident: &mut Incident, id: Uuid, now: DateTime<Utc>) {
+    let Some(request) = pending(&incident.actions).filter(|e| e.request_id == Some(id)) else {
+        return;
+    };
+    let revision = request.target_revision;
+    let evidence = request.digest.clone();
+    if request.command == Action::Investigate && incident.status == Status::Investigating {
+        incident.status = Status::Open;
+    }
+    let note = decision::append(
+        incident,
+        "AirStrike",
+        Action::Note,
+        "No completion was recorded for this consultation. Delivery is uncertain. Check the provider before requesting further work.",
+        now,
+    );
+    note.request_id = Some(id);
+    note.target_revision = revision;
+    note.digest = evidence;
+}
 
 pub(super) struct Ticket {
     pub id: Uuid,
@@ -59,14 +93,8 @@ impl Ticket {
         {
             return Err(Error::Conflict("Already investigated this evidence. Add new observations or a distinct hypothesis.".into()));
         }
-        let latest = history.iter().rev().find(|e| {
-            e.request_id.is_some() && matches!(e.command, Action::Investigate | Action::Review)
-        });
-        if let Some(entry) = latest
+        if let Some(entry) = pending(history)
             && now - entry.created_at < DEADLINE
-            && !history
-                .iter()
-                .any(|reply| reply.command == Action::Note && reply.request_id == entry.request_id)
         {
             return Err(Error::Conflict(
                 "An incident consultation is already in progress.".into(),
@@ -105,12 +133,14 @@ impl Ticket {
             "The consultation expired or the incident changed. No recommendation was applied."
                 .into()
         };
+        let latest =
+            pending(&incident.actions).is_some_and(|entry| entry.request_id == Some(self.id));
         let entry = decision::append(incident, actor, Action::Note, &note, now);
         entry.request_id = Some(self.id);
         entry.target_revision = self.revision;
         entry.digest.clone_from(&self.evidence);
-        if current && self.role == AgentRole::Solver && incident.status == Status::Investigating {
-            if let Some(proposal) = &advice.proposal {
+        if latest && self.role == AgentRole::Solver && incident.status == Status::Investigating {
+            if current && let Some(proposal) = &advice.proposal {
                 decision::propose(incident, actor, proposal, now, self.revision);
             } else {
                 incident.status = Status::Open;
@@ -172,6 +202,27 @@ mod tests {
         assert_eq!(issue.status, Status::Resolved);
         assert!(issue.proposal.is_empty());
         assert!(issue.actions.last().unwrap().note.contains("changed"));
+    }
+
+    #[test]
+    fn orphan_reconciliation_is_idempotent_and_never_reopens_a_decision() {
+        let (mut issue, ticket, _) = start();
+        let now = Utc::now();
+        let mut resolved = issue.clone();
+        resolved.status = Status::Resolved;
+        abandon(&mut resolved, ticket.id, now);
+        assert_eq!(resolved.status, Status::Resolved);
+        abandon(&mut issue, Uuid::now_v7(), now);
+        assert!(pending(&issue.actions).is_some());
+        abandon(&mut issue, ticket.id, now);
+        assert_eq!(issue.status, Status::Open);
+        assert!(pending(&issue.actions).is_none());
+        let settled = issue.clone();
+        abandon(&mut issue, ticket.id, now);
+        ticket
+            .finish(&mut issue, 1, "solver", &Advice::note("late"), now)
+            .unwrap();
+        assert_eq!(issue, settled);
     }
 
     #[test]
