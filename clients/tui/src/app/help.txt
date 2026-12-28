@@ -39,6 +39,11 @@ v Report    b Replay    M Results matrix    g Matrix grid
 Chat
 a composes a prompt. Plain chat is read-only.
 /review requests a review. /discover asks for inferred entries.
-/edit requests changes. /run can author and start tests.
+/edit requests changes. /run can author and launch tests once.
+w drafts /iterate with an optional goal. The Coordinator can
+use evidence to add checks and repeat the steps once. Choose
+fixtures safe to run twice. x interrupts the current Agent turn.
+Accepted runs continue until stopped in Runs & jobs.
 /approve behavior KEY endorses one behavior via the Coordinator.
+Append @REVISION to approve only the version you reviewed.
 Only use these commands in an Agent chat that supports them.

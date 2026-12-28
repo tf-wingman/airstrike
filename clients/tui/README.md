@@ -67,7 +67,11 @@ Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pa
 
 ## Agents, custom Programs and recovery
 
-Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to read its conversation. In chat press `a` to compose a message. Plain questions are read-only. Use the offered starter actions for `/review`, `/discover`, `/edit` and `/run` where supported. In Coordinator chat, `/approve behavior KEY`, `/approve action KEY` and `/approve case KEY` endorse specific entries. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
+Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to read its conversation. Press `a` to compose a message or choose a starter for `/review`, `/discover` or `/edit` where supported. Plain questions are read-only. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
+
+In Coordinator chat, use `/approve behavior KEY`, `/approve action KEY` or `/approve case KEY` to endorse a specific entry. Add a revision such as `@7` to prevent approval if that Target changes.
+
+Press `s` for `/run` to request one launch. Press `w` for `/iterate` with an optional goal. After confirmation the Coordinator can launch a scoped run, inspect its evidence, add deterministic checks and repeat the steps once. Use fixtures that are safe to run twice. Press `x` to interrupt the Agent turn. Accepted runs keep their own controls under `5`.
 
 On `9`, inspect core roles or press `y` on a shipped extension to clone it into the Target. Give it a fresh key and edit its content. Activate a clone to change future plans. Parsers are also selected by key in case steps. A parser can change structured observations. Report layouts preserve the recorded verdict.
 

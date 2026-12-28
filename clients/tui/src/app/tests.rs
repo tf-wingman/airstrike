@@ -138,6 +138,32 @@ fn modal_keys_only_edit_text_and_esc_restores_the_same_workspace() {
 }
 
 #[test]
+fn optional_iteration_requires_explicit_confirmation_before_sending_a_message() {
+    let mut app = ready(Access::Operator);
+    press(&mut app, 'c');
+    press(&mut app, 'w');
+    assert!(!app.work.queue.busy());
+    app.key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE));
+    assert!(render(&mut app, 112, 32).contains("safe to run twice"));
+    assert!(!app.work.queue.busy());
+    press(&mut app, 'n');
+    assert!(app.dialog.is_some());
+    assert!(!app.work.queue.busy());
+    app.paste("exercise the viewer");
+    app.key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE));
+    press(&mut app, 'y');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = request.operation else {
+        panic!()
+    };
+    let Change::Message(body) = &write.change else {
+        panic!()
+    };
+    assert_eq!(body.agent, "coordinator");
+    assert_eq!(body.content, "/iterate exercise the viewer");
+}
+
+#[test]
 fn read_only_keyboard_actions_remain_disabled_in_a_narrow_terminal() {
     let mut app = ready(Access::Viewer);
     press(&mut app, 'h');

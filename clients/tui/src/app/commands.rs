@@ -329,13 +329,18 @@ impl App {
                     "{} · {} · {} · {}",
                     record.key, record.provider, record.model, record.effort
                 );
+                let help = match prefill.trim() {
+                    "/iterate" => "Optional goal. Use a fixture safe to run twice.",
+                    "/approve behavior" => "Enter one key. Add @REVISION to pin the entry.",
+                    _ => "Plain chat is read-only. Do not include secrets.",
+                };
                 let mut form = Form::new(
                     title,
                     json!(""),
                     vec![
                         Entry::new("", "Message", Kind::Multiline)
                             .required()
-                            .help("Plain chat is read-only. Do not include secrets."),
+                            .help(help),
                     ],
                 )
                 .submit_label("Send");
@@ -358,7 +363,7 @@ impl App {
                 ensure!(active, "This Agent has no active turn");
                 self.confirm(
                     "Interrupt Agent",
-                    format!("Interrupt the current turn for {agent}?"),
+                    format!("Interrupt the current turn for {agent}?\n\nAccepted runs continue. Use run or job controls to stop them."),
                     Change::Interrupt(agent),
                 );
             }
@@ -478,15 +483,29 @@ impl App {
                     agent: agent.clone(),
                     content: content.clone(),
                 };
-                if matches!(
-                    content.split_whitespace().next(),
-                    Some("/discover" | "/edit" | "/run" | "/approve")
-                ) {
+                let mut words = content.split_whitespace();
+                let command = words.next();
+                let effect = match command {
+                    Some("/iterate") => {
+                        "The Coordinator can change the Target, launch tests, inspect evidence, add deterministic checks and repeat the same steps once. Use fixtures safe to run twice. Interrupting the Agent leaves accepted runs active."
+                    }
+                    Some("/run") => "The Coordinator can change the Target and launch tests once.",
+                    Some("/discover" | "/edit") => "This instruction can change the Target.",
+                    Some("/approve") => {
+                        "The Coordinator can endorse this entry without a model call."
+                    }
+                    _ => "",
+                };
+                if !effect.is_empty() {
                     ensure!(
-                        content.split_whitespace().count() > 1,
+                        command == Some("/iterate") || words.next().is_some(),
                         "Describe the requested operation first"
                     );
-                    self.confirm("Send an instruction",format!("Agent  {agent}\n\n{content}\n\nThis instruction can change the Target. /run can also start testing."),Change::Message(body));
+                    self.confirm(
+                        "Send an instruction",
+                        format!("Agent  {agent}\n\n{effect}\n\n{content}"),
+                        Change::Message(body),
+                    );
                     return Ok(());
                 }
                 Change::Message(body)

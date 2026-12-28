@@ -330,6 +330,8 @@ impl Context<'_> {
         if agent.role == AgentRole::Coordinator {
             page.actions.push(compose('s', "Request run", "/run "));
             page.actions
+                .push(compose('w', "Run and refine", "/iterate "));
+            page.actions
                 .push(compose('A', "Approve rule", "/approve behavior "));
         }
         let messages = self.store.messages.get(key);
