@@ -6,7 +6,7 @@ use airstrike_storage::{Actor, Command, Error, Scope, Store};
 use chrono::Utc;
 use uuid::Uuid;
 
-async fn project() -> anyhow::Result<Option<(Scope, Store)>> {
+pub(in crate::agents) async fn project() -> anyhow::Result<Option<(Scope, Store)>> {
     let Ok(url) = std::env::var("AIRSTRIKE_TEST_DATABASE_URL") else {
         return Ok(None);
     };
