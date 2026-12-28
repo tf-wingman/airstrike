@@ -83,3 +83,39 @@ async fn a_single_admission_commit_respects_capacity_and_rejects_a_stale_lease()
     scope.release_lease().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn recovered_receipts_share_one_commit_with_distinct_log_identities() -> anyhow::Result<()> {
+    let Some(f) = matrix(3, 3).await? else {
+        return Ok(());
+    };
+    let runtime = &f.dispatcher.runtime;
+    let scope = f.lease().await?;
+    let mut jobs = roster::Roster::restore(&scope, runtime).await?;
+    let (batch, plan) = jobs.admit_batch(&scope, 0, 3).await?.unwrap();
+    for work in &batch {
+        runtime
+            .perform(&scope, &plan, work, CancellationToken::new())
+            .await?;
+    }
+    let admitted = scope.run(f.run.id).await?;
+    scope.release_lease().await?;
+    let next = f.lease().await?;
+    roster::Roster::restore(&next, runtime).await?;
+    let run = next.run(f.run.id).await?;
+    assert_eq!(run.revision, admitted.revision + 1);
+    assert_eq!(run.assessment.verdict, Verdict::Pass);
+    let logs = next.logs(run.id, None, None, 0, 100).await?;
+    let recorded: Vec<_> = logs
+        .entries
+        .iter()
+        .filter(|entry| entry.source == "executor" && entry.message.starts_with("Recorded "))
+        .map(|entry| entry.attempt_id.unwrap())
+        .collect();
+    assert_eq!(
+        recorded,
+        batch.iter().map(|w| w.attempt_id).collect::<Vec<_>>()
+    );
+    next.release_lease().await?;
+    Ok(())
+}

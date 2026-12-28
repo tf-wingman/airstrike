@@ -20,14 +20,15 @@ pub(super) struct Ledger {
 impl Ledger {
     pub async fn recover(&mut self, runtime: &Runtime, scope: &Scope, mut run: Run) -> Result<Run> {
         let pending = execution::pending(&run).map_err(Error::Invalid)?;
-        let mut uncertain = false;
-        for work in pending {
-            match runtime.reconcile(scope, &run.plan, &work).await? {
-                Some(obs) => {
-                    run = self.record(runtime, scope, &run, &work, obs).await?;
-                }
-                None => uncertain = true,
+        let mut verified = Vec::new();
+        for work in &pending {
+            if let Some(obs) = runtime.reconcile(scope, &run.plan, work).await? {
+                verified.push((work, obs));
             }
+        }
+        let uncertain = verified.len() < pending.len();
+        if !verified.is_empty() {
+            run = self.record_many(runtime, scope, &run, verified).await?;
         }
         if uncertain {
             run = scope
@@ -43,25 +44,27 @@ impl Ledger {
         Ok(run)
     }
 
-    pub async fn record(
+    pub async fn record_many(
         &mut self,
         runtime: &Runtime,
         scope: &Scope,
         snapshot: &Run,
-        work: &Work,
-        mut obs: Observation,
+        mut receipts: Vec<(&Work, Observation)>,
     ) -> Result<Run> {
         let mut allowance = self.budget.allowance(snapshot, MAX_INLINE);
-        let overflow = allowance.spill(&mut obs);
-        let cutoff = overflow.is_some();
-        if let Some(file) = overflow {
-            receipt::attach(&runtime.artifacts, scope, work, &mut obs, file).await;
-            allowance.include_replacement(&obs);
+        let mut cutoff = false;
+        let mut states = Vec::with_capacity(receipts.len());
+        for (work, obs) in &mut receipts {
+            if let Some(file) = allowance.spill(obs) {
+                cutoff = true;
+                receipt::attach(&runtime.artifacts, scope, work, obs, file).await;
+                allowance.include_replacement(obs);
+            }
+            states.push((*work, obs.state));
         }
-        let state = obs.state;
         let run = scope
-            .update_run(work.run_id, None, |run| {
-                execution::record(run, work, obs).map_err(Error::Invalid)?;
+            .update_run(snapshot.id, None, |run| {
+                execution::record_many(run, receipts).map_err(Error::Invalid)?;
                 if cutoff {
                     execution::block_remaining(run, EXHAUSTED).map_err(Error::Invalid)?;
                 }
@@ -71,7 +74,7 @@ impl Ledger {
         self.alerts
             .sync(scope, &run, runtime.incidents.as_ref())
             .await?;
-        logs::status(scope, work, format!("Recorded {state} receipt")).await?;
+        logs::recorded(scope, &states).await?;
         Ok(run)
     }
 }

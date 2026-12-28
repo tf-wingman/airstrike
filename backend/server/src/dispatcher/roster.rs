@@ -141,7 +141,7 @@ impl Roster {
             .ok_or(Error::NotFound)?;
         *current = self
             .ledger
-            .record(runtime, scope, current, work, obs)
+            .record_many(runtime, scope, current, vec![(work, obs)])
             .await?;
         Ok(())
     }

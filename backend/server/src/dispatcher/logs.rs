@@ -1,7 +1,7 @@
 //! Carry the dispatch identity on every live log row, including preparation.
 
 use airstrike_core::execution::Work;
-use airstrike_model::LogEntry;
+use airstrike_model::{LogEntry, ObservationState};
 use airstrike_storage::{Result, Scope};
 use airstrike_workers::WorkerLog;
 use chrono::Utc;
@@ -25,6 +25,25 @@ pub(super) async fn status(scope: &Scope, work: &Work, text: impl Into<String>) 
     scope
         .append_logs(work.run_id, &[entry(work, "executor", "info", text.into())])
         .await
+}
+
+/// Publish a completion event for every attempt after the Run commit.
+pub(super) async fn recorded(scope: &Scope, states: &[(&Work, ObservationState)]) -> Result<()> {
+    let Some((first, _)) = states.first() else {
+        return Ok(());
+    };
+    let entries: Vec<_> = states
+        .iter()
+        .map(|(work, state)| {
+            entry(
+                work,
+                "executor",
+                "info",
+                format!("Recorded {state} receipt"),
+            )
+        })
+        .collect();
+    scope.append_logs(first.run_id, &entries).await
 }
 
 fn stream_entry(work: &Work, frame: WorkerLog) -> Option<LogEntry> {
