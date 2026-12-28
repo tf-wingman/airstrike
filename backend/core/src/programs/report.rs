@@ -4,6 +4,7 @@
 mod document;
 mod json;
 mod metrics;
+mod outcomes;
 mod text;
 
 use airstrike_model::Run;

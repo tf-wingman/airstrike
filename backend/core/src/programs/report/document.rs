@@ -24,12 +24,14 @@ pub(super) fn clean(value: impl Display) -> String {
 pub(super) enum Field {
     Text(String),
     Decision(Verdict),
+    AttemptRef(uuid::Uuid),
 }
 
 impl Field {
     pub fn display(&self) -> String {
         match self {
             Self::Text(s) => s.clone(),
+            Self::AttemptRef(id) => id.to_string(),
             Self::Decision(v) => v.to_string().replace('_', " ").to_uppercase(),
         }
     }
@@ -76,7 +78,10 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             [text("Target"), text(run.target_id)],
             [
                 text("Campaign"),
-                text(optional(&run.plan.scope.campaign, "No campaign restriction")),
+                text(optional(
+                    &run.plan.scope.campaign,
+                    "No campaign restriction",
+                )),
             ],
             [
                 text("Host"),
@@ -150,6 +155,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         ["Plan warning"],
         run.plan.warnings.iter().map(|reason| [text(reason)]),
     );
+    super::outcomes::write(out, run);
     provenance(out, run);
 }
 
