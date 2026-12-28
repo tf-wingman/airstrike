@@ -3,6 +3,7 @@
 mod merge;
 mod object;
 mod prompt;
+mod refinement;
 mod scope;
 
 use super::Mode;
@@ -81,6 +82,9 @@ pub(super) fn parse(
         return Err("The proposed removals exceed this Agent's role or request.".into());
     }
     validate_changes(&mut changes, current)?;
+    if mode == Mode::Run {
+        refinement::preserve_checks(current, &changes)?;
+    }
 
     // Unattributed collections can only gain new entries. Existing instances
     // may be user decisions even when their names look machine-generated.

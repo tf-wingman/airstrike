@@ -51,6 +51,7 @@ Other task shapes include {"kind":"http","url":"https://example.com/","method":"
         text.push_str(r#"For explicit removals use a top-level "remove" object mapping an allowed collection name to an array of existing inferred keys. Only removable records may be replaced. Never repeat a key within a collection."#);
     }
     if scope.launch {
+        text.push_str("Keep existing checks, criticality and applicable configurations intact during a run. You may resolve an unspecified expectation with evidence. Explain why each refinement is needed. Ask for /edit if an existing assertion needs correction.\n");
         text.push_str(
             r#"Use top-level "launch" to request one run after any changes. Prefer the smallest useful scope such as {"cases":["open-test"]}. Optional filters include campaign, host, cases, behaviors and when. An empty object targets the entire project. If there is no grounded runnable case, explain the gap and omit launch."#,
         );
