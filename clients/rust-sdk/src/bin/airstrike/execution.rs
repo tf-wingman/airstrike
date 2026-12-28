@@ -38,9 +38,12 @@ pub enum Execution {
         /// Wait until the run reaches a terminal state.
         #[arg(long)]
         wait: bool,
-        /// Wait and exit 5 unless the run finished with a passing verdict.
+        /// Wait and exit 5 unless the run finished with a non-provisional pass.
         #[arg(long)]
         check: bool,
+        /// Accept a passing verdict with provisional Judge decisions for this check.
+        #[arg(long, requires = "check")]
+        allow_provisional: bool,
     },
     /// Control the entire run or a single Job. Inspect the returned run ID.
     Control {
@@ -145,8 +148,32 @@ fn parse_command(input: &str) -> Result<CommandKind, &'static str> {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the run did not finish with a passing verdict")]
-pub struct Unsuccessful;
+pub enum Unsuccessful {
+    #[error("the run did not finish with a passing verdict")]
+    Verdict,
+    #[error(
+        "the passing verdict includes provisional Judge decisions. Review assessment.checks where provisional is true. To accept them explicitly, use --check --allow-provisional"
+    )]
+    Provisional,
+}
+
+fn check_run(run: &Run, allow_provisional: bool) -> Result<(), Unsuccessful> {
+    let passed = run.status == State::Finished && run.assessment.verdict == Verdict::Pass;
+    // Only the current assessment determines the gate. A superseded attempt
+    // can still carry provisional grades in its historical observations.
+    if run.assessment.checks.iter().any(|check| check.provisional) {
+        if passed && !allow_provisional {
+            return Err(Unsuccessful::Provisional);
+        }
+        eprintln!(
+            "airstrike: provisional Judge decisions remain. Review assessment.checks where provisional is true."
+        );
+    }
+    if !passed {
+        return Err(Unsuccessful::Verdict);
+    }
+    Ok(())
+}
 
 impl Execution {
     pub async fn execute(self, client: &Client) -> Result<()> {
@@ -188,16 +215,14 @@ impl Execution {
                 run,
                 wait,
                 check,
+                allow_provisional,
             } => {
                 let result = read_run(client, target, run, wait || check).await?;
                 // An early downstream exit (e.g. head) must not mask a
                 // failed CI gate when writing the full assessment.
                 let printed = emit(&result);
-                if check
-                    && (result.status != State::Finished
-                        || result.assessment.verdict != Verdict::Pass)
-                {
-                    return Err(Unsuccessful.into());
+                if check {
+                    check_run(&result, allow_provisional)?;
                 }
                 printed
             }

@@ -467,3 +467,51 @@ async fn cli_reads_private_token_files_without_exposing_secrets_in_diagnostics()
         "Bearer file-credential"
     );
 }
+
+#[tokio::test]
+async fn provisional_judge_decisions_require_explicit_ci_acceptance_without_changing_json() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    for (status, verdict, allow, expected) in [
+        ("finished", "pass", false, 5),
+        ("finished", "pass", true, 0),
+        ("finished", "fail", true, 5),
+        ("error", "pass", true, 5),
+    ] {
+        let snapshot = serde_json::json!({
+            "status":status,
+            "assessment":{"verdict": verdict, "checks":[
+                {"verdict":"pass"},
+                {"provisional":true,"verdict":"pass","reason":"private grading note"}
+            ]}
+        });
+        let (url, _) = server([ok("[]"), ok(&snapshot.to_string())]).await;
+        let mut command = cli(&url);
+        command.args(["run", &target, &run, "--check"]);
+        if allow {
+            command.arg("--allow-provisional");
+        }
+        let output = command.output().await.unwrap();
+        assert_eq!(output.status.code(), Some(expected));
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["assessment"]["verdict"], verdict);
+        assert_eq!(result["assessment"]["checks"][1]["provisional"], true);
+        let notice = String::from_utf8(output.stderr).unwrap();
+        assert!(notice.contains("provisional") && notice.contains("assessment.checks"));
+        assert!(!notice.contains("private grading note"));
+        if !allow {
+            assert!(notice.contains("--allow-provisional"));
+        }
+    }
+    let (url, _) = server([]).await;
+    let output = cli(&url)
+        .args(["run", &target, &run, "--wait", "--allow-provisional"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("--check")
+    );
+}

@@ -84,8 +84,12 @@ airstrike replay "$target" "$run"
   `--policy` and `--seed` select the coverage policy and seed.
 - `runs TARGET` lists summaries. `run TARGET RUN` returns the full snapshot.
   `--wait` polls until a terminal state. `--check` also waits, writes the
-  snapshot and exits 5 unless the state is `finished` and the verdict is
-  `pass`. A stopped run can resume and remains nonterminal.
+  snapshot and exits 5 unless the state is `finished`, the verdict is
+  `pass` and no current check has a provisional Judge decision. Inspect
+  `assessment.checks` where `provisional` is true. To accept those decisions
+  for this invocation, use `--check --allow-provisional`. The warning stays on
+  stderr and stdout retains the original JSON. Failures still exit 5.
+  A stopped run can resume and remains nonterminal.
 - `control TARGET RUN COMMAND --revision N [--job JOB]` targets the whole
   run unless you supply a Job. Use the run revision. Commands are `start`,
   `stop`, `resume`, `abort`, `retry` and `rerun`. Inspect the returned run
@@ -141,7 +145,7 @@ bounded to 64 MiB each. Each HTTP request times out after 60 seconds.
 | 2 | Command-line syntax error |
 | 3 | Write outcome uncertain |
 | 4 | Conflict with server state |
-| 5 | `run --check` did not observe a finished, passing run |
+| 5 | `run --check` rejected the run state, verdict or provisional evidence |
 
 Writes get a random idempotency key. On uncertain delivery, inspect current
 state and the returned request key. To replay, use `--request-key UUID`
