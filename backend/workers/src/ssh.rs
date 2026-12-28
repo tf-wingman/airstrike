@@ -101,8 +101,10 @@ impl SshConfig {
         command
             .arg("-o")
             .arg(format!("UserKnownHostsFile={}", self.known_hosts.display()))
-            .arg("-i")
-            .arg(&self.identity_file)
+            // A missing -i file can be skipped by OpenSSH before default keys
+            // are resolved. Keep the explicit identity even during rotation.
+            .arg("-o")
+            .arg(format!("IdentityFile={}", self.identity_file.display()))
             .arg("-p")
             .arg(self.port.to_string())
             .arg("-l")
@@ -407,8 +409,8 @@ mod tests {
         assert_eq!(
             &args[args.len() - 9..],
             [
-                "-i",
-                key.path().to_str().unwrap(),
+                "-o",
+                &format!("IdentityFile={}", key.path().display()),
                 "-p",
                 "2222",
                 "-l",
