@@ -3,6 +3,8 @@
 #[cfg(unix)]
 mod local;
 #[cfg(unix)]
+mod object;
+#[cfg(unix)]
 pub use local::ArtifactStore;
 
 #[cfg(not(unix))]
