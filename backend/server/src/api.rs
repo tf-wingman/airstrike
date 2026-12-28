@@ -14,6 +14,7 @@ use axum::{
 use serde_json::json;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+mod definitions;
 mod input;
 mod targets;
 
@@ -80,6 +81,7 @@ pub fn router(service: Service) -> Router {
         .route("/me", get(current))
         .route("/catalog", get(catalog))
         .merge(targets::routes())
+        .merge(definitions::routes())
         .fallback(|| async { Failure::from(Error::NotFound) })
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
