@@ -26,6 +26,7 @@ import { RolePicker } from './RolePicker'
 import { Output } from '../execution/output'
 import { availableModes, requestEffect } from './chatModes'
 import { AgentRemoval } from './AgentRemoval'
+import { Transcript } from './Transcript'
 import { useRead } from './useRead'
 
 const boundedRoles: Partial<Record<Agent['role'], string>> = {
@@ -80,7 +81,7 @@ function AgentDetails({
   } = useWorkspace()
   const { provider, model, problem } = availability(agent, discovery)
   const modes = availableModes(agent.role)
-  const last = messages.findLast((m) => m.role === 'assistant')
+  const last = messages.findLast((m) => m.role === 'assistant' && m.model)
   const cases = definition.cases.filter((c) =>
     c.steps.some((s) => s.task.kind === 'agent' && s.task.agent === agent.key),
   )
@@ -149,7 +150,7 @@ function AgentDetails({
           )}
           {last && (
             <>
-              <dt>Last reply</dt>
+              <dt>Last model reply</dt>
               <dd>
                 {last.model || 'Model unreported'} · {last.effort || 'Effort unreported'}
               </dd>
@@ -330,6 +331,11 @@ function Agents() {
     byAgent.set(message.agent, items)
   }
 
+  const liveThreads = new Set(agents.filter((a) => chatRole(a.role)).map((a) => a.key))
+  const archived = Array.from(byAgent.keys()).filter((key) => !liveThreads.has(key))
+  const archiveKey =
+    route.id === '~archive' && route.sub && archived.includes(route.sub) ? route.sub : undefined
+
   function add(role: AgentManifest) {
     setPicker(false)
     const taken = [...agents, ...Array.from(byAgent.keys(), (key) => ({ key }))]
@@ -405,7 +411,7 @@ function Agents() {
             </Button>
           </Notice>
         )}
-        {route.id && !selected && (
+        {route.id && !selected && !archiveKey && history.data && (
           <Notice tone="warning">
             This Agent is unavailable.{' '}
             <button type="button" className="agents-inline" onClick={() => navigate('agents')}>
@@ -562,7 +568,40 @@ function Agents() {
             </table>
           </div>
         )}
+        {!!archived.length && (
+          <details className="agents-inspector">
+            <summary>Archived conversations · {archived.length}</summary>
+            <div className="agents-roles">
+              {archived.map((key) => (
+                <button
+                  className="spread"
+                  type="button"
+                  key={key}
+                  onClick={() => navigate('agents', '~archive', key)}
+                >
+                  <code>{key}</code>
+                  <span className="muted small-text">
+                    {byAgent.get(key)?.length === 1
+                      ? '1 message'
+                      : byAgent.get(key)?.length + ' messages'}
+                  </span>
+                  <ChevronRight aria-hidden size={16} />
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
       </div>
+      {archiveKey && (
+        <Drawer
+          title="Archived conversation"
+          description={archiveKey + ' · Read only'}
+          onClose={() => navigate('agents')}
+        >
+          {history.error && <Notice tone="warning">{history.error}</Notice>}
+          <Transcript messages={byAgent.get(archiveKey) ?? []} name={archiveKey} />
+        </Drawer>
+      )}
       {tree && (
         <ProgramTree
           close={() => setTree(false)}

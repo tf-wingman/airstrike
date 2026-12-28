@@ -33,7 +33,7 @@ const api = {
 }
 const saveDefinition = vi.fn()
 const navigate = vi.fn()
-let route: { id?: string }
+let route: { id?: string; sub?: string }
 let stale = false
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
@@ -44,6 +44,7 @@ vi.mock('../../workspace', () => ({
     canWrite: !stale,
     stale,
     target: { id: 'target' },
+    me: { id: 'me' },
     eventTick: 0,
     revision: 4,
     snapshot: { definition: { agents, cases: [], behaviors: [] } },
@@ -139,4 +140,40 @@ it('retains stale model details offline and rediscovers capabilities after recon
   rerender(<AgentsPage />)
   await waitFor(() => expect(api.models).toHaveBeenCalledTimes(2))
   expect(await screen.findAllByText('Available')).toBeTruthy()
+})
+
+it('leaves an archived conversation inspectable without reviving a removed thread', async () => {
+  const user = userEvent.setup()
+  api.messages.mockResolvedValueOnce([
+    {
+      id: '1',
+      target_id: 'target',
+      agent: 'old',
+      role: 'user',
+      actor: 'me',
+      content: '/approve case first @1',
+      status: 'completed',
+    },
+    {
+      id: '2',
+      target_id: 'target',
+      agent: 'old',
+      role: 'assistant',
+      actor: 'me',
+      content: 'Approved first.',
+      reply_to: '1',
+      status: 'completed',
+    },
+  ])
+  const { rerender } = render(<AgentsPage />)
+  await user.click(await screen.findByText(/Archived conversations/))
+  await user.click(screen.getByText('old'))
+  expect(navigate).toHaveBeenCalledWith('agents', '~archive', 'old')
+  route = { id: '~archive', sub: 'old' }
+  rerender(<AgentsPage />)
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText('Deterministic approval')).toBeTruthy()
+  expect(dialog.getByText('Approved first.')).toBeTruthy()
+  expect(dialog.queryByRole('button', { name: 'Send' })).toBeNull()
+  expect(saveDefinition).not.toHaveBeenCalled()
 })

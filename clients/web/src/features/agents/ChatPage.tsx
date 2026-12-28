@@ -9,20 +9,10 @@ import {
   Send,
   Settings2,
   Square,
-  UserRound,
   X,
 } from 'lucide-react'
 import type { Agent, Message } from '../../generated'
-import {
-  Button,
-  Empty,
-  IconButton,
-  Notice,
-  PageHeader,
-  Status,
-  errorMessage,
-  timestamp,
-} from '../../ui'
+import { Button, Empty, IconButton, Notice, PageHeader, Status, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Output } from '../execution/output'
 import { editRestriction } from './Revisions'
@@ -33,70 +23,12 @@ import {
   bodyOf,
   draftFor,
   modeFor,
-  referenceMarker,
   requestEffect,
   withContext,
   type Mode,
 } from './chatModes'
 import { useRead } from './useRead'
-import './chat.css'
-
-function Entry({ message, agent }: { message: Message; agent: Agent }) {
-  const { me } = useWorkspace()
-  const user = message.role === 'user'
-  const Icon = user ? UserRound : Bot
-  const name = user
-    ? message.actor === me.id
-      ? 'You'
-      : 'Target member'
-    : message.role === 'system'
-      ? 'AirStrike'
-      : agent.name
-  const split = user ? message.content.indexOf(referenceMarker) : -1
-  const body = split < 0 ? message.content : message.content.slice(0, split)
-  return (
-    <article className="agents-entry">
-      <span className={'agents-author' + (user ? '' : ' agents-author-agent')}>
-        <Icon size={16} aria-hidden />
-      </span>
-      <div className="agents-compact">
-        <div className="toolbar small-text muted">
-          <strong>{name}</strong>
-          <time dateTime={message.created_at}>{timestamp(message.created_at)}</time>
-          {message.status !== 'completed' && <Status status={message.status} />}
-        </div>
-        {body && (
-          <div className="agents-message">
-            <Output text={body} />
-          </div>
-        )}
-        {split >= 0 && (
-          <details className="small-text muted">
-            <summary>Attached context</summary>
-            <pre className="agents-code">
-              <Output text={message.content.slice(split + referenceMarker.length)} />
-            </pre>
-          </details>
-        )}
-        {message.error && (
-          <Notice tone="danger">
-            <Output text={message.error} />
-          </Notice>
-        )}
-        {!user && message.model && (
-          <div className="small-text muted">
-            {message.model} · {message.effort || 'Effort unreported'}
-          </div>
-        )}
-        {message.status === 'uncertain' && (
-          <Notice tone="warning">
-            Check for effects in Target history before sending another request.
-          </Notice>
-        )}
-      </div>
-    </article>
-  )
-}
+import { Transcript } from './Transcript'
 
 function Thread({ agent }: { agent: Agent }) {
   const {
@@ -309,9 +241,7 @@ function Thread({ agent }: { agent: Agent }) {
             </div>
           </div>
         )}
-        {messages.map((message) => (
-          <Entry key={message.id} message={message} agent={agent} />
-        ))}
+        <Transcript messages={messages} name={agent.name} />
       </div>
       <div className="agents-chat-bottom agents-compact">
         {!following && (
