@@ -1,11 +1,19 @@
 import './inspector.css'
 import { useMemo, useState } from 'react'
 import { MessageSquare, Pencil, Plus, ScrollText } from 'lucide-react'
-import type { Assignment, CheckResult, Job, Plan, PlannedCheck, Run } from '../../generated'
+import type {
+  Assignment,
+  CheckResult,
+  Job,
+  Matcher,
+  Plan,
+  PlannedCheck,
+  Run,
+} from '../../generated'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { RunLogs } from '../execution/evidence'
-import { displayOutput } from '../execution/output'
+import { displayOutput, observedValue } from '../execution/output'
 import { count } from '../resources/shared'
 import { caseLink } from './case-link'
 import { newBehavior, requiresCheck } from './declarations'
@@ -48,7 +56,17 @@ function checkIndex(plan: Plan, run?: Run) {
   return index
 }
 
-function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; caseName: string }) {
+function EvidenceRecord({
+  data,
+  run,
+  caseName,
+  matcher,
+}: {
+  data: Evidence
+  run?: Run
+  caseName: string
+  matcher?: Matcher
+}) {
   const { navigate } = useWorkspace()
   const { assignment, check, job, results } = data
   const [limit, setLimit] = useState(10)
@@ -105,10 +123,7 @@ function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; ca
             </dd>
             <dt>Observed</dt>
             <dd>
-              <code>
-                {displayOutput(result.actual) ||
-                  (result.verdict === 'pass' || result.verdict === 'fail' ? '""' : '—')}
-              </code>
+              <code>{displayOutput(observedValue(result, matcher))}</code>
             </dd>
           </dl>
           {job && run && logs && logs === result.attempt_id && (
@@ -267,6 +282,7 @@ export function Inspector({
                       key={data.check.key}
                       data={data}
                       run={run}
+                      matcher={rule?.check}
                       caseName={cases.get(data.assignment.case) || data.assignment.case}
                     />
                   ))}

@@ -127,3 +127,23 @@ it('starts a case for the exact missing obligation without selecting other confi
     JSON.stringify({ behavior: 'denied', configuration: { mode: 'safe' } }),
   )
 })
+
+it('distinguishes an absent field from an observed empty string', () => {
+  const run = preparedRun()
+  const { plan, assessment } = run
+  plan.definition.behaviors[0].check.comparison = 'exists'
+  assessment.checks[0].actual = ''
+  assessment.checks[0].verdict = 'fail'
+  assessment.cells[0].verdict = 'fail'
+  render(
+    <Inspector
+      run={run}
+      plan={plan}
+      selection={{ behavior: 'denied' }}
+      facts={attachResults(plan.obligations, assessment.cells)}
+      close={vi.fn()}
+      edit={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('(absent)')).toBeTruthy()
+})
