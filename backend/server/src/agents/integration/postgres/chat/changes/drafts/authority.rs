@@ -101,3 +101,33 @@ async fn enrolled_hosts_and_effective_records_stay_protected() -> anyhow::Result
     chat.scope.check_bindings(&edit.definition).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn activation_requires_a_new_clone_key_in_chat() -> anyhow::Result<()> {
+    let Some(chat) = with_drafts().await? else {
+        return Ok(());
+    };
+    let original = chat.scope.detail().await?;
+    let activate = |key: &str, parent: &str| {
+        json!({
+            "answer":"Enable the parser.",
+            "changes":{"programs":[{"key":key,"parent":parent,"kind":"parser","active":true,"content":"{}"}]}
+        })
+    };
+    let prompt = "/edit Enable the parser";
+    let reply = activate("parse", "result_parser");
+    let denied = propose(&chat, &chat.scope, prompt, reply).await?;
+    assert_eq!(denied.status, MessageStatus::Failed);
+    assert_eq!(chat.scope.detail().await?, original);
+
+    let reply = activate("enabled-parser", "parse");
+    let done = propose(&chat, &chat.scope, "/edit Create an active clone", reply).await?;
+    assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    let programs = chat.scope.detail().await?.definition.programs;
+    assert_eq!(programs.len(), 2);
+    assert_eq!(programs[0], original.definition.programs[0]);
+    assert_eq!(programs[1].key, "enabled-parser");
+    assert_eq!(programs[1].parent, "parse");
+    assert!(programs[1].active);
+    Ok(())
+}
