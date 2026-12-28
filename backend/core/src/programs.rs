@@ -3,6 +3,9 @@
 mod catalog;
 pub use catalog::{catalog, catalog_digest, starter_instructions};
 
+mod collector;
+pub use collector::collect;
+
 mod recovery;
 pub use recovery::retry_limit;
 
