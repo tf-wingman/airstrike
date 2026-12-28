@@ -174,3 +174,24 @@
 .agents-fields details[open] summary {
   margin-bottom: 10px;
 }
+
+.agents-providers {
+  align-items: flex-start;
+  column-gap: 24px;
+  font-size: 13px;
+}
+
+.agents-providers summary {
+  line-height: 28px;
+}
+
+.agents-providers strong {
+  font-weight: 560;
+}
+
+.agents-providers .agents-compact {
+  max-height: 190px;
+  max-width: 460px;
+  overflow: auto;
+  padding: 8px 4px 8px 14px;
+}
