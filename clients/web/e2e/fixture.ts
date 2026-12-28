@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { sample, summary } from '../src/features/execution/tests/run'
-import type { Catalog, CreateTarget, Definition, LaunchScope, Target } from '../src/generated'
+import type { Catalog, CreateTarget, Definition, LaunchScope, Run, Target } from '../src/generated'
 
 export const first = '0194403d-3000-729d-8bc8-943947110798'
 export const second = '0194403d-3000-729d-8bc8-943947110ae3'
@@ -98,15 +98,16 @@ const catalog: Catalog = {
   ],
 }
 
-export async function service(page: Page) {
+export async function service(page: Page, older: Run[] = []) {
   const targets = [target(first, 'Document service'), target(second, 'Reader')]
   const current = definition()
   const latest = sample('first-run')
   latest.target_id = latest.plan.target_id = first
   latest.plan.definition = current
   latest.plan.source_revision = targets[0].source_revision
-  const runs = [latest]
-  const requests: Array<{ method: string; path: string; data: unknown }> = []
+  const runs = [latest, ...older]
+  const requests: Array<{ method: string; path: string; data: unknown; query: URLSearchParams }> =
+    []
   const failures: string[] = []
   page.on('pageerror', (error) => failures.push(error.message))
   await page.route('**/api/**', async (route) => {
@@ -115,7 +116,7 @@ export async function service(page: Page) {
     const path = url.pathname.replace('/api/v1', '')
     const method = request.method()
     const data = request.postDataJSON()
-    requests.push({ path, method, data })
+    requests.push({ path, method, data, query: url.searchParams })
     const json = (value: unknown) => route.fulfill({ json: value })
     if (request.headers().authorization !== 'Bearer browser-fixture') {
       failures.push('Missing bearer header')
@@ -175,7 +176,22 @@ export async function service(page: Page) {
       runs.unshift(accepted)
       return json(accepted)
     }
-    if (endpoint === '/runs') return json(projectRuns.map(summary))
+    if (endpoint === '/runs') {
+      if (url.searchParams.get('open') === 'true')
+        return json(projectRuns.filter((run) => !run.finished_at).map(summary))
+      const limit = Number(url.searchParams.get('limit'))
+      const before = url.searchParams.get('before')
+      const start = before ? projectRuns.findIndex((run) => run.id === before) + 1 : 0
+      if (limit < 1 || limit > 200 || (before && !start)) {
+        failures.push('Expected a bounded request and a known run cursor.')
+        return route.fulfill({ status: 400 })
+      }
+      return json(projectRuns.slice(start, start + limit).map(summary))
+    }
+    if (endpoint.endsWith('/summary')) {
+      const run = projectRuns.find((item) => endpoint === '/runs/' + item.id + '/summary')
+      return run ? json(summary(run)) : route.fulfill({ status: 404 })
+    }
     if (endpoint.endsWith('/logs'))
       return json({
         entries: [
