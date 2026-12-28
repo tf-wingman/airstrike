@@ -82,6 +82,7 @@ pub struct Selection {
     /// Pin the primary test Host.
     #[arg(long,value_parser=NonEmptyStringValueParser::new())]
     host: Option<String>,
+    /// Intersect this Campaign with the Host and any other selected filters.
     #[arg(long,value_parser=NonEmptyStringValueParser::new())]
     campaign: Option<String>,
     /// Include this case key. Repeat to include more cases.
@@ -96,6 +97,7 @@ pub struct Selection {
     /// exhaustive, pairwise, boundary, regression, risk or change.
     #[arg(long,value_parser=parse_policy)]
     policy: Option<Coverage>,
+    /// Seed for reproducible coverage selection.
     #[arg(long)]
     seed: Option<u32>,
 }

@@ -46,8 +46,10 @@ enum Action {
         name: String,
         #[arg(long, default_value = "")]
         description: String,
+        /// Source label. Operators configure access to project files separately.
         #[arg(long, default_value = "")]
         source: String,
+        /// Revision or build label for this Target.
         #[arg(long, default_value = "")]
         source_revision: String,
     },
@@ -62,6 +64,10 @@ enum Action {
         revision: Option<i32>,
     },
     /// Replace the whole working definition with a Definition JSON file.
+    ///
+    /// Omitted collections become empty. For a local Echo tour, import
+    /// examples/document-checks.json into a fresh Target with --keep-agents.
+    /// Use - as the input file to read JSON from stdin.
     Import {
         target: Uuid,
         file: PathBuf,
