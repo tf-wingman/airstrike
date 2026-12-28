@@ -26,6 +26,7 @@ pub(super) fn observed(
     config: &Labels,
     behavior: &Behavior,
     obs: &Observation,
+    patterns: &mut compare::Patterns,
 ) -> CheckResult {
     let mut result = CheckResult {
         verdict: Verdict::Error,
@@ -76,7 +77,7 @@ pub(super) fn observed(
             Err(reason) => result.reason = reason.into(),
         }
     } else {
-        match compare::matches(&matcher, obs) {
+        match compare::matches(&matcher, obs, patterns) {
             Ok((passed, actual)) => {
                 result.verdict = if passed { Verdict::Pass } else { Verdict::Fail };
                 result.actual = excerpt(&actual);
@@ -93,7 +94,13 @@ mod tests {
     use super::*;
 
     fn check(behavior: &Behavior, obs: &Observation) -> CheckResult {
-        observed(&Definition::default(), &Labels::default(), behavior, obs)
+        observed(
+            &Definition::default(),
+            &Labels::default(),
+            behavior,
+            obs,
+            &mut compare::Patterns::default(),
+        )
     }
 
     #[test]

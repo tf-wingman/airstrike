@@ -40,6 +40,7 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
         return false;
     };
     let trials = history::trials(job);
+    let mut patterns = compare::Patterns::default();
     !case.steps.is_empty()
         && (1..=assignment.trials.max(1)).all(|ordinal| {
             let Some(Ok(trial)) = trials.get(&ordinal) else {
@@ -51,7 +52,7 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
             attempt.status == State::Finished
                 && case.steps.iter().all(|step| {
                     history::receipt(attempt, &step.key).is_ok_and(|obs| {
-                        obs.is_some_and(|obs| step_passed(plan, assignment, step, obs))
+                        obs.is_some_and(|obs| ready(plan, assignment, step, obs, &mut patterns))
                     })
                 })
         })
@@ -60,6 +61,22 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
 /// Whether this observation can supply a required output. A verified
 /// refusal satisfies its check but does not create the requested state.
 pub fn step_passed(plan: &Plan, assignment: &Assignment, step: &Step, obs: &Observation) -> bool {
+    ready(
+        plan,
+        assignment,
+        step,
+        obs,
+        &mut compare::Patterns::default(),
+    )
+}
+
+fn ready(
+    plan: &Plan,
+    assignment: &Assignment,
+    step: &Step,
+    obs: &Observation,
+    patterns: &mut compare::Patterns,
+) -> bool {
     if obs.step != step.key || obs.state != ObservationState::Completed {
         return false;
     }
@@ -82,7 +99,8 @@ pub fn step_passed(plan: &Plan, assignment: &Assignment, step: &Step, obs: &Obse
             .find(|b| b.key == check.behavior)
             .is_some_and(|b| {
                 b.expectation == Expectation::Allow
-                    && outcome::observed(&plan.definition, &assignment.config, b, obs).verdict
+                    && outcome::observed(&plan.definition, &assignment.config, b, obs, patterns)
+                        .verdict
                         == Verdict::Pass
             })
     })
@@ -172,9 +190,13 @@ mod prerequisites {
             ..Default::default()
         };
         assert!(
-            compare::matches(&plan.definition.behaviors[0].check, &obs)
-                .unwrap()
-                .0
+            compare::matches(
+                &plan.definition.behaviors[0].check,
+                &obs,
+                &mut compare::Patterns::default()
+            )
+            .unwrap()
+            .0
         );
         assert!(!step_passed(&plan, &assignment, &Step::default(), &obs));
     }

@@ -1,6 +1,28 @@
 //! Compare normalized evidence without consulting a worker or provider.
 use airstrike_model::{Comparison, Field, Labels, Matcher, Observation};
+use regex::Regex;
 use std::borrow::Cow;
+use std::collections::VecDeque;
+
+/// Reuse costly matchers across a run's repeated scenarios. Limit the
+/// working set and drop it when this evaluation finishes.
+#[derive(Default)]
+pub(super) struct Patterns(VecDeque<Regex>);
+
+impl Patterns {
+    fn is_match(&mut self, pattern: &str, actual: &str) -> Result<bool, String> {
+        if let Some(regex) = self.0.iter().find(|regex| regex.as_str() == pattern) {
+            return Ok(regex.is_match(actual));
+        }
+        let regex = crate::validation::pattern(pattern)?;
+        let passed = regex.is_match(actual);
+        if self.0.len() == 8 {
+            self.0.pop_front();
+        }
+        self.0.push_back(regex);
+        Ok(passed)
+    }
+}
 
 pub(super) fn resolve<'a>(
     matcher: &'a Matcher,
@@ -56,6 +78,7 @@ fn less_or_equal(a: &str, b: &str) -> Result<bool, String> {
 pub(super) fn matches<'a>(
     matcher: &Matcher,
     obs: &'a Observation,
+    patterns: &mut Patterns,
 ) -> Result<(bool, Cow<'a, str>), String> {
     let Some(actual) = field(matcher, obs) else {
         return match matcher.comparison {
@@ -69,7 +92,7 @@ pub(super) fn matches<'a>(
         Comparison::NotEquals => actual != expected,
         Comparison::Contains => actual.contains(expected),
         Comparison::NotContains => !actual.contains(expected),
-        Comparison::Matches => crate::validation::pattern(expected)?.is_match(&actual),
+        Comparison::Matches => patterns.is_match(expected, &actual)?,
         Comparison::LessOrEqual => less_or_equal(&actual, expected)?,
         Comparison::GreaterOrEqual => less_or_equal(expected, &actual)?,
         Comparison::Exists => true,
@@ -81,6 +104,19 @@ pub(super) fn matches<'a>(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn compiled_patterns_have_a_bounded_lifetime_and_count() {
+        let mut patterns = Patterns::default();
+        assert!(patterns.is_match("^yes$", "yes").unwrap());
+        assert!(!patterns.is_match("^yes$", "no").unwrap());
+        assert_eq!(patterns.0.len(), 1);
+        for number in 0..9 {
+            assert!(!patterns.is_match(&number.to_string(), "yes").unwrap());
+        }
+        assert_eq!(patterns.0.len(), 8);
+        assert!(Patterns::default().0.is_empty());
+    }
 
     #[test]
     fn render_values_from_frozen_dimensions_without_writing_patterns() {
@@ -107,14 +143,15 @@ mod tests {
             value: "decoded".into(),
             ..Default::default()
         };
-        assert!(matches(&check, &obs).unwrap().0);
+        let mut patterns = Patterns::default();
+        assert!(matches(&check, &obs, &mut patterns).unwrap().0);
         check.comparison = Comparison::Exists;
         check.pointer = "/a~1b/0".into();
-        assert!(matches(&check, &obs).unwrap().0);
+        assert!(matches(&check, &obs, &mut patterns).unwrap().0);
         check.pointer = "/missing".into();
-        assert!(!matches(&check, &obs).unwrap().0);
+        assert!(!matches(&check, &obs, &mut patterns).unwrap().0);
         check.comparison = Comparison::NotEquals;
-        assert!(matches(&check, &obs).is_err());
+        assert!(matches(&check, &obs, &mut patterns).is_err());
     }
 
     #[test]

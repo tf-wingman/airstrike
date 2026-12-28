@@ -1,4 +1,4 @@
-use super::{history, outcome};
+use super::{compare, history, outcome};
 use airstrike_model::*;
 use std::collections::BTreeMap;
 
@@ -75,6 +75,7 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
             .or_insert(Some(job));
     }
     let mut results = Vec::new();
+    let mut patterns = compare::Patterns::default();
     for assignment in &run.plan.assignments {
         let case = cases.get(assignment.case.as_str()).copied();
         let job = jobs.get(assignment.key.as_str()).copied().flatten();
@@ -94,9 +95,13 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                 let mut result = match (observed, behavior, job) {
                     (Err(reason), _, _) => error(reason),
                     (_, None, _) => error("Missing behavior in the plan"),
-                    (Ok(Some(obs)), Some(behavior), _) => {
-                        outcome::observed(definition, &assignment.config, behavior, obs)
-                    }
+                    (Ok(Some(obs)), Some(behavior), _) => outcome::observed(
+                        definition,
+                        &assignment.config,
+                        behavior,
+                        obs,
+                        &mut patterns,
+                    ),
                     (Ok(None), _, Some(job)) => {
                         pending(job, attempt.ok().flatten(), case, &check.step)
                     }
