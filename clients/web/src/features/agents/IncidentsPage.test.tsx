@@ -68,6 +68,7 @@ it('presents the exact approval and only submits against the reviewed revision',
   const inspector = within(await screen.findByRole('dialog'))
   expect(inspector.getAllByText(base.proposal)).toHaveLength(2)
   expect(inspector.getAllByText('reviewed-digest').length).toBeGreaterThan(0)
+  expect(inspector.getByText('Approval window ends')).toBeTruthy()
   await user.click(inspector.getByRole('button', { name: 'Approve proposal' }))
   expect(api.incident).not.toHaveBeenCalled()
   expect(inspector.getByText(/Approval cannot run commands/)).toBeTruthy()
@@ -78,6 +79,8 @@ it('presents the exact approval and only submits against the reviewed revision',
     expect.any(AbortSignal),
   )
   expect(await inspector.findByText('Approved')).toBeTruthy()
+  expect(inspector.getByText(/The action is manual/)).toBeTruthy()
+  expect(inspector.queryByText('Approval window ends')).toBeNull()
   expect(screen.queryByText('Other Target')).toBeNull()
   await user.click(inspector.getByRole('button', { name: 'Open job' }))
   expect(navigate).toHaveBeenCalledWith('runs', 'run', 'job')

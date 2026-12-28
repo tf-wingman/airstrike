@@ -256,6 +256,12 @@ function Inspector({
         <div className="agents-incident-text">
           <Output text={item.detail} />
         </div>
+        {item.status === 'approved' && (
+          <Notice>
+            Approval records permission only. The action is manual. A Target owner must verify
+            recovery before resolving this incident and releasing any quarantine.
+          </Notice>
+        )}
         {item.proposal && (
           <div className="agents-compact">
             <h3>Manual proposal</h3>
@@ -274,7 +280,7 @@ function Inspector({
                 <dd>
                   <code>{entry.digest || 'Unavailable'}</code>
                 </dd>
-                {Number.isFinite(expires) && (
+                {waiting && Number.isFinite(expires) && (
                   <>
                     <dt>Approval window ends</dt>
                     <dd>{timestamp(new Date(expires).toISOString())}</dd>
