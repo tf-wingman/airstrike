@@ -21,6 +21,9 @@ promise can require evidence from several executions.
 [Buttons](#buttons-in-a-web-application) ·
 [Acceptance](#how-to-evaluate-the-design)
 
+The [Lurker case study](LURKER.md) applies this design to an existing test
+suite and examines two failures that shaped the reporting model.
+
 ## Why this product exists
 
 Generating another test is cheap. Knowing what a growing suite proves, finding
