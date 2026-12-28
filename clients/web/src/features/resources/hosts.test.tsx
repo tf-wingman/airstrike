@@ -53,6 +53,8 @@ const state = {
   snapshot: { definition },
   route: { id: '', sub: '' },
   runs: [] as (typeof summary)[],
+  openRuns: undefined as (typeof summary)[] | undefined,
+  hasOlderRuns: false,
   latestRun: null as typeof latestRun | null,
   api: { probe: vi.fn(), incidents: vi.fn(), run: vi.fn() },
   bindings: [
@@ -83,6 +85,8 @@ beforeEach(() => {
   state.route = { id: '', sub: '' }
   state.revision = 7
   state.runs = []
+  state.openRuns = undefined
+  state.hasOlderRuns = false
   state.latestRun = null
   state.api.incidents.mockResolvedValue([])
   state.isOwner = true
@@ -325,6 +329,77 @@ it('refreshes occupied jobs only when a run or incident revision changes', async
   view.rerender(<HostsPage />)
   expect(await drawer.findByText(/No active jobs/)).toBeTruthy()
   expect(state.api.run).toHaveBeenCalledTimes(3)
+})
+
+function recentRuns() {
+  return Array.from({ length: 200 }, (_, index) => ({
+    ...summary,
+    id: 'recent-' + index,
+    hosts: ['other'],
+    status: 'finished',
+  }))
+}
+
+it('counts a stopped attempt beyond the loaded history and releases it when the open set changes', async () => {
+  state.route.id = 'reader'
+  state.runs = recentRuns()
+  state.hasOlderRuns = true
+  state.openRuns = [{ ...summary, status: 'stopped' }]
+  state.api.run.mockResolvedValueOnce({
+    ...latestRun,
+    status: 'stopped',
+    jobs: [
+      {
+        ...latestRun.jobs[0],
+        status: 'stopped',
+        trials: [{ attempts: [{ status: 'stopped' }] }],
+      },
+    ],
+  })
+  const view = render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(await drawer.findByText('12 reserved · 52 free')).toBeTruthy()
+  expect(drawer.getByText('1 reserved · 0 free')).toBeTruthy()
+  expect(state.api.run).toHaveBeenCalledExactlyOnceWith('build', expect.any(AbortSignal))
+  state.openRuns = []
+  view.rerender(<HostsPage />)
+  expect(await drawer.findByText('0 reserved · 64 free')).toBeTruthy()
+  expect(state.api.run).toHaveBeenCalledOnce()
+})
+
+it('checks incidents outside both the open set and recent history before showing free capacity', async () => {
+  state.route.id = 'reader'
+  state.runs = recentRuns()
+  state.hasOlderRuns = true
+  state.openRuns = []
+  const incident = {
+    id: 'ticket',
+    revision: 1,
+    target_id: 'alpha',
+    run_id: 'build',
+    job_id: 'job-1',
+    status: 'open',
+  }
+  state.api.incidents.mockResolvedValue([incident])
+  state.api.run.mockResolvedValueOnce({
+    ...latestRun,
+    status: 'error',
+    jobs: [{ ...latestRun.jobs[0], status: 'error', quarantined: true }],
+  })
+  const view = render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(await drawer.findByText('12 reserved · Quarantined')).toBeTruthy()
+  expect(drawer.getByRole('button', { name: 'Review quarantine' })).toBeTruthy()
+  state.openRuns = []
+  view.rerender(<HostsPage />)
+  await waitFor(() => expect(state.api.incidents).toHaveBeenCalledTimes(2))
+  expect(state.api.run).toHaveBeenCalledOnce()
+
+  state.api.incidents.mockResolvedValue([{ ...incident, revision: 2, status: 'resolved' }])
+  state.openRuns = []
+  view.rerender(<HostsPage />)
+  expect(await drawer.findByText('0 reserved · 64 free')).toBeTruthy()
+  expect(drawer.queryByRole('button', { name: 'Review quarantine' })).toBeNull()
 })
 
 it('preserves claims and warns about placement when removing a resource', async () => {

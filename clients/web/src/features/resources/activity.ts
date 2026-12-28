@@ -86,15 +86,20 @@ export function capacity(entries: Placement[], total: number, key?: string) {
 }
 
 export function useActivity(): Activity {
-  const { api, target, runs, latestRun, eventTick, stale } = useWorkspace()
+  const { api, target, runs, openRuns, hasOlderRuns, latestRun, eventTick, stale } = useWorkspace()
+  const active = openRuns ?? runs
+  const empty = !hasOlderRuns && !runs.length && !active.length
   const [activity, setActivity] = useState<Activity>({ entries: [], loading: true })
   // Retain only the placement projection. Updates to other runs should not
   // download an unchanged run's logs and evidence again.
   const cache = useRef(
-    new Map<string, { revision: number; tickets: string; entries: Placement[] }>(),
+    new Map<
+      string,
+      { revision: number; terminal: boolean; tickets: string; entries: Placement[] }
+    >(),
   )
   useEffect(() => {
-    if (stale || !runs.length) {
+    if (stale || empty) {
       cache.current.clear()
       return
     }
@@ -105,12 +110,15 @@ export function useActivity(): Activity {
       if (signal.aborted) return
       if (incidents.some((i) => i.target_id !== target.id))
         throw new Error('Incident data belongs to another target.')
-      // Terminal runs can still own a quarantine. Load only those with open
-      // incidents and current work, never the entire run history.
-      const ids = new Set(runs.filter((r) => !finished(r.status)).map((r) => r.id))
-      const revisions = new Map(runs.map((r) => [r.id, r.revision]))
+      // A stopped job may still hold a lease long after its run leaves the
+      // recent history. Terminal runs can also own unresolved quarantines.
+      const ids = new Set(active.filter((r) => !finished(r.status)).map((r) => r.id))
+      const revisions = new Map(active.map((r) => [r.id, r.revision]))
       const grouped = new Map<string, Incident[]>()
-      if (latestRun?.jobs.some((job) => job.quarantined)) ids.add(latestRun.id)
+      if (latestRun?.jobs.some((job) => job.quarantined)) {
+        ids.add(latestRun.id)
+        if (!revisions.has(latestRun.id)) revisions.set(latestRun.id, latestRun.revision)
+      }
       for (const i of incidents) {
         if (!grouped.has(i.run_id)) grouped.set(i.run_id, [])
         grouped.get(i.run_id)?.push(i)
@@ -126,7 +134,13 @@ export function useActivity(): Activity {
         const tickets = related.map((i) => i.id + '/' + i.revision).join(',')
         const revision = revisions.get(id)
         const cached = cache.current.get(id)
-        if (cached && cached.revision === revision && cached.tickets === tickets) {
+        // A terminal run outside the open set is immutable. Its incident
+        // revision still changes when the owner releases the quarantine.
+        if (
+          cached &&
+          (cached.revision === revision || (revision === undefined && cached.terminal)) &&
+          cached.tickets === tickets
+        ) {
           entries.push(...cached.entries)
           continue
         }
@@ -138,7 +152,12 @@ export function useActivity(): Activity {
         if (current.id !== id || current.target_id !== target.id)
           throw new Error('The returned run does not match this target.')
         const visible = placements(current, related)
-        cache.current.set(id, { revision: current.revision, tickets, entries: visible })
+        cache.current.set(id, {
+          revision: current.revision,
+          terminal: finished(current.status),
+          tickets,
+          entries: visible,
+        })
         entries.push(...visible)
       }
       if (!signal.aborted) setActivity({ entries })
@@ -147,8 +166,8 @@ export function useActivity(): Activity {
       if (!signal.aborted) setActivity({ entries: [], error: errorMessage(error) })
     })
     return () => controller.abort()
-  }, [api, target.id, runs, latestRun, eventTick, stale])
+  }, [api, target.id, active, empty, latestRun, eventTick, stale])
   if (stale) return { entries: [], error: 'Reconnect to check active reservations.' }
-  if (!runs.length) return { entries: [] }
+  if (empty) return { entries: [] }
   return activity
 }
