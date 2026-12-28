@@ -184,3 +184,12 @@ for one operation and its exact replay. Use `matrix_cells` on frozen runs
 and `preview_cells` on working plans. Group counts are per selected
 obligation. An active marker can coexist with a red failure light. Apply
 `display_text` to untrusted text and `save_export` to user-selected paths.
+
+For a live Target view, read `client.event_cursor(target)` before loading
+the first history page with `client.runs_page(target, 50, None)`. Merge
+`client.open_runs(target)` by run ID to include older work still in progress.
+Use the last ID of the original page as the cursor for older history.
+Start `client.events` with `EventQuery.after` set to the saved event cursor
+to catch changes during loading. Refresh a changed run with
+`client.run_summary(target, run)`. Fetch `client.run(target, run)` when
+the user opens its evidence.
