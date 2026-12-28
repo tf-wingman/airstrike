@@ -338,6 +338,44 @@ async fn concurrent_turns_replay_once_and_preserve_message_history() -> anyhow::
 }
 
 #[tokio::test]
+async fn racing_interruption_and_completion_leave_one_consistent_outcome() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let running = Message {
+        status: MessageStatus::Running,
+        ..prompt(actor.id, target.id, "coordinator")
+    };
+    scope.add_message(None, &running).await?;
+    let reply = Message {
+        reply_to: Some(running.id),
+        role: MessageRole::Assistant,
+        status: MessageStatus::Completed,
+        content: "answer".into(),
+        ..prompt(actor.id, target.id, "coordinator")
+    };
+    let (finish, interrupt) = tokio::join!(
+        scope.finish_turn(running.id, &reply, |m| {
+            m.status = MessageStatus::Completed;
+            Ok(())
+        }),
+        scope.update_message(running.id, |m| {
+            m.status = MessageStatus::Interrupted;
+            Ok(())
+        })
+    );
+    let history = scope.messages(None).await?;
+    match (finish, interrupt) {
+        (Ok(completed), Err(Error::Conflict(_))) => assert_eq!(history, [completed, reply]),
+        (Err(Error::Conflict(_)), Ok(interrupted)) => assert_eq!(history, [interrupted]),
+        outcome => panic!("expected a single terminal turn, got {outcome:?}"),
+    }
+    assert!(scope.active_messages().await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn replies_must_reference_the_same_agent_and_target() -> anyhow::Result<()> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(());
