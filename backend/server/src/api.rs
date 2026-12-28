@@ -17,6 +17,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 mod definitions;
 mod hosts;
 mod input;
+mod runs;
 mod targets;
 
 struct Failure(StatusCode, &'static str, String);
@@ -82,6 +83,7 @@ pub fn router(service: Service) -> Router {
         .route("/me", get(current))
         .route("/catalog", get(catalog))
         .merge(targets::routes())
+        .merge(runs::routes())
         .merge(hosts::routes())
         .merge(definitions::routes())
         .fallback(|| async { Failure::from(Error::NotFound) })
