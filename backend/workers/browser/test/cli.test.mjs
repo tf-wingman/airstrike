@@ -37,7 +37,9 @@ function mockPage(request, response) {
     <p id="result" data-testid="result"></p>
     <input type="file" id="upload" onchange="details.textContent=this.files[0].type">
     <div id="details"></div>
-    <a href="/download">Download</a>
+    <a id="attachment" href="/download">Download</a>
+    <a id="save" href="/download" download><span>Save file</span></a>
+    <a id="popup" href="/" target="_blank">New tab</a>
     <img alt="sample" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">
     <script>
       const titleField=document.querySelector('#title');
@@ -151,9 +153,12 @@ test("separate HTTP errors, network errors and missing browser tooling", async (
   assert.equal(absent.code, "browser_unavailable");
 });
 
-test("reject downloads", async () => {
-  const trigger = await run({ steps: [{ op: "click", selector: "a" }] });
-  assert.equal(trigger.code, "download_denied");
+test("reject downloads and popups even when triggered on the final click", async () => {
+  for (const selector of ["#attachment", "#save span", "#popup"]) {
+    const trigger = await run({ steps: [{ op: "click", selector }] });
+    assert.equal(trigger.code, selector === "#popup" ? "popup_denied" : "download_denied");
+    assert.equal(trigger.steps.at(-1).status, "blocked");
+  }
 });
 
 test("deny cross-origin navigation and asset redirects before they reach a second server", async () => {

@@ -38,8 +38,36 @@ export async function watchPage(context, page, origins) {
       return false;
     }
   };
-  const mainDocument = request =>
-    request.isNavigationRequest() && request.frame() === page.mainFrame();
+  const mainDocument = request => {
+    if (!request.isNavigationRequest()) return false;
+    // A new tab's first navigation can precede its frame.
+    try { return request.frame() === page.mainFrame(); } catch { return false; }
+  };
+
+  // A final click can finish before the popup loads or a download response
+  // arrives. Observe window creation directly and intercept native download
+  // links in an isolated script world, without adding globals to the app.
+  const session = await context.newCDPSession(page);
+  await session.send("Page.enable");
+  await session.send("Runtime.enable");
+  session.on("Page.windowOpen", () => block("popup_denied"));
+  session.on("Runtime.bindingCalled", ({ name }) => {
+    if (name === "denyDownload") block("download_denied");
+  });
+  const worldName = "airstrike-guard";
+  await session.send("Runtime.addBinding", { name: "denyDownload", executionContextName: worldName });
+  await session.send("Page.addScriptToEvaluateOnNewDocument", {
+    worldName,
+    source: `
+      window.addEventListener("click", event => {
+        if (event.composedPath().some(node => node instanceof HTMLAnchorElement &&
+            node.hasAttribute("href") && node.hasAttribute("download"))) {
+          event.preventDefault();
+          denyDownload("");
+        }
+      }, true);
+    `,
+  });
 
   // A subresource outside the grant is denied and counted. A forbidden
   // navigation, download or popup ends the test with a distinct reason.
@@ -50,7 +78,7 @@ export async function watchPage(context, page, origins) {
     }
   });
   await context.route("**/*", route =>
-    permitted(route.request().url()) ? route.continue() : route.abort("blockedbyclient"));
+    !guard.issue && permitted(route.request().url()) ? route.continue() : route.abort("blockedbyclient"));
   context.on("page", popup => {
     block("popup_denied");
     popup.close().catch(() => {});
