@@ -98,9 +98,25 @@ impl Worker {
                 .as_ref()
                 .is_none_or(|v| v.state == OutcomeState::Uncertain)
         {
+            let evidence = self.evidence(&request.task, None)?;
+            if !request.inputs.is_empty() {
+                self.authorize(&request, &evidence)
+                    .map_err(anyhow::Error::msg)?;
+            }
             let mut remote = ssh::receipt(config, &self.profile.identity, &request).await;
-            self.evidence(&request.task, None)?.sanitize(&mut remote);
+            evidence.sanitize(&mut remote);
+            handoff::review(&self.profile, &request, &evidence, &mut remote);
             return Ok(Some(remote));
+        }
+        known
+            .map(|outcome| self.review_replay(&request, outcome))
+            .transpose()
+    }
+
+    fn review_replay(&self, req: &Invocation, mut known: Outcome) -> Result<Outcome> {
+        if matches!(req.task, Task::Command { .. }) {
+            let evidence = self.evidence(&req.task, None)?;
+            handoff::review(&self.profile, req, &evidence, &mut known);
         }
         Ok(known)
     }
@@ -118,7 +134,11 @@ impl Worker {
         let request = req.clone();
         let claim = match spawn_blocking(move || journal.begin(&request)).await {
             Ok(Ok(Delivery::Launch(claim))) => claim,
-            Ok(Ok(Delivery::Known(outcome))) => return outcome,
+            Ok(Ok(Delivery::Known(outcome))) => {
+                return self.review_replay(&req, outcome).unwrap_or_else(|_| {
+                    Outcome::uncertain("Could not verify the stored worker evidence")
+                });
+            }
             _ => return Outcome::uncertain("Could not verify dispatch journal"),
         };
 
@@ -136,6 +156,7 @@ impl Worker {
                     self.local(&req, cancel, &evidence).await
                 };
                 evidence.sanitize(&mut result);
+                handoff::review(&self.profile, &req, &evidence, &mut result);
                 if self.profile.ssh.is_none() {
                     if matches!(req.task, Task::Echo { .. } | Task::Http { .. }) {
                         evidence.log("stdout", &result.stdout);

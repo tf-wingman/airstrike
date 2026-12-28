@@ -86,13 +86,21 @@ pub(crate) async fn execute(
     if handoff::stage(work.path(), &req.inputs).await.is_err() {
         return cleanup(work, Outcome::error("Failed to stage command inputs"));
     }
+    let publisher = if spec.is_some_and(|command| command.publish) {
+        match handoff::Publisher::create(work.path(), &req.step_id).await {
+            Ok(slot) => Some(slot),
+            Err(_) => return cleanup(work, Outcome::error("Failed to create publication slot")),
+        }
+    } else {
+        None
+    };
     let (command, sandbox): (Command, Option<sandbox::Sandbox>) =
         if let Some(spec) = spec.filter(|spec| spec.trusted) {
             let mut command = isolated(&spec.executable, work.path());
             command.args(&spec.args).envs(&spec.env);
             (command, None)
         } else {
-            let preparation = if req.inputs.is_empty() {
+            let preparation = if req.inputs.is_empty() && publisher.is_none() {
                 sandbox::prepare(spec, req.timeout_ms)
             } else {
                 sandbox::prepare_files(spec, req.timeout_ms, work.path())
@@ -119,6 +127,18 @@ pub(crate) async fn execute(
         && !result.exit_code.is_some_and(|code| sandbox.verify(code))
     {
         result = Outcome::error("Sandbox did not confirm startup and exit");
+    }
+    if let Some(slot) = publisher
+        && result.state == OutcomeState::Completed
+        && result.exit_code == Some(0)
+    {
+        match slot.collect(work.path()).await {
+            Ok(file) => result.files.push(file),
+            Err(_) => {
+                result.state = OutcomeState::Error;
+                result.message = "Expected a private output.bin of 1 byte to 8 MiB".into();
+            }
+        }
     }
     cleanup(work, result)
 }

@@ -2,14 +2,29 @@
 //! The server verifies attempt and artifact provenance. Every worker checks
 //! the phase ordering, local command grant and byte limits independently.
 
+use std::path::Path;
+
 use airstrike_model::Task;
 use anyhow::{Result, ensure};
+use tokio::{fs::File, io::AsyncReadExt};
 
-use crate::{CommandSpec, Invocation, MAX_INPUT_BYTES, WorkerFile, evidence::Evidence};
+use crate::{
+    CommandSpec, Invocation, MAX_INPUT_BYTES, Outcome, OutcomeState, WorkerFile, WorkerProfile,
+    evidence::Evidence,
+};
 
 const BUILD: &str = "build.bin";
 const FIXTURE: &str = "fixture.bin";
 const TYPE: &str = "application/octet-stream";
+const OUTPUT: &str = "output.bin";
+
+fn publication(step: &str) -> Option<&'static str> {
+    match step {
+        "_build" => Some(BUILD),
+        "_fixture" => Some(FIXTURE),
+        _ => None,
+    }
+}
 
 pub(crate) fn validate(spec: &CommandSpec) -> Result<()> {
     ensure!(
@@ -17,7 +32,7 @@ pub(crate) fn validate(spec: &CommandSpec) -> Result<()> {
             && spec
                 .inputs
                 .iter()
-                .all(|name| { name == BUILD || (name == FIXTURE && !spec.publish) })
+                .all(|name| name == BUILD || (name == FIXTURE && !spec.publish))
             && spec.inputs.windows(2).all(|pair| pair[0] != pair[1]),
         "Invalid or impossible command input grant"
     );
@@ -71,14 +86,14 @@ pub(crate) fn authorize(
     {
         return Err("Command input withheld by Host policy");
     }
-    if spec.publish {
-        return Err("Publication is unavailable on this worker");
+    if spec.publish && publication(&req.step_id).is_none() {
+        return Err("Only build and fixture commands may publish");
     }
     Ok(())
 }
 
 #[cfg(unix)]
-pub(crate) async fn stage(work: &std::path::Path, files: &[WorkerFile]) -> Result<()> {
+pub(crate) async fn stage(work: &Path, files: &[WorkerFile]) -> Result<()> {
     use tokio::{fs::OpenOptions, io::AsyncWriteExt};
 
     for input in files {
@@ -101,7 +116,120 @@ pub(crate) async fn stage(work: &std::path::Path, files: &[WorkerFile]) -> Resul
 }
 
 #[cfg(not(unix))]
-pub(crate) async fn stage(_: &std::path::Path, files: &[WorkerFile]) -> Result<()> {
+pub(crate) async fn stage(_: &Path, files: &[WorkerFile]) -> Result<()> {
     ensure!(files.is_empty(), "Staging requires a Unix worker");
     Ok(())
+}
+
+/// Keep the original descriptor from before launch. Never open a path the
+/// child might have replaced with a FIFO, device, hardlink or symlink.
+pub(crate) struct Publisher {
+    file: File,
+    name: &'static str,
+}
+
+impl Publisher {
+    pub(crate) async fn create(work: &Path, step: &str) -> Result<Self> {
+        let name = publication(step).ok_or_else(|| anyhow::anyhow!("Invalid publisher"))?;
+        let mut options = File::options();
+        #[cfg(unix)]
+        options.mode(0o600);
+        let file = options
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(work.join(OUTPUT))
+            .await?;
+        Ok(Self { file, name })
+    }
+
+    #[cfg(unix)]
+    async fn check(&self, work: &Path) -> Result<std::fs::Metadata> {
+        use std::os::unix::fs::MetadataExt;
+
+        let slot = self.file.metadata().await?;
+        let current = tokio::fs::symlink_metadata(work.join(OUTPUT)).await?;
+        ensure!(
+            current.is_file()
+                && current.dev() == slot.dev()
+                && current.ino() == slot.ino()
+                && slot.nlink() == 1
+                && (1..=MAX_INPUT_BYTES as u64).contains(&slot.len()),
+            "Invalid output slot"
+        );
+        Ok(slot)
+    }
+
+    #[cfg(not(unix))]
+    async fn check(&self, _: &Path) -> Result<std::fs::Metadata> {
+        anyhow::bail!("Publication requires a Unix worker")
+    }
+
+    pub(crate) async fn collect(mut self, work: &Path) -> Result<WorkerFile> {
+        let before = self.check(work).await?;
+        let mut data = Vec::with_capacity(before.len() as usize);
+        (&mut self.file)
+            .take(MAX_INPUT_BYTES as u64 + 1)
+            .read_to_end(&mut data)
+            .await?;
+        let after = self.check(work).await?;
+        ensure!(
+            before.len() == data.len() as u64
+                && after.len() == before.len()
+                && after.modified()? == before.modified()?,
+            "Output changed during collection"
+        );
+        Ok(WorkerFile {
+            name: self.name.into(),
+            media_type: TYPE.into(),
+            data,
+        })
+    }
+}
+
+/// Verify both local publications and SSH replies before persisting bytes.
+/// A remote Host may have a different grant or redaction list.
+pub(crate) fn review(
+    profile: &WorkerProfile,
+    req: &Invocation,
+    evidence: &Evidence,
+    result: &mut Outcome,
+) {
+    let expected = matches!(&req.task, Task::Command { command }
+        if profile.commands.get(command).is_some_and(|spec| spec.publish))
+        && result.state == OutcomeState::Completed
+        && result.exit_code == Some(0);
+    let verified = match result.files.as_slice() {
+        [] => !expected,
+        [file]
+            if matches!(
+                req.task,
+                Task::Browser {
+                    screenshot: true,
+                    ..
+                }
+            ) =>
+        {
+            file.name == "browser.png" && file.media_type == "image/png"
+        }
+        [file] => {
+            expected
+                && publication(&req.step_id) == Some(&file.name)
+                && result.http_status.is_none()
+                && valid_file(file)
+                && evidence.safe_file(&file.data)
+        }
+        _ => false,
+    };
+    if !verified {
+        result.files.clear();
+        if result.state == OutcomeState::Completed {
+            result.state = OutcomeState::Error;
+            let gap = result.has_log_gap();
+            result.message = "Unverified or sensitive worker output withheld".into();
+            if gap {
+                result.note_log_gap();
+            }
+        }
+    }
 }
