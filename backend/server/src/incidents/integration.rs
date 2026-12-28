@@ -1,0 +1,146 @@
+//! Opt in with the two disposable database URLs used by the storage tests.
+//! The local worker is probed. The uncertain observation is injected after
+//! admission to exercise recovery without dispatching a destructive operation.
+
+use super::*;
+use crate::agents::{
+    defaults,
+    integration::{Simulator, postgres::project},
+};
+use airstrike_core::{execution, planner};
+use airstrike_model::{Definition, IncidentStatus, Observation, ObservationState, SaveDefinition};
+use airstrike_workers::WorkerProfile;
+use serde_json::json;
+use tempfile::TempDir;
+
+struct Fixture {
+    service: Incidents,
+    scope: Scope,
+    incident: Incident,
+    simulator: Simulator,
+    _dir: TempDir,
+}
+
+impl Fixture {
+    async fn new() -> anyhow::Result<Option<Self>> {
+        let Some((scope, store)) = project().await? else {
+            return Ok(None);
+        };
+        let identity = Uuid::now_v7().to_string();
+        let store = store.with_bindings(BTreeMap::from([("local".into(), identity.clone())]));
+        let scope = store.scope(scope.actor_id(), scope.target_id());
+        let mut definition: Definition = serde_json::from_value(json!({
+            "hosts":[{"key":"test","name":"Local","binding":"local","test":true}],
+            "actions":[{"key":"open","name":"Open"}],
+            "behaviors":[{"key":"response","name":"Responded","action":"open","check":{"field":"exit_code","value":"0"}}],
+            "cases":[{"key":"smoke","name":"Smoke","steps":[{"key":"first","action":"open","behaviors":["response"],"task":{"kind":"echo","text":"ok"}}]}]
+        }))?;
+        definition.agents = defaults();
+        let save = SaveDefinition {
+            revision: 1,
+            reason: "Add dedicated test host".into(),
+            definition,
+        };
+        let cmd = Command::new("save", Uuid::now_v7(), &save)?;
+        let detail = scope.save_definition(&cmd, &save).await?;
+        let plan = planner::compile(&detail, &Default::default()).map_err(anyhow::Error::msg)?;
+        let run = execution::create(plan, "tester").map_err(anyhow::Error::msg)?;
+        let cmd = Command::new("run", Uuid::now_v7(), &run.plan.digest)?;
+        scope.create_run(&cmd, detail.target.revision, &run).await?;
+        let run = scope
+            .update_run(run.id, None, |run| {
+                let work = execution::admit(run, &[])
+                    .map_err(Error::Invalid)?
+                    .expect("ready test worker");
+                let lost = Observation {
+                    step: work.step.key.clone(),
+                    state: ObservationState::Uncertain,
+                    message: "Worker receipt lost".into(),
+                    observed_at: Utc::now(),
+                    ..Default::default()
+                };
+                execution::record(run, &work, lost).map_err(Error::Invalid)?;
+                Ok(None)
+            })
+            .await?;
+        assert!(run.jobs[0].quarantined);
+        let incident = scope
+            .create_incident(&Incident {
+                id: Uuid::now_v7(),
+                target_id: scope.target_id(),
+                revision: 1,
+                run_id: run.id,
+                job_id: Some(run.jobs[0].id),
+                title: "Worker lost".into(),
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+                ..Default::default()
+            })
+            .await?;
+        let dir = tempfile::tempdir()?;
+        let worker = Worker::new(
+            WorkerProfile {
+                identity,
+                ..Default::default()
+            },
+            dir.path().to_owned(),
+        )?;
+        let simulator = Simulator::new()?;
+        let service = Incidents::new(
+            simulator.service(scope.target_id()),
+            Arc::new(BTreeMap::from([("local".into(), worker)])),
+        );
+        Ok(Some(Self {
+            service,
+            scope,
+            incident,
+            simulator,
+            _dir: dir,
+        }))
+    }
+
+    async fn act(&self, command: IncidentCommand, note: &str) -> Result<Incident> {
+        let input = IncidentAction {
+            revision: self.scope.incident(self.incident.id).await?.revision,
+            command,
+            note: note.into(),
+        };
+        let cmd = Command::new("action", Uuid::now_v7(), &input)?;
+        self.service
+            .apply(self.scope.clone(), "tester", self.incident.id, &cmd, input)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn verified_release_preserves_historical_quarantine_and_rejects_dismissal()
+-> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let id = f.incident.run_id;
+    assert!(matches!(
+        f.act(IncidentCommand::Dismiss, "Ignore").await,
+        Err(Error::Conflict(_))
+    ));
+    assert!(f.scope.active_run(id).await?.jobs[0].quarantined);
+    let item = f
+        .act(
+            IncidentCommand::Resolve,
+            "Verified original worker stopped and workspace restored.",
+        )
+        .await?;
+    assert_eq!(item.status, IncidentStatus::Resolved);
+    assert!(
+        item.actions
+            .iter()
+            .any(|e| e.note.contains("Verified Host test"))
+    );
+    assert!(!f.scope.active_run(id).await?.jobs[0].quarantined);
+    assert!(f.scope.run(id).await?.jobs[0].quarantined);
+    assert!(f.scope.work().await?.is_empty());
+    assert!(f.scope.messages(None).await?.is_empty());
+    assert!(f.simulator.calls("turn/start")?.is_empty());
+    f.service.shutdown().await;
+    Ok(())
+}
