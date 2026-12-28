@@ -14,6 +14,7 @@ use axum::{
 use serde_json::json;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+mod conversations;
 mod definitions;
 mod evidence;
 mod hosts;
@@ -85,6 +86,7 @@ pub fn router(service: Service) -> Router {
         .route("/me", get(current))
         .route("/catalog", get(catalog))
         .merge(targets::routes())
+        .merge(conversations::routes())
         .merge(evidence::routes())
         .merge(streams::routes())
         .merge(runs::routes())
