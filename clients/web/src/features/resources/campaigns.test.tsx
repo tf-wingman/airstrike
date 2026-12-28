@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { CampaignsPage } from './campaigns'
+import { newCampaign, newHost } from './records'
+
+const viewer = { ...newCampaign(), key: 'viewer', name: 'Viewer', when: { mode: ['read'] } }
+const retired = { ...newCampaign(), key: 'legacy', name: 'Legacy', retired: true }
+const definition = {
+  campaigns: [viewer, retired],
+  cases: [{ key: 'open', name: 'Open document' }],
+  behaviors: [{ key: 'content', name: 'Read content' }],
+  dimensions: [{ key: 'mode', name: 'Mode', values: ['read', 'write'] }],
+  hosts: [{ ...newHost(), key: 'reader', name: 'Reader VM' }],
+}
+const preview = vi.fn()
+const state = {
+  snapshot: { definition },
+  api: { preview },
+  runs: [
+    {
+      id: 'viewer-run',
+      scope: { campaign: viewer.key },
+      status: 'finished',
+      created_at: '',
+      job_count: 1,
+      finished_jobs: 1,
+    },
+  ],
+  route: { id: '', sub: '' },
+  launch: vi.fn(),
+  saveDefinition: vi.fn(),
+  navigate: vi.fn(),
+  revision: 1,
+  canWrite: true,
+  isOwner: false,
+}
+vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  state.route = { id: '', sub: '' }
+  preview.mockResolvedValue({
+    definition,
+    assignments: [{ case: 'open', blocked: '' }],
+    obligations: [{ disposition: 'selected' }],
+    warnings: [],
+    truncated: false,
+    revision: 1,
+  })
+})
+afterEach(cleanup)
+
+it('saves a reusable case, behavior and configuration intersection on creation', async () => {
+  const user = userEvent.setup()
+  state.route.id = '~new'
+  render(<CampaignsPage />)
+  const dialog = within(screen.getByRole('dialog'))
+  await user.type(dialog.getByLabelText('Name'), 'Review')
+  await user.selectOptions(dialog.getByLabelText('Coverage policy'), 'pairwise')
+  for (const name of [/Open document/, /Read content/, /^read$/]) {
+    await user.click(dialog.getByRole('checkbox', { name }))
+  }
+  await user.click(dialog.getByRole('button', { name: 'Add campaign' }))
+  expect(state.saveDefinition).toHaveBeenCalledWith(
+    {
+      ...definition,
+      campaigns: [
+        ...definition.campaigns,
+        {
+          ...newCampaign(),
+          name: 'Review',
+          key: 'review',
+          cases: ['open'],
+          behaviors: ['content'],
+          when: { mode: ['read'] },
+          policy: 'pairwise',
+        },
+      ],
+    },
+    'Add campaign review',
+    1,
+  )
+})
+
+it('requests the real planned intersection and narrows one launch without editing the campaign', async () => {
+  const user = userEvent.setup()
+  state.route.id = viewer.key
+  render(<CampaignsPage />)
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText('Open document')).toBeTruthy()
+  await user.selectOptions(dialog.getByLabelText('Test host'), 'reader')
+  expect(preview).toHaveBeenLastCalledWith(
+    expect.objectContaining({ campaign: viewer.key, host: 'reader', policy: null }),
+    expect.any(AbortSignal),
+  )
+  expect(await dialog.findByText('Open document')).toBeTruthy()
+  await user.click(dialog.getByRole('button', { name: 'Start run' }))
+  expect(state.launch).toHaveBeenCalledWith({ campaign_id: viewer.key, host_id: 'reader' })
+  await user.click(dialog.getByRole('button', { name: /viewer-run/ }))
+  expect(state.navigate).toHaveBeenCalledWith('runs', 'viewer-run')
+  expect(state.saveDefinition).not.toHaveBeenCalled()
+})
+
+it('keeps retired campaigns inspectable without launching or previewing', async () => {
+  const user = userEvent.setup()
+  state.route.id = retired.key
+  render(<CampaignsPage />)
+  const dialog = within(screen.getByRole('dialog'))
+  await user.click(dialog.getByRole('button', { name: 'Start run' }))
+  expect(preview).not.toHaveBeenCalled()
+  expect(state.launch).not.toHaveBeenCalled()
+  await user.click(dialog.getByRole('button', { name: 'Duplicate' }))
+  expect(state.navigate).toHaveBeenCalledWith('campaigns', 'legacy', '~copy')
+})
+
+it('does not display a stale plan as current', async () => {
+  preview.mockResolvedValueOnce({ revision: 2 })
+  state.route.id = viewer.key
+  render(<CampaignsPage />)
+  expect(await screen.findByText(/target changed/)).toBeTruthy()
+})
