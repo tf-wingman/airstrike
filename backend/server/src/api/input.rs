@@ -91,13 +91,16 @@ fn decode<T: Fields + DeserializeOwned>(value: Value) -> Result<Input<T>> {
 impl<T: Fields + DeserializeOwned, S: Send + Sync> FromRequest<S> for Input<T> {
     type Rejection = Failure;
     async fn from_request(req: Request, state: &S) -> Result<Self> {
-        let Json(value) = Json::<Value>::from_request(req, state).await.map_err(|e| {
-            Failure(
-                e.status(),
-                "invalid_json",
-                "Expected a valid JSON request within the 6 MiB limit".into(),
-            )
-        })?;
+        let Json(StrictJson(value)) =
+            Json::<StrictJson>::from_request(req, state)
+                .await
+                .map_err(|e| {
+                    Failure(
+                        e.status(),
+                        "invalid_json",
+                        "Send valid JSON with unique object keys within the 6 MiB limit".into(),
+                    )
+                })?;
         decode(value)
     }
 }
@@ -106,6 +109,38 @@ impl<T: Fields + DeserializeOwned, S: Send + Sync> FromRequest<S> for Input<T> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn json_ingress_rejects_ambiguous_keys_and_invalid_media() {
+        let request = |media: &str, body: &'static str| {
+            Request::builder()
+                .header("content-type", media)
+                .body(axum::body::Body::from(body))
+                .unwrap()
+        };
+        for data in [
+            r#"{"scope":{},"digest":"x","dige\u0073t":"y"}"#,
+            r#"{"scope":{"host":"one","host":"two"},"digest":"x"}"#,
+        ] {
+            let result =
+                Input::<StartRun>::from_request(request("application/json", data), &()).await;
+            assert!(matches!(
+                result,
+                Err(Failure(StatusCode::UNPROCESSABLE_ENTITY, "invalid_json", _))
+            ));
+        }
+        let data = r#"{"scope":{},"digest":"x"}"#;
+        assert!(
+            Input::<StartRun>::from_request(request("application/json; charset=utf-8", data), &())
+                .await
+                .is_ok()
+        );
+        let invalid = Input::<StartRun>::from_request(request("text/plain", data), &()).await;
+        assert!(matches!(
+            invalid,
+            Err(Failure(StatusCode::UNSUPPORTED_MEDIA_TYPE, _, _))
+        ));
+    }
 
     #[test]
     fn no_implicit_removal_start_or_empty_definition() {

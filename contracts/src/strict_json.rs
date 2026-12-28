@@ -7,12 +7,13 @@ use serde_json::{Map, Value};
 /// Returns a data error for duplicate keys. Never expose input excerpts or
 /// credential-bearing keys as diagnostics. Callers own size and schema limits.
 pub fn strict_json(input: &str) -> serde_json::Result<Value> {
-    serde_json::from_str::<Record>(input).map(|v| v.0)
+    serde_json::from_str::<StrictJson>(input).map(|v| v.0)
 }
 
-struct Record(Value);
+/// Serde adapter for extracting JSON without collapsing repeated object keys.
+pub struct StrictJson(pub Value);
 
-impl<'de> Deserialize<'de> for Record {
+impl<'de> Deserialize<'de> for StrictJson {
     fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
         de.deserialize_any(Reader).map(Self)
     }
@@ -49,7 +50,7 @@ impl<'de> Visitor<'de> for Reader {
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Value, S::Error> {
         let mut values = Vec::new();
-        while let Some(value) = seq.next_element::<Record>()? {
+        while let Some(value) = seq.next_element::<StrictJson>()? {
             values.push(value.0);
         }
         Ok(Value::Array(values))
@@ -61,7 +62,7 @@ impl<'de> Visitor<'de> for Reader {
             if values.contains_key(&key) {
                 return Err(M::Error::custom("repeated object key"));
             }
-            values.insert(key, map.next_value::<Record>()?.0);
+            values.insert(key, map.next_value::<StrictJson>()?.0);
         }
         Ok(Value::Object(values))
     }
