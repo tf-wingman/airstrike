@@ -33,9 +33,13 @@ use scope::{Selection, resolve_scope};
 pub use steps::active_steps;
 pub use subset::subset;
 
-/// Pin both the compilation rules and the immutable Program implementations.
+/// Pin the compilation rules, evidence evaluator and immutable Programs.
 pub fn compiler() -> String {
-    format!("airstrike-planner/v3@{}", crate::programs::catalog_digest())
+    format!(
+        "airstrike-planner/v3+{}@{}",
+        crate::evaluator::VERSION,
+        crate::programs::catalog_digest()
+    )
 }
 
 /// Compile a deterministic preview from one Target revision. The original
@@ -120,6 +124,8 @@ mod tests {
         let detail = TargetDetail::default();
         let plan = compile(&detail, &LaunchScope::default()).unwrap();
         assert!(plan.assignments.is_empty() && plan.obligations.is_empty());
+        assert!(plan.compiler.contains(crate::evaluator::VERSION));
+        assert!(plan.compiler.ends_with(&crate::programs::catalog_digest()));
         assert_eq!(plan.digest, plan_digest(&plan));
         assert_eq!(plan, compile(&detail, &LaunchScope::default()).unwrap());
     }
