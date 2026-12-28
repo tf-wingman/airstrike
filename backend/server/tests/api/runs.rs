@@ -3,7 +3,7 @@ use airstrike_model::{Run, State, Verdict};
 use tokio::time::{Duration, sleep, timeout};
 
 impl App {
-    async fn wait_for(&self, path: &str, status: State) -> Result<Run> {
+    pub(super) async fn wait_for(&self, path: &str, status: State) -> Result<Run> {
         timeout(Duration::from_secs(15), async {
             loop {
                 let value = self.get(path, &self.owner, StatusCode::OK).await?;
@@ -28,6 +28,13 @@ impl App {
             .post(&format!("{path}/preview"), scope.clone(), StatusCode::OK)
             .await?;
         Ok(json!({"scope":scope,"digest":plan["digest"]}))
+    }
+
+    pub(super) async fn launch(&self, path: &str) -> Result<String> {
+        let runs = format!("{path}/runs");
+        let input = self.request_plan(path).await?;
+        let run: Run = serde_json::from_value(self.post(&runs, input, StatusCode::OK).await?)?;
+        Ok(format!("{runs}/{}", run.id))
     }
 }
 
