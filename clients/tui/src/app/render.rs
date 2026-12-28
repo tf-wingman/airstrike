@@ -248,6 +248,11 @@ impl App {
             )
         } else if self.work.queue.stale {
             (Tone::Warn, "Stale snapshot · r reconnect · ! error details")
+        } else if self.work.queue.downloading() {
+            (
+                Tone::Live,
+                "Downloading evidence… Switching Targets cancels the download.",
+            )
         } else if !self.work.notice.1.is_empty() {
             (self.work.notice.0, self.work.notice.1.as_str())
         } else if self.dialog.is_some() {

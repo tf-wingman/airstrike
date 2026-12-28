@@ -11,6 +11,7 @@ use crate::{
 use airstrike_model::Access;
 use airstrike_sdk::display_text;
 use crossterm::event::KeyCode;
+use std::path::PathBuf;
 use uuid::Uuid;
 
 #[derive(Debug, PartialEq)]
@@ -22,7 +23,7 @@ pub enum Update {
     Uncertain,
     ContextLost,
     SignedOut,
-    Artifact(Vec<u8>),
+    Artifact(PathBuf, Vec<u8>),
 }
 
 pub struct Workbench {
@@ -464,7 +465,7 @@ impl Workbench {
                     self.store.report = Some((run, mode, text));
                 }
             }
-            Reply::Artifact(bytes) => return Update::Artifact(bytes),
+            Reply::Artifact(path, bytes) => return Update::Artifact(path, bytes),
             Reply::Replay(run, result) => {
                 if self.route.page == Page::Replay(run) {
                     self.store.replay = Some((run, result));

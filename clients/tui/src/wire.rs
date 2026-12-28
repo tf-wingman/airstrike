@@ -1,10 +1,10 @@
 //! Non-blocking SDK request queue. Changing Target or completing a mutation
-//! invalidates all outstanding reads. An uncertain write stays bound to its
-//! original body, key and Target across reconnects.
+//! invalidates stale snapshots. An uncertain write stays bound to its original
+//! body, key and Target across reconnects.
 
 use airstrike_model::*;
 use airstrike_sdk::{Client, Error, EventQuery, LogQuery, ReportFormat};
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,7 +29,7 @@ pub enum Fetch {
     Run(Uuid),
     Logs(LogScope, i64),
     Report(Uuid, ReportFormat),
-    Artifact(Uuid, Uuid),
+    Artifact(Uuid, Uuid, PathBuf),
     Replay(Uuid),
     Events(i64),
     Incidents,
@@ -71,7 +71,7 @@ pub enum Reply {
     Run(Box<Run>),
     Logs(LogScope, i64, LogPage),
     Report(Uuid, ReportFormat, String),
-    Artifact(Vec<u8>),
+    Artifact(PathBuf, Vec<u8>),
     Replay(Uuid, Assessment),
     Events(EventPage),
     Incidents(Vec<Incident>),
@@ -129,7 +129,9 @@ impl Fetch {
             Self::Report(run, format) => {
                 Reply::Report(*run, *format, client.report(id(), *run, *format).await?)
             }
-            Self::Artifact(run, file) => Reply::Artifact(client.artifact(id(), *run, *file).await?),
+            Self::Artifact(run, file, path) => {
+                Reply::Artifact(path.clone(), client.artifact(id(), *run, *file).await?)
+            }
             Self::Replay(run) => Reply::Replay(*run, client.replay(id(), *run).await?),
             Self::Events(after) => Reply::Events(
                 client
@@ -235,6 +237,9 @@ impl Queue {
     pub fn loading(&self) -> bool {
         self.reads.iter().any(|q| !matches!(q, Fetch::Events(_)))
     }
+    pub fn downloading(&self) -> bool {
+        self.reads.iter().any(|q| matches!(q, Fetch::Artifact(..)))
+    }
 
     pub fn revoke(&mut self) {
         self.pending = None;
@@ -338,7 +343,17 @@ impl Queue {
                     return false;
                 }
                 self.pending = None;
+                // A completed write cancels all earlier tasks. Preserve an
+                // explicit evidence download in the same Target only.
+                let download = self
+                    .reads
+                    .iter()
+                    .find(|q| matches!(q, Fetch::Artifact(..)))
+                    .cloned();
                 self.invalidate();
+                if let Some(fetch) = download {
+                    self.read(fetch);
+                }
                 if reply.result.as_ref().is_err_and(|e| e.is_uncertain()) {
                     self.uncertain = Some(write.clone());
                     self.stale = true;
@@ -352,6 +367,35 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evidence_exports_survive_refreshes_and_never_cross_target_switches() {
+        let mut queue = Queue::default();
+        queue.switch(Some(Uuid::new_v4())).unwrap();
+        let download = Fetch::Artifact(Uuid::new_v4(), Uuid::new_v4(), "evidence.log".into());
+        queue.read(download.clone());
+        let first = queue.outgoing.pop_front().unwrap();
+        queue.write(Change::Probe(ProbeRequest::default())).unwrap();
+        let request = queue.outgoing.pop_front().unwrap();
+        assert!(queue.accept(&Completion {
+            request,
+            result: Ok(Reply::Probe(ProbeResult::default())),
+        }));
+        assert!(queue.downloading());
+        let artifact = || Ok(Reply::Artifact("evidence.log".into(), vec![]));
+        assert!(!queue.accept(&Completion {
+            request: first,
+            result: artifact()
+        }));
+        let restarted = queue.outgoing.pop_front().unwrap();
+        assert!(matches!(&restarted.operation, Operation::Read(fetch) if *fetch == download));
+        queue.switch(None).unwrap();
+        assert!(!queue.downloading());
+        assert!(!queue.accept(&Completion {
+            request: restarted,
+            result: artifact()
+        }));
+    }
 
     #[test]
     fn late_responses_and_duplicate_refreshes_are_discarded_even_after_a_round_trip() {

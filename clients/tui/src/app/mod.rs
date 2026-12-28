@@ -12,7 +12,7 @@ use crate::{
     state::{Command, Page},
     theme::{self, Depth},
     views::Sheet,
-    wire::{Change, Completion, Fetch, Operation},
+    wire::{Change, Completion, Fetch},
     workbench::{Update, Workbench},
 };
 use airstrike_model::{Incident, IncidentCommand};
@@ -74,7 +74,6 @@ pub struct App {
     server: String,
     dialog: Option<Dialog>,
     overlay: Option<Overlay>,
-    download: Option<(Uuid, PathBuf)>,
     pub quit: bool,
 }
 
@@ -94,7 +93,6 @@ impl App {
             server,
             dialog: None,
             overlay: None,
-            download: None,
             quit: false,
         };
         if app.client.is_some() {
@@ -123,11 +121,6 @@ impl App {
     }
 
     pub fn receive(&mut self, done: Completion) {
-        let artifact_error = matches!(done.request.operation, Operation::Read(Fetch::Artifact(..)))
-            && done.result.is_err();
-        if artifact_error {
-            self.download = None;
-        }
         match self.work.receive(done) {
             Update::Ignored | Update::Data => {}
             Update::Accepted | Update::Uncertain => {
@@ -142,27 +135,21 @@ impl App {
             Update::SignedOut => {
                 self.client = None;
                 self.overlay = None;
-                self.download = None;
                 self.login();
             }
             Update::ContextLost => {
                 self.dialog = None;
                 self.overlay = None;
-                self.download = None;
             }
-            Update::Artifact(bytes) => {
-                if let Some((_, path)) = self.download.take() {
-                    match save_export(&path, &bytes) {
-                        Ok(()) => self.work.notify(
-                            Tone::Good,
-                            format!("Saved {} bytes to {}.", bytes.len(), path.display()),
-                        ),
-                        Err(error) => self
-                            .work
-                            .notify(Tone::Fail, format!("Export failed · {error}")),
-                    }
-                }
-            }
+            Update::Artifact(path, bytes) => match save_export(&path, &bytes) {
+                Ok(()) => self.work.notify(
+                    Tone::Good,
+                    format!("Saved {} bytes to {}.", bytes.len(), path.display()),
+                ),
+                Err(error) => self
+                    .work
+                    .notify(Tone::Fail, format!("Export failed · {error}")),
+            },
         }
     }
 
@@ -309,10 +296,7 @@ impl App {
         match key.code {
             KeyCode::Char('q') => self.request_quit(),
             KeyCode::Char('T') => self.cycle_theme(),
-            KeyCode::Char('t') => {
-                self.work.switch(None)?;
-                self.download = None;
-            }
+            KeyCode::Char('t') => self.work.switch(None)?,
             KeyCode::Char('?') => self.help(),
             KeyCode::Char('!') => {
                 self.overlay = Some(Overlay::Reader {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::wire::{Reply, Request};
+use crate::wire::{Operation, Reply, Request};
 use airstrike_model::{Access, Agent, Assignment, Host, Me, Plan, Target, TargetDetail};
 use ratatui::{Terminal, backend::TestBackend};
 

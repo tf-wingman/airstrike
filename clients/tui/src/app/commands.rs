@@ -530,11 +530,12 @@ impl App {
             }
             Purpose::ExportArtifact(run, file) => {
                 ensure!(
-                    self.download.is_none(),
+                    !self.work.queue.downloading(),
                     "Wait for the current artifact download"
                 );
-                self.download = Some((*file, PathBuf::from(text()?)));
-                self.work.queue.read(Fetch::Artifact(*run, *file));
+                self.work
+                    .queue
+                    .read(Fetch::Artifact(*run, *file, PathBuf::from(text()?)));
                 return Ok(());
             }
         };
