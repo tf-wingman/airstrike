@@ -79,7 +79,10 @@ export function duplicate(source: Campaign, campaigns: Campaign[]): Campaign {
     const suffix = '-' + i
     key = base.slice(0, 64 - suffix.length) + suffix
   }
-  return { ...source, key, name: source.name + ' copy', retired: false }
+  const copy = { ...source, key, name: (source.name || source.key) + ' copy', retired: false }
+  // A new campaign does not inherit the source's approval or Agent ownership.
+  delete copy.origin
+  return copy
 }
 
 export function attached(resource: Resource, host: Host) {
@@ -191,10 +194,17 @@ function validField(key: string, value: unknown, sample: unknown) {
 export function parseDraft<T extends Entry>(text: string, sample: T): T {
   const value: unknown = JSON.parse(text)
   if (!object(value)) throw new Error('Enter a JSON object.')
+  // Origin belongs to the saved record. Reviewing JSON must preserve even
+  // the absent field on legacy declarations. The server handles actual edits.
+  if (Object.hasOwn(value, 'origin') && value.origin !== (sample.origin ?? 'manual'))
+    throw new Error('Origin is read-only. Keep its current value or leave it out.')
+  if (sample.origin === undefined) delete value.origin
+  else value.origin = sample.origin
   for (const key of Object.keys(value)) {
     if (!Object.hasOwn(sample, key)) throw new Error('Unknown field “' + key + '”.')
   }
   for (const [key, field] of Object.entries(sample)) {
+    if (key === 'origin') continue
     if (!Object.hasOwn(value, key) || !validField(key, value[key], field))
       throw new Error('Check the value of “' + key + '”.')
   }

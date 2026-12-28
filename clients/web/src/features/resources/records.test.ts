@@ -104,6 +104,14 @@ describe('campaign scope', () => {
     expect(source.retired).toBe(true)
     expect(save(base, next).campaigns).toHaveLength(2)
   })
+
+  it('starts each duplicated campaign as manual without changing the source', () => {
+    for (const origin of ['approved', 'inferred'] as const) {
+      const source = { ...campaign, origin }
+      expect(duplicate(source, [source])).not.toHaveProperty('origin')
+      expect(source.origin).toBe(origin)
+    }
+  })
 })
 
 describe('advanced editor', () => {
@@ -111,6 +119,30 @@ describe('advanced editor', () => {
     for (const entry of [host, resource, campaign]) {
       expect(parseDraft(JSON.stringify(entry), entry)).toEqual(entry)
     }
+  })
+
+  it('preserves optional origins on review, including the original absence of the field', () => {
+    for (const entry of [host, resource, campaign]) {
+      const legacy = parseDraft(JSON.stringify({ ...entry, origin: 'manual' }), entry)
+      expect(legacy).not.toHaveProperty('origin')
+      for (const origin of ['manual', 'inferred', 'approved'] as const) {
+        const saved = { ...entry, origin }
+        expect(parseDraft(JSON.stringify(saved), saved)).toEqual(saved)
+        expect(parseDraft(JSON.stringify(entry), saved)).toEqual(saved)
+      }
+    }
+  })
+
+  it('rejects attempts to grant or replace provenance in JSON', () => {
+    for (const origin of ['inferred', 'approved', 'invalid', null]) {
+      expect(() => parseDraft(JSON.stringify({ ...host, origin }), host)).toThrow('read-only')
+    }
+    expect(() =>
+      parseDraft(JSON.stringify({ ...campaign, origin: 'manual' }), {
+        ...campaign,
+        origin: 'approved',
+      }),
+    ).toThrow('read-only')
   })
 
   it('rejects malformed fields before they can reach the form', () => {
