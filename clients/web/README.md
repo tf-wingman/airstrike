@@ -1,0 +1,101 @@
+# AirStrike web client
+
+Open a Target, define what to test and follow each job from its frozen plan
+to its evidence. The client uses React and TypeScript. The browser contacts
+the AirStrike API for all Target data, provider access and execution.
+
+## Run locally
+
+Use a current Node.js LTS release. From the repository root, build the
+client while the shared brand asset is available.
+
+```sh
+cd clients/web
+npm ci
+npm run build
+```
+
+Serve `dist/` with the AirStrike server's `web_dir` setting. For frontend
+development, run `npm run dev` with the API listening at
+http://127.0.0.1:8484. Open the local address Vite prints. Both Vite
+development and preview servers proxy `/api` and `/health` to that address.
+
+Enter the access token issued by the server operator. The browser uses
+session storage scoped to the server origin. Sign out through **Account** to
+clear it. The theme preference persists in local storage across sessions.
+When browser storage is disabled, the current page keeps both in memory.
+
+## First run
+
+1. Select a Target or, as an administrator, choose **New Target**. A source
+   locator records what the project is. It grants no filesystem access.
+   The server operator configures the allowed source root separately.
+2. Open **Hosts & resources**. Choose **Add host**, bind an available
+   execution profile and enable the test role. A Host is dedicated to one
+   Target. A Target can use several Hosts.
+3. Describe actions and their expected behaviors in **Action matrix**.
+   Add steps in **Test cases**. For a self-contained exercise, use the
+   [document checks tour](../../examples/README.md) in a fresh Target.
+4. Choose **Start run**. Optionally select a Campaign, pin a test Host or
+   narrow the case and configuration filters. Review omissions, placement,
+   required privileges and any Agent calls before starting.
+5. Open a job in **Runs** to inspect trials, attempts, logs and artifacts.
+   **Results** compares prior runs and can replay recorded evidence or
+   export a report. **Chat** stays quiet until you send a request.
+
+Owners manage access in **Target settings**. A new user can copy their
+principal ID from **Account** on the Target list before receiving access.
+Use **Ctrl+K** or **⌘K** inside a Target to search pages, Hosts, cases,
+Campaigns and recent runs. Arrow keys move through results and Enter opens
+a selection.
+
+When an operation's delivery is uncertain, check the latest state before
+retrying. The current session reuses the original request key for an
+identical retry. Reloading the page discards pending keys. Closing the tab
+leaves accepted runs on the server.
+
+## Deploy static assets
+
+Copy the contents of `dist/` to an HTTPS site. The client uses relative
+asset paths and hash routes, so it can run at the origin root or under a
+directory served with a trailing slash. Set the directory index to
+`index.html`. Keep missing assets and API errors distinct from this file.
+
+The deployment reads `airstrike.json` next to `index.html`. Its default
+`{"apiOrigin":""}` sends requests to `/api/v1` on the same origin. For a
+separate server, replace the deployed file with a public API origin and
+allow the exact web client origin in the server's `origins` setting.
+
+```json
+{
+  "apiOrigin": "https://api.example.org"
+}
+```
+
+Use HTTPS for both origins. Local development also supports HTTP on
+`localhost`, `127.0.0.1` and `[::1]`. Keep tokens, Target data and server
+configuration outside the static files. Cache hashed assets independently
+from `index.html` and `airstrike.json`, which need to refresh at deployment.
+Include the bundled font licenses under `licenses/`.
+
+## Check changes
+
+```sh
+npm run check
+npm run format:check
+npm test
+npx playwright install chromium
+npm run test:e2e
+```
+
+If Chromium is already installed, skip the browser download and set
+`AIRSTRIKE_TEST_CHROMIUM` to the executable path. The browser suite builds
+the production app, uses a disposable profile and intercepts API traffic
+with test-only records. It requires port 5289 on loopback. To save a
+screenshot of each tested workspace, set `AIRSTRIKE_QA_SCREENSHOTS` to a
+directory outside the repository.
+
+`src/generated/index.ts` comes from the Rust
+[wire contracts](../../contracts/). Regenerate it after changing the
+contracts using the `typescript` example in `airstrike-model`. The
+contract test verifies the checked-in TypeScript against the Rust types.
