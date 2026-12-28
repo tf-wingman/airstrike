@@ -182,6 +182,9 @@ impl Context<'_> {
             elapsed(run.started_at, run.finished_at),
             counts(&result.counts)
         );
+        if let Some(slice) = scope::label(&run.plan) {
+            page.subtitle = format!("{slice} · {}", page.subtitle);
+        }
         page.action(
             'M',
             "Live matrix",
@@ -266,7 +269,8 @@ impl Context<'_> {
         page.push(
             Row::new("assessment", "Assessment and coverage", &result.evaluator)
                 .detail(format!(
-                    "{}\nRun  {}\nDigest  {}\n\nCoverage\n{}\n\nCounted obligations\n{}",
+                    "{}{}\nRun  {}\nDigest  {}\n\nCoverage\n{}\n\nCounted obligations\n{}",
+                    scope::description(&run.plan),
                     run.actor,
                     id,
                     result.digest,
@@ -330,6 +334,9 @@ impl Context<'_> {
         );
         if !job.reason.is_empty() {
             page.subtitle.push_str(&format!(" · {}", job.reason));
+        }
+        if let Some(slice) = scope::label(&run.plan) {
+            page.subtitle = format!("{slice} · {}", page.subtitle);
         }
         page.action('l', "Job logs", logs(id, Some(job_id), None));
         if checks

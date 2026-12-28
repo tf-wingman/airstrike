@@ -1,6 +1,8 @@
 use super::*;
 use airstrike_model::{ConfigurationRange, ConfigurationSlice, LaunchScope};
 
+const FINAL_ROWS: &str = "Slice 3/3 · rows 129–141 of 141";
+
 fn sliced() -> LaunchScope {
     LaunchScope {
         host: "primary".into(),
@@ -76,4 +78,74 @@ fn normalized_filters_and_a_short_final_slice_match_but_shifted_or_missing_rows_
     assert!(!crate::scope::matches(&request, &preview));
     preview.configuration_range = None;
     assert!(!crate::scope::matches(&request, &preview));
+}
+
+#[test]
+fn slice_identity_follows_preview_start_frozen_results_and_controls() {
+    use airstrike_model::{CommandKind, Job, Run, State};
+    let mut app = ready(Access::Operator);
+    let preview = plan(&app, sliced());
+    app.work.preview(sliced()).unwrap();
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    response(&mut app, request, Reply::Plan(Box::new(preview.clone())));
+    assert!(app.work.sheet.title.contains(FINAL_ROWS));
+    assert!(app.work.sheet.rows[0].detail.contains("before exclusions"));
+    press(&mut app, 'M');
+    assert!(app.work.sheet.title.contains(FINAL_ROWS));
+    press(&mut app, '\u{1b}');
+    press(&mut app, 's');
+    assert!(render(&mut app, 105, 28).contains(FINAL_ROWS));
+    press(&mut app, 'y');
+    let start = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = &start.operation else {
+        panic!()
+    };
+    let Change::Start(body) = &write.change else {
+        panic!()
+    };
+    assert_eq!(body.scope, sliced());
+    assert_eq!(body.digest, preview.digest);
+    let id = Uuid::new_v4();
+    let job = Uuid::new_v4();
+    let run = Run {
+        id,
+        target_id: preview.target_id,
+        plan: preview,
+        revision: 8,
+        status: State::Finished,
+        jobs: vec![Job {
+            id: job,
+            status: State::Finished,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    response(&mut app, start, Reply::Started(Box::new(run)));
+    assert!(app.work.sheet.subtitle.contains(FINAL_ROWS));
+    press(&mut app, 'p');
+    assert!(app.work.sheet.title.contains(FINAL_ROWS));
+    press(&mut app, '5');
+    assert!(app.work.sheet.rows[0].title.contains("Slice 3"));
+    press(&mut app, '\n');
+    press(&mut app, 'Y');
+    assert!(render(&mut app, 105, 28).contains(FINAL_ROWS));
+    press(&mut app, 'n');
+    press(&mut app, '\n');
+    assert!(app.work.sheet.subtitle.contains(FINAL_ROWS));
+    press(&mut app, 'y');
+    let screen = render(&mut app, 105, 28);
+    assert!(screen.contains(FINAL_ROWS));
+    assert!(screen.contains("Only this job"));
+    press(&mut app, 'y');
+    let retry = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = retry.operation else {
+        panic!()
+    };
+    let Change::Control(original, control) = &write.change else {
+        panic!()
+    };
+    assert_eq!(
+        (*original, control.revision, control.job_id, control.command),
+        (id, 8, Some(job), CommandKind::Retry)
+    );
 }

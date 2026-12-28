@@ -72,6 +72,9 @@ impl Context<'_> {
             "",
             "No mappings available. Open Actions with A and Behaviors with B.",
         );
+        if let Some(slice) = self.store.plan(source).and_then(scope::label) {
+            page.title.push_str(&format!(" · {slice}"));
+        }
         legend(&mut page);
         if source == Matrix::Working {
             if let Some(latest) = self.store.history.rows.first() {
@@ -227,6 +230,9 @@ impl Context<'_> {
             return page;
         };
         page.title = format!("{} · {}", cell.action, cell.row_label());
+        if let Some(slice) = scope::label(plan) {
+            page.title.push_str(&format!(" · {slice}"));
+        }
         page.subtitle = format!(
             "{} · {} · r{}",
             run::judgment(cell.status_label(), cell.provisional),
@@ -430,12 +436,22 @@ impl Context<'_> {
                 && let Some(scope) = &self.store.requested_scope
             {
                 page.subtitle = "No launchable preview yet · e edit scope · p retry".into();
-                page.push(Row::new("scope", "Requested scope", "").detail(json(scope)));
+                page.push(
+                    Row::new(
+                        "scope",
+                        "Requested scope",
+                        scope::requested(scope).unwrap_or_default(),
+                    )
+                    .detail(json(scope)),
+                );
                 page.action('e', "Edit scope", Cmd::scope(scope.clone()));
                 page.action('p', "Recompute", Cmd::preview(scope.clone()));
             }
             return page;
         };
+        if let Some(slice) = scope::label(plan) {
+            page.title.push_str(&format!(" · {slice}"));
+        }
         let n = plan.assignments.len();
         let blocked = plan
             .assignments
@@ -471,7 +487,8 @@ impl Context<'_> {
         }
         page.action('M', "Matrix", Cmd::Go(Page::Matrix(source)));
         let scope = format!(
-            "Source  {}\nRevision  {}\nCompiler  {}\nDigest  {}\n\n{}\n\n{}",
+            "{}Source  {}\nRevision  {}\nCompiler  {}\nDigest  {}\n\n{}\n\n{}",
+            scope::description(plan),
             optional(&plan.source, "Unspecified"),
             source_revision(&plan.source_revision),
             plan.compiler,

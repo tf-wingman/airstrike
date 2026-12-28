@@ -4,6 +4,7 @@
 use crate::{
     draft::Section,
     navigation::Workspace,
+    scope,
     sheet::{self, Tone},
     state::{Command as Cmd, Matrix, Page, Session, Store},
 };
@@ -116,6 +117,11 @@ fn run_row(run: &RunSummary) -> Row {
         (campaign, "") => campaign.to_owned(),
         (campaign, host) => format!("{campaign} · {host}"),
     };
+    let scope = if let Some(slice) = &run.scope.slice {
+        format!("Slice {} · {scope}", slice.number)
+    } else {
+        scope
+    };
     let note = format!(
         "{} · {}/{}",
         run.status,
@@ -123,7 +129,8 @@ fn run_row(run: &RunSummary) -> Row {
         quantity(run.job_count as usize, "job")
     );
     let text = format!(
-        "{}\n\n{} UTC\n{}\nSource  {}\nHosts  {}\nCases  {}\nActor  {}\n\nScope\n{}",
+        "{}{}\n\n{} UTC\n{}\nSource  {}\nHosts  {}\nCases  {}\nActor  {}\n\nScope\n{}",
+        scope::requested(&run.scope).map_or_else(String::new, |s| format!("{s}\n")),
         counts(&run.counts),
         run.created_at.format("%F %T"),
         run.id,

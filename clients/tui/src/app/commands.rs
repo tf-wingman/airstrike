@@ -238,11 +238,12 @@ impl App {
                     .context("Preview the current scope again before launching")?;
                 let target = &self.detail()?.target;
                 let message = format!(
-                    "{} · {}\nWorking r{} · {}\n{}\n\nDigest  {}\n\nThe accepted plan will be frozen. Eligible jobs enter scheduling immediately.",
+                    "{} · {}\nWorking r{} · {}\n{}{}\n\nDigest  {}\n\nThe accepted plan will be frozen. Eligible jobs enter scheduling immediately.",
                     target.name,
                     views::source_revision(&plan.source_revision),
                     plan.revision,
                     views::quantity(plan.assignments.len(), "job"),
+                    crate::scope::description(plan),
                     views::json(&plan.scope),
                     plan.digest
                 );
@@ -262,6 +263,17 @@ impl App {
                 } else {
                     "Entire run, including all eligible jobs".into()
                 };
+                let slice = crate::scope::label(&run.plan).map_or_else(String::new, |s| {
+                    if job_id.is_some()
+                        && matches!(command, CommandKind::Retry | CommandKind::Rerun)
+                    {
+                        format!(
+                            "Source · {s}\nOnly this job and its original prerequisites will run.\n"
+                        )
+                    } else {
+                        format!("{s}\n")
+                    }
+                });
                 let consequence = match command {
                     CommandKind::Start | CommandKind::Resume => {
                         "The Executor rechecks eligibility before continuing."
@@ -277,7 +289,7 @@ impl App {
                 self.confirm(
                     format!("Confirm {command}"),
                     format!(
-                        "Run  {run_id} · v{}\n{scope}\n\n{consequence}",
+                        "Run  {run_id} · v{}\n{slice}{scope}\n\n{consequence}",
                         run.revision
                     ),
                     Change::Control(
