@@ -92,8 +92,9 @@ Choose **Approve** to inspect one entry and endorse its current revision
 without calling a model. Operators and owners can approve actions, behaviors
 and cases. Owners can also approve eligible inferred Hosts, resources,
 dimensions, Campaigns and Programs. Approval grants no execution access.
-Directly changing an inferred or approved entry in those five collections
-sets its origin to Manual. See the [Agent guide](../../docs/agents.md)
+In all eight collections, editing an Inferred or Approved entry sets its
+origin to Manual unless you explicitly change the origin. Unchanged entries
+retain their origin. See the [Agent guide](../../docs/agents.md)
 for examples and execution limits.
 
 ## Deploy static assets

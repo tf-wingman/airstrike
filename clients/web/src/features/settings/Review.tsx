@@ -95,11 +95,7 @@ type ReviewProps = {
 }
 
 function resetsOrigin({ kind, section, before, after }: Change) {
-  if (
-    kind !== 'Changed' ||
-    !['hosts', 'resources', 'dimensions', 'campaigns', 'programs'].includes(section)
-  )
-    return false
+  if (kind !== 'Changed' || section === 'agents' || section === 'exclusions') return false
   const origin = (entry: unknown) =>
     entry && typeof entry === 'object' && 'origin' in entry ? entry.origin : undefined
   const prior = origin(before)
@@ -161,8 +157,8 @@ export function Review({ base, proposed, changes, reason, back, close }: ReviewP
         </p>
         {changes.some(resetsOrigin) && (
           <Notice>
-            The server marks changed Hosts, resources, dimensions, Campaigns and Programs as Manual
-            when the proposed JSON keeps their previous Inferred or Approved origin.
+            The server saves edited entries as Manual when the proposed JSON keeps their previous
+            Inferred or Approved origin. An explicit change of origin takes precedence.
           </Notice>
         )}
         <Field label="Reason for change">

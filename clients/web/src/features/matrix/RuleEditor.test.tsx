@@ -32,6 +32,16 @@ const open = (request: RuleEdit) => (
 )
 
 describe('matrix editor', () => {
+  it('explains when a direct edit resets the origin and respects an explicit change', async () => {
+    const user = userEvent.setup()
+    render(open({ section: 'actions', value: { ...action, origin: 'inferred' } }))
+    expect(screen.getByText(/Inferred action. Saving edits/)).toBeTruthy()
+    await user.selectOptions(screen.getByLabelText('Origin'), 'approved')
+    expect(screen.queryByText(/Saving edits/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(workspace.saveDefinition.mock.calls[0][0].actions[0].origin).toBe('approved')
+  })
+
   it.each(['inferred', 'approved'] as const)(
     'explains how direct edits affect an %s dimension',
     async (origin) => {

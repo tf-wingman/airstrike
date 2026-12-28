@@ -110,6 +110,7 @@ export function Editor<T extends Entry>({
   const form = useRef<HTMLFormElement>(null)
   const name = sections[section]
   const dimensionOrigin = 'values' in base.value ? base.value.origin : undefined
+  const priorOrigin = 'source' in base.value ? base.value.origin : undefined
   const blockers = removing ? references(base.definition, section, base.value.key) : []
   const verb = removing ? 'Remove' : creating ? 'Add' : 'Edit'
   const disabled = stale
@@ -248,6 +249,16 @@ export function Editor<T extends Entry>({
             {humanize(dimensionOrigin)} dimension. Editing it here changes its origin to Manual.
           </Notice>
         )}
+        {!creating &&
+          !removing &&
+          priorOrigin &&
+          priorOrigin !== 'manual' &&
+          (json !== null || ('source' in draft && draft.origin === priorOrigin)) && (
+            <Notice>
+              {humanize(priorOrigin)} {name}. Saving edits changes its origin to Manual unless you
+              choose a different origin.
+            </Notice>
+          )}
         <fieldset disabled={busy} className="stack">
           {removing ? (
             <>

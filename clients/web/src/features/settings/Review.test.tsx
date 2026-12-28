@@ -41,6 +41,24 @@ it.each(['inferred', 'approved'] as const)(
   },
 )
 
+it.each(['actions', 'behaviors', 'cases'] as const)(
+  'distinguishes direct edits and explicit reclassification for %s',
+  (section) => {
+    const { workspace, props } = proposal()
+    const before = { key: 'entry', name: 'Before', origin: 'inferred' }
+    const change = { kind: 'Changed' as const, section, key: before.key, before }
+    const review = (origin: string) => (
+      <WorkspaceContext.Provider value={workspace}>
+        <Review {...props} changes={[{ ...change, after: { ...before, name: 'After', origin } }]} />
+      </WorkspaceContext.Provider>
+    )
+    const { rerender } = render(review('inferred'))
+    expect(screen.getByText(/as Manual/)).toBeTruthy()
+    rerender(review('approved'))
+    expect(screen.queryByText(/as Manual/)).toBeNull()
+  },
+)
+
 it('keeps directional controls visible in JSON and round-trips their stored value', () => {
   const source = { name: 'entry\u202e' }
   expect(formatJson(source)).toContain('\\u202e')
