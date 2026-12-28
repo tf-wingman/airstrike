@@ -18,6 +18,7 @@ pub struct LogScope {
 pub enum Fetch {
     Login,
     Targets,
+    Activity(Uuid),
     Summary,
     Revisions,
     Revision(i32),
@@ -59,6 +60,7 @@ pub struct Write {
 pub enum Reply {
     Login(Me, Catalog, Vec<Target>),
     Targets(Vec<Target>),
+    Activity(Uuid, usize, Option<(State, Counts)>),
     Summary(Box<TargetDetail>, Vec<RunSummary>),
     Revisions(Vec<Revision>),
     Revision(i32, Definition),
@@ -96,6 +98,12 @@ impl Fetch {
                 Reply::Login(me, catalog, targets)
             }
             Self::Targets => Reply::Targets(client.targets().await?),
+            Self::Activity(selected) => {
+                let runs = client.runs(*selected).await?;
+                let active = runs.iter().filter(|run| !run.status.terminal()).count();
+                let latest = runs.into_iter().next().map(|run| (run.status, run.counts));
+                Reply::Activity(*selected, active, latest)
+            }
             Self::Summary => {
                 let (detail, runs) = tokio::try_join!(client.target(id()), client.runs(id()))?;
                 Reply::Summary(Box::new(detail), runs)
@@ -256,7 +264,12 @@ impl Queue {
     }
 
     pub fn read(&mut self, fetch: Fetch) {
-        if self.target.is_none() && !matches!(fetch, Fetch::Targets | Fetch::Login) {
+        if self.target.is_none()
+            && !matches!(fetch, Fetch::Targets | Fetch::Login | Fetch::Activity(_))
+        {
+            return;
+        }
+        if matches!(fetch, Fetch::Activity(_)) && self.target.is_some() {
             return;
         }
         if self.reads.contains(&fetch) {

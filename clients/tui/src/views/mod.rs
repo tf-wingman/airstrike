@@ -154,6 +154,22 @@ pub fn targets(session: &Session) -> Sheet {
         );
     }
     for target in &session.targets {
+        let activity = session
+            .activity
+            .as_ref()
+            .filter(|a| a.target == target.id)
+            .map(|a| {
+                if let Some((state, totals)) = &a.latest {
+                    format!(
+                        "{} unfinished · latest run {state}\n{}\n\n",
+                        a.open_runs,
+                        counts(totals)
+                    )
+                } else {
+                    "No recorded runs yet.\n\n".into()
+                }
+            })
+            .unwrap_or_default();
         let status = if target.archived {
             "Archived".to_owned()
         } else {
@@ -174,7 +190,7 @@ pub fn targets(session: &Session) -> Sheet {
                 status,
             )
             .detail(format!(
-                "{}\n\nSource  {}\nRevision  {}\nAccess  {}\nUpdated  {} UTC\n\n{}",
+                "{activity}{}\n\nSource  {}\nRevision  {}\nAccess  {}\nUpdated  {} UTC\n\n{}",
                 target.description,
                 target.source,
                 target.source_revision,

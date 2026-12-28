@@ -4,7 +4,7 @@
 use crate::{
     draft::Section,
     sheet::Tone,
-    state::{LogFeed, Matrix, Page, Route, Session, Store},
+    state::{Activity, LogFeed, Matrix, Page, Route, Session, Store},
     views::{self, Context, Sheet},
     wire::{Completion, Fetch, Operation, Queue, Reply},
 };
@@ -58,6 +58,7 @@ impl Workbench {
     pub fn switch(&mut self, target: Option<Uuid>) -> Result<(), &'static str> {
         self.queue.switch(target)?;
         self.store = Store::default();
+        self.session.activity = None;
         self.history.clear();
         self.notice.1.clear();
         self.route = Route::new(if target.is_some() {
@@ -171,6 +172,20 @@ impl Workbench {
     /// The event cursor advances independently of log following and form
     /// input. A periodic refresh checks permissions even on a quiet Target.
     pub fn tick(&mut self, heartbeat: bool) {
+        if self.queue.target().is_none()
+            && !self.queue.stale
+            && let Some(id) = self.focused_target()
+            && (heartbeat
+                || self
+                    .session
+                    .activity
+                    .as_ref()
+                    .is_none_or(|a| a.target != id))
+        {
+            // Fetch one focused project at most once per tick. Do not query
+            // every Target or retain any other project's run records.
+            self.queue.read(Fetch::Activity(id));
+        }
         if self.queue.stale || self.queue.target().is_none() || self.store.detail.is_none() {
             if heartbeat {
                 self.refresh();
@@ -188,6 +203,16 @@ impl Workbench {
         {
             self.queue.read(Fetch::Logs(*scope, feed.after));
         }
+    }
+
+    fn focused_target(&self) -> Option<Uuid> {
+        let row = self.sheet.selected(&self.route.position.cursor)?;
+        let id = Uuid::parse_str(&row.id).ok()?;
+        self.session
+            .targets
+            .iter()
+            .any(|t| t.id == id)
+            .then_some(id)
     }
 
     fn fetch_page(&mut self, force: bool) {
@@ -314,6 +339,7 @@ impl Workbench {
                     me: Some(me),
                     catalog,
                     targets,
+                    activity: None,
                 };
                 if let Some(id) = self.requested.take() {
                     if self.session.targets.iter().any(|item| item.id == id) {
@@ -325,7 +351,27 @@ impl Workbench {
                     }
                 }
             }
-            Reply::Targets(targets) => self.session.targets = targets,
+            Reply::Targets(targets) => {
+                if self
+                    .session
+                    .activity
+                    .as_ref()
+                    .is_some_and(|a| !targets.iter().any(|t| t.id == a.target))
+                {
+                    self.session.activity = None;
+                }
+                self.session.targets = targets;
+            }
+            Reply::Activity(target, open_runs, latest) => {
+                if self.focused_target() != Some(target) {
+                    return Update::Ignored;
+                }
+                self.session.activity = Some(Activity {
+                    target,
+                    open_runs,
+                    latest,
+                });
+            }
             Reply::Summary(detail, summaries) => {
                 if Some(detail.target.id) != self.queue.target() {
                     return Update::Ignored;
@@ -581,5 +627,43 @@ mod tests {
         work.back().unwrap();
         assert_eq!(work.route.position.filter, "linux read");
         assert_eq!(work.route.page, Page::Matrix(Matrix::Working));
+    }
+
+    #[test]
+    fn picker_activity_follows_only_the_focused_authorized_target() {
+        let mut work = Workbench::new(None);
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        work.session.me = Some(Default::default());
+        work.session.targets = [a, b]
+            .into_iter()
+            .map(|id| airstrike_model::Target {
+                id,
+                ..Default::default()
+            })
+            .collect();
+        work.rebuild();
+        work.tick(false);
+        assert_eq!(work.queue.outgoing.len(), 1);
+        let earlier = work.queue.outgoing.pop_front().unwrap();
+        assert!(matches!(earlier.operation, Operation::Read(Fetch::Activity(id)) if id==a));
+        work.route.position.cursor.select(b.to_string());
+        assert_eq!(
+            work.receive(Completion {
+                request: earlier,
+                result: Ok(Reply::Activity(a, 1, None))
+            }),
+            Update::Ignored
+        );
+        work.tick(false);
+        let request = work.queue.outgoing.pop_front().unwrap();
+        work.receive(Completion {
+            request,
+            result: Ok(Reply::Activity(b, 0, None)),
+        });
+        assert!(work.sheet.rows[1].detail.contains("No recorded runs"));
+        assert!(!work.sheet.rows[0].detail.contains("No recorded runs"));
+        work.switch(Some(b)).unwrap();
+        assert!(work.session.activity.is_none());
     }
 }

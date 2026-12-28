@@ -167,6 +167,13 @@ pub struct Session {
     pub me: Option<Me>,
     pub targets: Vec<Target>,
     pub catalog: Catalog,
+    pub activity: Option<Activity>,
+}
+
+pub struct Activity {
+    pub target: Uuid,
+    pub open_runs: usize,
+    pub latest: Option<(State, Counts)>,
 }
 
 /// Page through redacted event sequences and retain a bounded tail. Returning
