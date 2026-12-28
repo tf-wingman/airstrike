@@ -98,7 +98,10 @@ async fn cancelling_an_incident_review_interrupts_the_provider_turn() -> anyhow:
     );
     let interrupts = simulator.calls("turn/interrupt")?;
     assert_eq!(interrupts.len(), 1);
-    assert_eq!(interrupts[0]["threadId"], "fixture-thread");
+    assert_eq!(
+        interrupts[0]["threadId"],
+        simulator.calls("turn/start")?[0]["threadId"]
+    );
     assert_eq!(interrupts[0]["turnId"], "fixture-turn");
     Ok(())
 }
@@ -139,6 +142,7 @@ async fn model_lookup_never_starts_a_turn_and_incidents_use_fresh_threads() -> a
     assert!(simulator.calls("thread/resume")?.is_empty());
     let turns = simulator.calls("turn/start")?;
     assert_eq!(turns.len(), 2);
+    assert_ne!(turns[0]["threadId"], turns[1]["threadId"]);
     for turn in turns {
         assert!(!turn.to_string().contains("private-prompt"));
         assert_eq!(turn["effort"], "high");

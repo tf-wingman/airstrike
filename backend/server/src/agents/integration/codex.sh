@@ -24,7 +24,15 @@ echo '{"id":2,"result":{"account":{"type":"chatgpt"},"userId":"fixture-account"}
 request model/list
 echo '{"id":3,"result":{"data":[{"model":"gpt-6.1-sol","displayName":"Sol","supportedReasoningEfforts":[{"reasoningEffort":"high"}]}]}}'
 request thread/start thread/resume
-printf '{"id":4,"result":{"thread":{"id":"fixture-thread","status":{"type":"idle"}},"cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never","model":"gpt-6.1-sol","reasoningEffort":"high"}}\n' "$PWD"
+thread="fixture-thread-$$"
+case "$line" in
+    *'"method":"thread/resume"'*)
+        tail=${line#*'"threadId":"'}
+        thread=${tail%%'"'*}
+        case "$thread" in fixture-thread-[0-9]*) ;; *) exit 1 ;; esac
+        ;;
+esac
+printf '{"id":4,"result":{"thread":{"id":"%s","status":{"type":"idle"}},"cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never","model":"gpt-6.1-sol","reasoningEffort":"high"}}\n' "$thread" "$PWD"
 request turn/start
 echo '{"id":5,"result":{"turn":{"id":"fixture-turn","status":"inProgress"}}}'
 if test -f "$fixture/disconnect"; then
@@ -34,8 +42,8 @@ if test -f "$fixture/hold"; then
     : >"$fixture/started"
     request turn/interrupt
     echo '{"id":6,"result":{}}'
-    echo '{"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":"fixture-turn","status":"interrupted"}}}'
+    printf '{"method":"turn/completed","params":{"threadId":"%s","turn":{"id":"fixture-turn","status":"interrupted"}}}\n' "$thread"
     exit 0
 fi
 answer=$(cat "$fixture/answer")
-printf '{"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":"fixture-turn","status":"completed","items":[{"type":"agentMessage","text":%s}]}}}\n' "$answer"
+printf '{"method":"turn/completed","params":{"threadId":"%s","turn":{"id":"fixture-turn","status":"completed","items":[{"type":"agentMessage","text":%s}]}}}\n' "$thread" "$answer"

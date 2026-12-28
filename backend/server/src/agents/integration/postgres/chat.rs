@@ -107,8 +107,10 @@ async fn repeated_sends_create_one_reply_then_resume_the_saved_thread() -> anyho
     assert_eq!(chat.simulator.calls("thread/start")?.len(), 1);
     let resumes = chat.simulator.calls("thread/resume")?;
     assert_eq!(resumes.len(), 1);
-    assert_eq!(resumes[0]["threadId"], "fixture-thread");
-    assert_eq!(chat.simulator.calls("turn/start")?.len(), 2);
+    let turns = chat.simulator.calls("turn/start")?;
+    assert_eq!(turns.len(), 2);
+    assert_eq!(resumes[0]["threadId"], turns[0]["threadId"]);
+    assert_eq!(turns[0]["threadId"], turns[1]["threadId"]);
     let messages = chat.scope.messages(None).await?;
     assert_eq!(messages.len(), 4);
     assert_eq!(messages[3].reply_to, Some(second.id));
@@ -141,7 +143,10 @@ async fn only_native_confirmation_finishes_a_cancelled_turn() -> anyhow::Result<
     assert_eq!(chat.scope.messages(None).await?.len(), 1);
     let interrupts = chat.simulator.calls("turn/interrupt")?;
     assert_eq!(interrupts.len(), 1);
-    assert_eq!(interrupts[0]["threadId"], "fixture-thread");
+    assert_eq!(
+        interrupts[0]["threadId"],
+        chat.simulator.calls("turn/start")?[0]["threadId"]
+    );
     assert_eq!(interrupts[0]["turnId"], "fixture-turn");
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
     Ok(())
