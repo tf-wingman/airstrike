@@ -108,6 +108,15 @@ fn public_address(ip: IpAddr) -> bool {
     }
 }
 
+// The scheduler can opt into read-only retries only when we know that no HTTP
+// request was sent. Never derive this marker from the text of a diagnostic.
+fn not_connected(message: &str) -> Outcome {
+    Outcome {
+        data: serde_json::json!({"transport": "not_connected"}),
+        ..Outcome::error(message)
+    }
+}
+
 async fn client(url: &Url) -> Result<Client, Box<Outcome>> {
     let mut builder = Client::builder()
         .no_proxy()
@@ -127,10 +136,10 @@ async fn client(url: &Url) -> Result<Client, Box<Outcome>> {
         } else {
             let addresses: Vec<_> = tokio::net::lookup_host((domain, port))
                 .await
-                .map_err(|_| Outcome::error("HTTP name resolution failed"))?
+                .map_err(|_| not_connected("HTTP name resolution failed"))?
                 .collect();
             if addresses.is_empty() {
-                return Err(Outcome::error("HTTP name resolved to no addresses").into());
+                return Err(not_connected("HTTP name resolved to no addresses").into());
             }
             if addresses
                 .iter()
@@ -240,7 +249,7 @@ pub(crate) async fn execute(profile: &WorkerProfile, task: &Task) -> Outcome {
     // Reqwest errors may include the full request URL. Return fixed messages.
     let response = match request.send().await {
         Ok(response) => response,
-        Err(error) if error.is_connect() => return Outcome::error("HTTP connection failed"),
+        Err(error) if error.is_connect() => return not_connected("HTTP connection failed"),
         Err(error) if error.is_builder() => return Outcome::error("HTTP request setup failed"),
         Err(_) => return lost_response(read_only),
     };
@@ -424,6 +433,36 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn failed_connection_is_distinct_from_a_lost_or_rejected_response() {
+        // Reserve a loopback port without listening so the failure occurs
+        // before any request bytes can reach a service.
+        let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+        reserved.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+        let origin = format!("http://{}", reserved.local_addr().unwrap());
+        let never_sent = execute(&profile(&origin), &task(&origin, "GET", "")).await;
+        assert_eq!(never_sent.state, OutcomeState::Error);
+        assert_eq!(
+            never_sent.data,
+            serde_json::json!({"transport":"not_connected"})
+        );
+        assert_eq!(never_sent.http_status, None);
+        assert!(never_sent.stdout.is_empty() && never_sent.stderr.is_empty());
+
+        let (lost, _) = exchange("GET", "", b"").await;
+        assert_eq!(lost.state, OutcomeState::Error);
+        assert!(lost.data.is_null());
+        let (refused, _) = exchange(
+            "GET",
+            "",
+            b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        assert_eq!(refused.state, OutcomeState::Completed);
+        assert_eq!(refused.http_status, Some(503));
+        assert!(refused.data.is_null());
     }
 
     #[tokio::test]

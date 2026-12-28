@@ -71,6 +71,10 @@ response evidence as sensitive and configure worker redaction accordingly.
   uncertain. Verify the service state before retrying. Cancellation can
   close the local connection after the service has already accepted a
   request. The HTTP adapter never retries automatically.
+- A DNS lookup or connection failure before sending the request records
+  an error with `{"transport":"not_connected"}` in `data`. The scheduler
+  can use that observation for an explicitly enabled read-only retry.
+  A lost response or an HTTP error status does not produce this marker.
 
 Run the adapter checks with `cargo test -p airstrike-workers --lib http::`.
 They use temporary loopback listeners and require no external service.
