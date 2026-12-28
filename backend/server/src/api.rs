@@ -15,6 +15,7 @@ use serde_json::json;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 mod definitions;
+mod hosts;
 mod input;
 mod targets;
 
@@ -81,6 +82,7 @@ pub fn router(service: Service) -> Router {
         .route("/me", get(current))
         .route("/catalog", get(catalog))
         .merge(targets::routes())
+        .merge(hosts::routes())
         .merge(definitions::routes())
         .fallback(|| async { Failure::from(Error::NotFound) })
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
