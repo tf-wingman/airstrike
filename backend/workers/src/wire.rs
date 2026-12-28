@@ -119,13 +119,42 @@ impl Outcome {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct WorkerFile {
     pub name: String,
     pub media_type: String,
     #[serde(with = "binary")]
     pub data: Vec<u8>,
+}
+
+// Serde's default struct decoder also accepts positional sequences. Require
+// a map for every file, including remote outcomes and stored receipts.
+impl<'de> Deserialize<'de> for WorkerFile {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+
+        struct FileObject;
+        impl<'de> Visitor<'de> for FileObject {
+            type Value = WorkerFile;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a named worker file record")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<WorkerFile, A::Error> {
+                #[derive(Deserialize)]
+                #[serde(remote = "WorkerFile", deny_unknown_fields)]
+                struct Fields {
+                    name: String,
+                    media_type: String,
+                    #[serde(with = "binary")]
+                    data: Vec<u8>,
+                }
+                Fields::deserialize(MapAccessDeserializer::new(map))
+            }
+        }
+        d.deserialize_map(FileObject)
+    }
 }
 
 mod binary {
@@ -190,6 +219,21 @@ mod tests {
         assert_eq!(from_value::<Outcome>(encoded.clone()).unwrap(), result);
         encoded["files"][0]["data"] = json!("??");
         assert!(from_value::<Outcome>(encoded).is_err());
+    }
+
+    #[test]
+    fn worker_files_require_named_fields_even_inside_a_receipt() {
+        let mut outcome = to_value(Outcome::completed()).unwrap();
+        outcome["files"] = json!([["build.bin", "application/octet-stream", "AA=="]]);
+        let reply = json!({"kind":"outcome","outcome":outcome}).to_string();
+        assert!(serde_json::from_str::<crate::ssh::Response>(&reply).is_err());
+        assert!(from_value::<Outcome>(outcome).is_err());
+        for malformed in [
+            r#"{"name":"build.bin","media_type":"application/octet-stream","data":"AA==","path":"other"}"#,
+            r#"{"name":"build.bin","media_type":"application/octet-stream","data":"AA==","d\u0061ta":"AQ=="}"#,
+        ] {
+            assert!(serde_json::from_str::<WorkerFile>(malformed).is_err());
+        }
     }
 
     #[test]
