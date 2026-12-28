@@ -2,3 +2,6 @@
 
 mod wire;
 pub use wire::*;
+
+mod profile;
+pub use profile::*;
