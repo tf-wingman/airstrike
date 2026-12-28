@@ -63,7 +63,7 @@ product close.
 A Test Case is a versioned Target definition. An authoring Agent takes
 accepted obligations and the coverage gaps as input. It must first look for
 a suitable existing case, reusable action implementation, observer or fixture.
-Show the proposed change in coverage and estimated cost. Prefer one
+Show the proposed change in coverage and resource demand. Prefer one
 parameterized case to copies per environment.
 
 Each case identifies its applicable configurations, starting fixture, ordered
@@ -94,13 +94,12 @@ that a second session survives requires a real second session.
    record each selection reason. Keep explicit exclusions with reasons,
    approver and review date separate from ordinary unselected work.
 4. Expand required prerequisites and witnesses. Expose any extra work and
-   cost. A mandatory dependency conflicting with an exclusion needs resolution.
+   resource demand. A dependency conflicting with an exclusion needs resolution.
    Reject selected checks with no valid implementation. A well-defined case
    missing a live resource can still be planned and blocked.
 5. Estimate placements, peak demand, critical dependencies, elapsed time,
-   trials, Agent calls, token use, spend and evidence volume. Identify each
-   high-impact gap requiring an Agent and the cheaper methods considered.
-   Usage estimates inform review and never cap execution. Mark uncertainty. Respect
+   trials and evidence volume. Identify each high-impact gap requiring an
+   Agent and what a deterministic test would miss. Mark uncertainty. Respect
    explicit expansion limits. If exact enumeration is infeasible, report
    bounds or unknown counts and request narrower scope. Never silently truncate.
 
@@ -116,7 +115,7 @@ https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/faqs
 
 A preview compares its base revisions with the accepted state. Group added,
 changed, removed and uncovered obligations by shared cause. Highlight changed
-expectations, weaker checks, new privileges, cost growth and loss of a
+expectations, weaker checks, new privileges, increased demand and loss of a
 previous regression case. Reject a stale acceptance and regenerate the diff.
 
 Freeze the Target source, declaration revisions, coverage algorithm and seed,

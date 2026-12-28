@@ -44,7 +44,7 @@ a human or a schedule may invoke an authorized deterministic workflow directly.
 | Core | Authorization, enrollment, compiler, scheduler, Test Executor, lease and recovery controllers, evidence ledger, official decision rules | Reviewed AirStrike code commit and release | Inspect version, configure documented inputs and invoke. No replacement or editable fork in a core role |
 | Shipped default | Result collector, format parser, summary template, report renderer, starter Agent instructions | AirStrike commit and release | Use a pinned revision or clone an extension into this Target |
 | Target Program | Custom parser, template, case implementation, Agent instructions or approved recovery procedure | New Target revision through the service | Edit a draft, test, activate, retire or restore a previous revision |
-| Agent instance | A local provider thread acting in a configured role | Target-scoped configuration and conversation events | Select model, effort and grants, inspect usage and stop |
+| Agent instance | A local provider thread acting in a configured role | Target-scoped configuration and conversation events | Select model, effort and grants, inspect activity and stop |
 
 An Agent instance runs a pinned instruction revision. It cannot edit its own
 effective permissions. The default implementation of an extension remains

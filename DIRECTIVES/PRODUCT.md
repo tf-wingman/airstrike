@@ -9,12 +9,12 @@ A reviewer should be able to add a supported environment, reject a mistaken
 expectation or investigate a regression without reading a script for every
 combination. More generated cases alone do not count as progress.
 
-**Prefer a deterministic test wherever it can establish the promise.** An
-Agent can write a reusable test once and stay out of every subsequent run.
-Reserve Agent participation during testing for high-impact decisions where
-it adds evidence that cheaper methods cannot reasonably supply. Apply this
-rule even when the Target itself uses AI. Track tokens to inform judgment.
-AirStrike imposes no token ceiling.
+**Use a deterministic test when it can do the job as well as or better
+than an Agent.** An Agent can write a reusable test once and stay out of
+every subsequent run. Reserve Agent participation during testing for
+high-impact decisions where it materially improves the evidence. Apply
+this rule even when the Target itself uses AI. A valuable investigation
+can be extensive. Token consumption plays no part in that decision.
 
 ## Standing of this specification
 
@@ -47,7 +47,7 @@ each other's decisions.
 | --- | --- | --- |
 | Resource Inventory | What can be provided, where, under which constraints and with whose authority? | Changes how work can be placed |
 | Spec Matrix | Which actions and observable behaviors are promised for each supported condition? | Changes the obligations we test |
-| Plan preview | Which obligations will this run exercise, at what cost, and what will remain unknown? | Changes the scope of an experiment |
+| Plan preview | Which obligations will this run exercise, what will it require and what will remain unknown? | Changes the scope of an experiment |
 | Result Matrix | What held, what broke, what prevented observation and what changed? | Describes evidence for a specific plan and build |
 
 The first two are durable declarations. The last two are computed views with
@@ -108,11 +108,11 @@ so a failed restart does not erase proof that the write succeeded.
 - A reviewer can distinguish a product change from a changed expectation,
   judge, environment or sampling policy.
 - A scripted suite still runs and reports during an agent outage. An AI-heavy
-  suite exposes its uncertainty, cost and remaining gaps.
+  suite exposes its uncertainty and remaining gaps.
 - Repeated incidents reach a stopping condition and leave reusable evidence.
   A failure cannot authorize a loop that edits the expectation until it passes.
 
 Track the number of reviewed declarations and case revisions per new promise,
 the fraction of applicable obligations evaluated, time to explain a failure,
-cost per run and recurrence after a remedy. Establish baselines with real
+and recurrence after a remedy. Establish baselines with real
 Targets before setting numerical product goals.
