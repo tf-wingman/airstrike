@@ -77,6 +77,7 @@ function Thread({ agent }: { agent: Agent }) {
   if (receipt && !received) messages.push(receipt)
   const latest = messages.at(-1)
   const active = messages.findLast((m) => ['queued', 'running'].includes(m.status))
+  const iterating = active?.role === 'user' && modeFor(active.content).command === '/iterate'
   const interruptIssue =
     editRestriction(canWrite, stale) ??
     (active && active.actor !== me.id && !isOwner
@@ -110,7 +111,7 @@ function Thread({ agent }: { agent: Agent }) {
     !!request ||
     needsRefresh ||
     !supported ||
-    !bodyOf(draft)
+    (mode.command !== '/iterate' && !bodyOf(draft))
 
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
@@ -226,18 +227,20 @@ function Thread({ agent }: { agent: Agent }) {
             <h2>Ask {agent.name}</h2>
             <p className="muted">Choose a starting point or write your own request.</p>
             <div className="agents-roles">
-              {modes.slice(0, 3).map((example) => (
-                <button
-                  key={example.title}
-                  className="spread"
-                  type="button"
-                  disabled={!canWrite || !!request}
-                  onClick={() => insertExample(example)}
-                >
-                  <span>{example.example}</span>
-                  <ArrowUpRight size={16} aria-hidden />
-                </button>
-              ))}
+              {modes
+                .filter((m, i) => i < 3 || m.command === '/iterate')
+                .map((example) => (
+                  <button
+                    key={example.title}
+                    className="spread"
+                    type="button"
+                    disabled={!canWrite || !!request}
+                    onClick={() => insertExample(example)}
+                  >
+                    <span>{draftFor(example, example.example)}</span>
+                    <ArrowUpRight size={16} aria-hidden />
+                  </button>
+                ))}
             </div>
           </div>
         )}
@@ -281,7 +284,10 @@ function Thread({ agent }: { agent: Agent }) {
               {stopRequested === active.id ? (
                 'Interrupt requested. Waiting for confirmation…'
               ) : (
-                <Status status={active.status} label={'Turn ' + active.status} />
+                <Status
+                  status={active.status}
+                  label={(iterating ? 'Iteration ' : 'Turn ') + active.status}
+                />
               )}
             </span>
             <Button
@@ -295,6 +301,15 @@ function Thread({ agent }: { agent: Agent }) {
               Interrupt
             </Button>
           </div>
+        )}
+        {iterating && (
+          <span className="small-text muted">
+            Interrupt stops iteration. Manage accepted jobs separately in{' '}
+            <button type="button" className="agents-inline" onClick={() => navigate('runs')}>
+              Runs
+            </button>
+            .
+          </span>
         )}
         {active && interruptIssue && canWrite && (
           <span className="small-text muted">{interruptIssue}</span>

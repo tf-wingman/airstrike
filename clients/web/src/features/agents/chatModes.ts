@@ -38,8 +38,15 @@ export const modes = [
   {
     command: '/run',
     title: 'Run',
-    effect: 'The Coordinator can revise the suite and start tests on this Target.',
+    effect: 'The Coordinator can revise the suite and start one run on this Target.',
     example: 'Prepare and run a small deterministic smoke test of the primary workflow.',
+  },
+  {
+    command: '/iterate',
+    title: 'Iterate',
+    effect:
+      'Goal optional. Use repeat-safe fixtures only. The Coordinator can revise and run a scoped test, wait for evidence, then add useful deterministic checks and repeat the same steps once. One reply confirms launches. Interrupt stops iteration. Manage accepted jobs in Runs.',
+    example: 'Test one repeat-safe workflow and improve its checks if the run reveals a gap.',
   },
 ] as const
 
@@ -48,7 +55,8 @@ export type Mode = (typeof modes)[number]
 export function availableModes(role: AgentRole) {
   if (!chatRole(role)) return []
   return modes.filter(({ command }) => {
-    if (command === '/run' || command === '/approve') return role === 'coordinator'
+    if (command === '/run' || command === '/iterate' || command === '/approve')
+      return role === 'coordinator'
     if (command === '/discover') return role === 'coordinator' || role === 'discovery'
     if (command === '/edit') return role !== 'analyst'
     return true

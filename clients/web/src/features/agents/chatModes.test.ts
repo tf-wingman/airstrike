@@ -18,11 +18,33 @@ it('separates attached references from user instructions', () => {
 })
 
 it('restricts modes to each role without allowing a Judge to chat', () => {
-  expect(availableModes('coordinator')).toHaveLength(6)
+  expect(availableModes('coordinator')).toHaveLength(7)
   expect(availableModes('discovery')).toHaveLength(4)
   expect(availableModes('program_author').map((m) => m.command)).toEqual(['', '/review', '/edit'])
   expect(availableModes('analyst')).toHaveLength(2)
   expect(availableModes('judge')).toHaveLength(0)
+})
+
+it('only grants iteration to an explicit Coordinator request', () => {
+  expect(modeFor('/iterate').title).toBe('Iterate')
+  expect(modeFor('/iterate\ncheck login').title).toBe('Iterate')
+  for (const draft of [
+    'Explain /iterate',
+    '/iterate-now',
+    'Test\n/iterate',
+    withContext('Test', '/iterate'),
+  ]) {
+    expect(modeFor(draft).title).toBe('Ask')
+  }
+  for (const role of [
+    'discovery',
+    'specification',
+    'case_author',
+    'program_author',
+    'analyst',
+  ] as const) {
+    expect(availableModes(role)).not.toContain(modeFor('/iterate'))
+  }
 })
 
 it('explains the actual editing boundary for a role and the owner restriction on inventory', () => {

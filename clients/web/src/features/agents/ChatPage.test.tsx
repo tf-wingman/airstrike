@@ -42,6 +42,7 @@ let tick: number
 let route: { id?: string; sub?: string }
 let context: string
 const clearChatContext = vi.fn()
+const navigate = vi.fn()
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     api,
@@ -51,6 +52,7 @@ vi.mock('../../workspace', () => ({
     canWrite: writes,
     isOwner,
     route,
+    navigate,
     chatContext: context,
     clearChatContext,
     revision: tick,
@@ -98,6 +100,49 @@ it('shows discovery effects and keeps a draft until the user explicitly sends', 
   )
   expect(await screen.findByText('Turn queued')).toBeTruthy()
   expect(api.sendMessage).toHaveBeenCalledOnce()
+})
+
+it('stages an iteration with an explicit goal and leaves job controls separate from interrupt', async () => {
+  const user = userEvent.setup()
+  render(<ChatPage />)
+  await user.click(await screen.findByRole('button', { name: /^\/iterate / }))
+  const draft = (screen.getByLabelText('Message') as HTMLTextAreaElement).value
+  expect(draft).toMatch(/^\/iterate Test one repeat-safe workflow/)
+  expect(screen.getByText(/Use repeat-safe fixtures only/).textContent).toContain(
+    'repeat the same steps once',
+  )
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  api.sendMessage.mockResolvedValueOnce({ ...turn, content: draft })
+  await user.click(screen.getByRole('button', { name: 'Send /iterate' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: draft },
+    expect.any(AbortSignal),
+  )
+  expect(await screen.findByText('Iteration queued')).toBeTruthy()
+  expect(screen.getByText(/Manage accepted jobs separately/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Runs' }))
+  expect(navigate).toHaveBeenCalledWith('runs')
+  expect(api.interrupt).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Interrupt' }))
+  expect(api.interrupt).toHaveBeenCalledWith(agent.key, expect.any(AbortSignal))
+  expect(api.sendMessage).toHaveBeenCalledOnce()
+})
+
+it('allows a bare /iterate only after Send and keeps /run a single launch with a required goal', async () => {
+  const user = userEvent.setup()
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  const select = screen.getByLabelText('Request mode')
+  await user.selectOptions(select, '/run')
+  expect(screen.getByText(/start one run/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Send /run' }).hasAttribute('disabled')).toBe(true)
+  await user.selectOptions(select, '/iterate')
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send /iterate' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: '/iterate' },
+    expect.any(AbortSignal),
+  )
 })
 
 it('keeps a quoted run command read-only when switching to Ask', async () => {
@@ -186,6 +231,9 @@ it('disables incompatible role commands and stale effort selections', async () =
   ])
   render(<ChatPage />)
   await screen.findByText('Ask Analyst')
+  expect(screen.queryByRole('button', { name: /^\/iterate / })).toBeNull()
+  typeRequest('/iterate')
+  expect(screen.getByText(/cannot use \/iterate/)).toBeTruthy()
   typeRequest('/run tests')
   expect(screen.getByText(/cannot use \/run/)).toBeTruthy()
   await waitFor(() =>
