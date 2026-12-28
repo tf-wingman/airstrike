@@ -8,9 +8,9 @@ fail() { printf 'AirStrike local setup. %s\n' "$*" >&2; exit 1; }
 cd -- "$(dirname -- "$0")/.."
 action=${1:-start}
 case "$action" in
-    start|setup|serve|stop-db) [[ $# -le 1 ]] || fail 'Too many arguments.' ;;
+    start|setup|serve|verify|stop-db) [[ $# -le 1 ]] || fail 'Too many arguments.' ;;
     cli) shift ;;
-    *) fail 'Usage is scripts/local.sh [start|setup|serve|stop-db|cli ...]' ;;
+    *) fail 'Usage is scripts/local.sh [start|setup|serve|verify|stop-db|cli ...]' ;;
 esac
 
 # Never forward database credentials to package or build tools.
@@ -64,9 +64,20 @@ fi
 
 [[ -x "$bin/airstrike-server" && -f $AIRSTRIKE_CONFIG ]] ||
     fail 'Run scripts/local.sh setup first.'
-"$bin/airstrike-server" check
+if [[ $action == verify ]]; then
+    [[ -f "$AIRSTRIKE_PG_DIR/airstrike-local-v1" && -d "$home/state/objects" ]] ||
+        fail 'Verification requires an existing local database and evidence directory.'
+else
+    "$bin/airstrike-server" check
+fi
 # Do not let the PostgreSQL server inherit this lock.
 exec 8<&-
+if [[ $action == verify ]]; then
+    backend/db/local.sh start >&2
+    # shellcheck disable=SC1091
+    source "$AIRSTRIKE_PG_DIR/runtime.env"
+    exec "$bin/airstrike-server" verify --history
+fi
 backend/db/local.sh start
 if [[ $action != serve ]]; then
     (

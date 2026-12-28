@@ -86,7 +86,11 @@ cargo run --locked -p airstrike-desktop
 ## Stop, restart and update
 
 Press **Ctrl+C** in the server terminal. The database stays available until
-you stop it. Both commands preserve your Target history.
+you stop it. For an optional offline check after the first run, use
+`scripts/local.sh verify`. It starts the existing private database if
+necessary, reconstructs Run history and checks the evidence. The API,
+workers and providers stay offline. To stop the database and restart the
+application later, use these commands.
 
 ```bash
 scripts/local.sh stop-db
