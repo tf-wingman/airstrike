@@ -108,3 +108,55 @@ async fn preview_loses_authority_after_a_revision_but_history_survives() -> Resu
     })
     .await
 }
+
+#[tokio::test]
+async fn bound_hosts_stay_dedicated_and_only_an_owner_can_enroll_one() -> Result<()> {
+    with_app(async |app| {
+        let first = app.target("First").await?;
+        let second = app.target("Second").await?;
+        app.grant(&first, "operator").await?;
+        let body =
+            json!({"revision":1,"definition":document_cases(),"reason":"Request local worker"});
+        let change = |path: &str, actor: &str| {
+            write(
+                Request::put(format!("{path}/definition")),
+                actor,
+                Uuid::now_v7(),
+            )
+        };
+        app.json(
+            change(&first, &app.member),
+            body.clone(),
+            StatusCode::FORBIDDEN,
+        )
+        .await?;
+        app.json(change(&first, &app.owner), body.clone(), StatusCode::OK)
+            .await?;
+        app.json(change(&second, &app.owner), body, StatusCode::CONFLICT)
+            .await?;
+
+        let key = Uuid::now_v7();
+        let probe = || write(Request::post(format!("{first}/probe")), &app.member, key);
+        let input = json!({"host":"local"});
+        let verified = app.json(probe(), input.clone(), StatusCode::OK).await?;
+        assert_eq!(verified["available"], true);
+        assert_eq!(
+            app.json(probe(), input.clone(), StatusCode::OK).await?,
+            verified
+        );
+        app.grant(&first, "viewer").await?;
+        app.json(probe(), input, StatusCode::FORBIDDEN).await?;
+        let bindings = app
+            .get(&format!("{first}/bindings"), &app.member, StatusCode::OK)
+            .await?;
+        assert_eq!(bindings[0]["key"], "local");
+        assert!(bindings[0].get("identity").is_none());
+
+        let mut released = document_cases();
+        released["hosts"][0]["binding"] = json!("");
+        app.save(&first, 2, released).await?;
+        app.save(&second, 1, document_cases()).await?;
+        Ok(())
+    })
+    .await
+}
