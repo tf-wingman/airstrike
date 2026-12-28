@@ -4,6 +4,11 @@ use serde::de::{
 };
 use std::{fmt, marker::PhantomData};
 
+use super::{
+    Filters,
+    definition_limits::{DIMENSION_VALUES, DIMENSIONS},
+};
+
 /// Serde's derived struct visitor accepts a map or a positional sequence.
 /// Pass only the map through, retaining duplicate and unknown field checks.
 pub(super) fn object<'de, D, T>(input: D) -> Result<T, D::Error>
@@ -65,10 +70,62 @@ where
     input.deserialize_seq(Limited::<T, MAX>(PhantomData))
 }
 
+/// Each filter selects a subset of one declared dimension.
+pub(super) fn filters<'de, D: Deserializer<'de>>(input: D) -> Result<Filters, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(transparent)]
+    struct Selected(#[serde(deserialize_with = "list::<_, _, DIMENSION_VALUES>")] Vec<String>);
+
+    struct Conditions;
+    impl<'de> Visitor<'de> for Conditions {
+        type Value = Filters;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "an object of at most {DIMENSIONS} dimension filters")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Filters, A::Error> {
+            let mut filters = Filters::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if filters.len() >= DIMENSIONS {
+                    return Err(A::Error::invalid_length(filters.len() + 1, &self));
+                }
+                if filters.contains_key(&key) {
+                    return Err(A::Error::custom("repeated filter dimension"));
+                }
+                filters.insert(key, map.next_value::<Selected>()?.0);
+            }
+            Ok(filters)
+        }
+    }
+    input.deserialize_map(Conditions)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{Definition, SaveDefinition, Step, Task};
     use serde_json::{from_str, from_value, json};
+
+    #[test]
+    fn filter_keys_and_values_cannot_outgrow_the_matrix() {
+        let repeated = r#"{"cases":[{"when":{"x":["a"],"x":["b"]}}]}"#;
+        assert!(from_str::<Definition>(repeated).is_err());
+        let mut many = json!({});
+        for i in 0..65 {
+            many[i.to_string()] = json!(["a"]);
+        }
+        for key in ["exclusions", "behaviors", "cases", "campaigns"] {
+            let item = |when| json!({key:[{"when":when}]});
+            let max = item(json!({"x":vec!["a";1024]}));
+            assert!(from_value::<Definition>(max).is_ok(), "{key}");
+            let extra = item(json!({"x":vec!["a";1025]}));
+            assert!(from_value::<Definition>(extra).is_err(), "{key}");
+            assert!(
+                from_value::<Definition>(item(many.clone())).is_err(),
+                "{key}"
+            );
+        }
+    }
 
     #[test]
     fn nested_arrays_cannot_outgrow_their_domains() {

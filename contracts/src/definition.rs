@@ -209,6 +209,7 @@ declaration!(Dimension {
 });
 declaration!(Exclusion {
     key: String,
+    #[serde(deserialize_with = "decode::filters")]
     when: Filters,
     reason: String,
     invalid: bool
@@ -226,6 +227,7 @@ declaration!(Behavior {
     action: String,
     name: String,
     description: String,
+    #[serde(deserialize_with = "decode::filters")]
     when: Filters,
     expectation: Expectation,
     check: Matcher,
@@ -245,6 +247,7 @@ declaration!(TestCase {
     key: String,
     name: String,
     description: String,
+    #[serde(deserialize_with = "decode::filters")]
     when: Filters,
     tags: Vec<String>,
     labels: Labels,
@@ -342,6 +345,7 @@ declaration!(Campaign {
     cases: Vec<String>,
     #[serde(deserialize_with = "decode::list::<_, _, BEHAVIORS>")]
     behaviors: Vec<String>,
+    #[serde(deserialize_with = "decode::filters")]
     when: Filters,
     policy: Coverage,
     retired: bool
