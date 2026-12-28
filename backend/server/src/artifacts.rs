@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 #[cfg(unix)]
 mod local;
-#[cfg(unix)]
 mod object;
+mod receipt;
 #[cfg(unix)]
 pub use local::ArtifactStore;
 #[cfg(all(test, unix))]

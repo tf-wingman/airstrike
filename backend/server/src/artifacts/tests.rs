@@ -80,3 +80,52 @@ async fn downloads_follow_the_original_run_and_current_membership() -> anyhow::R
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn redelivery_after_restart_reuses_verified_bytes_for_the_same_step() -> anyhow::Result<()> {
+    let Some((store, owner, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let root = tempfile::tempdir()?;
+    let objects = ArtifactStore::new(root.path().join("objects"))?;
+    let scope = store.scope(owner.id, target.id);
+    let run = common::run(&store, &owner, &target).await?;
+    let job = &run.jobs[0];
+    let trial = &job.trials[0];
+    let mut work = airstrike_core::execution::Work {
+        run_id: run.id,
+        job_id: job.id,
+        trial_id: trial.id,
+        attempt_id: trial.attempts[0].id,
+        assignment_key: job.assignment_key.clone(),
+        host: job.host.clone(),
+        binding: String::new(),
+        step: airstrike_model::Step {
+            key: "home".into(),
+            ..Default::default()
+        },
+    };
+    let mut file = WorkerFile {
+        name: "browser.png".into(),
+        media_type: "image/png".into(),
+        data: vec![1, 2, 3],
+    };
+    let first = objects.put_step(&scope, &work, file.clone()).await?;
+    let reopened = ArtifactStore::new(root.path().join("objects"))?;
+    assert_eq!(reopened.put_step(&scope, &work, file.clone()).await?, first);
+    file.data[0] = 9;
+    assert!(
+        reopened
+            .put_step(&scope, &work, file.clone())
+            .await
+            .is_err()
+    );
+    assert!(reopened.unregistered(&scope).await?.is_empty());
+    work.step.key = "details".into();
+    let second = reopened.put_step(&scope, &work, file.clone()).await?;
+    assert_ne!(first.id, second.id);
+    let (key, _) = scope.artifact(run.id, second.id).await?;
+    std::fs::remove_file(root.path().join("objects").join(key))?;
+    assert!(reopened.put_step(&scope, &work, file).await.is_err());
+    Ok(())
+}
