@@ -11,6 +11,8 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod filesystem;
 #[cfg(target_os = "linux")]
+mod inventory;
+#[cfg(target_os = "linux")]
 mod rules;
 
 #[derive(Clone, Default)]
