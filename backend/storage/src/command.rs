@@ -151,6 +151,12 @@ impl Store {
 }
 
 impl Scope {
+    /// Replay an authorized command before checking a revision that may have
+    /// advanced because the original request succeeded.
+    pub async fn lookup<T: DeserializeOwned>(&self, cmd: &Command) -> Result<Option<T>> {
+        self.store.lookup(self.actor, Some(self.target), cmd).await
+    }
+
     /// Reserve an external action such as a Host probe or a turn interruption.
     /// Dispatch only on `Ok(None)` after local validation. Concurrent attempts
     /// see a conflict while the outcome is unknown, even after process restart.
