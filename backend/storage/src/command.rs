@@ -151,6 +151,23 @@ impl Store {
 }
 
 impl Scope {
+    /// Reserve an external action such as a Host probe or a turn interruption.
+    /// Dispatch only on `Ok(None)` after local validation. Concurrent attempts
+    /// see a conflict while the outcome is unknown, even after process restart.
+    pub async fn begin_effect<T: DeserializeOwned>(&self, cmd: &Command) -> Result<Option<T>> {
+        let mut tx = self.write().await?;
+        let response = self.replay(&mut tx, Some(cmd)).await?;
+        tx.commit().await?;
+        Ok(response)
+    }
+
+    /// Complete an external action exactly once. Store expected failure outcomes
+    /// in the same serializable response type so retries can reproduce them.
+    pub async fn finish_effect<T: Serialize>(&self, cmd: &Command, response: T) -> Result<T> {
+        let tx = self.write().await?;
+        self.finish(tx, Some(cmd), response).await
+    }
+
     pub(super) async fn replay<T: DeserializeOwned>(
         &self,
         tx: &mut Tx,
