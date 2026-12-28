@@ -1,6 +1,7 @@
 <h1 align="center"><img src="assets/airstrike-banner.svg" width="100%" alt="AirStrike — Agentic Testing Framework · Project Wingman / Agent Fleet"></h1>
 
 <p align="center">
+  <a href="assets/airstrike.mp4"><img src="assets/buttons/watch-film.svg" width="142" alt="Watch the 36-second AirStrike film"></a>
   <a href="examples/README.md"><img src="assets/buttons/run-demo.svg" width="142" alt="Run demo"></a>
   <a href="docs/definitions.md"><img src="assets/buttons/field-guide.svg" width="142" alt="Field guide"></a>
 </p>
@@ -36,6 +37,10 @@ sources. **Replay** uses the recorded evidence without another model call.
 **Connect** &nbsp; [HTTP](backend/workers/HTTP.md) · [Chromium](backend/workers/browser/README.md) · [SSH](backend/workers/SSH.md) · [Codex and OpenCode](backend/providers/README.md)<br>
 **Operate** &nbsp; [Web](clients/web/) · [Desktop](clients/desktop/) · [TUI](clients/tui/) · [CLI](clients/rust-sdk/)<br>
 **Explore** &nbsp; [Directives](DIRECTIVES/README.md) · [Program catalog](DIRECTIVES/PROGRAM_CATALOG.md) · [MIT license](LICENSE)
+
+<p align="center">
+  <a href="assets/airstrike.mp4"><img src="assets/airstrike-poster.png" width="560" alt="Watch AirStrike in 36 seconds · Concept film, MP4"></a>
+</p>
 
 ---
 
