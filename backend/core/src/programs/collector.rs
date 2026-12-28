@@ -1,4 +1,4 @@
-use super::{active, decode};
+use super::{active, bindings::Selectors, decode};
 use airstrike_model::{Definition, Observation, ObservationState, ProgramKind};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -22,21 +22,12 @@ pub(super) struct Collector {
 }
 
 impl Collector {
-    pub(super) fn validate(&self, def: &Definition) -> Result<(), String> {
+    pub(super) fn validate(&self, selectors: &Selectors) -> Result<(), String> {
         let mut seen = HashSet::new();
         if self.require.iter().any(|field| !seen.insert(field)) {
             return Err("Collector has duplicate requirements".into());
         }
-        if self.steps.is_empty() {
-            return Ok(());
-        }
-        let mut steps: HashSet<_> = def
-            .cases
-            .iter()
-            .flat_map(|c| &c.steps)
-            .map(|s| s.key.as_str())
-            .collect();
-        if self.steps.iter().any(|key| !steps.remove(key.as_str())) {
+        if !selectors.valid_steps(&self.steps) {
             return Err("Collector refers to an unknown or repeated step".into());
         }
         Ok(())
@@ -84,7 +75,7 @@ pub fn collect(def: &Definition, obs: &Observation) -> Result<(), String> {
     }
     if let Some(program) = active(def, ProgramKind::Collector)? {
         let collector = decode::<Collector>(program)?;
-        collector.validate(def)?;
+        collector.validate(&Selectors::new(def))?;
         collector.require_outputs(obs)?;
     }
     Ok(())

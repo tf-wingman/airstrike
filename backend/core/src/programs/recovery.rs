@@ -1,7 +1,6 @@
-use super::{active, decode};
+use super::{active, bindings::Selectors, decode};
 use airstrike_model::{Definition, ProgramKind};
 use serde::Deserialize;
-use std::collections::HashSet;
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -11,12 +10,11 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    pub(super) fn validate(&self, def: &Definition) -> Result<(), String> {
+    pub(super) fn validate(&self, selectors: &Selectors) -> Result<(), String> {
         if self.max_retries > 3 || (self.max_retries > 0 && self.cases.is_empty()) {
             return Err("Recovery permits up to 3 retries and requires explicit case keys".into());
         }
-        let mut keys: HashSet<_> = def.cases.iter().map(|c| c.key.as_str()).collect();
-        if self.cases.iter().any(|k| !keys.remove(k.as_str())) {
+        if !selectors.valid_cases(&self.cases) {
             return Err("Recovery refers to a missing or repeated case".into());
         }
         Ok(())
@@ -32,7 +30,7 @@ pub fn retry_limit(def: &Definition, case_key: &str) -> u32 {
     let Ok(config) = decode::<Recovery>(program) else {
         return 0;
     };
-    if config.validate(def).is_ok() && config.cases.iter().any(|k| k == case_key) {
+    if config.cases.iter().any(|k| k == case_key) && config.validate(&Selectors::new(def)).is_ok() {
         config.max_retries
     } else {
         0
@@ -77,6 +75,7 @@ mod tests {
         for content in [
             r#"{"max_retries":3}"#,
             r#"{"max_retries":1,"cases":["read","missing"]}"#,
+            r#"{"max_retries":1,"cases":["read","read"]}"#,
             r#"{"max_retries":4,"cases":["read"]}"#,
             r#"{"max_retries":1,"cases":["read"],"force":true}"#,
             r#"[1,["read"]]"#,

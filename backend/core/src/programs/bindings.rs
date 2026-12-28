@@ -3,7 +3,57 @@ use super::{
 };
 use crate::validation::valid_key;
 use airstrike_model::{Definition, Program, ProgramKind, Run};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
+
+/// Share selector indexes across active Programs and drafts in this revision.
+/// Targets that do not scope their policies incur no inventory scans.
+pub(super) struct Selectors<'a> {
+    def: &'a Definition,
+    steps: OnceCell<HashSet<&'a str>>,
+    cases: OnceCell<HashSet<&'a str>>,
+}
+
+impl<'a> Selectors<'a> {
+    pub(super) fn new(def: &'a Definition) -> Self {
+        Self {
+            def,
+            steps: OnceCell::new(),
+            cases: OnceCell::new(),
+        }
+    }
+
+    pub(super) fn valid_steps(&self, keys: &[String]) -> bool {
+        if keys.is_empty() {
+            return true;
+        }
+        let known = self.steps.get_or_init(|| {
+            self.def
+                .cases
+                .iter()
+                .flat_map(|c| &c.steps)
+                .map(|s| s.key.as_str())
+                .collect()
+        });
+        members(keys, known)
+    }
+
+    pub(super) fn valid_cases(&self, keys: &[String]) -> bool {
+        if keys.is_empty() {
+            return true;
+        }
+        let known = self
+            .cases
+            .get_or_init(|| self.def.cases.iter().map(|c| c.key.as_str()).collect());
+        members(keys, known)
+    }
+}
+
+fn members(keys: &[String], known: &HashSet<&str>) -> bool {
+    let mut seen = HashSet::new();
+    keys.iter()
+        .all(|k| known.contains(k.as_str()) && seen.insert(k))
+}
 
 /// A new implementation of an existing clone retains its identity and
 /// provenance. Changing roles or deriving from a new source needs a new key.
@@ -46,16 +96,17 @@ pub fn validate_programs(def: &Definition) -> Result<(), String> {
     ] {
         active(def, kind)?;
     }
+    let selectors = Selectors::new(def);
     for p in &def.programs {
         match p.kind {
             ProgramKind::Parser => {
                 decode::<Parser>(p)?;
             }
-            ProgramKind::Collector => decode::<Collector>(p)?.validate(def)?,
+            ProgramKind::Collector => decode::<Collector>(p)?.validate(&selectors)?,
             ProgramKind::Renderer => {
                 decode::<Heading>(p)?.expand(&Run::default())?;
             }
-            ProgramKind::Recovery => decode::<Recovery>(p)?.validate(def)?,
+            ProgramKind::Recovery => decode::<Recovery>(p)?.validate(&selectors)?,
         }
     }
     for case in &def.cases {
@@ -120,6 +171,38 @@ mod tests {
             kind: ProgramKind::Parser,
             content: "{}".into(),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn drafts_can_reference_the_same_steps_without_accepting_duplicates_inside_a_policy() {
+        let mut def = Definition {
+            cases: vec![TestCase {
+                steps: vec![Step {
+                    key: "launch".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            programs: ["current", "draft"]
+                .map(|key| Program {
+                    key: key.into(),
+                    kind: ProgramKind::Collector,
+                    active: key == "current",
+                    parent: "result_collector".into(),
+                    content: r#"{"steps":["launch"]}"#.into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        validate_programs(&def).unwrap();
+        for bad in [
+            r#"{"steps":["launch","launch"]}"#,
+            r#"{"steps":["unknown"]}"#,
+        ] {
+            def.programs[1].content = bad.into();
+            assert!(validate_programs(&def).is_err());
         }
     }
 
