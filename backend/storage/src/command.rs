@@ -157,7 +157,7 @@ impl Scope {
     pub async fn begin_effect<T: DeserializeOwned>(&self, cmd: &Command) -> Result<Option<T>> {
         let mut tx = self.write().await?;
         let response = self.replay(&mut tx, Some(cmd)).await?;
-        tx.commit().await?;
+        self.finish(tx, None, ()).await?;
         Ok(response)
     }
 
@@ -188,6 +188,11 @@ impl Scope {
         if let Some(cmd) = cmd {
             cmd.complete(&mut tx, self.actor, Some(self.target), &response)
                 .await?;
+        }
+        // A large state transition can outlast its lease. Fail closed even
+        // if the next scheduler is still waiting for our Target lock.
+        if let Some(lease) = self.lease {
+            self.check_lease(&mut tx, lease).await?;
         }
         tx.commit().await?;
         Ok(response)

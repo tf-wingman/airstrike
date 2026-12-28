@@ -362,8 +362,7 @@ impl Scope {
             self.event(&mut tx, "thread.bound", None, json!({"id": id}))
                 .await?;
         }
-        tx.commit().await?;
-        Ok(())
+        self.finish(tx, None, ()).await
     }
 }
 

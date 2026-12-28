@@ -119,8 +119,7 @@ impl Scope {
             json!({"sequence":last,"count":logs.len()}),
         )
         .await?;
-        tx.commit().await?;
-        Ok(())
+        self.finish(tx, None, ()).await
     }
 
     pub async fn logs(

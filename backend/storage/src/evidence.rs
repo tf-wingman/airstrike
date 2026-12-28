@@ -79,8 +79,7 @@ impl Scope {
                 ));
             }
         }
-        tx.commit().await?;
-        Ok(())
+        self.finish(tx, None, ()).await
     }
 
     /// Returns an internal object key for use by the trusted object store.
