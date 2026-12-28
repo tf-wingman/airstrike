@@ -89,7 +89,10 @@ export function useActivity(): Activity {
   const { api, target, runs, openRuns, hasOlderRuns, latestRun, eventTick, stale } = useWorkspace()
   const active = openRuns ?? runs
   const empty = !hasOlderRuns && !runs.length && !active.length
-  const [activity, setActivity] = useState<Activity>({ entries: [], loading: true })
+  // Hide obsolete free counts as soon as an open run changes, while
+  // preserving the displayed projection across unrelated history updates.
+  const version = active.map((r) => r.id + '/' + r.revision).join(',')
+  const [activity, setActivity] = useState<Activity & { version: string }>()
   // Retain only the placement projection. Updates to other runs should not
   // download an unchanged run's logs and evidence again.
   const cache = useRef(
@@ -101,6 +104,7 @@ export function useActivity(): Activity {
   useEffect(() => {
     if (stale || empty) {
       cache.current.clear()
+      setActivity(undefined)
       return
     }
     const controller = new AbortController()
@@ -160,14 +164,14 @@ export function useActivity(): Activity {
         })
         entries.push(...visible)
       }
-      if (!signal.aborted) setActivity({ entries })
+      if (!signal.aborted) setActivity({ version, entries })
     }
     refresh().catch((error) => {
-      if (!signal.aborted) setActivity({ entries: [], error: errorMessage(error) })
+      if (!signal.aborted) setActivity({ version, entries: [], error: errorMessage(error) })
     })
     return () => controller.abort()
-  }, [api, target.id, active, empty, latestRun, eventTick, stale])
+  }, [api, target.id, active, version, empty, latestRun, eventTick, stale])
   if (stale) return { entries: [], error: 'Reconnect to check active reservations.' }
   if (empty) return { entries: [] }
-  return activity
+  return activity?.version === version ? activity : { entries: [], loading: true }
 }

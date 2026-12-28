@@ -388,6 +388,23 @@ it('counts a stopped attempt beyond the loaded history and releases it when the 
   expect(state.api.run).toHaveBeenCalledOnce()
 })
 
+it('hides outdated free counts while a newly visible reservation is being fetched', async () => {
+  state.route.id = 'reader'
+  state.runs = recentRuns()
+  state.hasOlderRuns = true
+  state.openRuns = []
+  const view = render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(await drawer.findByText('0 reserved · 64 free')).toBeTruthy()
+
+  state.openRuns = [summary]
+  state.api.run.mockResolvedValueOnce(latestRun)
+  view.rerender(<HostsPage />)
+  expect(drawer.queryByText('0 reserved · 64 free')).toBeNull()
+  expect(drawer.getByText('Checking jobs…')).toBeTruthy()
+  expect(await drawer.findByText('12 reserved · 52 free')).toBeTruthy()
+})
+
 it('checks incidents outside both the open set and recent history before showing free capacity', async () => {
   state.route.id = 'reader'
   state.runs = recentRuns()
