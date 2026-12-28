@@ -52,7 +52,7 @@ export function newProgram(role: Extension, programs: Program[], source?: Progra
   return {
     name: source ? source.name + ' copy' : role.name + ' copy',
     key: newKey((source?.key ?? role.key) + '-copy', [...programs, role]),
-    parent: role.key,
+    parent: source?.key ?? role.key,
     kind: role.kind,
     content: source?.content ?? role.content,
     active: false,
