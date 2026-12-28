@@ -1,0 +1,28 @@
+.launch-selectors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.launch-scope {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.launch-filters summary {
+  font-size: 13px;
+  font-weight: 540;
+}
+.launch-filters[open] summary {
+  margin-bottom: 12px;
+}
+.launch-filters {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .launch-selectors {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
