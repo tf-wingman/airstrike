@@ -28,6 +28,11 @@ pub(super) fn select(def: &Definition, role: AgentRole) -> Result<&Agent, String
             selected.key
         ));
     }
+    // Even a rejected provider call leaves an actor label on the timeline.
+    if sanitize(&selected.model) != selected.model || sanitize(&selected.effort) != selected.effort
+    {
+        return Err("Remove sensitive values from recovery model settings.".into());
+    }
     Ok(selected)
 }
 
@@ -169,5 +174,9 @@ mod tests {
         def.agents[0].disabled = true;
         assert!(select(&def, AgentRole::Solver).is_err());
         assert!(select(&def, AgentRole::IncidentReviewer).is_err());
+        def.agents[0].disabled = false;
+        def.agents[0].effort = "Bearer sensitive-value".into();
+        let warning = select(&def, AgentRole::Solver).unwrap_err();
+        assert!(!warning.contains("sensitive-value"));
     }
 }
