@@ -1,7 +1,8 @@
 mod common;
 
 use airstrike_model::{
-    CheckResult, JudgeReference, ReferenceInput, Run, State, Target, Verdict, digest,
+    Access, CheckResult, JudgeReference, ReferenceInput, Run, State, Target, UpdateTarget, Verdict,
+    digest,
 };
 use airstrike_storage::{Actor, Command, Error, Store};
 use chrono::Utc;
@@ -135,5 +136,136 @@ async fn competing_corrections_leave_one_head_and_the_original_run_intact() -> a
             .all(|e| e.kind == "judge_reference.recorded" && e.run_id == Some(run.id))
     );
     assert!(!serde_json::to_string(&events)?.contains(&original.reason));
+    Ok(())
+}
+
+#[tokio::test]
+async fn operators_record_and_viewers_can_read_after_archive() -> anyhow::Result<()> {
+    let Some((store, actor, target, run)) = fixture().await? else {
+        return Ok(());
+    };
+    let admin = store.scope(actor.id, target.id);
+    let reviewer = common::actor(&store).await?;
+    let scope = store.scope(reviewer.id, target.id);
+    let grant = async |role| {
+        let cmd = Command::new("membership", Uuid::now_v7(), &(reviewer.id, role))?;
+        admin.change_membership(&cmd, reviewer.id, Some(role)).await
+    };
+    let input = input(&run, "quality");
+    let cmd = submit(&input)?;
+    let record = || scope.record_judge_reference(&cmd, run.id, &input);
+    assert!(matches!(record().await, Err(Error::NotFound)));
+    grant(Access::Operator).await?;
+    let row = record().await?;
+    assert_eq!(row.reviewer_id, reviewer.id);
+    grant(Access::Viewer).await?;
+    assert!(matches!(record().await, Err(Error::Forbidden)));
+    let other = common::target(&store, &actor).await?;
+    let foreign = store.scope(actor.id, other.id);
+    assert!(matches!(
+        foreign.judge_references(run.id).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        foreign
+            .judge_history(run.id, &input.key, input.trial_id)
+            .await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        foreign.record_judge_reference(&cmd, run.id, &input).await,
+        Err(Error::NotFound)
+    ));
+    let archive = UpdateTarget {
+        revision: target.revision,
+        archived: true,
+        name: target.name,
+        source: target.source,
+        source_revision: target.source_revision,
+        description: target.description,
+    };
+    let change = Command::new("archive", Uuid::now_v7(), &archive)?;
+    admin.update_target(&change, &archive).await?;
+    assert_eq!(
+        scope.judge_references(run.id).await?,
+        std::slice::from_ref(&row)
+    );
+    assert_eq!(
+        scope
+            .judge_history(run.id, &input.key, input.trial_id)
+            .await?,
+        [row]
+    );
+    // An unreviewed check rules out a conflict caused by a stale predecessor.
+    let fresh = ReferenceInput {
+        key: "accuracy".into(),
+        ..input
+    };
+    assert!(matches!(
+        admin
+            .record_judge_reference(&submit(&fresh)?, run.id, &fresh)
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_judge_bindings_roll_back_the_command_and_event() -> anyhow::Result<()> {
+    let Some((store, actor, target, run)) = fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let cursor = scope.event_cursor().await?;
+    for edit in [
+        |i: &mut ReferenceInput| i.key = "status".into(),
+        |i: &mut ReferenceInput| i.assessment_digest = "other".into(),
+        |i: &mut ReferenceInput| i.trial_id = Uuid::now_v7(),
+        |i: &mut ReferenceInput| i.attempt_id = Uuid::now_v7(),
+        |i: &mut ReferenceInput| i.verdict = Verdict::Running,
+        |i: &mut ReferenceInput| i.reason.clear(),
+    ] {
+        let mut proposal = input(&run, "accuracy");
+        edit(&mut proposal);
+        let cmd = submit(&proposal)?;
+        assert!(matches!(
+            scope.record_judge_reference(&cmd, run.id, &proposal).await,
+            Err(Error::Invalid(_))
+        ));
+        assert!(scope.lookup::<JudgeReference>(&cmd).await?.is_none());
+    }
+    assert_eq!(scope.event_cursor().await?, cursor);
+    assert!(scope.judge_references(run.id).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn history_keeps_the_latest_hundred_in_descending_order() -> anyhow::Result<()> {
+    let Some((store, actor, target, run)) = fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let mut proposal = input(&run, "accuracy");
+    let mut submitted = Vec::new();
+    for ordinal in 1..=101 {
+        proposal.reason = format!("Evidence review {ordinal}");
+        let row = scope
+            .record_judge_reference(&submit(&proposal)?, run.id, &proposal)
+            .await?;
+        proposal.previous_id = Some(row.id);
+        submitted.push(row);
+    }
+    let history = scope
+        .judge_history(run.id, &proposal.key, proposal.trial_id)
+        .await?;
+    assert_eq!(history.len(), 100);
+    assert!(history.iter().eq(submitted.iter().rev().take(100)));
+    assert_eq!(scope.judge_references(run.id).await?, &history[..1]);
+    assert!(
+        scope
+            .judge_history(run.id, "quality", proposal.trial_id)
+            .await?
+            .is_empty()
+    );
     Ok(())
 }
