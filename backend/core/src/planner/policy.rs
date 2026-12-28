@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub struct CoverageSelection {
     pub cases: BTreeMap<(usize, usize), BTreeSet<usize>>,
+    pub prerequisites: BTreeSet<(usize, usize)>,
     pub truncated: bool,
 }
 
