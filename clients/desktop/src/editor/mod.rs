@@ -186,6 +186,10 @@ impl Editor {
             key = format!("{original}-copy-{index}");
         }
         item["key"] = key.into();
+        if item.get("origin").is_some() {
+            // Endorsements and inferred status belong to the original key.
+            item["origin"] = serde_json::to_value(Origin::Manual)?;
+        }
         if let Some(name) = item["name"].as_str() {
             item["name"] = format!("{name} copy").into();
         }
@@ -205,6 +209,21 @@ impl Editor {
         self.reason = format!("Duplicate {original}");
         self.key = None;
         Ok(())
+    }
+
+    // The server marks corrections to these five collections as manual.
+    // Origin on actions, behaviors and cases is chosen in their forms.
+    fn correction_origin(&self) -> Option<Origin> {
+        self.key.as_ref()?;
+        let origin = match self.kind {
+            Kind::Host => self.draft.hosts.get(self.index)?.origin,
+            Kind::Resource => self.draft.resources.get(self.index)?.origin,
+            Kind::Dimension => self.draft.dimensions.get(self.index)?.origin,
+            Kind::Campaign => self.draft.campaigns.get(self.index)?.origin,
+            Kind::Program => self.draft.programs.get(self.index)?.origin,
+            _ => None,
+        };
+        origin.filter(|value| *value != Origin::Manual)
     }
 
     pub fn restore(target: &TargetDetail, definition: Definition, revision: i32) -> Self {
@@ -361,12 +380,34 @@ mod tests {
     }
 
     #[test]
+    fn a_program_copy_is_inactive_and_has_no_inherited_approval() {
+        let mut target = target();
+        target.definition.programs.push(Program {
+            key: "report".into(),
+            active: true,
+            origin: Some(Origin::Approved),
+            ..Default::default()
+        });
+        let mut editor = Editor::existing(&target, Kind::Program, "report").unwrap();
+        assert_eq!(editor.correction_origin(), Some(Origin::Approved));
+        editor.duplicate().unwrap();
+        assert_eq!(editor.correction_origin(), None);
+        let new = editor.prepare().unwrap().definition;
+        assert_eq!(new.programs[0], target.definition.programs[0]);
+        assert_eq!(new.programs[1].origin, Some(Origin::Manual));
+        assert!(!new.programs[1].active);
+    }
+
+    #[test]
     fn duplication_takes_new_identity_without_retiring_or_replacing_original() {
-        let target = target();
+        let mut target = target();
+        target.definition.campaigns[0].origin = Some(Origin::Inferred);
         let mut editor = Editor::existing(&target, Kind::Campaign, "smoke").unwrap();
+        assert_eq!(editor.correction_origin(), Some(Origin::Inferred));
         editor.duplicate().unwrap();
         let new = editor.prepare().unwrap().definition;
         assert_eq!(new.campaigns[0], target.definition.campaigns[0]);
+        assert_eq!(new.campaigns[1].origin, Some(Origin::Manual));
         assert_eq!(new.campaigns[1].key, "smoke-copy");
         assert_eq!(new.campaigns[1].cases, ["hello"]);
         assert!(!new.campaigns[1].retired);

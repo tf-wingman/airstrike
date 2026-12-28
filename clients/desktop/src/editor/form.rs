@@ -72,6 +72,12 @@ impl Editor {
         }
         if self.kind != Kind::Definition && !self.removing {
             ui.add_enabled_ui(editable, |ui| self.tabs(ui));
+            if let Some(origin) = self.correction_origin() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("Currently {origin}. Saving a direct edit marks this entry as manual."),
+                );
+            }
         }
         ui.separator();
         ScrollArea::vertical()
@@ -88,6 +94,7 @@ impl Editor {
                     } else if let Some(json) = &mut self.json {
                         if self.kind == Kind::Definition {
                             ui.weak("Replace the complete working definition. Keep credentials and private keys out of this document.");
+                            ui.weak("Editing inferred or approved Hosts, resources, dimensions, campaigns or Program copies marks changed entries as manual.");
                         }
                         ui.add(TextEdit::multiline(json).code_editor().desired_width(f32::INFINITY).desired_rows(16));
                     } else { self.fields(ui, data); }
