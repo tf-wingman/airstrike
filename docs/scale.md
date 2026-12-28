@@ -31,6 +31,14 @@ together.
   admissions and the dispatcher attempts to preserve the receipt as an
   attachment. Split verbose runs before reaching the cutoff.
 
+For example, a single case with 1,024 source values and 1,024 destination
+values has 1,048,576 possible configurations. The full preview is truncated.
+This launch selector produces just two jobs and a warning about global totals.
+
+```json
+{"when":{"source":["7"],"destination":["10","11"]}}
+```
+
 ## Measure the core
 
 ```sh
@@ -68,9 +76,8 @@ For example, to demonstrate two million simultaneous tests, show two million
 distinct cases with worker-confirmed execution overlapping the same interval
 in one Target. Publish the workload, interval, hardware and trace of starts
 and finishes. Report configuration variants, queued work and retries
-separately. Show that no
-worker exceeded its grants and that every accepted check can be reconciled
-to its evidence after a worker interruption.
+separately. Show that no worker exceeded its grants and that every accepted
+check can be reconciled to its evidence after a worker interruption.
 
 Reaching that goal requires changes to the current engine. Partition frozen
 plans into bounded batches with stable check identities. Schedule independent

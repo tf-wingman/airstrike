@@ -102,3 +102,31 @@ fn main() -> Result<(), String> {
 fn account_for_the_single_receipt_without_overbooking() {
     sample(&fixture(8)).unwrap();
 }
+
+#[test]
+fn only_the_requested_slice_of_a_million_combinations_can_launch() {
+    let mut target = fixture(1);
+    for name in ["source", "destination"] {
+        target
+            .definition
+            .dimensions
+            .push(airstrike_model::Dimension {
+                key: name.into(),
+                values: (0..1024).map(|i| i.to_string()).collect(),
+                ..Default::default()
+            });
+    }
+    let all = planner::compile(&target, &LaunchScope::default()).unwrap();
+    assert!(all.truncated);
+    assert!(execution::create(all, "benchmark").is_err());
+
+    let guide = include_str!("../../../docs/scale.md");
+    let (_, example) = guide.split_once("```json\n").unwrap();
+    let (selector, _) = example.split_once("```").unwrap();
+    let scope: LaunchScope = serde_json::from_str(selector).unwrap();
+    let slice = planner::compile(&target, &scope).unwrap();
+    assert!(!slice.truncated);
+    assert!(slice.warnings.iter().any(|w| w.contains("unknown")));
+    assert_eq!(slice.obligations.len(), 2);
+    assert_eq!(execution::create(slice, "benchmark").unwrap().jobs.len(), 2);
+}
