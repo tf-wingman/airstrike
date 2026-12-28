@@ -1,0 +1,347 @@
+//! Revision-bound edits. A draft always carries the definition it started
+//! with, even if a later refresh arrives while a user is typing.
+use airstrike_model::*;
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Host,
+    Resource,
+    Dimension,
+    Exclusion,
+    Action,
+    Behavior,
+    Case,
+    Campaign,
+    Agent,
+    Program,
+    Definition,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Host => "Host",
+            Self::Resource => "resource",
+            Self::Dimension => "dimension",
+            Self::Exclusion => "exclusion",
+            Self::Action => "action",
+            Self::Behavior => "behavior",
+            Self::Case => "case",
+            Self::Campaign => "campaign",
+            Self::Agent => "Agent",
+            Self::Program => "Program",
+            Self::Definition => "definition",
+        }
+    }
+
+    fn collection(self) -> &'static str {
+        match self {
+            Self::Host => "hosts",
+            Self::Resource => "resources",
+            Self::Dimension => "dimensions",
+            Self::Exclusion => "exclusions",
+            Self::Action => "actions",
+            Self::Behavior => "behaviors",
+            Self::Case => "cases",
+            Self::Campaign => "campaigns",
+            Self::Agent => "agents",
+            Self::Program => "programs",
+            Self::Definition => unreachable!("Editing the whole definition has no collection"),
+        }
+    }
+
+    fn insert(self, definition: &mut Definition) {
+        match self {
+            Self::Host => definition.hosts.push(Host {
+                parallelism: 1,
+                test: true,
+                ..Default::default()
+            }),
+            Self::Resource => definition.resources.push(Resource {
+                capacity: 1,
+                ..Default::default()
+            }),
+            Self::Action => definition.actions.push(Action::default()),
+            Self::Behavior => definition.behaviors.push(Behavior {
+                check: Matcher {
+                    value: "0".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            Self::Dimension => definition.dimensions.push(Dimension::default()),
+            Self::Exclusion => definition.exclusions.push(Exclusion::default()),
+            Self::Case => definition.cases.push(TestCase {
+                trials: 1,
+                min_pass: 1,
+                steps: vec![new_step(1)],
+                ..Default::default()
+            }),
+            Self::Campaign => definition.campaigns.push(Campaign::default()),
+            Self::Agent => definition.agents.push(Agent {
+                model: "gpt-6.1-sol".into(),
+                effort: "high".into(),
+                ..Default::default()
+            }),
+            Self::Program => definition.programs.push(Program::default()),
+            Self::Definition => {}
+        }
+    }
+}
+
+fn new_step(number: usize) -> Step {
+    Step {
+        key: format!("step-{number}"),
+        timeout_ms: 30_000,
+        ..Default::default()
+    }
+}
+
+pub struct Editor {
+    pub kind: Kind,
+    pub revision: i32,
+    pub draft: Definition,
+    pub reason: String,
+    pub error: Option<String>,
+    key: Option<String>,
+    index: usize,
+    json: Option<String>,
+    removing: bool,
+}
+
+impl Editor {
+    pub fn create(target: &TargetDetail, kind: Kind) -> Self {
+        let mut draft = target.definition.clone();
+        kind.insert(&mut draft);
+        let index = if kind == Kind::Definition {
+            0
+        } else {
+            serde_json::to_value(&draft).unwrap()[kind.collection()]
+                .as_array()
+                .unwrap()
+                .len()
+                - 1
+        };
+        let mut editor = Self {
+            kind,
+            revision: target.target.revision,
+            draft,
+            index,
+            key: None,
+            reason: String::new(),
+            error: None,
+            json: None,
+            removing: false,
+        };
+        if kind == Kind::Definition {
+            editor.raw();
+        }
+        editor
+    }
+
+    pub fn existing(target: &TargetDetail, kind: Kind, key: &str) -> Option<Self> {
+        if kind == Kind::Definition {
+            return None;
+        }
+        let index = serde_json::to_value(&target.definition).ok()?[kind.collection()]
+            .as_array()?
+            .iter()
+            .position(|item| item["key"] == key)?;
+        Some(Self {
+            kind,
+            index,
+            key: Some(key.to_string()),
+            revision: target.target.revision,
+            draft: target.definition.clone(),
+            reason: String::new(),
+            error: None,
+            json: None,
+            removing: false,
+        })
+    }
+
+    pub fn duplicate(&mut self) {
+        let Some(original) = self.key.take() else {
+            return;
+        };
+        let mut value = serde_json::to_value(&self.draft).unwrap();
+        let entries = value[self.kind.collection()].as_array_mut().unwrap();
+        let mut item = entries[self.index].clone();
+        let mut key = format!("{original}-copy");
+        for index in 2.. {
+            if !entries.iter().any(|e| e["key"] == key) {
+                break;
+            }
+            key = format!("{original}-copy-{index}");
+        }
+        item["key"] = key.into();
+        if let Some(name) = item["name"].as_str() {
+            item["name"] = format!("{name} copy").into();
+        }
+        if self.kind == Kind::Campaign {
+            item["retired"] = false.into()
+        }
+        if self.kind == Kind::Program {
+            item["active"] = false.into()
+        }
+        self.index = entries.len();
+        entries.push(item);
+        self.draft = serde_json::from_value(value).unwrap();
+        self.json = None;
+        self.removing = false;
+        self.reason = format!("Duplicate {original}");
+    }
+
+    pub fn restore(target: &TargetDetail, definition: Definition, revision: i32) -> Self {
+        let mut editor = Self::create(target, Kind::Definition);
+        editor.reason = format!("Restore definition from revision {revision}");
+        editor.draft = definition;
+        editor.raw();
+        editor
+    }
+
+    pub fn title(&self) -> String {
+        let verb = if self.removing {
+            "Remove"
+        } else if self.key.is_some() || self.kind == Kind::Definition {
+            "Edit"
+        } else {
+            "Add"
+        };
+        format!("{verb} {}", self.kind.label())
+    }
+
+    fn raw(&mut self) {
+        let data = serde_json::to_value(&self.draft).unwrap();
+        let selected = if self.kind == Kind::Definition {
+            &data
+        } else {
+            &data[self.kind.collection()][self.index]
+        };
+        self.json = Some(serde_json::to_string_pretty(selected).unwrap());
+    }
+
+    fn parsed(&self) -> Result<Definition> {
+        if self.kind == Kind::Definition {
+            return Ok(serde_json::from_str(
+                self.json.as_deref().context("Missing definition")?,
+            )?);
+        }
+        let mut value = serde_json::to_value(&self.draft)?;
+        let records = value[self.kind.collection()]
+            .as_array_mut()
+            .context("Missing collection")?;
+        if self.removing {
+            ensure!(self.key.is_some(), "Choose an existing item to remove");
+            records.remove(self.index);
+        } else {
+            if let Some(raw) = self.json.as_deref() {
+                records[self.index] = serde_json::from_str::<Value>(raw)?;
+            }
+            let key = records[self.index]["key"]
+                .as_str()
+                .context("Provide a key")?;
+            ensure!(!key.trim().is_empty(), "Provide a key");
+            if let Some(previous) = &self.key {
+                ensure!(
+                    key == previous,
+                    "The key is stable. Duplicate the item to choose a different key."
+                );
+            }
+            ensure!(
+                !records
+                    .iter()
+                    .enumerate()
+                    .any(|(index, item)| index != self.index && item["key"] == key),
+                "The key {key} is already in use"
+            );
+        }
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn prepare(&self) -> Result<SaveDefinition> {
+        let definition = self.parsed()?;
+        let reason = self.reason.trim();
+        Ok(SaveDefinition {
+            revision: self.revision,
+            definition,
+            reason: if reason.is_empty() {
+                self.title()
+            } else {
+                reason.into()
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target() -> TargetDetail {
+        TargetDetail {
+            target: Target {
+                revision: 4,
+                ..Default::default()
+            },
+            definition: Definition {
+                campaigns: vec![Campaign {
+                    key: "smoke".into(),
+                    name: "Smoke".into(),
+                    cases: vec!["hello".into()],
+                    retired: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn stale_drafts_keep_their_revision_and_original_siblings() {
+        let mut target = target();
+        let mut editor = Editor::create(&target, Kind::Host);
+        target.target.revision += 1;
+        target.definition.campaigns.clear();
+        assert!(editor.prepare().is_err());
+        editor.draft.hosts[0].key = "runner".into();
+        let payload = editor.prepare().unwrap();
+        assert_eq!(payload.revision, 4);
+        assert_eq!(payload.definition.campaigns[0].key, "smoke");
+        assert_eq!(payload.definition.hosts[0].parallelism, 1);
+        assert!(target.definition.hosts.is_empty());
+    }
+
+    #[test]
+    fn raw_item_cannot_change_its_key_or_smuggle_sibling_changes() {
+        let target = target();
+        let mut editor = Editor::existing(&target, Kind::Campaign, "smoke").unwrap();
+        editor.json = Some(r#"{"key":"other"}"#.into());
+        assert!(editor.prepare().is_err());
+        editor.json = Some(r#"{"key":"smoke","hosts":[]}"#.into());
+        assert!(editor.prepare().is_err());
+        editor.json = Some(r#"{"key":"smoke","name":"Edited"}"#.into());
+        assert_eq!(
+            editor.prepare().unwrap().definition.campaigns[0].name,
+            "Edited"
+        );
+        editor.removing = true;
+        assert!(editor.prepare().unwrap().definition.campaigns.is_empty());
+    }
+
+    #[test]
+    fn duplication_takes_new_identity_without_retiring_or_replacing_original() {
+        let target = target();
+        let mut editor = Editor::existing(&target, Kind::Campaign, "smoke").unwrap();
+        editor.duplicate();
+        let new = editor.prepare().unwrap().definition;
+        assert_eq!(new.campaigns[0], target.definition.campaigns[0]);
+        assert_eq!(new.campaigns[1].key, "smoke-copy");
+        assert_eq!(new.campaigns[1].cases, ["hello"]);
+        assert!(!new.campaigns[1].retired);
+        editor.draft.campaigns[1].key = "smoke".into();
+        assert!(editor.prepare().is_err());
+    }
+}
