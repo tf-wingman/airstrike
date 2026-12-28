@@ -4,7 +4,7 @@ use super::*;
 use crate::{execution, planner};
 use serde_json::json;
 
-fn execute(
+pub(super) fn execute(
     definition: Definition,
     scope: LaunchScope,
     mut observe: impl FnMut(&Assignment, &str) -> Observation,

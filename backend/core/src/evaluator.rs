@@ -1,6 +1,7 @@
 //! Evaluate recorded observations against the accepted checks.
 
 mod assessment;
+mod calibration;
 mod cells;
 mod checks;
 mod compare;
@@ -14,6 +15,7 @@ mod scenarios;
 
 use airstrike_model::*;
 pub use assessment::{VERSION, assess, replay};
+pub use calibration::{calibration, validate_reference};
 pub use cells::cells;
 pub use checks::{can_evaluate, checks};
 pub use decision::decide;
