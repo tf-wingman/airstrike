@@ -145,6 +145,15 @@ impl Session {
             if ui.button("Results").clicked() {
                 self.navigate(Page::Results);
             }
+            if ui.button("Chat").clicked() {
+                self.conversation(None, None);
+            }
+            if ui.button("Agents").clicked() {
+                self.navigate(Page::Agents);
+            }
+            if ui.button("Programs").clicked() {
+                self.navigate(Page::Programs);
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }

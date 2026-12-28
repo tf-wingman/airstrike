@@ -92,6 +92,15 @@ impl Session {
                 current.target.revision, case.origin
             ));
             self.edit_button(ui, current, Kind::Case, &case.key);
+            if ui.button("Ask Coordinator").clicked() {
+                self.conversation(
+                    None,
+                    Some(format!(
+                        "Case {} at revision {}",
+                        case.key, current.target.revision
+                    )),
+                );
+            }
             self.duplicate_button(ui, current, Kind::Case, &case.key);
             if call(
                 ui,

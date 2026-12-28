@@ -103,6 +103,9 @@ impl Session {
     }
     pub(super) fn navigate(&mut self, page: Page) {
         self.work.page = page;
+        if page == Page::Agents {
+            self.models();
+        }
         if page == Page::Results {
             self.ensure_run();
         }

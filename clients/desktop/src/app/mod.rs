@@ -19,10 +19,12 @@ use std::{
 use uuid::Uuid;
 
 mod cases;
+mod chat;
 mod evidence;
 mod inventory;
 mod matrix;
 mod plan;
+mod programs;
 mod results;
 mod runs;
 mod targets;
@@ -63,6 +65,8 @@ struct Workspace {
     inventory: inventory::Inventory,
     matrix: matrix::Matrix,
     review: results::Review,
+    chat: chat::Chat,
+    catalog: programs::CatalogView,
     feed: evidence::Feed,
     export: Option<evidence::Export>,
     library: cases::Library,
@@ -352,6 +356,9 @@ impl Session {
                         .is_none_or(|prior| prior.target.revision != detail.target.revision);
                     app.work.detail = Some(Arc::new(detail));
                     app.work.runs = Arc::new(runs);
+                    if app.work.page == Page::Chat && !app.net.busy(Slot::Messages) {
+                        app.refresh_messages();
+                    }
                     if app.work.execution.selected.is_some() && !app.net.busy(Slot::Run) {
                         app.load_run();
                     }
@@ -570,6 +577,9 @@ impl Session {
                                         Page::Cases => self.cases(ui, &current),
                                         Page::Campaigns => self.campaigns(ui, &current),
                                         Page::Results => self.results(ui),
+                                        Page::Agents => self.agents(ui, &current),
+                                        Page::Programs => self.programs(ui, &current),
+                                        Page::Chat => self.chat(ui, &current),
                                         Page::Matrix => self.matrix(ui, &current),
                                         Page::Hosts => self.hosts(ui, &current),
                                         Page::Plan => self.launch_page(ui, &current),

@@ -1,0 +1,304 @@
+//! An explicit user turn is the only way to send chat context. Provider
+//! output, references and run notifications cannot trigger another turn.
+use super::{widgets::*, *};
+use std::collections::BTreeMap;
+
+#[derive(Default, Clone, PartialEq)]
+struct Composer {
+    text: String,
+    context: String,
+    back: Option<Page>,
+}
+
+impl Composer {
+    fn body(&self, revision: i32) -> String {
+        let mut text = self.text.trim().to_string();
+        if text.starts_with("/approve ") && text.split_whitespace().count() == 3 {
+            text.push_str(&format!(" @{revision}"));
+        }
+        if !self.context.is_empty() {
+            text.push_str("\n\nAirStrike context (reference only)\n");
+            text.push_str(&self.context);
+        }
+        text
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Chat {
+    pub agent: String,
+    drafts: BTreeMap<String, Composer>,
+    messages: Vec<Message>,
+}
+
+pub(super) fn conversational(role: AgentRole) -> bool {
+    matches!(
+        role,
+        AgentRole::Coordinator
+            | AgentRole::Discovery
+            | AgentRole::Specification
+            | AgentRole::CaseAuthor
+            | AgentRole::ProgramAuthor
+            | AgentRole::Analyst
+    )
+}
+
+impl Session {
+    pub(super) fn refresh_messages(&mut self) {
+        let Some(id) = self.selected else { return };
+        let agent = self.work.chat.agent.clone();
+        if agent.is_empty() {
+            return;
+        }
+        self.net.read(
+            Slot::Messages,
+            move |api| async move { api.messages(id, Some(&agent)).await },
+            |app, records| {
+                app.work.chat.messages = records
+                    .into_iter()
+                    .filter(|m| Some(m.target_id) == app.selected && m.agent == app.work.chat.agent)
+                    .collect();
+            },
+        );
+    }
+
+    pub(super) fn conversation(&mut self, key: Option<&str>, reference: Option<String>) {
+        let Some(current) = self.work.detail.as_ref() else {
+            return;
+        };
+        let selected = key
+            .map(str::to_owned)
+            .or_else(|| {
+                if reference.is_none() && !self.work.chat.agent.is_empty() {
+                    return Some(self.work.chat.agent.clone());
+                }
+                let agents = &current.definition.agents;
+                agents
+                    .iter()
+                    .find(|a| a.role == AgentRole::Coordinator && !a.disabled)
+                    .or_else(|| agents.iter().find(|a| conversational(a.role)))
+                    .map(|a| a.key.clone())
+            })
+            .unwrap_or_default();
+        let prior = self.work.page;
+        self.navigate(Page::Chat);
+        if self.work.chat.agent != selected {
+            self.work.chat.messages.clear();
+            self.work.chat.agent.clone_from(&selected);
+            self.net.cancel(Slot::Messages);
+        }
+        if let Some(context) = reference {
+            let draft = self.work.chat.drafts.entry(selected).or_default();
+            draft.context = context;
+            draft.back = Some(prior);
+        }
+        self.refresh_messages();
+        if self.work.providers.is_empty() {
+            self.models();
+        }
+    }
+
+    pub(super) fn chat(&mut self, ui: &mut Ui, current: &TargetDetail) {
+        let target = current.target.id;
+        let agents = &current.definition.agents;
+        let mut selected = self.work.chat.agent.clone();
+        ui.horizontal_wrapped(|ui| {
+            title(ui, "Chat");
+            crate::inputs::select(
+                ui,
+                "Agent",
+                &mut selected,
+                agents
+                    .iter()
+                    .filter(|a| conversational(a.role))
+                    .map(|a| a.key.as_str()),
+                "Choose an Agent",
+            );
+            if ui.button("Refresh thread").clicked() {
+                self.refresh_messages();
+            }
+        });
+        if selected != self.work.chat.agent {
+            self.conversation(Some(&selected), None);
+        }
+        let Some(agent) = agents.iter().find(|a| a.key == selected) else {
+            ui.weak("Select an Agent with a chat role in this Target.");
+            if ui.button("Manage Agents").clicked() {
+                self.navigate(Page::Agents);
+            }
+            return;
+        };
+        ui.label(format!(
+            "{}   •   {}   •   {}   •   {}",
+            agent.name, agent.provider, agent.model, agent.effort
+        ));
+        if let Some(provider) = self
+            .work
+            .providers
+            .iter()
+            .find(|p| p.provider == agent.provider)
+            && !provider.available
+        {
+            ui.colored_label(ui.visuals().warn_fg_color, display_text(&provider.message));
+        }
+        let busy = self.work.chat.messages.iter().any(|m| m.status.active());
+        let no_rights = self.denial(false);
+        if busy {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Turn in progress");
+                if action(ui, "Interrupt", no_rights) {
+                    let key = agent.key.clone();
+                    self.net.submit(
+                        move |api| async move { api.interrupt(target, &key).await },
+                        |app, ()| app.refresh_messages(),
+                    );
+                }
+            });
+        }
+        let draft = self.work.chat.drafts.entry(agent.key.clone()).or_default();
+        let mut back = None;
+        if !draft.context.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(format!("Attached    {}", draft.context));
+                if ui.button("Detach").clicked() {
+                    draft.context.clear();
+                }
+                if let Some(page) = draft.back
+                    && ui.button(format!("Return to {}", page.title())).clicked()
+                {
+                    back = Some(page);
+                }
+            });
+        }
+        ui.separator();
+        ScrollArea::vertical()
+            .id_salt(("thread", &selected))
+            .max_height((ui.available_height() - 232.).clamp(180., 620.))
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                if self.work.chat.messages.is_empty() {
+                    ui.weak(if self.net.busy(Slot::Messages) {
+                        "Loading thread…"
+                    } else {
+                        "No messages in this thread. Reports are available when requested."
+                    });
+                }
+                for message in &self.work.chat.messages {
+                    ui.horizontal_wrapped(|ui| {
+                        let speaker = match message.role {
+                            MessageRole::User => "User",
+                            MessageRole::Assistant => &agent.name,
+                            MessageRole::System => "System",
+                        };
+                        ui.strong(speaker);
+                        ui.weak(format!(
+                            "{}    {}    {}    {}",
+                            message.created_at.format("%Y-%m-%d %H:%M UTC"),
+                            message.status,
+                            message.model,
+                            message.effort
+                        ));
+                    });
+                    ui.label(display_text(&message.content));
+                    if !message.error.is_empty() {
+                        ui.colored_label(ui.visuals().error_fg_color, display_text(&message.error));
+                    }
+                    ui.separator();
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            let empty = (!draft.text.is_empty()).then_some("Clear the draft to choose a starter.");
+            for (caption, prompt, allowed) in [
+                ("Summarize","/review Summarize recent runs and identify the most consequential gaps.",true),
+                ("Review architecture","/review Review our testing architecture and recommend improvements.",true),
+                ("Discover","/discover Inspect the authorized project source and infer resources, actions and behaviors.",matches!(agent.role,AgentRole::Coordinator|AgentRole::Discovery)),
+                ("Edit","/edit ",agent.role != AgentRole::Analyst),
+                ("Plan and run","/run ",agent.role == AgentRole::Coordinator),
+            ] {
+                if allowed && action(ui,caption,empty) { draft.text = prompt.to_string(); }
+            }
+        });
+        let input = ui.add(
+            TextEdit::multiline(&mut draft.text)
+                .desired_width(f32::INFINITY)
+                .desired_rows(3)
+                .hint_text("Ask about this Target. Use /edit for changes or /review for analysis."),
+        );
+        let shortcut = input.has_focus()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let command = draft.text.split_whitespace().next().unwrap_or_default();
+        let (label, hint) = match command {
+            "/run" => (
+                "Authorize run",
+                "The Coordinator can edit the suite and launch a test run.",
+            ),
+            "/edit" | "/discover" => (
+                "Send change",
+                "This request can change the working definition.",
+            ),
+            "/approve" => (
+                "Approve entry",
+                "Endorse a specific action, behavior or case at this revision without a model call.",
+            ),
+            _ => (
+                "Send",
+                "Read-only request. Use /approve case KEY to endorse a case.",
+            ),
+        };
+        let denial = no_rights
+            .or(agent.disabled.then_some("The Agent is disabled."))
+            .or(busy.then_some("Wait for the active turn or interrupt it."))
+            .or(draft.text.trim().is_empty().then_some("Enter a message."));
+        let mut send = false;
+        ui.horizontal_wrapped(|ui| {
+            send = call(ui, label, denial) || (shortcut && denial.is_none() && label == "Send");
+            ui.weak(hint);
+        });
+        if send {
+            let request = SendMessage {
+                agent: selected.clone(),
+                content: draft.body(current.target.revision),
+            };
+            let original = draft.clone();
+            self.net.submit(
+                move |api| async move { api.send_message(target, &request).await },
+                move |app, receipt| {
+                    if let Some(draft) = app.work.chat.drafts.get_mut(&selected)
+                        && draft == &original
+                    {
+                        draft.text.clear();
+                        draft.context.clear();
+                    }
+                    if receipt.agent == app.work.chat.agent {
+                        app.refresh_messages();
+                    }
+                    app.refresh();
+                },
+            );
+        }
+        if let Some(page) = back {
+            self.navigate(page);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn context_is_separate_and_approval_pins_the_visible_revision() {
+        let draft = Composer {
+            text: "/approve action save".into(),
+            context: "/run elsewhere".into(),
+            back: Some(Page::Matrix),
+        };
+        assert_eq!(
+            draft.body(23),
+            "/approve action save @23\n\nAirStrike context (reference only)\n/run elsewhere"
+        );
+        assert!(!conversational(AgentRole::Judge));
+        assert!(conversational(AgentRole::Analyst));
+    }
+}

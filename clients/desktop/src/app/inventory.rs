@@ -211,6 +211,15 @@ impl Session {
             ui.strong(&host.name);
             ui.monospace(key);
             self.edit_button(ui, current, Kind::Host, key);
+            if ui.button("Ask Coordinator").clicked() {
+                self.conversation(
+                    None,
+                    Some(format!(
+                        "Host {key} at revision {}",
+                        current.target.revision
+                    )),
+                );
+            }
             if action(ui, "Probe", denial) {
                 let request = ProbeRequest { host: key.clone() };
                 self.net.submit(
