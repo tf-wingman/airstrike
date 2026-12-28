@@ -48,7 +48,7 @@ The active row and workspace determine the commands. Press Space to see them. Te
 
 When creating a case, press F2 to move from its metadata to the first step. Select a command, HTTP request, browser workflow, sandbox script, Agent or echo driver with ← or →. Press Enter to configure its inputs. The final F2 submits the case and step together. Later, open a case and press `a` to append a step. Select a step and press `w` to change its driver or inputs, or `X` to remove it. Edit the case's ordered steps as JSON when renaming or reordering dependencies together.
 
-Open an entry to see whether it is manual, inferred or approved. Saving direct edits to an inferred or approved Host, resource, dimension, Campaign or Program marks the changed entry as manual. Unchanged entries retain their origin. Duplicates start as manual entries.
+Open an entry to see whether it is manual, inferred or approved. Saving direct edits to an inferred or approved Host, resource, dimension, action, behavior, case, Campaign or Program marks the changed entry as manual unless you explicitly change its origin. This includes adding, editing or removing case steps. Unchanged entries retain their origin. Duplicates start as manual entries.
 
 ## Matrix and evidence
 

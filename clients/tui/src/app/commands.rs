@@ -134,9 +134,10 @@ impl App {
                 self.edit(Purpose::ChooseTask(Arc::new(editor)), select);
             }
             Command::RemoveStep(case, step) => {
-                let body = StepDraft::existing(self.detail()?, &case, Some(&step))?.save(None)?;
+                let editor = StepDraft::existing(self.detail()?, &case, Some(&step))?;
+                let body = editor.save(None)?;
                 self.confirm(
-                    "Remove step",
+                    editor.title("Remove step"),
                     format!("Remove step {step} from case {case} at r{}?", body.revision),
                     Change::Definition(Box::new(body)),
                 );

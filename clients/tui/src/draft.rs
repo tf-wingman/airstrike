@@ -58,9 +58,9 @@ impl Section {
             || (access == Access::Operator && !matches!(self, Self::Hosts | Self::Resources))
     }
 
-    /// The server marks direct changes to these inferred or endorsed entries
-    /// as manual. Older records have no origin field and remain valid as-is.
-    pub fn automatic_origin(self) -> bool {
+    /// These five collections require an owner for Coordinator approval.
+    /// The server also protects direct edits to actions, behaviors and cases.
+    pub fn owner_approval(self) -> bool {
         matches!(
             self,
             Self::Hosts | Self::Resources | Self::Dimensions | Self::Campaigns | Self::Programs
@@ -225,7 +225,10 @@ impl Section {
             );
         }
         if matches!(self, Self::Actions | Self::Behaviors | Self::Cases) {
-            fields.push(field("origin", "Origin", Kind::choices(Origin::ALL)));
+            fields.push(
+                field("origin", "Origin", Kind::choices(Origin::ALL))
+                    .help("Edited entries become manual unless you explicitly change the origin."),
+            );
             fields.push(field("source", "Source", Text));
         }
         fields
@@ -246,15 +249,14 @@ impl Draft {
             "Operator access required"
         );
         let reason = format!("Edit definition from r{}", detail.target.revision);
-        let form = Form::new(
-            &reason,
-            json!(initial),
-            vec![
-                Entry::new("", "Definition", Kind::Json)
-                    .required()
-                    .help("Replace the working definition. Prior run plans stay frozen."),
-            ],
-        );
+        let form =
+            Form::new(
+                &reason,
+                json!(initial),
+                vec![Entry::new("", "Definition", Kind::Json).required().help(
+                    "Direct edits become manual unless reclassified. Prior plans stay frozen.",
+                )],
+            );
         Ok((
             Self {
                 base: detail.clone(),
@@ -300,10 +302,13 @@ impl Draft {
             && let Some(record) = original.as_object_mut()
         {
             // A new copy cannot inherit someone else's endorsement.
-            if section.automatic_origin() {
-                record.remove("origin");
-            } else if record.contains_key("origin") {
+            if matches!(
+                section,
+                Section::Actions | Section::Behaviors | Section::Cases
+            ) {
                 record.insert("origin".into(), json!(Origin::Manual));
+            } else {
+                record.remove("origin");
             }
         }
         let fields = if raw {
@@ -312,9 +317,7 @@ impl Draft {
             section.fields(key.is_none())
         };
         let mut title = format!("{reason}   r{}", detail.target.revision);
-        if section.automatic_origin()
-            && let Some(origin @ (Origin::Inferred | Origin::Approved)) = section.origin(&original)
-        {
+        if let Some(origin @ (Origin::Inferred | Origin::Approved)) = section.origin(&original) {
             title = format!("{origin} → manual on edit · {title}");
         }
         let form = Form::new(title, original, fields);

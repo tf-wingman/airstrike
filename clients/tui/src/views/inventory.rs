@@ -57,11 +57,11 @@ impl Context<'_> {
                 request,
             ),
         ));
-        if section.automatic_origin() {
+        if section.owner_approval() {
             button = self.owner(button);
         }
         button = button.require(origin != Origin::Approved, "Already approved");
-        if section.automatic_origin() {
+        if section.owner_approval() {
             button = button.require(
                 origin == Origin::Inferred,
                 "Only inferred drafts need approval",
@@ -480,7 +480,7 @@ impl Context<'_> {
                 Origin::Approved => (Tone::Good, "Approved"),
             };
             definition = definition.badge(tone, label);
-            if section.automatic_origin() && origin != Origin::Manual {
+            if origin != Origin::Manual {
                 text = format!("Saving direct edits marks this entry as manual.\n\n{text}");
             }
         }
@@ -772,6 +772,68 @@ pub(super) fn rule_actions(page: &mut Sheet) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_eight_protected_collections_explain_manual_correction_without_elevating_approval() {
+        use crate::draft::{Draft, StepDraft};
+        let session = Session::default();
+        let store = Store::default();
+        for section in [
+            Section::Hosts,
+            Section::Resources,
+            Section::Dimensions,
+            Section::Actions,
+            Section::Behaviors,
+            Section::Cases,
+            Section::Campaigns,
+            Section::Programs,
+        ] {
+            let mut record = section.blank();
+            record["key"] = serde_json::json!("draft");
+            record["origin"] = serde_json::json!("inferred");
+            let mut def = serde_json::json!(Definition::default());
+            def[section.collection()] = serde_json::json!([record]);
+            let mut detail = TargetDetail {
+                definition: serde_json::from_value(def).unwrap(),
+                ..Default::default()
+            };
+            detail.target.access = Access::Owner;
+            for raw in [false, true] {
+                let (_, form) = Draft::item(&detail, section, Some("draft"), None, raw).unwrap();
+                assert!(form.title.contains("inferred → manual on edit"));
+            }
+            let (_, mut copy) = Draft::item(&detail, section, None, Some(record), true).unwrap();
+            assert_eq!(
+                section.origin(&copy.values().unwrap()),
+                Some(Origin::Manual)
+            );
+            if section == Section::Cases {
+                let step = StepDraft::existing(&detail, "draft", Some("first")).unwrap();
+                assert!(step.form("echo").unwrap().title.contains("manual on edit"));
+            }
+            detail.target.access = Access::Operator;
+            detail.definition.agents.push(Agent {
+                role: AgentRole::Coordinator,
+                key: "lead".into(),
+                ..Default::default()
+            });
+            let ctx = Context {
+                session: &session,
+                store: &store,
+                detail: &detail,
+            };
+            let page = ctx.detail(section, "draft");
+            assert!(page.rows[0].detail.contains("marks this entry as manual"));
+            let approve = page.actions.iter().find(|a| a.key == 'U').unwrap();
+            assert_eq!(
+                approve.disabled.is_none(),
+                matches!(
+                    section,
+                    Section::Actions | Section::Behaviors | Section::Cases
+                )
+            );
+        }
+    }
 
     #[test]
     fn owner_approval_uses_the_presented_inferred_draft_and_never_enables_a_host() {

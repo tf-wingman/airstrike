@@ -14,6 +14,14 @@ pub struct StepDraft {
 }
 
 impl StepDraft {
+    pub fn title(&self, label: &str) -> String {
+        if self.draft.key.is_some() && self.case.origin != Origin::Manual {
+            format!("{} → manual on edit · {label}", self.case.origin)
+        } else {
+            label.into()
+        }
+    }
+
     pub fn first(draft: Arc<Draft>, mut case: TestCase) -> Self {
         let template = case.steps.pop().unwrap_or_default();
         Self {
@@ -71,7 +79,7 @@ impl StepDraft {
             json!(DRIVERS[0])
         };
         Form::new(
-            format!("{} · Choose a step driver", self.case.key),
+            self.title(&format!("{} · Choose a step driver", self.case.key)),
             kind,
             vec![
                 Entry::new("", "Driver", Kind::choices(&DRIVERS))
@@ -154,10 +162,10 @@ impl StepDraft {
             Entry::new("parser", "Parser key", Text).help("Leave empty for the shipped parser"),
         ]);
         Ok(Form::new(
-            format!(
+            self.title(&format!(
                 "{} · {driver} step · r{}",
                 self.case.key, self.draft.base.target.revision
-            ),
+            )),
             data,
             fields,
         ))
