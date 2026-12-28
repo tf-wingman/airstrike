@@ -32,9 +32,11 @@ runs. Stop at a safe boundary, resume, abort or retry.
 
 [![Agents write cases from the Spec Matrix. The Executor uses the inventory to schedule jobs on dedicated Hosts and records evidence for replay or review.](assets/flight-plan.svg)](DIRECTIVES/EXECUTION.md)
 
-Scripted checks run without a model. [Ask an Agent](docs/agents.md) to
-judge whether an AI answer stays faithful to its sources. **Replay** uses
-the recorded evidence without another model call.
+In the [AI support demo](examples/refund-reply.md), a chatbot returns the
+right ticket and status, then promises a refund by Friday. Two scripted
+checks pass. [Ask a Judge](docs/agents.md#choose-when-a-model-should-run)
+to catch the unsupported promise. **Replay** uses the recorded evidence
+without another model call.
 
 **Connect** &nbsp; [HTTP](backend/workers/HTTP.md) · [Chromium](backend/workers/browser/README.md) · [SSH](backend/workers/SSH.md) · [Codex and OpenCode](backend/providers/README.md)<br>
 **Operate** &nbsp; [Web](clients/web/) · [Desktop](clients/desktop/) · [TUI](clients/tui/) · [CLI](clients/rust-sdk/)<br>
