@@ -1,12 +1,12 @@
 //! Opt in with both test URLs pointing to a disposable AirStrike cluster.
 
 use super::{Simulator, defaults};
-use airstrike_model::{CreateTarget, Definition, Message, MessageStatus};
-use airstrike_storage::{Actor, Command, Scope, Store};
+use airstrike_model::{Access, CreateTarget, Definition, Message, MessageStatus};
+use airstrike_storage::{Actor, Command, Error, Scope, Store};
 use chrono::Utc;
 use uuid::Uuid;
 
-async fn project() -> anyhow::Result<Option<Scope>> {
+async fn project() -> anyhow::Result<Option<(Scope, Store)>> {
     let Ok(url) = std::env::var("AIRSTRIKE_TEST_DATABASE_URL") else {
         return Ok(None);
     };
@@ -31,12 +31,12 @@ async fn project() -> anyhow::Result<Option<Scope>> {
     let target = store
         .create_target(actor.id, &cmd, &request, &definition)
         .await?;
-    Ok(Some(store.scope(actor.id, target.id)))
+    Ok(Some((store.scope(actor.id, target.id), store)))
 }
 
 #[tokio::test]
 async fn restart_marks_orphaned_turns_without_resubmission() -> anyhow::Result<()> {
-    let Some(scope) = project().await? else {
+    let Some((scope, _)) = project().await? else {
         return Ok(());
     };
     let simulator = Simulator::new()?;
@@ -70,5 +70,63 @@ async fn restart_marks_orphaned_turns_without_resubmission() -> anyhow::Result<(
     service.recover(&scope).await?;
     assert_eq!(scope.messages(None).await?, messages);
     assert!(!simulator.0.path().join("calls").exists());
+    Ok(())
+}
+
+async fn operator(store: &Store, owner: &Scope) -> anyhow::Result<Scope> {
+    let actor = Actor {
+        id: Uuid::now_v7(),
+        name: "Chat operator".into(),
+    };
+    store.ensure_actor(&actor).await?;
+    let grant = Command::new("grant", Uuid::now_v7(), &(actor.id, Access::Operator))?;
+    owner
+        .change_membership(&grant, actor.id, Some(Access::Operator))
+        .await?;
+    Ok(store.scope(actor.id, owner.target_id()))
+}
+
+#[tokio::test]
+async fn interrupt_rechecks_membership_and_turn_ownership() -> anyhow::Result<()> {
+    let Some((owner, store)) = project().await? else {
+        return Ok(());
+    };
+    let author = operator(&store, &owner).await?;
+    let other = operator(&store, &owner).await?;
+    let simulator = Simulator::new()?;
+    let agents = simulator.service(owner.target_id());
+    let turn = Message {
+        id: Uuid::now_v7(),
+        target_id: owner.target_id(),
+        actor: author.actor_id(),
+        agent: "coordinator".into(),
+        status: MessageStatus::Running,
+        content: "Check this project.".into(),
+        ..Default::default()
+    };
+    let ticket = agents.active.enter(turn.id)?;
+    author.add_message(None, &turn).await?;
+    agents.recover(&owner).await?;
+    assert_eq!(owner.active_messages().await?, [turn.clone()]);
+    assert!(matches!(
+        agents.interrupt(&other, &turn.agent).await,
+        Err(Error::Forbidden)
+    ));
+    let demote = Command::new("demote", Uuid::now_v7(), &(turn.actor, Access::Viewer))?;
+    owner
+        .change_membership(&demote, turn.actor, Some(Access::Viewer))
+        .await?;
+    assert!(matches!(
+        agents.interrupt(&author, &turn.agent).await,
+        Err(Error::Forbidden)
+    ));
+    assert!(!ticket.cancel.is_cancelled());
+    agents.interrupt(&owner, &turn.agent).await?;
+    assert!(ticket.cancel.is_cancelled());
+    // Only the provider can confirm interruption.
+    assert_eq!(owner.active_messages().await?, [turn]);
+    drop(ticket);
+    agents.recover(&owner).await?;
+    assert!(owner.active_messages().await?.is_empty());
     Ok(())
 }
