@@ -1,5 +1,5 @@
-//! Interactive requests are the only channel to Agent conversations. A
-//! completed run never causes an automatic message or provider request here.
+//! Run completion never posts results to chat. An explicit /iterate request
+//! can continue its existing turn with a review of the first Run.
 use super::{
     Result,
     input::{Input, Key},
