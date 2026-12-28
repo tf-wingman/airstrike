@@ -68,7 +68,7 @@ impl Pending {
         if cancel.is_cancelled() {
             return Err(airstrike_providers::Error::Interrupted.into());
         }
-        let completion = self.propose(&service, scope, cancel).await?;
+        let completion = self.propose(&service, scope, cancel, None).await?;
         let (request, effects) = tokio::task::spawn_blocking(move || {
             let effects = self.stage(&service, completion);
             (self, effects)

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use airstrike_model::{Access, Agent, MessageStatus, digest};
+use airstrike_model::{Access, Agent, MessageStatus, Run, digest};
 use airstrike_providers::{Error as ProviderError, Event, Reply, Thread};
 use airstrike_storage::{Error, Scope};
 use tokio::{sync::mpsc, time};
@@ -64,14 +64,16 @@ impl Pending {
         service: &Agents,
         scope: &Scope,
         cancel: &CancellationToken,
+        prior: Option<&Run>,
     ) -> Result<Reply, Failure> {
         self.authorized(scope).await?;
         let provider = service.connection(scope.target_id(), self.agent.provider)?;
         let key = binding_key(scope.target_id(), &self.agent);
-        let mut request = self
-            .context(service, scope)
-            .await
-            .map_err(Failure::failed)?;
+        let mut request = match prior {
+            Some(run) => self.review_request(run),
+            None => self.context(service, scope).await,
+        }
+        .map_err(Failure::failed)?;
         request.thread = scope
             .thread(&self.agent.key, &key)
             .await?

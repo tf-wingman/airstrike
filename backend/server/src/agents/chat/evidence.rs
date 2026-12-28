@@ -52,7 +52,7 @@ fn excerpt(input: &str) -> String {
     format!("{}…", &input[..input.floor_char_boundary(512)])
 }
 
-fn report(run: &Run) -> Value {
+pub(super) fn report(run: &Run) -> Value {
     let assessment = &run.assessment;
     let mut details = Vec::new();
     for passing in [false, true] {

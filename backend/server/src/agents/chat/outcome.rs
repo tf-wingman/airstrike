@@ -1,7 +1,7 @@
 //! Separate a visible response from the proposed state changes. A redacted
 //! proposal cannot be safely executed because redaction can change selectors.
 
-use airstrike_model::{Definition, LaunchScope, Message, MessageRole, MessageStatus};
+use airstrike_model::{Definition, LaunchScope, Message, MessageRole, MessageStatus, Run};
 use airstrike_storage::Scope;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
@@ -22,11 +22,12 @@ impl Pending {
         service: &Agents,
         scope: &Scope,
         cancel: &CancellationToken,
+        prior: Option<&Run>,
     ) -> Result<Completion, Failure> {
         let (outcome, model, effort) = match self.endorsement.take() {
             Some(action) => (action, String::new(), String::new()),
             None => {
-                let response = self.ask(service, scope, cancel).await?;
+                let response = self.ask(service, scope, cancel, prior).await?;
                 let outcome = self.decode(&response.text)?;
                 (outcome, response.model, response.effort.unwrap_or_default())
             }
