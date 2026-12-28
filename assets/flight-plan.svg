@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="396" viewBox="0 0 960 396" role="img" aria-labelledby="title description">
+  <title id="title">How a Target becomes a test run</title>
+  <desc id="description">Agents can write cases based on the Spec Matrix. The inventory identifies available resources. The Executor schedules a frozen plan on dedicated Hosts. Their jobs produce evidence for replay or analysis on request.</desc>
+  <defs>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path stroke="#203858" stroke-width=".8" fill="none" d="M0 48V0H48"/>
+      <path stroke="#314960" d="M0 0H3M0 0V3"/>
+    </pattern>
+    <g id="plus" fill="none" stroke="#56758f" stroke-width="1.5">
+      <path d="M-6 0H6M0-6V6"/>
+    </g>
+    <g id="aircraft">
+      <path d="M-52-5H-32M-60 0H-38M-52 5H-32" stroke="#72ddeb" stroke-width="2" opacity=".7"/>
+      <path fill="#091426" stroke="#091426" stroke-width="9" d="M35 0 14 7-14 32-24 34-14 7-24 4V-4L-14-7-24-34-14-32 14-7Z"/>
+      <path fill="#fcf7eb" d="M35 0 14 7-14 32-24 34-14 7-24 4V-4L-14-7-24-34-14-32 14-7Z"/>
+      <path fill="#adc6df" d="M35 0 14 7-14 32-24 34-14 7-24 4V0Z"/>
+      <path fill="#e73845" d="M23 0 7-4-7 0 7 4ZM-28-4V4L-40 0Z"/>
+    </g>
+  </defs>
+
+  <path fill="#091426" d="M0 0H960V396H0Z"/>
+  <path fill="url(#grid)" d="M0 0H960V396H0Z"/>
+  <g fill="none" stroke="#29455f">
+    <circle cx="451" cy="198" r="171" stroke-dasharray="3 10"/>
+    <circle cx="451" cy="198" r="123" opacity=".55"/>
+    <circle cx="451" cy="198" r="106" stroke-dasharray="1 10" stroke-width="8"/>
+    <path d="M451 18V378M20 198H940" stroke-dasharray="6 8"/>
+    <path stroke="#57718d" d="M18 42V18H42M918 18H942V42M18 354V378H42M918 378H942V354"/>
+  </g>
+  <use xlink:href="#plus" x="451" y="27"/>
+  <use xlink:href="#plus" x="451" y="369"/>
+
+  <!-- One Target supplies both the requirements and the available capacity. -->
+  <g fill="none" stroke="#72ddeb" stroke-width="3">
+    <path d="M88 198H136L219 115H329L412 198H451M136 198L219 281H329L412 198"/>
+    <path d="M451 198H530L622 106H734L826 198H865M530 198H826M530 198L622 290H734L826 198"/>
+    <path stroke-linejoin="bevel" d="M170 153H181V164M170 243H181V232M360 157H371V146M360 239H371V250M768 151H779V140M768 245H779V256"/>
+  </g>
+
+  <!-- Input waypoints -->
+  <g transform="translate(88 198)">
+    <circle r="53" fill="none" stroke="#ff5364" stroke-dasharray="2 8.41" stroke-width="5" opacity=".45"/>
+    <circle r="39" fill="#241729" stroke="#ff5364" stroke-width="3.5"/>
+    <path stroke="#ff5364" stroke-width="3.5" d="M0-48V-28M0 28V48M-48 0H-28M28 0H48"/>
+    <path stroke="#fcf7eb" fill="none" stroke-width="3.8" d="M-12-9-22 0-12 9M12-9 22 0 12 9M4-14-4 14"/>
+  </g>
+  <g stroke="#72ddeb" stroke-width="3" fill="#10264a">
+    <path d="M224 93H312V137H224Z"/>
+    <path d="M244 93V137M266 93V137M289 93V137M224 115H312"/>
+    <path fill="#72ddeb" d="M224 93H244V115H224ZM266 93H289V115H266ZM244 115H266V137H244ZM289 115H312V137H289Z"/>
+    <path d="M227 257H309V277H227ZM227 285H309V305H227Z"/>
+    <path d="M237 267H243M249 267H255M237 295H243M249 295H255M283 267H299M283 295H299" stroke="#fcf7eb" stroke-width="4"/>
+  </g>
+
+  <!-- A sealed plan fans out into jobs and a single record of their evidence. -->
+  <g transform="translate(451 198)">
+    <circle r="68" stroke="#72ddeb" fill="#091426" stroke-width="2" stroke-dasharray="31 4.6"/>
+    <circle r="57" fill="#153055" stroke="#72ddeb" stroke-width="2"/>
+    <path stroke="#fcf7eb" stroke-width="5" fill="none" d="M-14-4V-14A14 14 0 0 1 14-14V-4"/>
+    <path fill="#fcf7eb" d="M-23-6H23V26H-23Z"/>
+    <circle cy="7" r="5" fill="#10264a"/>
+    <path stroke="#10264a" stroke-width="5" d="M0 7V17"/>
+  </g>
+  <use xlink:href="#aircraft" x="670" y="106"/>
+  <use xlink:href="#aircraft" x="724" y="198"/>
+  <use xlink:href="#aircraft" x="670" y="290"/>
+
+  <g transform="translate(865 198)">
+    <circle r="53" stroke="#4cdba1" stroke-width="5" stroke-dasharray="2 8.41" fill="none" opacity=".45"/>
+    <circle r="40" fill="#0d2d36" stroke="#4cdba1" stroke-width="3"/>
+    <path stroke="#4cdba1" stroke-width="4" fill="none" d="M-20-12H20M-20 0H20M-20 12H2"/>
+    <path stroke="#fcf7eb" stroke-width="4" fill="none" d="M7 11 13 17 25 5"/>
+  </g>
+
+  <g font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" fill="#fcf7eb" text-anchor="middle">
+    <text x="88" y="286">Target</text>
+    <text x="268" y="49">Spec Matrix</text>
+    <text x="268" y="341">Inventory</text>
+    <text x="451" y="304">Executor</text>
+    <text x="670" y="49">Parallel jobs</text>
+    <text x="865" y="286">Evidence</text>
+    <g fill="#b2c9df" font-size="23" font-weight="normal">
+      <text x="268" y="76">Agents write cases</text>
+      <text x="268" y="368">Host resources</text>
+      <text x="451" y="331">Frozen plan</text>
+      <text x="670" y="364">Dedicated Hosts</text>
+      <text x="865" y="313" font-size="21">Replay or review</text>
+    </g>
+  </g>
+</svg>
