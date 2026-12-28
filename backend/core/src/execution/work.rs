@@ -1,0 +1,165 @@
+use airstrike_model::{Job, Run, State, Step, Task, TestCase};
+use uuid::Uuid;
+
+/// One durable invocation intent. The dispatcher commits admission before effects.
+/// Reconciliation uses this same identity and the frozen step definition.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Work {
+    pub run_id: Uuid,
+    pub job_id: Uuid,
+    pub trial_id: Uuid,
+    pub attempt_id: Uuid,
+    pub assignment_key: String,
+    pub host: String,
+    pub binding: String,
+    pub step: Step,
+}
+
+pub(super) const BUILD: &str = "_build";
+pub(super) const FIXTURE: &str = "_fixture";
+
+// Setup belongs to the Executor. These keys cannot be user-provided step keys.
+pub(super) fn step_at(case: &TestCase, mut index: usize) -> Option<Step> {
+    for (key, command) in [(BUILD, &case.build), (FIXTURE, &case.fixture)] {
+        if !command.is_empty() {
+            if index == 0 {
+                return Some(Step {
+                    key: key.into(),
+                    task: Task::Command {
+                        command: command.clone(),
+                    },
+                    ..Step::default()
+                });
+            }
+            index -= 1;
+        }
+    }
+    case.steps.get(index).cloned()
+}
+
+pub(super) fn active(state: State) -> bool {
+    matches!(state, State::Running | State::Stopping | State::Aborting)
+}
+
+/// Derive previously admitted work to look up worker receipts after lease loss.
+/// The dispatcher must never interpret this result as permission to launch.
+pub fn pending(run: &Run) -> Result<Vec<Work>, String> {
+    run.jobs
+        .iter()
+        .filter(|job| active(job.status))
+        .map(|job| intent(run, job))
+        .collect()
+}
+
+pub(super) fn intent(run: &Run, job: &Job) -> Result<Work, String> {
+    let mut active_attempts = job.trials.iter().filter_map(|trial| {
+        let attempt = trial.attempts.last()?;
+        active(attempt.status).then_some((trial, attempt))
+    });
+    let (trial, attempt) = active_attempts.next().ok_or("Missing active attempt")?;
+    if active_attempts.next().is_some() {
+        return Err("Multiple active attempts for the same job".into());
+    }
+    let assignment = run
+        .plan
+        .assignments
+        .iter()
+        .find(|a| a.key == job.assignment_key)
+        .ok_or("Missing accepted assignment")?;
+    let case = run
+        .plan
+        .definition
+        .cases
+        .iter()
+        .find(|c| c.key == assignment.case)
+        .ok_or("Missing accepted case")?;
+    let step = step_at(case, attempt.observations.len()).ok_or("No pending step")?;
+    let host = if step.key == BUILD {
+        &job.build_host
+    } else {
+        &job.host
+    };
+    let binding = run
+        .plan
+        .definition
+        .hosts
+        .iter()
+        .find(|h| h.key == *host)
+        .map(|h| &h.binding)
+        .filter(|b| !b.is_empty())
+        .ok_or("Missing worker binding")?;
+    Ok(Work {
+        run_id: run.id,
+        job_id: job.id,
+        trial_id: trial.id,
+        attempt_id: attempt.id,
+        assignment_key: assignment.key.clone(),
+        host: host.clone(),
+        binding: binding.clone(),
+        step,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_model::{Assignment, Attempt, Host, Observation, Trial};
+
+    #[test]
+    fn reconstructs_pending_setup_and_case_steps_without_reissuing_receipts() {
+        let mut run = Run::default();
+        run.plan.definition.hosts = ["builder", "tester"]
+            .map(|key| Host {
+                key: key.into(),
+                binding: format!("{key}-binding"),
+                ..Default::default()
+            })
+            .to_vec();
+        run.plan.definition.cases.push(TestCase {
+            build: "compile".into(),
+            fixture: "prepare".into(),
+            steps: vec![Step {
+                key: "verify".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        run.plan.assignments.push(Assignment::default());
+        let id = Uuid::now_v7();
+        run.jobs.push(Job {
+            host: "tester".into(),
+            build_host: "builder".into(),
+            status: State::Running,
+            trials: vec![Trial {
+                attempts: vec![Attempt {
+                    id,
+                    status: State::Running,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        for (state, key, host) in [
+            (State::Running, BUILD, "builder"),
+            (State::Stopping, FIXTURE, "tester"),
+            (State::Aborting, "verify", "tester"),
+        ] {
+            run.jobs[0].status = state;
+            let work = pending(&run).unwrap().remove(0);
+            assert_eq!(work.attempt_id, id);
+            assert_eq!(work.step.key, key);
+            assert_eq!(work.host, host);
+            assert_eq!(work.binding, format!("{host}-binding"));
+            run.jobs[0].trials[0].attempts[0]
+                .observations
+                .push(Observation {
+                    step: key.into(),
+                    ..Default::default()
+                });
+        }
+        assert!(pending(&run).is_err());
+        run.jobs[0].status = State::Stopped;
+        assert!(pending(&run).unwrap().is_empty());
+    }
+}
