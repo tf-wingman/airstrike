@@ -1,0 +1,110 @@
+use super::*;
+
+/// Exercise the public example without its demo pacing.
+pub(super) fn document_cases() -> Value {
+    let mut definition: Value =
+        serde_json::from_str(include_str!("../../../../examples/document-checks.json")).unwrap();
+    for case in definition["cases"].as_array_mut().unwrap() {
+        for step in case["steps"].as_array_mut().unwrap() {
+            assert_eq!(step["task"]["kind"], "echo");
+            step["task"]["delay_ms"] = json!(0);
+        }
+    }
+    definition
+}
+
+impl App {
+    pub(super) async fn save(&self, path: &str, revision: i32, definition: Value) -> Result<Value> {
+        self.json(
+            write(
+                Request::put(format!("{path}/definition")),
+                &self.owner,
+                Uuid::now_v7(),
+            ),
+            json!({"definition":definition,"reason":"Import example","revision":revision}),
+            StatusCode::OK,
+        )
+        .await
+    }
+
+    pub(super) async fn post(
+        &self,
+        path: &str,
+        input: Value,
+        expected: StatusCode,
+    ) -> Result<Value> {
+        self.json(
+            write(Request::post(path), &self.owner, Uuid::now_v7()),
+            input,
+            expected,
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn preview_loses_authority_after_a_revision_but_history_survives() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Document check").await?;
+        let initial = app.save(&path, 1, document_cases()).await?;
+        let scope = json!({"campaign":"viewer","host":"local"});
+        let preview = app
+            .post(&format!("{path}/preview"), scope.clone(), StatusCode::OK)
+            .await?;
+        assert_eq!(preview["revision"], 2);
+        assert_eq!(preview["assignments"].as_array().unwrap().len(), 1);
+
+        let mut edit = document_cases();
+        edit["behaviors"][0]["name"] = json!("Changed behavior label");
+        app.save(&path, 2, edit).await?;
+        app.post(
+            &format!("{path}/runs"),
+            json!({"scope":scope,"digest":preview["digest"]}),
+            StatusCode::CONFLICT,
+        )
+        .await?;
+        assert_eq!(
+            app.get(&format!("{path}/runs"), &app.owner, StatusCode::OK)
+                .await?,
+            json!([])
+        );
+        let old = app
+            .get(&format!("{path}/revisions/2"), &app.owner, StatusCode::OK)
+            .await?;
+        assert_eq!(old, initial["definition"]);
+
+        let change = || {
+            write(
+                Request::put(format!("{path}/definition")),
+                &app.owner,
+                Uuid::now_v7(),
+            )
+        };
+        app.json(
+            change(),
+            json!({"revision":2,"definition":{},"reason":"stale edit"}),
+            StatusCode::CONFLICT,
+        )
+        .await?;
+        for malformed in [
+            json!([]),
+            json!({"hosts":[{"key":"localhost","password":"untrusted"}]}),
+            json!({"programs":[{"key":"result_collector","name":"Replacement"}]}),
+        ] {
+            app.json(
+                change(),
+                json!({"revision":3,"definition":malformed,"reason":"invalid edit"}),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await?;
+        }
+        let current = app.get(&path, &app.owner, StatusCode::OK).await?;
+        assert_eq!(current["target"]["revision"], 3);
+        assert_eq!(
+            current["definition"]["behaviors"][0]["name"],
+            "Changed behavior label"
+        );
+        Ok(())
+    })
+    .await
+}
