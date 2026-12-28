@@ -4,6 +4,8 @@ use airstrike_core::programs::catalog;
 use airstrike_model::{Agent, AgentRole, Provider};
 
 mod author;
+mod mode;
+use mode::Mode;
 mod trial;
 
 /// Give each Target its own editable copies. A preferred model is a request
