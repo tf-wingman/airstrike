@@ -75,6 +75,8 @@ impl Encoder for Html {
 
 pub(super) fn render(run: &Run) -> Result<String, String> {
     let heading = heading(run)?;
+    let style = include_str!("../../../../../defaults/report.css");
+    let mark = include_str!("../../../../../assets/airstrike.svg");
     let accent = match heading.accent {
         Accent::Indigo => "indigo",
         Accent::Teal => "teal",
@@ -93,8 +95,9 @@ pub(super) fn render(run: &Run) -> Result<String, String> {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'">
 <title>AirStrike · {verdict} · {title}</title>
+<style>{style}</style>
 </head><body class="{accent}" id="top">
-<header><div class="masthead"><b>AirStrike</b> <strong class="{decision}">{verdict}</strong></div>
+<header><div class="masthead"><b><span aria-hidden="true">{mark}</span>AirStrike</b> <strong class="{decision}">{verdict}</strong></div>
 <h1>{title}</h1><p>{subtitle}</p></header>
 <nav aria-label="Report sections">{}</nav><main>"#,
         html.nav
@@ -125,7 +128,7 @@ mod tests {
             ..Default::default()
         });
         let html = render(&run).unwrap();
-        for tag in ["<svg", "<script", "<img"] {
+        for tag in ["<svg onload", "<script", "<img"] {
             assert!(!html.contains(tag));
         }
         assert!(html.contains("default-src 'none'"));

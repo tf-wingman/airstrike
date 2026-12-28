@@ -1,0 +1,101 @@
+/* Embedded in each export. No network resources or scripts. */
+* { box-sizing: border-box }
+body {
+  --ink: #10264a;
+  --muted: #50607b;
+  --edge: #d4dce6;
+  --soft: #f3f6fa;
+  --accent: #4248b5;
+  --good: #116844;
+  --bad: #b62238;
+  --warn: #875006;
+  --active: #005bad;
+  margin: auto;
+  max-width: 80rem;
+  padding: clamp(1rem, 4vw, 3.5rem);
+  font: 0.9rem/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: white;
+  overflow-wrap: anywhere;
+}
+body.teal { --accent: #006a65 }
+body.amber { --accent: #935500 }
+body.slate { --accent: #354c66 }
+a { color: var(--accent); text-underline-offset: .2em }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.masthead, .masthead b { display: flex; align-items: center; gap: .55rem }
+.masthead { justify-content: space-between; font-size: 1.3rem; letter-spacing: -.04em }
+.masthead svg { display: block; width: 1.75rem; height: 1.75rem }
+.masthead strong { font-size: 1rem }
+.masthead strong::before { content: '●'; margin-right: .5rem }
+strong { color: var(--muted); letter-spacing: .035em; font-size: .85em }
+.pass { color: var(--good) }
+.fail { color: var(--bad) }
+.blocked, .error, .inconclusive { color: var(--warn) }
+.running { color: var(--active) }
+h1, h2 { line-height: 1.2; letter-spacing: -.035em }
+h1 { font-size: clamp(1.65rem, 4vw, 2.4rem); margin: 1.65rem 0 .3rem }
+header p { margin: 0 0 1.45rem; color: var(--muted) }
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1.15rem;
+  padding: .8rem 0;
+  border-block: 1px solid var(--edge);
+  font-size: .8rem;
+  font-weight: 600;
+}
+nav a { text-decoration: none }
+nav a:hover { text-decoration: underline }
+main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.75rem }
+section { grid-column: 1 / -1; scroll-margin-top: 1.5rem }
+#snapshot, #coverage { grid-column: span 1 }
+h2 { margin: 2.1rem 0 .85rem; font-size: 1.28rem }
+table { width: 100%; border-collapse: collapse; font-size: .85rem }
+th, td { text-align: left; padding: .55rem .65rem; border-bottom: 1px solid var(--edge) }
+th { font-weight: 600; background: var(--soft); color: var(--muted) }
+td { vertical-align: top; white-space: pre-wrap }
+td:first-child { font-weight: 550 }
+tbody tr:hover { background: var(--soft) }
+tr:target { background: #fff1b8; outline: 2px solid var(--warn) }
+:target h2 { color: var(--accent) }
+#coverage td { padding-block: 1.52rem }
+#coverage td:nth-child(2) { color: var(--accent); font-weight: 650 }
+#obligation-counts td, #planning td { font-size: 1.05rem; font-weight: 600 }
+#warnings { color: var(--warn) }
+#reproduction td:first-child, #snapshot td:first-child { width: 29% }
+code, td a { font: .79rem/1.4 ui-monospace, monospace }
+footer { margin-top: 2.2rem }
+@media screen and (max-width: 64rem) {
+  main { display: block }
+  #coverage td { padding-block: .65rem }
+}
+@media screen and (max-width: 50rem) {
+  table, tbody, tr { display: block }
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  tbody { border-top: 1px solid var(--edge) }
+  tr { padding: .45rem 0; border-bottom: 1px solid var(--edge) }
+  tbody tr td, #coverage td, #reproduction td:first-child, #snapshot td:first-child {
+    display: grid;
+    grid-template-columns: 32% minmax(0,1fr);
+    gap: .7rem;
+    width: auto;
+    padding: .25rem .1rem;
+    border: 0;
+  }
+  td::before { content: attr(data-label); color: var(--muted); font-weight: 500; font-size: .8rem }
+  #snapshot td::before, #reproduction td::before { display: none }
+  #snapshot tr, #reproduction tr { display: grid; grid-template-columns: 32% minmax(0,1fr); gap: .7rem }
+  #snapshot tr td, #reproduction tr td, #snapshot tr td:first-child, #reproduction tr td:first-child { display: block; width: auto }
+}
+@media print {
+  body { max-width: none; padding: 0; font-size: 10pt }
+  main { display: block }
+  nav, footer { display: none }
+  h2, thead { break-after: avoid }
+  tr { break-inside: avoid }
+  table, code, td a { font-size: 8pt }
+  #coverage td, td, th { padding: .2rem }
+  td a { text-decoration: none; color: inherit }
+}
