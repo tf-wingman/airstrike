@@ -95,7 +95,19 @@ it('compares the frozen rubric, evidence and human decision, fetching trial hist
   fireEvent.click(await screen.findByRole('button', { name: 'Review grade' }))
   const drawer = within(screen.getByRole('dialog'))
   expect(drawer.getByText('Second opinion')).toBeTruthy()
-  expect(drawer.getByText('The reply must acknowledge the request.')).toBeTruthy()
+  const rubric = run.plan.definition.behaviors[0].check.rubric
+  expect(drawer.getAllByText(rubric, { exact: false })).toHaveLength(1)
+  expect(drawer.queryByText('Expected')).toBeNull()
+  expect(drawer.queryByText('Observed')).toBeNull()
+  expect(
+    drawer.getByText('Requests usually take one business day to process.').closest('details'),
+  ).toBeNull()
+  const reason = drawer.getByText('No acknowledgement.')
+  expect(reason.closest('details')?.open).toBe(false)
+  fireEvent.click(drawer.getByText('Judge decision and citations'))
+  expect(reason.closest('details')?.open).toBe(true)
+  expect(drawer.getByText('/stdout')).toBeTruthy()
+  expect(drawer.getByText(run.assessment.digest).closest('details')?.open).toBe(false)
   fireEvent.click(drawer.getByText('Observation and evidence'))
   expect(drawer.getByText('Exit 0')).toBeTruthy()
   expect(ctx.api.logs).not.toHaveBeenCalled()
@@ -111,6 +123,20 @@ it('compares the frozen rubric, evidence and human decision, fetching trial hist
   fireEvent.click(drawer.getByRole('button', { name: 'Hide history' }))
   expect(drawer.queryByText(earlier.reason)).toBeNull()
 })
+
+it.each([false, 0])(
+  'keeps a structured response of %s visible even without stdout',
+  async (value) => {
+    const run = judged()
+    const observation = run.jobs[0].trials[0].attempts[0].observations[0]
+    observation.stdout = ' '
+    observation.data = value
+    panel(run)
+    const drawer = await review()
+    expect(drawer.getByText(String(value)).closest('details')).toBeNull()
+    expect(drawer.queryByText('Observed reply')).toBeNull()
+  },
+)
 
 it('rejects a history entry from a superseded attempt', async () => {
   const run = judged()

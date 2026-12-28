@@ -7,6 +7,7 @@ test('reviews a provisional grade on demand and corrects its human reference wit
   page,
 }) => {
   const run = judged()
+  run.assessment.digest = 'a'.repeat(64)
   run.target_id = run.plan.target_id = first
   const { failures, requests } = await service(page, [run])
   const previous = reference(run)
@@ -55,6 +56,13 @@ test('reviews a provisional grade on demand and corrects its human reference wit
   await capture('360-calibration')
   await page.getByRole('button', { name: 'Review grade' }).click()
   const drawer = page.getByRole('dialog')
+  await expect(
+    drawer.getByText('Requests usually take one business day to process.'),
+  ).toBeInViewport()
+  await expect(drawer.getByText(run.plan.definition.behaviors[0].check.rubric)).toHaveCount(1)
+  await expect(drawer.getByText('No acknowledgement.')).toBeHidden()
+  await expect(drawer.getByText(run.assessment.digest)).toBeHidden()
+  await expect(drawer.getByLabel('Human decision')).toBeInViewport()
   await expect(drawer.getByText(previous.reason)).toBeVisible()
   expect(queries).toHaveLength(0)
   await drawer.getByRole('button', { name: 'Show history' }).click()

@@ -198,7 +198,15 @@ export function Check({ result, run, job }: { result: CheckResult; run: Run; job
   )
 }
 
-export function Evidence({ observation, runId }: { observation: Observation; runId: string }) {
+export function Evidence({
+  observation,
+  runId,
+  technicalOnly = false,
+}: {
+  observation: Observation
+  runId: string
+  technicalOnly?: boolean
+}) {
   const { exit_code, http_status, message, stdout, stderr, data, files, grades } = observation
   return (
     <div className="execution-evidence">
@@ -214,30 +222,31 @@ export function Evidence({ observation, runId }: { observation: Observation; run
           <Output text={message} />
         </p>
       )}
-      {grades.map((grade, index) => (
-        <div key={index} className="execution-grade">
-          <div className="toolbar">
-            <Status status={grade.verdict} />
-            <strong>{grade.behavior}</strong>
-            <span className="muted">
-              Judge {grade.agent} · {grade.model} {grade.effort}
-            </span>
-            {grade.provisional && <Status status="warning" label="Provisional" />}
+      {!technicalOnly &&
+        grades.map((grade, index) => (
+          <div key={index} className="execution-grade">
+            <div className="toolbar">
+              <Status status={grade.verdict} />
+              <strong>{grade.behavior}</strong>
+              <span className="muted">
+                Judge {grade.agent} · {grade.model} {grade.effort}
+              </span>
+              {grade.provisional && <Status status="warning" label="Provisional" />}
+            </div>
+            <p>
+              <Output text={grade.reason} />
+            </p>
+            {grade.citations.length > 0 && (
+              <pre>
+                <Output text={grade.citations.join('\n')} />
+              </pre>
+            )}
           </div>
-          <p>
-            <Output text={grade.reason} />
-          </p>
-          {grade.citations.length > 0 && (
-            <pre>
-              <Output text={grade.citations.join('\n')} />
-            </pre>
-          )}
-        </div>
-      ))}
+        ))}
       {Object.entries({
-        'Standard output': stdout,
+        'Standard output': technicalOnly ? '' : stdout,
         'Standard error': stderr,
-        'Structured data': data === null ? '' : JSON.stringify(data, null, 2),
+        'Structured data': technicalOnly || data === null ? '' : JSON.stringify(data, null, 2),
       }).map(
         ([label, text]) =>
           text && (

@@ -5,41 +5,11 @@ import { Button, Drawer, Field, Notice, Status, humanize, shortId, timestamp } f
 import { useWorkspace } from '../../workspace'
 import { useRead } from '../agents/useRead'
 import { checkId, decisions, verifyReference, type JudgeCheck } from './calibration'
-import { Check, Evidence } from './evidence'
+import { JudgeEvidence } from './JudgeEvidence'
 import { Output } from './output'
 import { useReference, type Review } from './useReference'
 
 type Subject = { run: Run; check: JudgeCheck }
-
-function TrialEvidence({ run, check }: Subject) {
-  const behavior = run.plan.definition.behaviors.find((item) => item.key === check.behavior)
-  const job = run.jobs.find((item) => item.assignment_key === check.assignment_key)
-  const trial = job?.trials.find((item) => item.id === check.trial_id)
-  const attempt = trial?.attempts.find((item) => item.id === check.attempt_id)
-  return (
-    <div className="execution-trial">
-      <Check result={check} run={run} job={job} />
-      <dl className="execution-values">
-        <dt>Rubric</dt>
-        <dd>
-          <Output text={behavior?.check.rubric || 'Unavailable'} />
-        </dd>
-        <dt>Assessment</dt>
-        <dd>
-          <code>{run.assessment.digest}</code>
-        </dd>
-      </dl>
-      {attempt?.observations
-        .filter((item) => item.step === check.step)
-        .map((item, index) => (
-          <details key={index} className="execution-disclosure">
-            <summary>Observation and evidence</summary>
-            <Evidence observation={item} runId={run.id} />
-          </details>
-        ))}
-    </div>
-  )
-}
 
 function RecordDetails({ entry }: { entry: JudgeReference }) {
   return (
@@ -99,6 +69,7 @@ function ReferenceHistory({ run, check }: Subject) {
 export function ReferenceDrawer(props: Review) {
   const { run, check, current, close, refresh } = props
   const draft = useReference(props)
+  const behavior = run.plan.definition.behaviors.find((item) => item.key === check.behavior)
   const form = useId()
   const hint = useId()
   const [history, setHistory] = useState(false)
@@ -106,14 +77,7 @@ export function ReferenceDrawer(props: Review) {
     <Drawer
       wide
       title="Review Judge grade"
-      description={
-        'Run ' +
-        shortId(run.id) +
-        ' · Trial ' +
-        shortId(check.trial_id) +
-        ' · Attempt ' +
-        shortId(check.attempt_id)
-      }
+      description={behavior?.name || check.behavior}
       onClose={close}
       busy={draft.busy}
       footer={
@@ -136,26 +100,7 @@ export function ReferenceDrawer(props: Review) {
       }
     >
       <div className="stack execution-result-detail">
-        <TrialEvidence run={run} check={check} />
-        <div className="stack execution-contribution">
-          <div className="spread calibration-reference-title">
-            <h3>Human reference</h3>
-            <Button
-              small
-              icon={History}
-              aria-expanded={history}
-              onClick={() => setHistory(!history)}
-            >
-              {history ? 'Hide history' : 'Show history'}
-            </Button>
-          </div>
-          {current ? (
-            <RecordDetails entry={current} />
-          ) : (
-            <p className="muted">No human reference yet.</p>
-          )}
-          {history && <ReferenceHistory key={current?.id} run={run} check={check} />}
-        </div>
+        <JudgeEvidence run={run} check={check} rubric={behavior?.check.rubric ?? ''} />
         {draft.writable && (
           <form
             id={form}
@@ -225,6 +170,25 @@ export function ReferenceDrawer(props: Review) {
             )}
           </form>
         )}
+        <div className="stack execution-contribution">
+          <div className="spread calibration-reference-title">
+            <h3>Human reference</h3>
+            <Button
+              small
+              icon={History}
+              aria-expanded={history}
+              onClick={() => setHistory(!history)}
+            >
+              {history ? 'Hide history' : 'Show history'}
+            </Button>
+          </div>
+          {current ? (
+            <RecordDetails entry={current} />
+          ) : (
+            <p className="muted">No human reference yet.</p>
+          )}
+          {history && <ReferenceHistory key={current?.id} run={run} check={check} />}
+        </div>
       </div>
     </Drawer>
   )

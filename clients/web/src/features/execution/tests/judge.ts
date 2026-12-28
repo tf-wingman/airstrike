@@ -16,12 +16,16 @@ export function judged(id = 'judged') {
   const matcher = run.plan.definition.behaviors[0].check
   matcher.field = 'grade'
   matcher.judge = 'reviewer'
-  matcher.rubric = 'The reply must acknowledge the request.'
+  matcher.rubric =
+    'The reply must acknowledge the request. Pass if it confirms receipt in plain language. Fail if it only restates the processing time. Abstain when the reply is ambiguous.'
   const check = run.assessment.checks[0]
   check.reason = 'No acknowledgement.'
-  check.expected = 'Acknowledged'
+  check.expected = 'Judge reviewer • ' + matcher.rubric
   check.actual = 'fail'
-  run.jobs[0].trials[0].attempts[0].observations[0].grades.push({
+  const observation = run.jobs[0].trials[0].attempts[0].observations[0]
+  observation.stdout = 'Requests usually take one business day to process.'
+  observation.data = null
+  observation.grades.push({
     behavior: 'ack',
     agent: 'reviewer',
     model: 'test-model',
@@ -29,7 +33,7 @@ export function judged(id = 'judged') {
     verdict: 'fail',
     reason: check.reason,
     provisional: true,
-    citations: ['stdout'],
+    citations: ['/stdout'],
   })
   return run
 }

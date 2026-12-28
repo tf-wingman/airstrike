@@ -68,3 +68,18 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+.calibration-sample {
+  white-space: pre-wrap;
+  max-height: min(32vh, 320px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--surface);
+  border-inline-start: 3px solid var(--accent);
+  color: var(--ink);
+  border-radius: 5px;
+  margin-bottom: 5px;
+}
+.calibration-rubric {
+  white-space: pre-wrap;
+  margin-bottom: 5px;
+}
