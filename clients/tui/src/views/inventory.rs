@@ -261,7 +261,7 @@ impl Context<'_> {
                             section,
                             &action.key,
                             &action.name,
-                            format!("{count} behaviors"),
+                            quantity(count, "behavior"),
                             action,
                         )
                         .badge(Tone::Muted, action.origin.to_string()),
@@ -284,7 +284,7 @@ impl Context<'_> {
                             section,
                             &behavior.key,
                             &behavior.name,
-                            format!("{} · {cases} cases", behavior.action),
+                            format!("{} · {}", behavior.action, quantity(cases, "case")),
                             behavior,
                         )
                         .badge(Tone::Accent, behavior.expectation.to_string()),
@@ -325,7 +325,11 @@ impl Context<'_> {
                         .iter()
                         .filter(|run| run.cases.contains(&case.key))
                         .count();
-                    let note = format!("{} steps · {} runs", case.steps.len(), history);
+                    let note = format!(
+                        "{} · {}",
+                        quantity(case.steps.len(), "step"),
+                        quantity(history, "run")
+                    );
                     page.push(
                         self.record(section, &case.key, &case.name, note, case)
                             .badge(

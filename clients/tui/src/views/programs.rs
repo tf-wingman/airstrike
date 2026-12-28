@@ -187,7 +187,7 @@ impl Context<'_> {
                 Row::new(
                     format!("role-{role}"),
                     name,
-                    format!("{} instances", agents.len()),
+                    quantity(agents.len(), "instance"),
                 )
                 .badge(Tone::Muted, "Role")
                 .detail(description)

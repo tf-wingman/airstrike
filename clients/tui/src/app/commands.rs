@@ -246,11 +246,11 @@ impl App {
                     "Preview the current scope again before launching"
                 );
                 let message = format!(
-                    "{} · {}\nWorking r{} · {} jobs\n{}\n\nDigest  {}\n\nThe accepted plan will be frozen. Eligible jobs enter scheduling immediately.",
+                    "{} · {}\nWorking r{} · {}\n{}\n\nDigest  {}\n\nThe accepted plan will be frozen. Eligible jobs enter scheduling immediately.",
                     target.name,
-                    plan.source_revision,
+                    views::source_revision(&plan.source_revision),
                     plan.revision,
-                    plan.assignments.len(),
+                    views::quantity(plan.assignments.len(), "job"),
                     views::json(&plan.scope),
                     plan.digest
                 );

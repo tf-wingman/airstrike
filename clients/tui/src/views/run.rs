@@ -135,7 +135,7 @@ impl Context<'_> {
         );
         page.subtitle = format!(
             "{} · {} · {}",
-            run.plan.source_revision,
+            source_revision(&run.plan.source_revision),
             elapsed(run.started_at, run.finished_at),
             counts(&result.counts)
         );
@@ -175,17 +175,17 @@ impl Context<'_> {
                 }
             );
             let mut info = format!(
-                "{}\n\n{}\nJob  {}\nHost  {}\nBuild Host  {}\nElapsed  {}\nHeld  {}\nQuarantined  {}\n{} trials · {} checks",
+                "{}\n\n{}\nJob  {}\nHost  {}\nBuild Host  {}\nElapsed  {}\nHeld  {}\nQuarantined  {}\n{} · {}",
                 job.reason,
                 config,
                 job.id,
-                job.host,
-                job.build_host,
+                optional(&job.host, "Unplaced"),
+                optional(&job.build_host, "None"),
                 elapsed(job.started_at, job.finished_at),
                 job.held,
                 job.quarantined,
-                job.trials.len(),
-                checks.len()
+                quantity(job.trials.len(), "trial"),
+                quantity(checks.len(), "check")
             );
             for check in checks {
                 info.push_str(&format!("\n\n{}", check_text(check)));
@@ -248,16 +248,18 @@ impl Context<'_> {
         let task = assignment(run, job);
         let case = task.and_then(|a| run.plan.definition.cases.iter().find(|c| c.key == a.case));
         page.subtitle = format!(
-            "{} · {} · {} · {}",
+            "{} · {} · {}",
             task.map_or("", |a| a.case.as_str()),
             if job.host.is_empty() {
                 "Unplaced"
             } else {
                 &job.host
             },
-            elapsed(job.started_at, job.finished_at),
-            job.reason
+            elapsed(job.started_at, job.finished_at)
         );
+        if !job.reason.is_empty() {
+            page.subtitle.push_str(&format!(" · {}", job.reason));
+        }
         page.action('l', "Job logs", logs(id, Some(job_id), None));
         page.action('J', "Run", Cmd::Go(Page::Run(id)));
         page.action(
@@ -270,8 +272,8 @@ impl Context<'_> {
             "{}\n\nJob  {}\nHost  {}\nBuild  {}\nHeld  {}\nQuarantine  {}\nElapsed  {}",
             job.reason,
             job_id,
-            job.host,
-            job.build_host,
+            optional(&job.host, "Unplaced"),
+            optional(&job.build_host, "None"),
             job.held,
             job.quarantined,
             elapsed(job.started_at, job.finished_at)
@@ -389,11 +391,13 @@ impl Context<'_> {
             return page;
         };
         page.subtitle = format!(
-            "{} · {} · {}",
+            "{} · {}",
             attempt.status,
-            elapsed(Some(attempt.started_at), attempt.finished_at),
-            attempt.reason
+            elapsed(Some(attempt.started_at), attempt.finished_at)
         );
+        if !attempt.reason.is_empty() {
+            page.subtitle.push_str(&format!(" · {}", attempt.reason));
+        }
         page.action(
             'l',
             "Attempt logs",

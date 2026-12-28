@@ -138,7 +138,7 @@ impl App {
                 " {} · r{} · {}",
                 target.access,
                 target.revision,
-                inline(&target.source_revision)
+                inline(crate::views::source_revision(&target.source_revision))
             )
         } else {
             // Show the recipient before asking for a token. Never echo an

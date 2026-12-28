@@ -105,15 +105,15 @@ impl Context<'_> {
             .filter(|o| o.disposition == Disposition::Selected)
             .count();
         page.subtitle = format!(
-            "{}{} of {} obligations selected · {} grouped cells · r{}",
+            "{}{} of {} selected · {} · r{}",
             if plan.truncated {
                 "Partial preview · "
             } else {
                 ""
             },
             selected,
-            plan.obligations.len(),
-            cells.len(),
+            quantity(plan.obligations.len(), "obligation"),
+            quantity(cells.len(), "grouped cell"),
             plan.revision
         );
         for cell in cells {
@@ -222,9 +222,9 @@ impl Context<'_> {
         };
         page.title = format!("{} · {}", cell.action, cell.row_label());
         page.subtitle = format!(
-            "{} · {} obligations · r{}",
+            "{} · {} · r{}",
             cell.status_label(),
-            cell.obligations.len(),
+            quantity(cell.obligations.len(), "obligation"),
             plan.revision
         );
         let run = if let Matrix::Frozen(id) = source {
@@ -410,10 +410,10 @@ impl Context<'_> {
             .filter(|o| o.disposition == Disposition::Selected)
             .count();
         page.subtitle = format!(
-            "{}{} jobs · {blocked} blocked · {selected} selected of {} obligations · r{}",
+            "{}{} · {blocked} blocked · {selected} of {} selected · r{}",
             if plan.truncated { "Partial · " } else { "" },
-            n,
-            plan.obligations.len(),
+            quantity(n, "job"),
+            quantity(plan.obligations.len(), "obligation"),
             plan.revision
         );
         if frozen.is_none() {
@@ -434,8 +434,8 @@ impl Context<'_> {
         page.action('M', "Matrix", Cmd::Go(Page::Matrix(source)));
         let scope = format!(
             "Source  {}\nRevision  {}\nCompiler  {}\nDigest  {}\n\n{}\n\n{}",
-            plan.source,
-            plan.source_revision,
+            optional(&plan.source, "Unspecified"),
+            source_revision(&plan.source_revision),
             plan.compiler,
             plan.digest,
             json(&plan.scope),
@@ -445,7 +445,7 @@ impl Context<'_> {
             Row::new(
                 "scope",
                 "Scope and warnings",
-                format!("{} warnings", plan.warnings.len()),
+                quantity(plan.warnings.len(), "warning"),
             )
             .detail(scope)
             .open("Inspect", Cmd::Inspect),
@@ -462,13 +462,13 @@ impl Context<'_> {
         }
         for assignment in &plan.assignments {
             let mut text = format!(
-                "{}\nTest Hosts  {}\nBuild Hosts  {}\nDependencies  {}\nThreshold  {} of {} trials\n\n{}",
+                "{}\nTest Hosts  {}\nBuild Hosts  {}\nDependencies  {}\nThreshold  {} of {}\n\n{}",
                 assignment.blocked,
                 join(&assignment.hosts, "No candidates"),
                 join(&assignment.build_hosts, "None"),
                 join(&assignment.requires, "None"),
                 assignment.min_pass,
-                assignment.trials,
+                quantity(assignment.trials as usize, "trial"),
                 assignment.reasons.join("\n")
             );
             if let Some(case) = plan

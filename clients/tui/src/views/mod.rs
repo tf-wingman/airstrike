@@ -26,6 +26,22 @@ pub fn json(value: &impl Serialize) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| "Unable to display record".into())
 }
 
+pub fn quantity(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
+
+pub fn source_revision(value: &str) -> &str {
+    if value.is_empty() {
+        "Unpinned source"
+    } else {
+        value
+    }
+}
+
+fn optional<'a>(value: &'a str, fallback: &'a str) -> &'a str {
+    if value.is_empty() { fallback } else { value }
+}
+
 pub fn name(key: &str, title: &str) -> String {
     if title.is_empty() || key == title {
         key.into()
@@ -101,15 +117,17 @@ fn run_row(run: &RunSummary) -> Row {
         (campaign, host) => format!("{campaign} · {host}"),
     };
     let note = format!(
-        "{} · {}/{} jobs",
-        run.status, run.finished_jobs, run.job_count
+        "{} · {}/{}",
+        run.status,
+        run.finished_jobs,
+        quantity(run.job_count as usize, "job")
     );
     let text = format!(
         "{}\n\n{} UTC\n{}\nSource  {}\nHosts  {}\nCases  {}\nActor  {}\n\nScope\n{}",
         counts(&run.counts),
         run.created_at.format("%F %T"),
         run.id,
-        run.source_revision,
+        source_revision(&run.source_revision),
         join(&run.hosts, "Awaiting placement"),
         join(&run.cases, "None"),
         run.actor,
@@ -179,7 +197,11 @@ pub fn targets(session: &Session) -> Sheet {
             Row::new(
                 target.id,
                 &target.name,
-                format!("r{} · {}", target.revision, target.source_revision),
+                format!(
+                    "r{} · {}",
+                    target.revision,
+                    source_revision(&target.source_revision)
+                ),
             )
             .badge(
                 if target.archived {
@@ -192,8 +214,8 @@ pub fn targets(session: &Session) -> Sheet {
             .detail(format!(
                 "{activity}{}\n\nSource  {}\nRevision  {}\nAccess  {}\nUpdated  {} UTC\n\n{}",
                 target.description,
-                target.source,
-                target.source_revision,
+                optional(&target.source, "Unspecified"),
+                source_revision(&target.source_revision),
                 target.access,
                 target.updated_at.format("%F %T"),
                 target.id
@@ -232,11 +254,11 @@ impl Context<'_> {
         let mut page = Sheet::new(
             "Overview",
             format!(
-                "{} Hosts · {} cases · {} behaviors · {} runs",
-                def.hosts.len(),
-                def.cases.len(),
-                def.behaviors.len(),
-                self.store.summaries.len()
+                "{} · {} · {} · {}",
+                quantity(def.hosts.len(), "Host"),
+                quantity(def.cases.len(), "case"),
+                quantity(def.behaviors.len(), "behavior"),
+                quantity(self.store.summaries.len(), "run")
             ),
             "",
         );
@@ -332,26 +354,45 @@ impl Context<'_> {
         page.push(Row::new("target", &target.name, subtitle)
             .badge(Tone::Accent, format!("r{}",target.revision))
             .detail(format!("{}\n\nSource  {}\nBuild  {}\nTarget ID  {}\n\nChanges apply to future previews. Open a run for its frozen plan.",
-                target.description, target.source, target.source_revision, target.id))
+                target.description, optional(&target.source,"Unspecified"), source_revision(&target.source_revision), target.id))
             .open("Revisions", Cmd::Go(Page::Revisions)));
         for ws in Workspace::ALL.into_iter().skip(1) {
             let item = match ws {
                 Workspace::Hosts => format!(
-                    "{} Hosts, {} resources",
-                    def.hosts.len(),
-                    def.resources.len()
+                    "{} bound · {}",
+                    def.hosts.len() - unavailable,
+                    quantity(def.resources.len(), "resource")
                 ),
                 Workspace::Matrix => format!(
-                    "{} actions, {} behaviors",
-                    def.actions.len(),
-                    def.behaviors.len()
+                    "{} · {}",
+                    quantity(def.actions.len(), "action"),
+                    quantity(def.behaviors.len(), "behavior")
                 ),
-                Workspace::Cases => format!("{} definitions", def.cases.len()),
-                Workspace::Campaigns => format!("{} selections", def.campaigns.len()),
-                Workspace::Runs => format!("{} recorded", self.store.summaries.len()),
+                Workspace::Cases => format!(
+                    "{} enabled",
+                    def.cases.iter().filter(|c| !c.disabled).count()
+                ),
+                Workspace::Campaigns => format!(
+                    "{} active",
+                    def.campaigns.iter().filter(|c| !c.retired).count()
+                ),
+                Workspace::Runs => format!(
+                    "{} unfinished",
+                    self.store
+                        .summaries
+                        .iter()
+                        .filter(|run| !run.status.terminal())
+                        .count()
+                ),
                 Workspace::Chat => "Ask for discovery, changes or review".to_owned(),
-                Workspace::Agents => format!("{} configured", def.agents.len()),
-                Workspace::Programs => format!("{} Target extensions", def.programs.len()),
+                Workspace::Agents => format!(
+                    "{} enabled",
+                    def.agents.iter().filter(|a| !a.disabled).count()
+                ),
+                Workspace::Programs => format!(
+                    "{} active in this Target",
+                    def.programs.iter().filter(|p| p.active).count()
+                ),
                 Workspace::Incidents => format!("{} open", unresolved.len()),
                 _ => unreachable!(),
             };
@@ -495,6 +536,16 @@ impl Context<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_target_picker_distinguishes_unpinned_sources_and_single_items() {
+        let mut session = Session::default();
+        session.targets.push(Target::default());
+        assert!(targets(&session).rows[0].note.contains("Unpinned source"));
+        assert_eq!(quantity(1, "job"), "1 job");
+        assert_eq!(quantity(0, "case"), "0 cases");
+        assert_eq!(quantity(2, "Host"), "2 Hosts");
+    }
 
     #[test]
     fn viewers_can_preview_but_cannot_edit_or_create_targets() {
