@@ -79,5 +79,5 @@ export type Message = { id: string, target_id: string, agent: string, actor: str
 export type IncidentStatus = "open" | "investigating" | "awaiting_approval" | "approved" | "resolved" | "dismissed";
 export type IncidentCommand = "note" | "investigate" | "propose" | "approve" | "deny" | "resolve" | "dismiss" | "review";
 export type Incident = { id: string, target_id: string, revision: number, run_id: string, job_id: string | null, status: IncidentStatus, title: string, detail: string, proposal: string, resolution: string, actions: Array<IncidentEntry>, created_at: string, updated_at: string, };
-export type IncidentEntry = { actor: string, command: IncidentCommand, note: string, created_at: string, };
+export type IncidentEntry = { actor: string, command: IncidentCommand, note: string, created_at: string, digest: string, target_revision: number, request_id: string | null, };
 export type IncidentAction = { revision: number, command: IncidentCommand, note: string, };

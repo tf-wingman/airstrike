@@ -27,7 +27,8 @@ record!(Incident {
     resolution: String, actions: Vec<IncidentEntry>, created_at: DateTime<Utc>, updated_at: DateTime<Utc>
 });
 record!(IncidentEntry {
-    actor: String, command: IncidentCommand, note: String, created_at: DateTime<Utc>
+    actor: String, command: IncidentCommand, note: String, created_at: DateTime<Utc>,
+    digest: String, target_revision: i32, request_id: Option<Uuid>
 });
 record!(IncidentAction {
     revision: i32,
