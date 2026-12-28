@@ -3,6 +3,7 @@
 
 mod document;
 mod history;
+mod html;
 mod json;
 mod metrics;
 mod outcomes;
@@ -14,6 +15,7 @@ use airstrike_model::Run;
 pub fn render(run: &Run, format: &str) -> Result<String, String> {
     match format {
         "json" => json::render(run),
+        "html" => html::render(run),
         "text" => text::render(run),
         _ => Err("Unsupported report format".into()),
     }
