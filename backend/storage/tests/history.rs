@@ -1,7 +1,8 @@
 mod common;
 
 use airstrike_model::{
-    Access, Incident, IncidentCommand, IncidentEntry, IncidentStatus, SaveDefinition,
+    Access, Incident, IncidentCommand, IncidentEntry, IncidentStatus, Message, MessageRole,
+    MessageStatus, SaveDefinition,
 };
 use airstrike_storage::{Command, Error};
 use chrono::Utc;
@@ -223,5 +224,149 @@ async fn provider_receipts_are_scoped_private_and_bound_once() -> anyhow::Result
         1
     );
     assert!(!serde_json::to_string(&events)?.contains("private-"));
+    Ok(())
+}
+
+fn prompt(actor: Uuid, target_id: Uuid, agent: &str) -> Message {
+    let now = Utc::now();
+    Message {
+        id: Uuid::now_v7(),
+        actor,
+        target_id,
+        agent: agent.into(),
+        content: "private-question".into(),
+        role: MessageRole::User,
+        status: MessageStatus::Queued,
+        created_at: now,
+        updated_at: now,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn concurrent_turns_replay_once_and_preserve_message_history() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let first = prompt(actor.id, target.id, "coordinator");
+    let retry = prompt(actor.id, target.id, "coordinator");
+    let key = Uuid::now_v7();
+    let cmd = Command::new("messages", key, &first.content)?;
+    let (a, b) = tokio::join!(
+        scope.add_message(Some(&cmd), &first),
+        scope.add_message(Some(&cmd), &retry)
+    );
+    let accepted = a?;
+    assert_eq!(accepted, b?);
+    let changed = Command::new("messages", key, "different request")?;
+    assert!(matches!(
+        scope.add_message(Some(&changed), &retry).await,
+        Err(Error::Conflict(_))
+    ));
+    let independent = prompt(actor.id, target.id, "analyst");
+    scope.add_message(None, &independent).await?;
+    let running = scope
+        .update_message(accepted.id, |m| {
+            m.status = MessageStatus::Running;
+            Ok(())
+        })
+        .await?;
+    let overlapping = prompt(actor.id, target.id, "coordinator");
+    assert!(matches!(
+        scope.add_message(None, &overlapping).await,
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        scope
+            .update_message(accepted.id, |m| {
+                m.content.clear();
+                Ok(())
+            })
+            .await,
+        Err(Error::Invalid(_))
+    ));
+    let reply = Message {
+        reply_to: Some(accepted.id),
+        role: MessageRole::Assistant,
+        content: "private-answer".into(),
+        status: MessageStatus::Completed,
+        ..prompt(actor.id, target.id, "coordinator")
+    };
+    let finish = |m: &mut Message| {
+        m.status = MessageStatus::Completed;
+        Ok(())
+    };
+    let duplicate = Message {
+        id: independent.id,
+        ..reply.clone()
+    };
+    assert!(matches!(
+        scope.finish_turn(accepted.id, &duplicate, finish).await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(
+        scope.active_messages().await?,
+        [running, independent.clone()]
+    );
+    let complete = scope.finish_turn(accepted.id, &reply, finish).await?;
+    assert!(matches!(
+        scope.finish_turn(accepted.id, &reply, finish).await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(
+        scope.active_messages().await?,
+        std::slice::from_ref(&independent)
+    );
+    assert_eq!(
+        scope.messages(Some("coordinator")).await?,
+        [complete.clone(), reply.clone()]
+    );
+    assert_eq!(scope.messages(None).await?, [complete, independent, reply]);
+    let events = scope.events(0, 100).await?;
+    assert_eq!(
+        events
+            .entries
+            .iter()
+            .filter(|e| e.kind == "message.added")
+            .count(),
+        3
+    );
+    assert!(!serde_json::to_string(&events)?.contains("private-"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn replies_must_reference_the_same_agent_and_target() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let other = common::target(&store, &actor).await?;
+    let second = store.scope(actor.id, other.id);
+    let request = prompt(actor.id, target.id, "coordinator");
+    scope.add_message(None, &request).await?;
+    assert!(second.messages(None).await?.is_empty());
+    assert!(matches!(
+        second.update_message(request.id, |_| Ok(())).await,
+        Err(Error::NotFound)
+    ));
+    let mut reply = Message {
+        reply_to: Some(request.id),
+        role: MessageRole::Assistant,
+        status: MessageStatus::Completed,
+        ..prompt(actor.id, other.id, "coordinator")
+    };
+    assert!(matches!(
+        second.add_message(None, &reply).await,
+        Err(Error::Invalid(_))
+    ));
+    reply.target_id = target.id;
+    reply.agent = "analyst".into();
+    assert!(matches!(
+        scope.add_message(None, &reply).await,
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(scope.messages(None).await?, [request]);
     Ok(())
 }
