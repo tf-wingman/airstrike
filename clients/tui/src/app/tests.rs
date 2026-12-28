@@ -160,3 +160,20 @@ fn read_only_keyboard_actions_remain_disabled_in_a_narrow_terminal() {
         }
     }
 }
+
+#[test]
+fn sign_in_shows_the_origin_without_echoing_secrets_or_path_components() {
+    let mut app = App::new(
+        "https://name:password@test.example:8443/proxy?credential=secret".into(),
+        None,
+        None,
+        Theme::MaterialLight,
+        Depth::Mono,
+    );
+    app.paste("private-token");
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("https://test.example:8443"));
+    for secret in ["password", "proxy", "secret", "private-token"] {
+        assert!(!screen.contains(secret));
+    }
+}

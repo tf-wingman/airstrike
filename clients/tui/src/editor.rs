@@ -328,6 +328,19 @@ impl Form {
         if area.width < 10 || area.height < 6 {
             return;
         }
+        // Keep a short prompt and its instructions together on wide terminals.
+        let area = if self.fields.iter().any(|field| field.kind.multiline()) {
+            area
+        } else {
+            let width = area.width.min(92);
+            let height = area.height.min(self.fields.len() as u16 + 6);
+            Rect::new(
+                area.x + (area.width - width) / 2,
+                area.y + (area.height - height) / 2,
+                width,
+                height,
+            )
+        };
         let block = Block::new()
             .borders(Borders::ALL)
             .style(ink.panel)

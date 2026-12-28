@@ -97,10 +97,10 @@ impl App {
             ("! Uncertain", ink.warn)
         } else if queue.busy() {
             ("▶ Sending", ink.live)
-        } else if queue.stale {
-            ("! Stale", ink.warn)
         } else if self.client.is_none() {
             ("Sign in", ink.muted)
+        } else if queue.stale {
+            ("! Stale", ink.warn)
         } else if self.work.session.me.is_none() {
             ("Connecting", ink.live)
         } else if queue.loading() {
@@ -140,10 +140,16 @@ impl App {
                 target.revision,
                 inline(&target.source_revision)
             )
-        } else if let Some(client) = &self.client {
-            format!(" {}", inline(client.base_url()))
         } else {
-            " Session credentials".to_owned()
+            // Show the recipient before asking for a token. Never echo an
+            // unvalidated URL, path credentials, or a query string.
+            url::Url::parse(&self.server)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "https" | "http"))
+                .map_or_else(
+                    || " Invalid server origin".to_owned(),
+                    |url| format!(" {}", url.origin().ascii_serialization()),
+                )
         };
         let theme = format!("{}  ", self.theme);
         let [info, theme_area] = Layout::horizontal([
