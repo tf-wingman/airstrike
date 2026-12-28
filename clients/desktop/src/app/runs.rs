@@ -103,6 +103,9 @@ impl Session {
     }
     pub(super) fn navigate(&mut self, page: Page) {
         self.work.page = page;
+        if page == Page::Results {
+            self.ensure_run();
+        }
         self.work.execution.confirm = None;
     }
 
@@ -254,6 +257,9 @@ impl Session {
             ui.label(counts(&run.assessment.counts));
         });
         self.controls(ui, current, &run, None);
+        if ui.button("Results").clicked() {
+            self.navigate(Page::Results);
+        }
         if ui.button("Action matrix").clicked() {
             self.frozen_matrix();
         }

@@ -23,6 +23,7 @@ mod evidence;
 mod inventory;
 mod matrix;
 mod plan;
+mod results;
 mod runs;
 mod targets;
 mod widgets;
@@ -61,6 +62,7 @@ struct Workspace {
     execution: runs::Execution,
     inventory: inventory::Inventory,
     matrix: matrix::Matrix,
+    review: results::Review,
     feed: evidence::Feed,
     export: Option<evidence::Export>,
     library: cases::Library,
@@ -567,6 +569,7 @@ impl Session {
                                     match self.work.page {
                                         Page::Cases => self.cases(ui, &current),
                                         Page::Campaigns => self.campaigns(ui, &current),
+                                        Page::Results => self.results(ui),
                                         Page::Matrix => self.matrix(ui, &current),
                                         Page::Hosts => self.hosts(ui, &current),
                                         Page::Plan => self.launch_page(ui, &current),

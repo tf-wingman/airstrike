@@ -142,6 +142,9 @@ impl Session {
             if ui.button("Action matrix").clicked() {
                 self.working_matrix();
             }
+            if ui.button("Results").clicked() {
+                self.navigate(Page::Results);
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }
@@ -159,6 +162,9 @@ impl Session {
         }
         let runs = self.work.runs.clone();
         if !runs.is_empty() {
+            if let Some(previous) = results::previous(&runs, &runs[0]) {
+                results::comparison(ui, &runs[0], previous);
+            }
             self.run_list(ui, &runs.iter().take(5).collect::<Vec<_>>());
         }
         section(ui, "Working definition");
