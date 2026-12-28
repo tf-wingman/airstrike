@@ -134,7 +134,8 @@ fn advance(plan: &Plan, job: &mut Job, trial: usize) -> Result<(), String> {
 // Unsatisfied data dependencies block just their consumers. Independent
 // observations, including cleanup witnesses, stay eligible.
 fn next_step(plan: &Plan, assignment: &Assignment, case: &TestCase, attempt: &mut Attempt) -> bool {
-    while let Some(step) = step_at(case, attempt.observations.len()) {
+    let selected = crate::planner::active_steps(assignment, case);
+    while let Some(step) = step_at(case, &selected, attempt.observations.len()) {
         let missing = step.requires.iter().find(|key| {
             let source = case.steps.iter().find(|s| s.key == **key);
             let receipt = attempt.observations.iter().find(|o| o.step == **key);

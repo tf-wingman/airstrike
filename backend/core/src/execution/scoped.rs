@@ -1,0 +1,93 @@
+use super::{admit, create, pending, record};
+use crate::planner;
+use airstrike_model::*;
+
+#[test]
+fn scoped_plan_dispatches_no_unrelated_driver_and_keeps_cleanup() {
+    let mut target = TargetDetail::default();
+    let def = &mut target.definition;
+    def.hosts.push(Host {
+        key: "host".into(),
+        binding: "worker".into(),
+        test: true,
+        ..Default::default()
+    });
+    def.actions.push(Action {
+        key: "submit".into(),
+        ..Default::default()
+    });
+    def.agents.push(Agent {
+        key: "driver".into(),
+        role: AgentRole::TestDriver,
+        model: "test-model".into(),
+        ..Default::default()
+    });
+    for key in ["adaptive", "exact"] {
+        def.behaviors.push(Behavior {
+            key: key.into(),
+            action: "submit".into(),
+            check: Matcher {
+                value: "0".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    }
+    let mut steps = Vec::new();
+    for key in ["adaptive", "exact", "cleanup"] {
+        let task = if key == "adaptive" {
+            Task::Agent {
+                agent: "driver".into(),
+                goal: "Ask a follow-up".into(),
+                rationale: "Adapt to the previous response".into(),
+            }
+        } else {
+            Task::default()
+        };
+        steps.push(Step {
+            key: key.into(),
+            action: "submit".into(),
+            task,
+            behaviors: if key == "cleanup" {
+                Vec::new()
+            } else {
+                vec![key.into()]
+            },
+            ..Default::default()
+        });
+    }
+    def.cases.push(TestCase {
+        key: "path".into(),
+        steps,
+        ..Default::default()
+    });
+    let scope = LaunchScope {
+        behaviors: vec!["exact".into()],
+        ..Default::default()
+    };
+    let plan = planner::compile(&target, &scope).unwrap();
+    let mut run = create(plan, "author").unwrap();
+    for expected in ["exact", "cleanup"] {
+        let work = admit(&mut run, &[]).unwrap().unwrap();
+        assert_eq!(work.step.key, expected);
+        assert!(matches!(work.step.task, Task::Echo { .. }));
+        assert_eq!(
+            pending(&run).unwrap().as_slice(),
+            std::slice::from_ref(&work)
+        );
+        record(
+            &mut run,
+            &work,
+            Observation {
+                step: expected.into(),
+                exit_code: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(run.status, State::Finished);
+    assert_eq!(run.assessment.verdict, Verdict::Pass);
+    assert_eq!(run.assessment.counts.pass, 1);
+    assert_eq!(run.jobs[0].trials[0].attempts[0].observations.len(), 2);
+}

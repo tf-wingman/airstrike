@@ -56,3 +56,6 @@ fn example(steps: &[&str], count: usize, trials: u32) -> airstrike_model::Run {
     plan.digest = planner::plan_digest(&plan);
     create(plan, "author").unwrap()
 }
+
+#[cfg(test)]
+mod scoped;

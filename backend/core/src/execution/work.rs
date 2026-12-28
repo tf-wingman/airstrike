@@ -19,7 +19,7 @@ pub(super) const BUILD: &str = "_build";
 pub(super) const FIXTURE: &str = "_fixture";
 
 // Setup belongs to the Executor. These keys cannot be user-provided step keys.
-pub(super) fn step_at(case: &TestCase, mut index: usize) -> Option<Step> {
+pub(super) fn step_at(case: &TestCase, selected: &[usize], mut index: usize) -> Option<Step> {
     for (key, command) in [(BUILD, &case.build), (FIXTURE, &case.fixture)] {
         if !command.is_empty() {
             if index == 0 {
@@ -34,7 +34,7 @@ pub(super) fn step_at(case: &TestCase, mut index: usize) -> Option<Step> {
             index -= 1;
         }
     }
-    case.steps.get(index).cloned()
+    case.steps.get(*selected.get(index)?).cloned()
 }
 
 pub(super) fn active(state: State) -> bool {
@@ -71,7 +71,8 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         .iter()
         .find(|c| c.key == assignment.case)
         .ok_or("Missing accepted case")?;
-    let step = step_at(case, attempt.observations.len()).ok_or("No pending step")?;
+    let selected = crate::planner::active_steps(assignment, case);
+    let step = step_at(case, &selected, attempt.observations.len()).ok_or("No pending step")?;
     let host = if step.key == BUILD {
         &job.build_host
     } else {

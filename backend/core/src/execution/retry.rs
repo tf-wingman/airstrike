@@ -23,7 +23,8 @@ pub(super) fn authorized(plan: &Plan, assignment_key: &str, trial: &Trial) -> bo
     if !case.build.is_empty() || !case.fixture.is_empty() {
         return false;
     }
-    let Some(first) = case.steps.first() else {
+    let selected = crate::planner::active_steps(assignment, case);
+    let Some(first) = selected.first().and_then(|index| case.steps.get(*index)) else {
         return false;
     };
     trial.attempts.iter().all(|attempt| {
