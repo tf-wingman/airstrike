@@ -128,7 +128,7 @@ impl Worker {
             Ok(evidence) => {
                 let mut result = if cancel.is_cancelled() {
                     Outcome::aborted("Cancelled before dispatch")
-                } else if let Err(reason) = self.authorize(&req) {
+                } else if let Err(reason) = self.authorize(&req, &evidence) {
                     Outcome::blocked(reason)
                 } else if let Some(config) = &self.profile.ssh {
                     self.remote(config, &req, cancel, &evidence).await
@@ -173,7 +173,7 @@ impl Worker {
         )
     }
 
-    fn authorize(&self, req: &Invocation) -> Result<(), &'static str> {
+    fn authorize(&self, req: &Invocation, evidence: &Evidence) -> Result<(), &'static str> {
         let profile = self.profile();
         if req.timeout_ms > profile.max_timeout_ms {
             return Err("Step timeout exceeds the host grant");
@@ -196,6 +196,19 @@ impl Worker {
                 if !http::allowed_url(profile, url) =>
             {
                 Err("URL is invalid or outside the approved origins")
+            }
+            // The executing Host may know secrets absent from the server's
+            // profile. Reject the entire journey before any browser action.
+            Task::Browser { steps, .. }
+                if steps.iter().any(|step| {
+                    step["data_only"] == true
+                        && (step["op"] != "fill"
+                            || !step["value"]
+                                .as_str()
+                                .is_some_and(|v| evidence.safe_input(v)))
+                }) =>
+            {
+                Err("Dynamic browser input denied by host policy")
             }
             Task::Echo { text, .. } | Task::Script { script: text } if text.len() > MAX_TEXT => {
                 Err("Step payload exceeds 64 KiB")
@@ -522,6 +535,46 @@ mod tests {
             r#"{"api_key":"value"}"#,
         ] {
             assert!(!worker.safe_inputs(&["Ready", value]));
+        }
+    }
+
+    #[tokio::test]
+    async fn executing_host_checks_dynamic_fills_before_browser_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = WorkerProfile {
+            allowed_origins: vec!["https://example.com".into()],
+            browser: Some(crate::BrowserConfig {
+                node: dir.path().join("node"),
+                executable: dir.path().join("adapter"),
+                ..Default::default()
+            }),
+            ..profile()
+        };
+        let worker = Worker::new(profile, dir.path().into()).unwrap();
+        let browser = |value: &str| Invocation {
+            task: Task::Browser {
+                url: "https://example.com/".into(),
+                steps: vec![
+                    serde_json::json!({"op":"fill","selector":"#title","value":"hidden"}),
+                    serde_json::json!({"op":"fill","selector":"#body","value":value,"data_only":true}),
+                ],
+                screenshot: false,
+            },
+            ..request()
+        };
+        let safe = browser("test");
+        let policy = worker.evidence(&safe.task, None).unwrap();
+        assert!(worker.authorize(&safe, &policy).is_ok());
+        for value in ["text containing hidden", "[Redacted]", "Bearer sample"] {
+            let result = worker
+                .invoke(browser(value), CancellationToken::new(), None)
+                .await;
+            assert_eq!(result.state, OutcomeState::Blocked);
+            assert_eq!(
+                result.message,
+                "Dynamic browser input denied by host policy"
+            );
+            assert!(result.exit_code.is_none() && result.stdout.is_empty());
         }
     }
 

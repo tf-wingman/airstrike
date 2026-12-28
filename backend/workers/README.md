@@ -141,6 +141,13 @@ for scoring. A missing runtime or denied action cannot satisfy a product
 assertion. Browser DNS and network policy belong on the Host. HTTP requests
 use an independent resolver and client.
 
+For fills populated from prior Steps, the server marks the resolved value
+with `data_only = true`. Both the server and the executing Host screen that
+value for credentials, configured redaction literals and redaction markers
+before any browser action. The browser also checks the destination field.
+For SSH, include literals needed for pre-dispatch screening in the server's
+worker profile.
+
 ## Evidence and recovery
 
 - The default Step timeout is 30 seconds. Its profile ceiling defaults to
