@@ -1,14 +1,15 @@
 use super::super::{Agents, Simulator};
 use super::project;
 use crate::{artifacts::ArtifactStore, dispatcher::Dispatcher};
-use airstrike_model::{Message, MessageRole, MessageStatus, SendMessage};
-use airstrike_storage::{Command, Error, Scope};
+use airstrike_model::{Access, Message, MessageRole, MessageStatus, SendMessage};
+use airstrike_storage::{Command, Error, Scope, Store};
 use std::time::Duration;
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 struct Chat {
     scope: Scope,
+    store: Store,
     service: Agents,
     dispatcher: Dispatcher,
     simulator: Simulator,
@@ -16,7 +17,7 @@ struct Chat {
 
 impl Chat {
     async fn new() -> anyhow::Result<Option<Self>> {
-        let Some((scope, _)) = project().await? else {
+        let Some((scope, store)) = project().await? else {
             return Ok(None);
         };
         let simulator = Simulator::new()?;
@@ -25,6 +26,7 @@ impl Chat {
         let dispatcher = Dispatcher::new(Default::default(), artifacts, service.clone());
         Ok(Some(Self {
             scope,
+            store,
             service,
             dispatcher,
             simulator,
@@ -32,17 +34,22 @@ impl Chat {
     }
 
     async fn send(&self, key: Uuid, content: &str) -> airstrike_storage::Result<Message> {
+        self.send_as(&self.scope, key, content).await
+    }
+
+    async fn send_as(
+        &self,
+        scope: &Scope,
+        key: Uuid,
+        content: &str,
+    ) -> airstrike_storage::Result<Message> {
         let request = SendMessage {
             agent: "coordinator".into(),
             content: content.into(),
         };
-        let cmd = Command::new(
-            format!("messages/{}", self.scope.target_id()),
-            key,
-            &request,
-        )?;
+        let cmd = Command::new(format!("messages/{}", scope.target_id()), key, &request)?;
         self.service
-            .send(self.scope.clone(), &cmd, request, self.dispatcher.clone())
+            .send(scope.clone(), &cmd, request, self.dispatcher.clone())
             .await
     }
 
@@ -156,5 +163,47 @@ async fn disconnected_accepted_turn_is_uncertain_and_never_replayed() -> anyhow:
     assert_eq!(chat.send(key, prompt).await?.id, first.id);
     assert_eq!(chat.scope.messages(None).await?.len(), 1);
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_revoked_operator_cannot_apply_an_edit_or_block_the_owner() -> anyhow::Result<()> {
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let author = super::operator(&chat.store, &chat.scope).await?;
+    let fixture = chat.simulator.0.path();
+    chat.simulator.hold()?;
+    let first = chat
+        .send_as(&author, Uuid::now_v7(), "/edit Add the greeting")
+        .await?;
+    chat.simulator.wait_for_start().await?;
+    let demote = Command::new(
+        "demote",
+        Uuid::now_v7(),
+        &(author.actor_id(), Access::Viewer),
+    )?;
+    chat.scope
+        .change_membership(&demote, author.actor_id(), Some(Access::Viewer))
+        .await?;
+    timeout(Duration::from_secs(10), async {
+        while chat.service.active.get(first.id).is_some() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(chat.simulator.calls("turn/interrupt")?.len(), 1);
+    assert_eq!(chat.scope.detail().await?.target.revision, 1);
+    std::fs::remove_file(fixture.join("hold"))?;
+    chat.simulator.answer("Ready to help.")?;
+    let second = chat.send(Uuid::now_v7(), "Hello").await?;
+    let settled = chat.settled(second.id).await?;
+    assert_eq!(
+        settled.status,
+        MessageStatus::Completed,
+        "{}",
+        settled.error
+    );
+    assert!(chat.scope.active_messages().await?.is_empty());
     Ok(())
 }
