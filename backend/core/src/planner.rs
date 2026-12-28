@@ -1,5 +1,7 @@
 //! Compile versioned definitions into reproducible, scoped launch plans.
 
+#[cfg(test)]
+mod acceptance;
 mod assignments;
 mod configurations;
 mod dependencies;

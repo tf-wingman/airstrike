@@ -1,0 +1,88 @@
+use super::{compile, subset};
+use airstrike_model::{Disposition, LaunchScope, Plan, TargetDetail};
+use std::collections::BTreeSet;
+
+// Two independent platforms, two roles, one parameterized case, two witnesses
+// per configuration. The second Linux Host adds capacity only.
+fn documents() -> TargetDetail {
+    serde_json::from_value(serde_json::json!({
+        "target":{"revision":7, "source_revision":"demo-r3"},
+        "definition":{
+            "dimensions":[
+                {"key":"platform","values":["linux","macos"]},
+                {"key":"role","values":["editor","viewer"]}
+            ],
+            "hosts":[
+                {"key":"linux-b","binding":"worker-b","platform":"linux","test":true},
+                {"key":"linux-a","binding":"worker-a","platform":"linux","test":true},
+                {"key":"mac","binding":"worker-c","platform":"macos","test":true}
+            ],
+            "actions":[{"key":"save"},{"key":"reopen"}],
+            "behaviors":[
+                {"key":"accept","action":"save","when":{"role":["editor"]},"check":{"field":"http_status","value":"200"}},
+                {"key":"deny","action":"save","when":{"role":["viewer"]},"expectation":"refuse","check":{"field":"http_status","value":"403"}},
+                {"key":"changed","action":"reopen","when":{"role":["editor"]},"check":{"field":"stdout","value":"new"}},
+                {"key":"preserved","action":"reopen","when":{"role":["viewer"]},"check":{"field":"stdout","value":"old"}}
+            ],
+            "cases":[{"key":"roundtrip","steps":[
+                {"key":"decision","action":"save","behaviors":["deny","accept"],"task":{"kind":"http","method":"POST","url":"https://example.org/save/{{role}}"}},
+                {"key":"witness","action":"reopen","behaviors":["preserved","changed"],"task":{"kind":"http","url":"https://example.org/read/{{role}}"}}
+            ]}],
+            "campaigns":[{"key":"viewer","when":{"role":["viewer"]}}]
+        }
+    })).unwrap()
+}
+
+fn count(plan: &Plan, status: Disposition) -> usize {
+    plan.obligations
+        .iter()
+        .filter(|o| o.disposition == status)
+        .count()
+}
+
+#[test]
+fn one_case_covers_eight_promises_without_multiplying_interchangeable_hosts() {
+    let plan = compile(&documents(), &LaunchScope::default()).unwrap();
+    assert_eq!(plan.assignments.len(), 4);
+    assert_eq!(count(&plan, Disposition::Selected), 8);
+    assert_eq!(count(&plan, Disposition::Missing), 0);
+    let mut keys = BTreeSet::new();
+    for a in &plan.assignments {
+        assert_eq!(a.trials, 1);
+        assert_eq!(a.checks.len(), 2);
+        assert!(a.blocked.is_empty());
+        match a.config["platform"].as_str() {
+            "linux" => assert_eq!(a.hosts, ["linux-a", "linux-b"]),
+            "macos" => assert_eq!(a.hosts, ["mac"]),
+            _ => panic!("unexpected platform"),
+        }
+        for check in &a.checks {
+            assert!(keys.insert(&check.key));
+        }
+        let rerun = subset(&plan, &a.key).unwrap();
+        assert_eq!(rerun.assignments.len(), 1);
+        assert_eq!(count(&rerun, Disposition::Selected), 2);
+        assert_eq!(count(&rerun, Disposition::Unselected), 6);
+    }
+}
+
+#[test]
+fn a_pinned_host_never_moves_even_when_an_equivalent_is_available() {
+    let mut detail = documents();
+    let mut scope = LaunchScope {
+        campaign: "viewer".into(),
+        ..Default::default()
+    };
+    assert_eq!(compile(&detail, &scope).unwrap().assignments.len(), 2);
+    scope.host = "linux-a".into();
+    let pinned = compile(&detail, &scope).unwrap();
+    assert_eq!(pinned.assignments.len(), 1);
+    assert_eq!(pinned.assignments[0].hosts, ["linux-a"]);
+    assert_eq!(pinned.assignments[0].config["role"], "viewer");
+    detail.definition.hosts[1].disabled = true;
+    let unavailable = compile(&detail, &scope).unwrap();
+    assert!(unavailable.assignments[0].hosts.is_empty());
+    assert!(!unavailable.assignments[0].blocked.is_empty());
+    assert_eq!(count(&unavailable, Disposition::Selected), 2);
+    assert_eq!(count(&unavailable, Disposition::Unselected), 6);
+}
