@@ -1,8 +1,12 @@
 use super::{emit, input_json};
-use airstrike_sdk::{Client, model::*};
+use airstrike_sdk::{Client, ReportFormat, display_text, model::*, save_export};
 use anyhow::{Result, ensure};
 use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
-use std::{path::PathBuf, time::Duration};
+use std::{
+    io::{self, IsTerminal, Write},
+    path::PathBuf,
+    time::Duration,
+};
 use uuid::Uuid;
 
 #[derive(Subcommand)]
@@ -50,6 +54,23 @@ pub enum Execution {
         revision: i32,
         #[arg(long)]
         job: Option<Uuid>,
+    },
+    /// Fetch a report on demand. Print to stdout or export to a new file.
+    Report {
+        target: Uuid,
+        run: Uuid,
+        #[arg(long, value_enum, default_value = "text")]
+        format: ReportFormat,
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
+    /// Save binary evidence to a new file. Existing paths are never overwritten.
+    Artifact {
+        target: Uuid,
+        run: Uuid,
+        artifact: Uuid,
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
     },
     /// Reassess frozen evidence without dispatching more work.
     Replay { target: Uuid, run: Uuid },
@@ -189,6 +210,37 @@ impl Execution {
                     command,
                 };
                 emit(&client.control(target, run, &body).await?)
+            }
+            Self::Report {
+                target,
+                run,
+                format,
+                output,
+            } => {
+                let report = client.report(target, run, format).await?;
+                if let Some(path) = output {
+                    save_export(path, report.as_bytes())?;
+                } else if io::stdout().is_terminal() {
+                    let text = display_text(&report);
+                    let mut stdout = io::stdout().lock();
+                    stdout.write_all(text.as_bytes())?;
+                    if !text.ends_with('\n') {
+                        writeln!(stdout)?;
+                    }
+                } else {
+                    io::stdout().lock().write_all(report.as_bytes())?;
+                }
+                Ok(())
+            }
+            Self::Artifact {
+                target,
+                run,
+                artifact,
+                output,
+            } => {
+                let bytes = client.artifact(target, run, artifact).await?;
+                save_export(output, &bytes)?;
+                Ok(())
             }
             Self::Replay { target, run } => emit(&client.replay(target, run).await?),
         }

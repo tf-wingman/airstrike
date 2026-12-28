@@ -284,3 +284,38 @@ async fn stalled_event_cursor_stops_instead_of_spinning() {
             .contains("after=4&limit=100&wait_ms=15000")
     );
 }
+
+#[tokio::test]
+async fn reports_are_verbatim_when_piped_and_evidence_requires_a_new_output_path() {
+    let (target, run, artifact) = (
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+    );
+    let (url, requests) =
+        server([ok(r#"{"verdict":"pass"}"#), ok("first"), ok("replacement")]).await;
+    let report = cli(&url)
+        .args(["report", &target, &run, "--format", "json"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(report.stdout, br#"{"verdict":"pass"}"#);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("chosen-file");
+    for code in [0, 1] {
+        let output = cli(&url)
+            .args(["artifact", &target, &run, &artifact, "--output"])
+            .arg(&path)
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code));
+        assert!(output.stdout.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+    }
+    assert!(
+        requests.await.unwrap()[0]
+            .line
+            .contains("/report?format=json")
+    );
+}
