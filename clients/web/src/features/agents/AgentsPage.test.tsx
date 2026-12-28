@@ -32,6 +32,7 @@ const api = {
     .mockResolvedValue([{ target_id: 'other', agent: agents[0].key, content: 'unrelated' }]),
 }
 const saveDefinition = vi.fn()
+const notice = vi.fn()
 const navigate = vi.fn()
 let route: { id?: string; sub?: string }
 let stale = false
@@ -40,6 +41,7 @@ vi.mock('../../workspace', () => ({
     api,
     navigate,
     saveDefinition,
+    notice,
     route,
     canWrite: !stale,
     stale,
@@ -113,6 +115,7 @@ it('removes only the chosen instance after reviewing historical thread reuse', a
     4,
   )
   expect(navigate).toHaveBeenCalledWith('agents')
+  expect(notice).toHaveBeenCalledWith('Removed Agent case_author.')
 })
 
 it('avoids assigning existing thread keys to a new Agent', async () => {

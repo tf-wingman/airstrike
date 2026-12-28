@@ -17,12 +17,14 @@ const role = {
 } as const
 const program = newProgram(role, [])
 const saveDefinition = vi.fn()
+const notice = vi.fn()
 let revision = 1
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     canWrite: true,
     stale: false,
     saveDefinition,
+    notice,
     revision,
     catalog: { roles: [role] },
     snapshot: { definition: { programs: [], agents: [] } },
@@ -32,6 +34,7 @@ vi.mock('../../workspace', () => ({
 beforeEach(() => {
   revision = 1
   saveDefinition.mockReset()
+  notice.mockReset()
 })
 afterEach(cleanup)
 
@@ -54,6 +57,7 @@ it('checks identities before applying JSON edits and sends only the reviewed rev
   await user.click(screen.getByRole('button', { name: 'Review changes' }))
   expect(screen.getByRole('alert').textContent).toContain('origin unchanged')
   expect(saveDefinition).not.toHaveBeenCalled()
+  expect(notice).not.toHaveBeenCalled()
   const edited = { ...program, content: 'revised' }
   fireEvent.change(textarea, { target: { value: JSON.stringify(edited) } })
   await user.click(screen.getByRole('button', { name: 'Review changes' }))
@@ -66,6 +70,7 @@ it('checks identities before applying JSON edits and sends only the reviewed rev
       1,
     ),
   )
+  expect(notice).toHaveBeenCalledWith('Program ' + program.key + ' saved as inactive.')
 })
 
 it('prevents overwriting later Target edits and preserves the local draft', async () => {

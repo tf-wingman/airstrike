@@ -45,12 +45,14 @@ const discovery: Discovery = {
   reload: vi.fn(),
 }
 const saveDefinition = vi.fn()
+const notice = vi.fn()
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     snapshot: { definition: { programs: [], agents: [agent] } },
     canWrite: true,
     revision: 3,
     saveDefinition,
+    notice,
   }),
 }))
 afterEach(cleanup)
@@ -97,4 +99,5 @@ it('requires explicit selection of a native provider model and effort', async ()
     expect.stringContaining(agent.key),
     3,
   )
+  expect(notice).toHaveBeenCalledWith('Saved Agent ' + agent.key + '.')
 })

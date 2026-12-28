@@ -51,7 +51,7 @@ export function RevisionEditor<T extends Entry>({
   validate,
   children,
 }: Props<T>) {
-  const { snapshot, canWrite, stale, revision, saveDefinition, catalog } = useWorkspace()
+  const { snapshot, canWrite, stale, revision, saveDefinition, catalog, notice } = useWorkspace()
   const [base] = useState(() => ({ definition: snapshot.definition, revision, initial }))
   const [draft, setDraft] = useState<T>(initial)
   const [json, setJson] = useState<string | null>(null)
@@ -104,6 +104,13 @@ export function RevisionEditor<T extends Entry>({
           ? { ...base.definition, agents: upsert(agents, draft) }
           : withProgram(base.definition, draft)
       await saveDefinition(next, title + ' · ' + draft.key, base.revision)
+      if ('role' in draft) notice('Saved Agent ' + draft.key + '.')
+      else
+        notice(
+          'Program ' +
+            draft.key +
+            (draft.active ? ' saved and active for future plans.' : ' saved as inactive.'),
+        )
       onClose()
     } catch (err) {
       setError(errorMessage(err))

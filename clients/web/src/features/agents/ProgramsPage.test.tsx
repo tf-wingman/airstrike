@@ -29,6 +29,7 @@ const core = {
   kind: 'core',
 }
 const saveDefinition = vi.fn()
+const notice = vi.fn()
 const api = {
   revisions: vi.fn(async () => [{ revision: 1, reason: 'Earlier' }]),
   revision: vi.fn(async () => ({
@@ -46,6 +47,7 @@ vi.mock('../../workspace', () => ({
     canWrite,
     revision: 2,
     saveDefinition,
+    notice,
     api,
   }),
 }))
@@ -92,6 +94,7 @@ it('requires explicit activation of a copy and warns about the replaced renderer
     2,
   )
   expect(program.active).toBe(true)
+  expect(notice).toHaveBeenCalledWith(expect.stringMatching(/saved and active for future plans/))
 })
 
 it('loads a selected previous revision and restores it through a new reviewed edit', async () => {

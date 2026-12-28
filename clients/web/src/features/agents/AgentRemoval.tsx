@@ -5,7 +5,7 @@ import { useWorkspace } from '../../workspace'
 import { editRestriction } from './Revisions'
 
 export function AgentRemoval({ agent, onClose }: { agent: Agent; onClose: () => void }) {
-  const { snapshot, canWrite, revision, stale, navigate, saveDefinition } = useWorkspace()
+  const { snapshot, canWrite, revision, stale, navigate, saveDefinition, notice } = useWorkspace()
   const [base] = useState(() => ({ definition: snapshot.definition, revision }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +48,7 @@ export function AgentRemoval({ agent, onClose }: { agent: Agent; onClose: () => 
         base.revision,
       )
       if (mounted.current) {
+        notice('Removed Agent ' + agent.key + '.')
         navigate('agents')
         onClose()
       }
