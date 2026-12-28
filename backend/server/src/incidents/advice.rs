@@ -38,9 +38,12 @@ pub(super) fn select(def: &Definition, role: AgentRole) -> Result<&Agent, String
 
 pub(super) fn instructions(role: AgentRole) -> &'static str {
     if role == AgentRole::Solver {
-        r#"Diagnose the recorded execution blocker. Cite observation IDs or event sequences. Distinguish symptoms, hypotheses, remaining uncertainty and independent checks. You may only recommend a manual intervention. You cannot authorize or perform it. Never include shell code. Return only one JSON object with a short "findings" string. If a new manual action is essential, add a "proposal" object with five nonempty string fields "action", "effect", "risk", "rollback" and "verification". Otherwise omit "proposal"."#
+        r#"Diagnose the recorded execution blocker. Cite supplied attempt IDs and step keys or executor event sequences. Say when evidence is missing.
+Distinguish symptoms, hypotheses, remaining uncertainty and independent checks. Recommend a manual intervention only when essential. You cannot authorize or perform it. Never include shell code.
+Return only one JSON object with a short "findings" string. If a new manual action is essential, add a "proposal" object with five nonempty string fields "action", "effect", "risk", "rollback" and "verification". Otherwise omit "proposal"."#
     } else {
-        "Review recurring symptoms for this Target. Use distinct runs and comparable frozen plans, describe impact and uncertainty, and avoid inferring a shared cause from similar symptoms. Recommend a deterministic case or procedure only when it has a reliable discriminator. Include prerequisites, verification, false positives, rollback and tests against the original incident, near misses and healthy controls. Keep these recommendations advisory and concise."
+        "Review recurring symptoms for this Target. Count distinct runs and give the frequency among comparable frozen plans when available. Describe severity, duration and confidence in the cause. Similar symptoms alone cannot establish a shared cause.
+Recommend a deterministic case or procedure only when it has a reliable discriminator. Weigh expected impact against maintenance work, even for a single severe incident. Include prerequisites, verification, false positives, rollback and tests against the original incident, near misses and healthy controls. Keep these recommendations advisory and concise."
     }
 }
 
