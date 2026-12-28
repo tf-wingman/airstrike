@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { sample, summary } from '../src/features/execution/tests/run'
-import type { Catalog, CreateTarget, Definition, LaunchScope, Run, Target } from '../src/generated'
+import type { Catalog, CreateTarget, Definition, Plan, Run, Target } from '../src/generated'
 
 export const first = '0194403d-3000-729d-8bc8-943947110798'
 export const second = '0194403d-3000-729d-8bc8-943947110ae3'
@@ -98,7 +98,11 @@ const catalog: Catalog = {
   ],
 }
 
-export async function service(page: Page, older: Run[] = []) {
+export async function service(
+  page: Page,
+  older: Run[] = [],
+  preview: (plan: Plan) => Plan = (plan) => plan,
+) {
   const targets = [target(first, 'Document service'), target(second, 'Reader')]
   const current = definition()
   const latest = sample('first-run')
@@ -106,6 +110,7 @@ export async function service(page: Page, older: Run[] = []) {
   latest.plan.definition = current
   latest.plan.source_revision = targets[0].source_revision
   const runs = [latest, ...older]
+  let reviewed: Plan | undefined
   const requests: Array<{ method: string; path: string; data: unknown; query: URLSearchParams }> =
     []
   const failures: string[] = []
@@ -159,19 +164,29 @@ export async function service(page: Page, older: Run[] = []) {
           architecture: 'x86_64',
         },
       ])
-    if (endpoint === '/preview')
-      return json({
+    if (endpoint === '/preview') {
+      reviewed = preview({
         ...latest.plan,
         target_id: project.id,
         definition: items,
         scope: data,
         digest: 'reviewed-plan',
       })
+      return json(reviewed)
+    }
     if (endpoint === '/runs' && method === 'POST') {
+      if (
+        !reviewed ||
+        reviewed.digest !== data.digest ||
+        JSON.stringify(reviewed.scope) !== JSON.stringify(data.scope)
+      ) {
+        failures.push('Start did not match the reviewed plan')
+        return route.fulfill({ status: 409 })
+      }
       const accepted = {
         ...latest,
         id: 'new-run',
-        plan: { ...latest.plan, scope: data.scope as LaunchScope, digest: data.digest },
+        plan: reviewed,
       }
       runs.unshift(accepted)
       return json(accepted)
