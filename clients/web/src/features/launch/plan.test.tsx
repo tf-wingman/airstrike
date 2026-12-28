@@ -37,3 +37,22 @@ it('shows blocked jobs and omitted combinations as different outcomes', () => {
   expect(screen.getByText('Missing test Host')).toBeTruthy()
   expect(screen.getByText(/Unsupported platform/)).toBeTruthy()
 })
+
+it('omits Agent work outside the reviewed selection', () => {
+  const plan = sample().plan
+  const test = plan.definition.cases[0]
+  test.steps.push({
+    ...test.steps[0],
+    key: 'alternate',
+    behaviors: ['unselected'],
+    task: {
+      kind: 'agent',
+      agent: 'optional-driver',
+      goal: 'Inspect',
+      rationale: 'Evaluate quality',
+    },
+  })
+  expect(indexPlan(plan).roles.size).toBe(0)
+  render(<PlanPreview plan={plan} />)
+  expect(screen.queryByText(/optional-driver/)).toBeNull()
+})

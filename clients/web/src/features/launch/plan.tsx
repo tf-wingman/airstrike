@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Assignment, Plan, Task, TestCase } from '../../generated'
 import { Button, Notice, Status, humanize } from '../../ui'
+import { activeSteps } from '../execution/steps'
 import './plan.css'
 
 function pairs(entries: Record<string, string | number | undefined>) {
@@ -37,7 +38,8 @@ export function indexPlan(plan: Plan) {
   for (const item of plan.assignments) {
     if (item.blocked) blocked++
     checks += item.checks.length
-    for (const step of tests.get(item.case)?.steps ?? []) {
+    const test = tests.get(item.case)
+    for (const step of test ? activeSteps(test, item) : []) {
       if (step.task.kind === 'agent') roles.add(step.task.agent)
     }
     for (const check of item.checks) {
@@ -97,7 +99,7 @@ function PlanDetails({
           )}
           <dt>Steps</dt>
           <dd>
-            {test.steps.map((step) => (
+            {activeSteps(test, assignment).map((step) => (
               <div key={step.key}>
                 <code>{step.key}</code> · {taskRequirement(step.task)} · {step.timeout_ms || 30000}{' '}
                 ms
