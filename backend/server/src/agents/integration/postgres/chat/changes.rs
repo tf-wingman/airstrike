@@ -1,7 +1,8 @@
+use super::*;
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> anyhow::Result<()> {
-    use super::*;
     use airstrike_model::Origin;
     let Some(mut chat) = Chat::new().await? else {
         return Ok(());
@@ -52,5 +53,40 @@ async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> 
     assert_eq!(updated.definition.actions[0].origin, Origin::Approved);
     assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
     assert_eq!(chat.scope.messages(None).await?.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_chat_reply_cannot_authorize_launch_or_host_enrollment() -> anyhow::Result<()> {
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let launch = serde_json::json!({"answer":"Request launch","launch":{}}).to_string();
+    let initial = chat.scope.detail().await?;
+    chat.simulator.answer(&launch)?;
+    let turn = chat.send(Uuid::now_v7(), "Review my setup").await?;
+    assert_eq!(
+        chat.settled(turn.id).await?.status,
+        MessageStatus::Completed
+    );
+    assert!(chat.scope.runs().await?.is_empty());
+    assert_eq!(chat.scope.detail().await?, initial);
+    let enroll = serde_json::json!({
+        "answer": "Offer a host",
+        "changes": {"hosts": [{"key": "local", "binding": "local", "test": true}]}
+    });
+    let endorse = serde_json::json!({
+        "answer": "Claim approval",
+        "changes": {"actions": [{"key": "login", "source": "model", "origin": "approved"}]}
+    });
+    for proposal in [launch, enroll.to_string(), endorse.to_string()] {
+        chat.simulator.answer(&proposal)?;
+        let turn = chat
+            .send(Uuid::now_v7(), "/edit Add an inferred action")
+            .await?;
+        assert_eq!(chat.settled(turn.id).await?.status, MessageStatus::Failed);
+        assert_eq!(chat.scope.detail().await?, initial);
+        assert!(chat.scope.runs().await?.is_empty());
+    }
     Ok(())
 }
