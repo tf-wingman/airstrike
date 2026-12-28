@@ -40,6 +40,19 @@ Enrolling a VM requires no knowledge of its underlying hardware.
 A Target may begin with manually entered declarations and no reachable hosts.
 A promise lacking a resource remains visible throughout onboarding.
 
+## Hosts are the roots of execution
+
+A **Host** is a first-class Resource where the Executor runs build or test
+work. A physical machine and a VM can each be a Host. One Target can have
+many Hosts. One Host may serve build, test or both roles.
+
+Each execution phase identifies the Host where it runs. A distributed test
+identifies its primary test Host and the supporting Hosts for other actors.
+Group CPU, RAM, disks, environments and access grants under the Host that
+provides them. Link a service or volume used by several Hosts in the same
+Target to a single inventory record so capacity is counted once. A VM
+appears as its own root regardless of where it is deployed.
+
 ## Inventory model
 
 | Record | Required meaning | Example |

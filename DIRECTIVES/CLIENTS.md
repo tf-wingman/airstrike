@@ -7,11 +7,12 @@ evidence identities and durable conversations. Layout and navigation can
 differ. A user can start testing on the desktop, inspect several rounds on
 the web and correct one expectation in the terminal.
 
-## First screen and everyday work
+## Manage each Target independently
 
-Open on authorized Targets with their latest comparable build, outstanding
-decisions, open incidents and current activity. Within a Target, make its
-name, source revision and active role persistent. Lead with changes since
+Open on a Target picker with the authorized projects and their current
+activity. Select one Target to manage it. Each has its own chat, Hosts,
+resources, matrix, cases, campaigns, runs and permissions. Keep the active
+Target, source revision and user role visible. Lead with changes since
 the last comparable run. Put direct failures, unverified promises, changed
 expectations and unsafe resources before detailed case lists.
 
@@ -25,8 +26,8 @@ evidence. Keep those paths distinct.
 | --- | --- |
 | Target | Register a source, manage membership and access, inspect revisions, start discovery, rescan, archive and review retention |
 | Chat | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
-| Resources | Switch list or matrix, declare local and SSH hosts and physical or virtual resources, see identity verification, grants, capacity, freshness, conflicts, leases and quarantine |
-| Spec Matrix | Edit actions, behaviors, profiles, dimensions, exceptions and fixtures. Pivot by subject, state and environment. Resolve gaps or defer explicitly |
+| Hosts and Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
+| Action Matrix | Edit actions, behaviors, profiles, dimensions, exceptions and fixtures. Pivot by subject, state and environment. Resolve gaps or defer explicitly |
 | Cases | Follow an obligation to reusable cases, ask an authoring Agent for coverage, compare revisions, inspect evidence requirements and review unmapped behavior |
 | Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
 | Runs | Start, pause, resume, cancel, reconnect, collect and rerun. Distinguish pending placement, product execution, cleanup and evidence transfer |
@@ -34,6 +35,25 @@ evidence. Keep those paths distinct.
 | Agents | Inspect the Program Tree, provider health, roles, threads, permissions and recent actions. Discover available models and reasoning settings, configure each Agent, suspend or revoke |
 | Deterministic Programs | Filter core, shipped defaults and Target revisions. Inspect contracts, compare, clone, validate, activate, restore or retire where permitted |
 | Incidents | See impact, previous remedies, Solver actions, authorization requests, verification and proposed deterministic improvements |
+
+## Chat, Hosts and the Action Matrix
+
+Keep these three workspaces directly reachable from anywhere in the active
+Target. Users can work directly in the inventory and matrix or ask the
+Coordinator in chat to make the same changes. A Host, cell or case can be
+attached as context. Return to the same selection after the conversation.
+
+- **Hosts and Resources.** Show a Host tree alongside the flat list and
+  resource matrix. Add, edit, verify, disable or retire entries. A Host page
+  shows connection method, operating system, architecture, build and test
+  roles, health, attached resources, available and reserved capacity, active
+  jobs and recent runs. Show the impact on active work before retirement.
+- **Action Matrix.** This is the client view of the [Spec Matrix](SPEC_MATRIX.md).
+  Rows identify subjects, configurations and starting states. Columns group
+  actions and their observable behaviors. Add, revise or remove a rule for
+  one cell or a selected group. Show inherited rules and the coverage change.
+  Switch between working expectations and an identified run's frozen
+  expectations with results. Edits apply to future plans.
 
 ## Review when the user asks
 
