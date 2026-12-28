@@ -67,7 +67,7 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
                 transition(job, State::Running, "");
                 run.status = State::Running;
                 run.started_at.get_or_insert(now);
-                let work = intent(run, &run.jobs[index])?;
+                let work = intent(&run.plan, run.id, &run.jobs[index])?;
                 settle(run);
                 return Ok(Some(work));
             }

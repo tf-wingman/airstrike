@@ -5,6 +5,7 @@ mod control;
 mod launch;
 mod lifecycle;
 mod placement;
+mod receipt;
 mod work;
 
 pub use admission::admit;
@@ -12,6 +13,7 @@ pub use control::control;
 pub use launch::create;
 pub use lifecycle::recover;
 pub use placement::{Placement, placement};
+pub use receipt::record;
 pub use work::{Work, pending};
 
 #[cfg(test)]

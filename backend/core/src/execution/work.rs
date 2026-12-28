@@ -1,4 +1,4 @@
-use airstrike_model::{Job, Run, State, Step, Task, TestCase};
+use airstrike_model::{Job, Plan, Run, State, Step, Task, TestCase};
 use uuid::Uuid;
 
 /// One durable invocation intent. The dispatcher commits admission before effects.
@@ -47,11 +47,11 @@ pub fn pending(run: &Run) -> Result<Vec<Work>, String> {
     run.jobs
         .iter()
         .filter(|job| active(job.status))
-        .map(|job| intent(run, job))
+        .map(|job| intent(&run.plan, run.id, job))
         .collect()
 }
 
-pub(super) fn intent(run: &Run, job: &Job) -> Result<Work, String> {
+pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, String> {
     let mut active_attempts = job.trials.iter().filter_map(|trial| {
         let attempt = trial.attempts.last()?;
         active(attempt.status).then_some((trial, attempt))
@@ -60,14 +60,12 @@ pub(super) fn intent(run: &Run, job: &Job) -> Result<Work, String> {
     if active_attempts.next().is_some() {
         return Err("Multiple active attempts for the same job".into());
     }
-    let assignment = run
-        .plan
+    let assignment = plan
         .assignments
         .iter()
         .find(|a| a.key == job.assignment_key)
         .ok_or("Missing accepted assignment")?;
-    let case = run
-        .plan
+    let case = plan
         .definition
         .cases
         .iter()
@@ -79,8 +77,7 @@ pub(super) fn intent(run: &Run, job: &Job) -> Result<Work, String> {
     } else {
         &job.host
     };
-    let binding = run
-        .plan
+    let binding = plan
         .definition
         .hosts
         .iter()
@@ -89,7 +86,7 @@ pub(super) fn intent(run: &Run, job: &Job) -> Result<Work, String> {
         .filter(|b| !b.is_empty())
         .ok_or("Missing worker binding")?;
     Ok(Work {
-        run_id: run.id,
+        run_id,
         job_id: job.id,
         trial_id: trial.id,
         attempt_id: attempt.id,
