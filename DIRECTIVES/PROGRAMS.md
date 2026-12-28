@@ -1,5 +1,8 @@
 # Program Tree and editing rights
 
+See the [Program catalog](PROGRAM_CATALOG.md) for the full list of
+deterministic Programs and probabilistic AI Agents, their callers and outputs.
+
 A Program is a named participant with a versioned contract. **How it works,
 who owns it and what it may do are independent decisions.** A deterministic
 parser can be editable. A review Agent can be read-only. Calling a

@@ -38,6 +38,7 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 | What does a reviewer maintain and what do we count? | [Product and terminology](PRODUCT.md) |
 | How does discovery become a reliable inventory? | [Targets and resources](TARGETS.md) |
 | How do actions and behaviors become cases and plans? | [Spec Matrix](SPEC_MATRIX.md) |
+| Which deterministic Programs and AI Agents exist, and what does each do? | [Program catalog](PROGRAM_CATALOG.md) |
 | Who supervises each Program and who can edit it? | [Program Tree](PROGRAMS.md) |
 | How does an Agent connect, select a model and resume work? | [Agent runtime](AGENT_RUNTIME.md) |
 | Where does Agent testing add value and how is uncertainty handled? | [Evaluation strategy](EVALUATIONS.md) |
