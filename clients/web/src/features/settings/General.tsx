@@ -195,9 +195,9 @@ export function General() {
           <h2>Archive and retention</h2>
           <p>
             {target.archived
-              ? 'This Target is archived and read-only.'
-              : 'Archiving makes the Target read-only.'}{' '}
-            Stored revisions and results remain subject to server retention settings.
+              ? 'This Target is read-only. Members can still inspect revisions and results.'
+              : 'Archiving makes the Target read-only and preserves revisions and results.'}{' '}
+            Ask your administrator about data retention.
           </p>
           {!owner && <p>Only an owner can archive or restore a Target.</p>}
         </div>
