@@ -4,17 +4,58 @@ use airstrike_model::{
     Assignment, Attempt, Job, Observation, ObservationState, Plan, Run, State, TestCase,
 };
 use chrono::Utc;
+use std::collections::BTreeMap;
 
 /// Append one receipt to its exact admitted step. An acknowledgment lost
 /// after commit can be retried without changing evidence or resampling.
 pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<(), String> {
+    if let Some((index, trial)) = validate(run, work, &observation)? {
+        append(&run.plan, &mut run.jobs[index], trial, observation)?;
+        settle(run);
+    }
+    Ok(())
+}
+
+/// Validate the whole group against one pre-commit snapshot. Accept exact
+/// redeliveries once, then advance jobs in roster order and assess once.
+/// The caller persists the result in one leased run update.
+pub fn record_many(run: &mut Run, receipts: Vec<(&Work, Observation)>) -> Result<(), String> {
+    let mut staged = BTreeMap::new();
+    for (work, observation) in receipts {
+        let Some((index, trial)) = validate(run, work, &observation)? else {
+            continue;
+        };
+        if let Some((_, prior)) = staged.get(&index) {
+            if prior != &observation {
+                return Err("Conflicting receipts for one dispatch".into());
+            }
+        } else {
+            staged.insert(index, (trial, observation));
+        }
+    }
+    if staged.is_empty() {
+        return Ok(());
+    }
+    for (index, (trial, observation)) in staged {
+        append(&run.plan, &mut run.jobs[index], trial, observation)?;
+    }
+    settle(run);
+    Ok(())
+}
+
+fn validate(
+    run: &Run,
+    work: &Work,
+    observation: &Observation,
+) -> Result<Option<(usize, usize)>, String> {
     if run.id != work.run_id || observation.step != work.step.key {
         return Err("Receipt identifies a different run or step".into());
     }
-    let job = run
+    let (index, job) = run
         .jobs
-        .iter_mut()
-        .find(|j| j.id == work.job_id && j.assignment_key == work.assignment_key)
+        .iter()
+        .enumerate()
+        .find(|(_, j)| j.id == work.job_id && j.assignment_key == work.assignment_key)
         .ok_or("Unknown job for receipt")?;
     let trial = job
         .trials
@@ -31,8 +72,8 @@ pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<()
         .iter()
         .find(|o| o.step == observation.step)
     {
-        return if prior == &observation {
-            Ok(())
+        return if prior == observation {
+            Ok(None)
         } else {
             Err("Conflicting receipt for a completed step".into())
         };
@@ -40,7 +81,15 @@ pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<()
     if !active(job.status) || intent(&run.plan, run.id, job)? != *work {
         return Err("Receipt does not match the active dispatch".into());
     }
+    Ok(Some((index, trial)))
+}
 
+fn append(
+    plan: &Plan,
+    job: &mut Job,
+    trial: usize,
+    observation: Observation,
+) -> Result<(), String> {
     let status = outcome(job, &observation);
     let attempt = job.trials[trial]
         .attempts
@@ -53,8 +102,7 @@ pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<()
             && !job.quarantined
             && !job.cutoff;
         transition(job, state, &reason);
-        if may_retry && super::retry::authorized(&run.plan, &job.assignment_key, &job.trials[trial])
-        {
+        if may_retry && super::retry::authorized(plan, &job.assignment_key, &job.trials[trial]) {
             transition(
                 job,
                 State::Queued,
@@ -62,9 +110,8 @@ pub fn record(run: &mut Run, work: &Work, observation: Observation) -> Result<()
             );
         }
     } else {
-        advance(&run.plan, job, trial)?;
+        advance(plan, job, trial)?;
     }
-    settle(run);
     Ok(())
 }
 
@@ -157,7 +204,87 @@ fn next_step(plan: &Plan, assignment: &Assignment, case: &TestCase, attempt: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::execution::{admit, example};
+    use crate::execution::{admit, control, example};
+    use airstrike_model::{Behavior, CommandKind, Control, PlannedCheck};
+
+    fn parallel() -> (Run, Vec<Work>) {
+        let mut plan = example(&["check", "cleanup"], 3, 1).plan;
+        plan.definition.hosts[0].parallelism = 3;
+        plan.definition.behaviors.push(Behavior::default());
+        for assignment in &mut plan.assignments {
+            assignment.checks.push(PlannedCheck {
+                step: "check".into(),
+                ..Default::default()
+            });
+        }
+        plan.digest = crate::planner::plan_digest(&plan);
+        let mut run = crate::execution::create(plan, "operator").unwrap();
+        let work = (0..3)
+            .map(|_| admit(&mut run, &[]).unwrap().unwrap())
+            .collect();
+        (run, work)
+    }
+
+    fn reply(state: ObservationState) -> Observation {
+        Observation {
+            step: "check".into(),
+            state,
+            exit_code: Some(0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn invalid_group_never_partially_commits_and_redelivery_counts_once() {
+        let (mut run, work) = parallel();
+        let ok = reply(ObservationState::Completed);
+        let before = run.clone();
+        let mut forged = work[1].clone();
+        forged.host = "other".into();
+        for last in [
+            (&forged, ok.clone()),
+            (&work[0], reply(ObservationState::Error)),
+        ] {
+            assert!(record_many(&mut run, vec![(&work[0], ok.clone()), last]).is_err());
+            assert_eq!(run, before);
+        }
+        let group = vec![(&work[0], ok.clone()), (&work[0], ok)];
+        record_many(&mut run, group.clone()).unwrap();
+        assert_eq!(run.jobs[0].trials[0].attempts[0].observations.len(), 1);
+        let saved = run.clone();
+        record_many(&mut run, group).unwrap();
+        record_many(&mut run, Vec::new()).unwrap();
+        assert_eq!(run, saved);
+    }
+
+    #[test]
+    fn reverse_delivery_during_stop_matches_individual_receipts() {
+        let (mut run, work) = parallel();
+        let stop = Control {
+            revision: run.revision,
+            command: CommandKind::Stop,
+            ..Default::default()
+        };
+        control(&mut run, &stop, "operator").unwrap();
+        let group = vec![
+            (&work[2], reply(ObservationState::Uncertain)),
+            (&work[1], reply(ObservationState::Blocked)),
+            (&work[0], reply(ObservationState::Completed)),
+        ];
+        let mut single = run.clone();
+        for (work, obs) in &group {
+            record(&mut single, work, obs.clone()).unwrap();
+        }
+        record_many(&mut run, group).unwrap();
+        assert_eq!(run.status, State::Stopped);
+        assert_eq!(run.jobs[0].status, State::Stopped);
+        assert_eq!(run.jobs[1].status, State::Blocked);
+        assert_eq!(run.jobs[2].status, State::Error);
+        assert!(run.jobs[2].quarantined);
+        assert_eq!(run.revision, stop.revision);
+        assert_eq!(run.assessment, single.assessment);
+        assert_eq!(run.assessment, crate::evaluator::replay(&run).unwrap());
+    }
 
     #[test]
     fn duplicate_delivery_never_counts_as_a_second_sample() {

@@ -16,7 +16,7 @@ pub use control::control;
 pub use launch::create;
 pub use lifecycle::{block_remaining, recover};
 pub use placement::{Placement, placement};
-pub use receipt::record;
+pub use receipt::{record, record_many};
 pub use retry::authorized as retry_permitted;
 pub(crate) use retry::before_response;
 pub use work::{Work, pending};
