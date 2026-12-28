@@ -11,10 +11,15 @@ export AIRSTRIKE_PG_DIR
 cleanup() {
     for dir in "$work"/{canonical,migrated,unmanaged}; do
         if [[ -f "$dir/airstrike-local-v1" ]]; then
-            AIRSTRIKE_PG_DIR="$dir" ./local.sh stop || return
+            AIRSTRIKE_PG_DIR="$dir" ./local.sh stop || return 1
+        fi
+        # A timed-out first start can leave a postmaster before the marker exists.
+        if [[ -e "$dir/data/postmaster.pid" ]]; then
+            printf 'PostgreSQL may still be running. Kept %s\n' "$work" >&2
+            return 1
         fi
     done
-    rm -rf -- "$work"
+    rm -r -- "$work"
 }
 trap cleanup EXIT
 
@@ -32,7 +37,7 @@ private_pg() {
     )
 }
 
-# An existing directory must never be repurposed as a cluster.
+# Never initialize over a nonempty directory that lacks our installation marker.
 mkdir "$work/unmanaged"
 touch "$work/unmanaged/sentinel"
 if AIRSTRIKE_PG_DIR="$work/unmanaged" ./local.sh start >/dev/null 2>&1; then
