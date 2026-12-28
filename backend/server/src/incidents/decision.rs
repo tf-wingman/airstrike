@@ -72,7 +72,7 @@ pub(super) fn validate(incident: &Incident, input: &IncidentAction, access: Acce
     Ok(())
 }
 
-fn proposal_id(incident: &Incident, issued: DateTime<Utc>) -> String {
+fn proposal_id(incident: &Incident, issued: DateTime<Utc>, revision: i32) -> String {
     digest(&(
         incident.target_id,
         incident.id,
@@ -80,6 +80,7 @@ fn proposal_id(incident: &Incident, issued: DateTime<Utc>) -> String {
         incident.job_id,
         &incident.proposal,
         issued,
+        revision,
     ))
 }
 
@@ -101,29 +102,35 @@ pub(super) fn propose(
 ) {
     incident.status = Status::AwaitingApproval;
     incident.proposal = text.to_owned();
-    append(incident, actor, Action::Propose, text, now);
+    let id = proposal_id(incident, now, revision);
+    let entry = append(incident, actor, Action::Propose, text, now);
+    entry.target_revision = revision;
+    entry.digest = id.clone();
     append(
         incident,
         "AirStrike",
         Action::Note,
-        &terms(&proposal_id(incident, now), revision, now),
+        &terms(&id, revision, now),
         now,
-    );
+    )
+    .target_revision = revision;
 }
 
-pub(super) fn append(
-    incident: &mut Incident,
+pub(super) fn append<'a>(
+    incident: &'a mut Incident,
     actor: &str,
     command: Action,
     note: &str,
     now: DateTime<Utc>,
-) {
+) -> &'a mut IncidentEntry {
     incident.actions.push(IncidentEntry {
         actor: actor.into(),
         command,
         note: note.into(),
         created_at: now,
+        ..Default::default()
     });
+    incident.actions.last_mut().expect("just appended")
 }
 
 pub(super) fn record(
@@ -136,6 +143,7 @@ pub(super) fn record(
 ) -> Result<()> {
     validate(incident, input, access)?;
     let mut note = input.note.trim().to_owned();
+    let mut reviewed = String::new();
     match input.command {
         Action::Note | Action::Review => {}
         Action::Investigate => incident.status = Status::Investigating,
@@ -144,25 +152,21 @@ pub(super) fn record(
             return Ok(());
         }
         Action::Approve | Action::Deny => {
-            let index = incident
+            let entry = incident
                 .actions
                 .iter()
-                .rposition(|entry| entry.command == Action::Propose)
-                .filter(|&i| {
-                    !incident.proposal.is_empty() && incident.actions[i].note == incident.proposal
-                })
+                .rev()
+                .find(|entry| entry.command == Action::Propose)
+                .filter(|entry| !incident.proposal.is_empty() && entry.note == incident.proposal)
                 .ok_or_else(|| {
                     Error::Conflict("The reviewed proposal no longer matches the incident.".into())
                 })?;
-            let issued = incident.actions[index].created_at;
-            let id = proposal_id(incident, issued);
+            let issued = entry.created_at;
+            reviewed.clone_from(&entry.digest);
             if input.command == Action::Approve {
-                if !incident.actions.get(index + 1).is_some_and(|entry| {
-                    entry.actor == "AirStrike"
-                        && entry.command == Action::Note
-                        && entry.created_at == issued
-                        && entry.note == terms(&id, target_revision, issued)
-                }) {
+                if entry.target_revision != target_revision
+                    || entry.digest != proposal_id(incident, issued, target_revision)
+                {
                     return Err(Error::Conflict("The Target or reviewed scope changed. Deny this proposal and request a fresh one.".into()));
                 }
                 if now < issued || now - issued >= APPROVAL_WINDOW {
@@ -175,7 +179,7 @@ pub(super) fn record(
                 incident.status = Status::Open;
                 incident.proposal.clear();
             }
-            note = format!("Proposal {id}. {note}").trim_end().into();
+            note = format!("Proposal {reviewed}. {note}").trim_end().into();
         }
         Action::Resolve | Action::Dismiss => {
             incident.status = if input.command == Action::Resolve {
@@ -186,7 +190,9 @@ pub(super) fn record(
             incident.resolution.clone_from(&note);
         }
     }
-    append(incident, actor, input.command, &note, now);
+    let entry = append(incident, actor, input.command, &note, now);
+    entry.target_revision = target_revision;
+    entry.digest = reviewed;
     Ok(())
 }
 
@@ -247,12 +253,15 @@ mod tests {
             now,
             1,
         );
-        let id = proposal_id(&item, now);
+        let id = proposal_id(&item, now, 1);
         let approve = request(Action::Approve);
         assert!(record(&mut item, "owner", &approve, Access::Owner, now, 2).is_err());
         let mut changed = item.clone();
         changed.proposal.push_str(" Also delete the workspace.");
         assert!(record(&mut changed, "owner", &approve, Access::Owner, now, 1).is_err());
+        changed.actions[0].note.clone_from(&changed.proposal);
+        assert!(record(&mut changed, "owner", &approve, Access::Owner, now, 1).is_err());
+        item.actions[1].note = "Translated expiry notice".into();
         assert!(
             record(
                 &mut item,
@@ -267,6 +276,7 @@ mod tests {
         record(&mut item, "owner", &approve, Access::Owner, now, 1).unwrap();
         assert_eq!(item.status, Status::Approved);
         assert!(item.actions.last().unwrap().note.contains(&id));
+        assert_eq!(item.actions.last().unwrap().digest, id);
         assert!(item.resolution.is_empty());
         assert!(record(&mut item, "owner", &approve, Access::Owner, now, 1).is_err());
     }
