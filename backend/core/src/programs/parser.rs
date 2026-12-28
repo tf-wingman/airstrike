@@ -1,6 +1,8 @@
 use super::decode;
 use airstrike_model::{Definition, Observation, ObservationState, ProgramKind, Step};
 use serde::Deserialize;
+use serde_json::Value;
+
 mod json;
 
 #[derive(Default, Deserialize)]
@@ -26,11 +28,33 @@ pub(super) struct Parser {
     source: Source,
 }
 
+/// Keep room for the enclosing attempt, job and run when deserializing an
+/// observation. Reject null characters in both JSON keys and string values.
+pub fn valid_data(value: &Value) -> bool {
+    fn valid(value: &Value, depth: usize) -> bool {
+        if depth > 64 {
+            return false;
+        }
+        match value {
+            Value::String(s) => !s.contains('\0'),
+            Value::Object(dict) => dict
+                .iter()
+                .all(|(key, v)| !key.contains('\0') && valid(v, depth + 1)),
+            Value::Array(items) => items.iter().all(|v| valid(v, depth + 1)),
+            _ => true,
+        }
+    }
+    valid(value, 0)
+}
+
 /// Parse a step's selected stream without changing the worker's receipts.
 /// Publish a derived value only if the entire input validates.
 pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(), String> {
     if step.key != obs.step {
         return Err("Parser received evidence for a different step".into());
+    }
+    if !valid_data(&obs.data) {
+        return Err("Worker data is too deeply nested or contains a null character".into());
     }
     if obs.state != ObservationState::Completed
         || matches!(step.parser.as_str(), "" | "result_parser")
@@ -52,10 +76,14 @@ pub fn parse(def: &Definition, step: &Step, obs: &mut Observation) -> Result<(),
     if input.len() > 64 * 1024 || input.contains('\0') {
         return Err("Parser input exceeds 64 KiB or contains a null character".into());
     }
-    obs.data = match parser.format {
+    let data = match parser.format {
         Format::Preserve => return Ok(()),
         Format::Json => json::read(input)?,
     };
+    if !valid_data(&data) {
+        return Err("Parsed data is too deeply nested or contains a null character".into());
+    }
+    obs.data = data;
     Ok(())
 }
 
@@ -95,6 +123,19 @@ mod tests {
             assert_eq!(obs.data, json!("original"));
         }
         result.map(|_| obs)
+    }
+
+    #[test]
+    fn nested_json_leaves_room_for_the_run_envelope() {
+        let mut data = json!(null);
+        for _ in 0..64 {
+            data = Value::Array(vec![data]);
+        }
+        assert!(valid_data(&data));
+        let too_deep = Value::Array(vec![data]);
+        assert!(parsed(r#"{"format":"json"}"#, &too_deep.to_string(), "").is_err());
+        assert!(!valid_data(&json!([{"key": "a\0b"}])));
+        assert!(!valid_data(&json!({"a\0b": 2})));
     }
 
     #[test]

@@ -7,7 +7,7 @@ mod collector;
 pub use collector::collect;
 
 mod parser;
-pub use parser::parse;
+pub use parser::{parse, valid_data};
 
 mod recovery;
 pub use recovery::retry_limit;

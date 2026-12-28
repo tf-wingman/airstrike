@@ -50,10 +50,7 @@ impl<'de> Visitor<'de> for Reader {
         Ok(v.into())
     }
 
-    fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> {
-        if v.contains('\0') {
-            return Err(E::custom("null character in string"));
-        }
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
         Ok(v.into())
     }
 
@@ -68,8 +65,8 @@ impl<'de> Visitor<'de> for Reader {
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut values = Map::new();
         while let Some(key) = map.next_key::<String>()? {
-            if key.contains('\0') || values.contains_key(&key) {
-                return Err(M::Error::custom("invalid or repeated object key"));
+            if values.contains_key(&key) {
+                return Err(M::Error::custom("repeated object key"));
             }
             values.insert(key, map.next_value::<Record>()?.0);
         }
