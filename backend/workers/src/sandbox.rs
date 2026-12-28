@@ -26,8 +26,17 @@ pub(crate) fn prepare(_: Option<&CommandSpec>, _: u64) -> Result<(Command, Sandb
     anyhow::bail!("This worker does not provide Linux namespaces")
 }
 
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn prepare_files(
+    spec: Option<&CommandSpec>,
+    timeout_ms: u64,
+    _: &std::path::Path,
+) -> Result<(Command, Sandbox)> {
+    prepare(spec, timeout_ms)
+}
+
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{Sandbox, available, prepare};
+pub(crate) use linux::{Sandbox, available, prepare, prepare_files};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -35,9 +44,13 @@ mod linux {
     use crate::process::executable;
     use anyhow::ensure;
     use std::{
-        fs::{self, File},
+        ffi::CStr,
+        fs::{self, File, OpenOptions},
         io::{self, Read, Seek, Write},
-        os::{fd::AsRawFd, unix::fs::MetadataExt},
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::fs::{MetadataExt, OpenOptionsExt},
+        },
         path::Path,
     };
 
@@ -169,11 +182,103 @@ mod linux {
         Ok(())
     }
 
+    fn handoff(command: &mut Command, spec: &CommandSpec, work: &Path) -> Result<()> {
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(work)?;
+        let root = directory.metadata()?;
+        // SAFETY: geteuid takes no arguments.
+        let uid = unsafe { libc::geteuid() };
+        ensure!(
+            root.uid() == uid && root.mode() & 0o7777 == 0o700,
+            "Expected private workspace"
+        );
+        let mut bind = |name: &CStr, publish: bool| -> Result<()> {
+            // Pin a single inode relative to the private directory. O_PATH
+            // avoids opening a device or waiting on a pipe before validation.
+            // SAFETY: directory and the NUL-terminated name outlive openat.
+            let fd = unsafe {
+                libc::openat(
+                    directory.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                return Err(io::Error::last_os_error().into());
+            }
+            // SAFETY: openat returned a fresh descriptor that we own.
+            let file = unsafe { File::from_raw_fd(fd) };
+            let meta = file.metadata()?;
+            ensure!(
+                meta.is_file()
+                    && meta.nlink() == 1
+                    && meta.dev() == root.dev()
+                    && meta.uid() == uid,
+                "Expected a private regular file"
+            );
+            let mode = meta.mode() & 0o7777;
+            let option = if publish {
+                ensure!(
+                    mode == 0o600 && meta.len() == 0,
+                    "Expected an empty output file"
+                );
+                "--bind-fd"
+            } else {
+                ensure!(
+                    mode == 0o400 && (1..=8 * 1024 * 1024).contains(&meta.len()),
+                    "Invalid staged input"
+                );
+                "--ro-bind-fd"
+            };
+            descriptor(command, option, file)?;
+            command.arg(Path::new("/work").join(name.to_str()?));
+            Ok(())
+        };
+        for (index, name) in spec.inputs.iter().enumerate() {
+            ensure!(
+                !spec.inputs[..index].contains(name),
+                "Duplicate staged input"
+            );
+            let name = match name.as_str() {
+                "build.bin" => c"build.bin",
+                "fixture.bin" => c"fixture.bin",
+                _ => anyhow::bail!("Unknown staged input"),
+            };
+            bind(name, false)?;
+        }
+        if spec.publish {
+            bind(c"output.bin", true)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn prepare(
         spec: Option<&CommandSpec>,
         timeout_ms: u64,
     ) -> Result<(Command, Sandbox)> {
+        build(spec, timeout_ms, None)
+    }
+
+    pub(crate) fn prepare_files(
+        spec: Option<&CommandSpec>,
+        timeout_ms: u64,
+        work: &Path,
+    ) -> Result<(Command, Sandbox)> {
+        build(spec, timeout_ms, Some(work))
+    }
+
+    fn build(
+        spec: Option<&CommandSpec>,
+        timeout_ms: u64,
+        work: Option<&Path>,
+    ) -> Result<(Command, Sandbox)> {
         ensure!(available(), "Linux sandbox unavailable");
+        ensure!(
+            spec.is_some_and(|spec| spec.publish || !spec.inputs.is_empty()) == work.is_some(),
+            "Staging must match the enrolled command"
+        );
         let mut command = Command::new(BWRAP);
         command
             .env_clear()
@@ -235,6 +340,9 @@ mod linux {
                 !spec.trusted && executable(&spec.executable),
                 "Expected a sandboxed executable"
             );
+            if let Some(work) = work {
+                handoff(&mut command, spec, work)?;
+            }
             // Keep fixed values out of both the supervisor's environment
             // and its command line. Only the isolated application gets them.
             if !spec.env.is_empty() {
@@ -268,8 +376,93 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use std::process::Stdio;
+        use std::{
+            os::unix::fs::{PermissionsExt, symlink},
+            process::Stdio,
+        };
         use tokio::io::AsyncWriteExt;
+
+        fn stage(work: &Path, name: &str, data: &[u8], mode: u32) {
+            let path = work.join(name);
+            fs::write(&path, data).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        #[tokio::test]
+        async fn handoff_exposes_only_declared_files_and_one_writable_output() {
+            if !available() {
+                return;
+            }
+            let work = crate::process::workspace().unwrap();
+            let dir = work.path();
+            stage(dir, "fixture.bin", b"fixture", 0o400);
+            stage(dir, "build.bin", b"build", 0o400);
+            stage(dir, "unrelated", b"private", 0o400);
+            stage(dir, "output.bin", b"", 0o600);
+            let spec = CommandSpec {
+                executable: "/usr/bin/sh".into(),
+                args: vec![
+                    "-ec".into(),
+                    r#"
+                    test ! -e unrelated
+                    test ! -w fixture.bin
+                    test ! -w build.bin
+                    if chmod 600 fixture.bin 2>/dev/null; then exit 1; fi
+                    if rm build.bin 2>/dev/null; then exit 2; fi
+                    touch scratch
+                    cat fixture.bin build.bin >output.bin
+                "#
+                    .into(),
+                ],
+                inputs: vec!["fixture.bin".into(), "build.bin".into()],
+                publish: true,
+                ..Default::default()
+            };
+            assert!(prepare(Some(&spec), 3000).is_err());
+            assert!(prepare_files(None, 3000, dir).is_err());
+            let (mut command, sandbox) = prepare_files(Some(&spec), 3000, dir).unwrap();
+            let output = command.process_group(0).output().await.unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(sandbox.verify(0));
+            assert_eq!(fs::read(dir.join("output.bin")).unwrap(), b"fixturebuild");
+            assert_eq!(fs::read(dir.join("build.bin")).unwrap(), b"build");
+            assert!(!dir.join("scratch").exists());
+        }
+
+        #[test]
+        fn invalid_names_links_sizes_and_permissions_never_reach_bubblewrap() {
+            let work = crate::process::workspace().unwrap();
+            let dir = work.path();
+            let accepted = |inputs: &[&str], publish| {
+                let spec = CommandSpec {
+                    inputs: inputs.iter().map(|name| (*name).into()).collect(),
+                    publish,
+                    ..Default::default()
+                };
+                handoff(&mut Command::new(BWRAP), &spec, dir).is_ok()
+            };
+            stage(dir, "build.bin", b"build", 0o400);
+            stage(dir, "output.bin", b"not empty", 0o600);
+            assert!(accepted(&["build.bin"], false));
+            assert!(!accepted(&["build.bin", "build.bin"], false));
+            assert!(!accepted(&["./build.bin"], false));
+            assert!(!accepted(&[], true));
+            let fixture = dir.join("fixture.bin");
+            symlink(dir.join("build.bin"), &fixture).unwrap();
+            assert!(!accepted(&["fixture.bin"], false));
+            fs::remove_file(&fixture).unwrap();
+            fs::hard_link(dir.join("build.bin"), &fixture).unwrap();
+            assert!(!accepted(&["build.bin"], false));
+            fs::remove_file(&fixture).unwrap();
+            stage(dir, "fixture.bin", b"writable", 0o600);
+            assert!(!accepted(&["fixture.bin"], false));
+            File::create(&fixture)
+                .unwrap()
+                .set_len(8 * 1024 * 1024 + 1)
+                .unwrap();
+            fs::set_permissions(&fixture, fs::Permissions::from_mode(0o400)).unwrap();
+            assert!(!accepted(&["fixture.bin"], false));
+        }
 
         #[test]
         fn verification_requires_an_independent_start_and_matching_exit() {
@@ -336,8 +529,6 @@ mod linux {
 
         #[tokio::test]
         async fn a_failed_exec_cannot_satisfy_an_expected_refusal() {
-            use std::os::unix::fs::PermissionsExt;
-
             if !available() {
                 return;
             }
