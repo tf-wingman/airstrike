@@ -2,7 +2,7 @@
 
 use super::check_host;
 use airstrike_core::{execution::Work, planner};
-use airstrike_model::{Assignment, Host, Plan, Step, Task};
+use airstrike_model::{Assignment, Host, Labels, Plan, Step, Task};
 use airstrike_workers::{Invocation, Worker};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -38,8 +38,7 @@ impl<'a> Request<'a> {
             .iter()
             .find(|a| a.key == work.assignment_key)
             .ok_or("Missing accepted assignment")?;
-        let mut step = work.step.clone();
-        step.task = planner::expand(&step.task, &assignment.config)?;
+        let step = expand(worker, &work.step, &assignment.config, &work.outputs)?;
         Ok(Self {
             plan,
             work,
@@ -83,12 +82,90 @@ impl<'a> Request<'a> {
     }
 }
 
+/// Rebuild one request from frozen data for both dispatch and journal lookup.
+/// A harmless value can form a credential when joined with a template, so
+/// apply the worker redaction policy to both the inputs and the final fields.
+fn expand(worker: &Worker, step: &Step, config: &Labels, outputs: &Labels) -> Result<Step, String> {
+    let expanded = planner::expand_step(step, config, outputs)?;
+    if outputs.is_empty() {
+        return Ok(expanded);
+    }
+    let mut inputs: Vec<&str> = outputs.values().map(String::as_str).collect();
+    match &expanded.task {
+        Task::Http { body, .. } => inputs.push(body),
+        Task::Agent { goal, .. } => inputs.push(goal),
+        Task::Browser { steps, .. } => {
+            for fill in steps.iter().filter(|op| op["data_only"] == true) {
+                inputs.push(fill["value"].as_str().ok_or("Missing browser fill value")?);
+            }
+        }
+        _ => return Err("Task does not accept prior outputs".into()),
+    }
+    if inputs.len() == outputs.len() || !worker.safe_inputs(&inputs) {
+        return Err("Cannot forward sensitive or redacted step data".into());
+    }
+    Ok(expanded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use airstrike_model::digest;
     use airstrike_workers::WorkerProfile;
+    use serde_json::json;
     use tokio_util::sync::CancellationToken;
+
+    #[test]
+    fn prior_outputs_are_checked_before_and_after_rendering() {
+        let root = tempfile::tempdir().unwrap();
+        let worker = Worker::new(
+            WorkerProfile {
+                identity: "test".into(),
+                redact: vec!["private-literal".into()],
+                ..Default::default()
+            },
+            root.path().to_owned(),
+        )
+        .unwrap();
+        let render = |task, value: &str| {
+            let step = Step {
+                key: "reply".into(),
+                requires: vec!["ask".into()],
+                task,
+                ..Default::default()
+            };
+            let outputs = Labels::from([("ask".to_owned(), value.to_owned())]);
+            expand(&worker, &step, &Labels::new(), &outputs).map(|s| s.task)
+        };
+        let http = Task::Http {
+            url: "https://example.org/answer".into(),
+            method: "POST".into(),
+            body: json!({"message":"{{step:ask.stdout}}"}).to_string(),
+        };
+        let text = "hello \"there\" {{unexpanded}}";
+        let Task::Http { body, .. } = render(http.clone(), text).unwrap() else {
+            panic!()
+        };
+        assert_eq!(body, json!({"message":text}).to_string());
+        for value in ["[ReDacted]", "Bearer example", "private-literal", ""] {
+            assert!(render(http.clone(), value).is_err());
+        }
+        let goal = Task::Agent {
+            agent: "driver".into(),
+            goal: "Ask about private-{{step:ask.stdout}}".into(),
+            rationale: "Adapt to the preceding reply".into(),
+        };
+        assert!(render(goal.clone(), "question").is_ok());
+        assert!(render(goal, "literal").is_err());
+        let browser = |value| Task::Browser {
+            url: "https://example.org".into(),
+            steps: vec![json!({"op":"fill", "selector":"#message",
+                "value":value})],
+            screenshot: false,
+        };
+        assert!(render(browser("{{step:ask.stdout}}"), "example").is_ok());
+        assert!(render(browser("Bearer {{step:ask.stdout}}"), "example").is_err());
+    }
 
     #[tokio::test]
     async fn delivery_and_lookup_agree_without_mutating_frozen_inputs() {
