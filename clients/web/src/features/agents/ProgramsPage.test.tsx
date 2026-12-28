@@ -102,7 +102,7 @@ it('loads a selected previous revision and restores it through a new reviewed ed
   await user.selectOptions(screen.getByLabelText(/Compare with Target revision/), '1')
   await user.click(await screen.findByRole('button', { name: 'Review restore' }))
   expect(saveDefinition).not.toHaveBeenCalled()
-  expect(screen.getByDisplayValue('{"title":"Prior report"}')).toBeTruthy()
+  expect(screen.getByDisplayValue('Prior report')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(saveDefinition).toHaveBeenCalledWith(
     { cases: [], programs: [{ ...program, content: '{"title":"Prior report"}' }] },
@@ -116,4 +116,19 @@ it('leaves the catalog readable and disables changes for a viewer', () => {
   render(<ProgramsPage />)
   expect(screen.getByRole('button', { name: 'Clone' }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('button', { name: program.name }).hasAttribute('disabled')).toBe(false)
+})
+
+it('keeps form controls and Program JSON synchronized and rejects invalid settings', async () => {
+  const user = userEvent.setup()
+  render(<ProgramsPage />)
+  await user.click(screen.getByRole('button', { name: 'Clone' }))
+  await user.selectOptions(screen.getByLabelText('Accent'), 'teal')
+  await user.click(screen.getByText('Program content JSON'))
+  const json = screen.getByLabelText('Content JSON') as HTMLTextAreaElement
+  expect(JSON.parse(json.value)).toEqual({ title: 'Default report', accent: 'teal' })
+  await user.clear(json)
+  await user.type(json, '{{"script":"unsupported"}')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(screen.getByRole('alert').textContent).toContain('Unknown setting')
+  expect(saveDefinition).not.toHaveBeenCalled()
 })

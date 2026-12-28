@@ -15,6 +15,7 @@ import {
 import { useWorkspace } from '../../workspace'
 import { extension, newProgram, replacedBy, type Extension } from './definitions'
 import { editRestriction, RevisionDiff, RevisionEditor } from './Revisions'
+import { ProgramFields, validateProgram } from './ProgramFields'
 import { RolePicker } from './RolePicker'
 import { useRead } from './useRead'
 
@@ -289,7 +290,7 @@ function create(role: Extension, definition: Definition, source?: Program): Edit
 
 function ProgramEditor({ edit, close }: { edit: Edit; close: () => void }) {
   return (
-    <RevisionEditor {...edit} onClose={close}>
+    <RevisionEditor {...edit} validate={validateProgram} onClose={close}>
       {(draft, patch, base) => {
         const replaces = base.programs.filter((p) => replacedBy(draft, p))
         const previous = base.programs.find((p) => p.key === draft.key)
@@ -299,16 +300,8 @@ function ProgramEditor({ edit, close }: { edit: Edit; close: () => void }) {
             : []
         return (
           <>
-            <Field label="Program content JSON" hint={impact[draft.kind]}>
-              <textarea
-                className="mono json-editor"
-                required
-                rows={9}
-                spellCheck={false}
-                value={draft.content}
-                onChange={(e) => patch({ content: e.target.value })}
-              />
-            </Field>
+            <ProgramFields program={draft} base={base} onChange={(content) => patch({ content })} />
+            <p className="small-text muted">{impact[draft.kind]}</p>
             <label className="row agents-check">
               <input
                 type="checkbox"

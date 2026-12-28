@@ -150,3 +150,27 @@
 .agents-child svg {
   color: var(--subtle);
 }
+
+.agents-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  max-height: 180px;
+  overflow: auto;
+  gap: 8px;
+  font-size: 13px;
+  padding: 3px;
+}
+
+.agents-fields legend {
+  padding: 0 0 7px;
+  font-size: 13px;
+  font-weight: 530;
+}
+
+.agents-fields summary {
+  font-size: 13px;
+  font-weight: 530;
+}
+.agents-fields details[open] summary {
+  margin-bottom: 10px;
+}

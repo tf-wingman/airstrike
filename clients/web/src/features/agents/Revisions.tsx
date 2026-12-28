@@ -37,6 +37,7 @@ interface Props<T extends Entry> {
   title: string
   role: ProgramRole
   creating: boolean
+  validate?: (item: T) => string | undefined
   onClose: () => void
   children: (item: T, patch: (change: Partial<T>) => void, base: Definition) => ReactNode
 }
@@ -47,6 +48,7 @@ export function RevisionEditor<T extends Entry>({
   role,
   creating,
   onClose,
+  validate,
   children,
 }: Props<T>) {
   const { snapshot, canWrite, stale, revision, saveDefinition, catalog } = useWorkspace()
@@ -91,6 +93,8 @@ export function RevisionEditor<T extends Entry>({
     if (!draft.name.trim()) return setError('Give this entry a name.')
     if ('role' in draft && !draft.model.trim()) return setError('Choose a model.')
     if ('content' in draft && !draft.content.trim()) return setError('Enter the Program content.')
+    const issue = validate?.(draft)
+    if (issue) return setError(issue)
     setError('')
     setBusy(true)
     try {
