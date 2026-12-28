@@ -18,10 +18,10 @@ pub(crate) fn before_response(attempt: &Attempt) -> bool {
         && (obs.data.is_null() || obs.data == serde_json::json!({"transport":"not_connected"}))
 }
 
-/// Only an explicitly named case can repeat. Inspect every prior attempt
-/// before granting another one. Earlier setup or a response would make the
-/// next invocation a different sample.
-pub(super) fn authorized(plan: &Plan, assignment_key: &str, trial: &Trial) -> bool {
+/// Check the plan's recovery rule against the supplied trial without scheduling
+/// work. Only explicitly named cases can repeat. Earlier setup or a product
+/// response would make the next invocation a different sample.
+pub fn authorized(plan: &Plan, assignment_key: &str, trial: &Trial) -> bool {
     let Some(assignment) = plan.assignments.iter().find(|a| a.key == assignment_key) else {
         return false;
     };
@@ -69,7 +69,7 @@ pub(super) fn authorized(plan: &Plan, assignment_key: &str, trial: &Trial) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::execution::{admit, example, record};
+    use crate::execution::{admit, example, record, retry_permitted};
     use airstrike_model::{Observation, Program, ProgramKind, Run};
 
     fn retrieval(method: &str) -> Run {
@@ -103,10 +103,20 @@ mod tests {
         let mut run = retrieval("GET");
         let first = admit(&mut run, &[]).unwrap().unwrap();
         record(&mut run, &first, offline()).unwrap();
+        assert!(retry_permitted(
+            &run.plan,
+            &first.assignment_key,
+            &run.jobs[0].trials[0],
+        ));
         let second = admit(&mut run, &[]).unwrap().unwrap();
         assert_eq!(first.trial_id, second.trial_id);
         assert_ne!(first.attempt_id, second.attempt_id);
         record(&mut run, &second, offline()).unwrap();
+        assert!(!retry_permitted(
+            &run.plan,
+            &first.assignment_key,
+            &run.jobs[0].trials[0],
+        ));
         assert_eq!(run.status, State::Error);
         assert_eq!(run.jobs[0].trials[0].attempts.len(), 2);
         assert!(admit(&mut run, &[]).unwrap().is_none());
