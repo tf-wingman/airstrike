@@ -16,6 +16,7 @@ import {
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { markerLabels } from '../matrix/projection'
+import { CalibrationPanel } from './CalibrationPanel'
 import { changes, compareRuns, type ResultRow } from './comparison'
 import { Decision, Expectation, ResultDrawer } from './inspector'
 import { Output } from './output'
@@ -327,6 +328,7 @@ function Review({ id, reference }: { id: string; reference?: string }) {
               </Button>
             </div>
             <Coverage run={run} />
+            <CalibrationPanel key={run.assessment.digest} run={run} stale={stale} />
             {reference && !baseline.run && !baseline.error && (
               <p role="status" className="muted">
                 Loading baseline…

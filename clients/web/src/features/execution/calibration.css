@@ -1,0 +1,69 @@
+.calibration {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.calibration > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 11px 13px;
+  border-radius: 6px;
+}
+.calibration > button:hover {
+  background: var(--hover);
+}
+.calibration > button :last-child {
+  margin-left: auto;
+}
+.calibration-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 15px;
+}
+.calibration-body .spread {
+  flex-wrap: wrap;
+}
+.calibration-body .spread > p {
+  flex: 1 1 340px;
+  color: var(--muted);
+}
+.calibration-body .execution-coverage {
+  padding-block: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+}
+.calibration-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.calibration-list li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 2fr) minmax(140px, 1fr) minmax(150px, 1fr) auto;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.calibration-list .row {
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+@media (max-width: 860px) {
+  .calibration-list li {
+    grid-template-columns: 1fr 1fr;
+  }
+  .calibration-list li > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 550px) {
+  .calibration-body .execution-coverage {
+    grid-template-columns: 1fr 1fr;
+  }
+}

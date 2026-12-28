@@ -74,7 +74,7 @@ export function Breakdown({ counts, compact = false }: { counts: Counts; compact
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
 
-function Ratio({
+export function Ratio({
   title,
   numerator,
   denominator,
