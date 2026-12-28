@@ -77,15 +77,8 @@ impl Chat {
     }
 }
 
-#[tokio::test]
-async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> anyhow::Result<()> {
-    let Some(mut chat) = Chat::new().await? else {
-        return Ok(());
-    };
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let origin = format!("http://{}", listener.local_addr()?);
-    chat.enable_worker(vec![origin.clone()]).await?;
-    let proposal = serde_json::json!({
+fn greeting_run(origin: &str) -> serde_json::Value {
+    serde_json::json!({
         "answer":"Run the greeting smoke test.",
         "changes":{
             "actions":[{"key":"greet","name":"Greet","source":"User request"}],
@@ -100,8 +93,18 @@ async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> 
             }]
         },
         "launch":{"cases":["greeting"],"host":"test"}
-    });
-    chat.simulator.answer(&proposal.to_string())?;
+    })
+}
+
+#[tokio::test]
+async fn coordinator_launches_one_scoped_run_and_keeps_results_out_of_chat() -> anyhow::Result<()> {
+    let Some(mut chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    chat.enable_worker(vec![origin.clone()]).await?;
+    chat.simulator.answer(&greeting_run(&origin).to_string())?;
     let key = Uuid::now_v7();
     let question = "/run Check that the greeting endpoint returns Hello on the test host";
     let request = chat.send(key, question).await?;
