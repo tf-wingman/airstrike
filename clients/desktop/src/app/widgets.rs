@@ -12,6 +12,18 @@ pub(super) fn section(ui: &mut Ui, caption: impl Into<String>) {
     ui.separator();
 }
 
+pub(super) fn provenance(ui: &mut Ui, origin: impl Into<Option<Origin>>) {
+    match origin.into().unwrap_or(Origin::Manual) {
+        Origin::Manual => ui.weak("Manual"),
+        Origin::Inferred => ui
+            .colored_label(ui.visuals().warn_fg_color, "Inferred")
+            .on_hover_text("Suggested by an Agent. Review with the Coordinator."),
+        Origin::Approved => ui
+            .colored_label(ui.visuals().hyperlink_color, "Approved")
+            .on_hover_text("Endorsed by a person. Execution permissions are separate."),
+    };
+}
+
 pub(super) fn action(ui: &mut Ui, caption: &str, denial: Option<&str>) -> bool {
     let response = ui.add_enabled(denial.is_none(), Button::new(caption));
     if let Some(reason) = denial {

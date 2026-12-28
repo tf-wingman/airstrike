@@ -489,7 +489,7 @@ impl Session {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(&a.name);
                 ui.monospace(&a.key);
-                ui.weak(a.origin.to_string());
+                provenance(ui, a.origin);
                 self.edit_button(ui, current, Kind::Action, &a.key);
             });
             if !a.precondition.is_empty() {
@@ -499,7 +499,9 @@ impl Session {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(16.);
                     ui.label(&b.name);
-                    ui.weak(format!("{}   •   {}", b.expectation, b.origin));
+                    ui.monospace(&b.key);
+                    provenance(ui, b.origin);
+                    ui.weak(b.expectation.to_string());
                     self.edit_button(ui, current, Kind::Behavior, &b.key);
                     self.duplicate_button(ui, current, Kind::Behavior, &b.key);
                 });
@@ -514,6 +516,8 @@ impl Session {
         for dimension in &d.dimensions {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(&dimension.name);
+                ui.monospace(&dimension.key);
+                provenance(ui, dimension.origin);
                 ui.label(dimension.values.join(", "));
                 self.edit_button(ui, current, Kind::Dimension, &dimension.key);
             });

@@ -89,10 +89,8 @@ impl Session {
         section(ui, &case.name);
         ui.horizontal_wrapped(|ui| {
             ui.monospace(&case.key);
-            ui.weak(format!(
-                "Revision {}   •   {}",
-                current.target.revision, case.origin
-            ));
+            ui.weak(format!("Revision {}", current.target.revision));
+            provenance(ui, case.origin);
             self.edit_button(ui, current, Kind::Case, &case.key);
             if ui.button("Ask Coordinator").clicked() {
                 self.ask_coordinator(Some(format!(
@@ -294,6 +292,7 @@ impl Session {
         section(ui, &campaign.name);
         ui.horizontal_wrapped(|ui| {
             ui.monospace(&campaign.key);
+            provenance(ui, campaign.origin);
             ui.label(campaign.policy.to_string());
             if campaign.retired {
                 ui.weak("Retired");

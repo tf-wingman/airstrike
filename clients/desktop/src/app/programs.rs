@@ -195,6 +195,7 @@ impl Session {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(&program.name);
                     ui.monospace(&program.key);
+                    provenance(ui, program.origin);
                     ui.weak(format!(
                         "{}   •   {}   •   Parent  {}",
                         program.kind,

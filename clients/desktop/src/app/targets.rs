@@ -1,6 +1,21 @@
 use super::{widgets::*, *};
 use crate::inputs::{field, multiline};
 
+fn inferred_count(d: &Definition) -> usize {
+    d.hosts
+        .iter()
+        .map(|v| v.origin)
+        .chain(d.resources.iter().map(|v| v.origin))
+        .chain(d.dimensions.iter().map(|v| v.origin))
+        .chain(d.campaigns.iter().map(|v| v.origin))
+        .chain(d.programs.iter().map(|v| v.origin))
+        .chain(d.actions.iter().map(|v| Some(v.origin)))
+        .chain(d.behaviors.iter().map(|v| Some(v.origin)))
+        .chain(d.cases.iter().map(|v| Some(v.origin)))
+        .filter(|origin| *origin == Some(Origin::Inferred))
+        .count()
+}
+
 impl Session {
     pub(super) fn picker(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
@@ -183,19 +198,7 @@ impl Session {
                 current.target.revision
             ),
         );
-        let approvals = d
-            .actions
-            .iter()
-            .filter(|a| a.origin == Origin::Inferred)
-            .count()
-            + d.behaviors
-                .iter()
-                .filter(|b| b.origin == Origin::Inferred)
-                .count()
-            + d.cases
-                .iter()
-                .filter(|c| c.origin == Origin::Inferred)
-                .count();
+        let approvals = inferred_count(d);
         if approvals > 0 {
             ui.label(format!("Inferred entries awaiting review   {approvals}"));
         }
@@ -232,6 +235,7 @@ impl Session {
                     "active campaign",
                 ),
             ),
+            (Page::Programs, quantity(d.programs.len(), "Target Program")),
         ] {
             ui.horizontal_wrapped(|ui| {
                 if ui.link(page.title()).clicked() {
@@ -250,4 +254,27 @@ impl Session {
         });
         ui.collapsing("Inspect current definition", |ui| json(ui, d));
     }
+}
+
+#[test]
+fn overview_counts_only_inferred_entries_in_all_eight_collections() {
+    let mut definition = serde_json::json!({});
+    for name in [
+        "hosts",
+        "resources",
+        "dimensions",
+        "campaigns",
+        "programs",
+        "actions",
+        "behaviors",
+        "cases",
+    ] {
+        definition[name] = serde_json::json!([
+            {}, {"origin":"manual"}, {"origin":"approved"}, {"origin":"inferred"}
+        ]);
+    }
+    assert_eq!(
+        inferred_count(&serde_json::from_value(definition).unwrap()),
+        8
+    );
 }

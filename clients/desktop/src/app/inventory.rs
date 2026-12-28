@@ -219,6 +219,7 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             ui.strong(&host.name);
             ui.monospace(key);
+            provenance(ui, host.origin);
             self.edit_button(ui, current, Kind::Host, key);
             if ui.button("Ask Coordinator").clicked() {
                 self.ask_coordinator(Some(format!(
@@ -336,6 +337,7 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             ui.strong(&r.name);
             ui.monospace(&r.key);
+            provenance(ui, r.origin);
             ui.label(format!("{}   ·   {} {}", r.kind, r.capacity, r.unit));
             ui.weak(if r.hosts.is_empty() {
                 "Any Host".into()
