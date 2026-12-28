@@ -2,6 +2,7 @@
 
 mod advice;
 mod decision;
+mod consultation;
 mod diagnostics;
 mod resources;
 mod review;
