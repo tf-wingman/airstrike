@@ -34,12 +34,8 @@ fn permitted(plan: &Plan, assignment: &Assignment, step: &Step, work: &Work) -> 
     {
         return false;
     }
-    let Ok(task) = planner::expand(&work.step.task, &assignment.config) else {
-        return false;
-    };
-    let mut expected = work.step.clone();
-    expected.task = task;
-    &expected == step
+    planner::expand_step(&work.step, &assignment.config, &work.outputs)
+        .is_ok_and(|expected| &expected == step)
 }
 
 #[cfg(test)]
