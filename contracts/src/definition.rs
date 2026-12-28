@@ -279,6 +279,7 @@ declaration!(required Step {
     requires: Vec<String>,
     #[serde(default)]
     timeout_ms: u32,
+    #[serde(deserialize_with = "decode::object")]
     task: Task,
     #[serde(default)]
     parser: String,
@@ -288,6 +289,8 @@ declaration!(required Step {
 fn imports_require_a_real_task() {
     let parse = serde_json::from_str::<Step>;
     assert!(parse(r#"{"key":"a","action":"act"}"#).is_err());
+    assert!(parse(r#"{"key":"a","action":"act","task":["command","build"]}"#).is_err());
+    assert!(parse(r#"{"key":"a","action":"act","task":["echo",""]}"#).is_err());
     assert!(parse(r#"{"key":"a","action":"act","task":{"kind":"echo","text":""}}"#).is_ok());
 }
 
