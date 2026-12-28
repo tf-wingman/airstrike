@@ -45,3 +45,58 @@ async fn approving_each_draft_offline_changes_only_its_origin() -> anyhow::Resul
     assert!(chat.scope.runs().await?.is_empty());
     Ok(())
 }
+
+async fn reject_overrides(chat: &Chat) -> anyhow::Result<()> {
+    let original = chat.scope.detail().await?;
+    for (kind, key) in DRAFTS {
+        let group = format!("{kind}s");
+        let mut row = drafts()[&group][0].clone();
+        row["name"] = json!("Attempted replacement");
+        for reply in [
+            json!({"answer":"Replace.", "changes":{(&group):[row]}}),
+            json!({"answer":"Remove.", "remove":{(&group):[key]}}),
+        ] {
+            let done = propose(chat, &chat.scope, "/edit Revise this draft", reply).await?;
+            assert_eq!(done.status, MessageStatus::Failed, "{kind}");
+            assert!(done.error.contains("protected"), "{kind}: {}", done.error);
+            assert_eq!(chat.scope.detail().await?, original);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn enrolled_hosts_and_effective_records_stay_protected() -> anyhow::Result<()> {
+    let Some(mut chat) = with_drafts().await? else {
+        return Ok(());
+    };
+    let binding = ("local".into(), Uuid::now_v7().to_string());
+    chat.store = chat.store.with_bindings([binding].into());
+    chat.scope = chat
+        .store
+        .scope(chat.scope.actor_id(), chat.scope.target_id());
+    let mut current = chat.scope.detail().await?;
+    let def = &mut current.definition;
+    def.hosts[0].binding = "local".into();
+    def.resources[0].disabled = false;
+    def.dimensions[0].origin = None; // Existing row from before provenance was recorded.
+    def.campaigns[0].retired = true;
+    def.programs[0].active = true;
+    let edit = airstrike_model::SaveDefinition {
+        revision: current.target.revision,
+        definition: current.definition,
+        reason: "Owner enabled inventory and retired the smoke suite".into(),
+    };
+    let command = Command::new("definition", Uuid::now_v7(), &edit)?;
+    chat.scope.save_definition(&command, &edit).await?;
+    for (kind, key) in DRAFTS {
+        let result = chat
+            .send(Uuid::now_v7(), &format!("/approve {kind} {key}"))
+            .await;
+        assert!(matches!(result, Err(Error::Invalid(_))), "{kind}");
+    }
+    assert_eq!(chat.simulator.calls("turn/start")?.len(), 1);
+    reject_overrides(&chat).await?;
+    chat.scope.check_bindings(&edit.definition).await?;
+    Ok(())
+}
