@@ -94,3 +94,45 @@ fn histories_cannot_replace_or_cross_the_displayed_trial() {
     assert!(!valid_history(latest, &report.references));
     assert!(!valid_history(latest, &vec![latest.clone(); 101]));
 }
+
+#[test]
+fn new_decisions_require_an_explicit_verdict_and_nonempty_bounded_utf8_reason() {
+    let (run, report) = example();
+    let view = Snapshot::new(&run, report).unwrap();
+    let check = &run.assessment.checks[2];
+    let mut draft = editor::draft_for(&view, check).unwrap();
+    assert_eq!(draft.previous_id, None);
+    assert_eq!(draft.verdict, Verdict::NotRun);
+    draft.reason = "é".repeat(512);
+    assert!(editor::denial(&view, check, &draft).is_some());
+    for verdict in [Verdict::Inconclusive, Verdict::Pass, Verdict::Fail] {
+        draft.verdict = verdict;
+        assert_eq!(editor::denial(&view, check, &draft), None);
+    }
+    for reason in ["   ".into(), "bad\0input".into(), "é".repeat(513)] {
+        draft.reason = reason;
+        assert!(editor::denial(&view, check, &draft).is_some());
+    }
+}
+
+#[test]
+fn refreshing_a_correction_never_silently_moves_it_to_another_reference() {
+    let (run, mut report) = example();
+    let view = Snapshot::new(&run, report.clone()).unwrap();
+    let check = &run.assessment.checks[0];
+    let mut draft = editor::draft_for(&view, check).unwrap();
+    assert_eq!(draft.previous_id, Some(report.references[0].id));
+    assert_eq!(draft.assessment_digest, run.assessment.digest);
+    draft.verdict = Verdict::Fail;
+    draft.reason = "The response omits the requested detail.".into();
+    assert_eq!(editor::denial(&view, check, &draft), None);
+    assert!(editor::denial(&view, &run.assessment.checks[1], &draft).is_some());
+    report.references[0].id = Uuid::new_v4();
+    let refreshed = Snapshot::new(&run, report).unwrap();
+    assert!(editor::denial(&refreshed, check, &draft).is_some());
+    draft.assessment_digest = "other".into();
+    assert!(editor::denial(&view, check, &draft).is_some());
+    let mut deterministic = check.clone();
+    deterministic.provisional = false;
+    assert!(editor::draft_for(&view, &deterministic).is_none());
+}

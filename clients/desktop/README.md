@@ -72,6 +72,15 @@ session. Ctrl+Q or Command+Q closes the window.
    attention, white means no execution yet and blue means running. A dash
    carries a planning or selection label. **Results** offers reports, exports
    and assessment replay. Exports require a new destination path.
+7. If a finished run includes provisional Judge decisions, select **Review
+   Judge decisions** in **Results**. Compare counts by behavior and inspect
+   the current reference or up to 100 past decisions for a trial. Operators
+   and owners can add a reference or correct one on an active Target.
+   Choose pass, fail or inconclusive, explain why in up to 1024 UTF-8 bytes
+   and press the save button. A correction appends a decision. It preserves
+   the official verdict and the original provisional status. No model runs.
+   If another reviewer saved first, refresh references and review their
+   decision before discarding your draft and preparing a new correction.
 
 ## Programs and Agents
 

@@ -3,10 +3,14 @@
 use super::*;
 use std::collections::HashMap;
 
+mod editor;
+
 #[derive(Default)]
 pub(super) struct HumanReview {
     snapshot: Option<Arc<Snapshot>>,
     history: Vec<JudgeReference>,
+    draft: Option<ReferenceInput>,
+    refresh_needed: bool,
 }
 
 pub(super) struct Snapshot {
@@ -139,6 +143,7 @@ impl Session {
                     return;
                 };
                 app.work.review.human.snapshot = Some(Arc::new(snapshot));
+                app.work.review.human.refresh_needed = false;
             },
         );
     }
@@ -158,25 +163,47 @@ impl Session {
             self.clear_judge_review();
         }
         let open = self.work.review.human.snapshot.is_some();
+        let pending = self
+            .net
+            .write_key()
+            .map(|_| "Wait for the pending command.");
         ui.horizontal_wrapped(|ui| {
             if self.net.busy(Slot::Calibration) {
                 ui.spinner();
                 ui.weak("Loading human references…");
-            } else if ui
-                .button(if open {
+            } else if action(
+                ui,
+                if open {
                     "Refresh references"
                 } else {
                     "Review Judge decisions"
-                })
-                .clicked()
-            {
+                },
+                pending,
+            ) {
                 self.load_calibration(run.target_id, run.id);
             }
-            if open && ui.button("Close review").clicked() {
+            if let Some(draft) = &self.work.review.human.draft {
+                ui.label(format!(
+                    "Editing reference for trial {}",
+                    short(draft.trial_id)
+                ));
+                if action(ui, "Discard draft", pending) {
+                    self.work.review.human.draft = None;
+                }
+            } else if open && ui.button("Close review").clicked() {
                 self.clear_judge_review();
             }
         });
         let snapshot = self.work.review.human.snapshot.clone()?;
+        if self.work.review.human.refresh_needed
+            && pending.is_none()
+            && !self.net.busy(Slot::Calibration)
+        {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "Refresh references before recording another decision.",
+            );
+        }
         ui.weak("This sample compares provisional Judge decisions with human references. Inconclusive references are excluded from agreement and error counts. Official results remain unchanged. No model is called.");
         for group in &snapshot.data.groups {
             group_counts(ui, group);
@@ -193,11 +220,21 @@ impl Session {
         if !reviewable(check) {
             return;
         }
-        let Some(reference) = snapshot.current(check) else {
-            ui.weak("No human reference yet.");
-            return;
-        };
-        decision(ui, reference);
+        ui.push_id(
+            ("reference", &check.key, check.trial_id, check.attempt_id),
+            |ui| {
+                if let Some(reference) = snapshot.current(check) {
+                    decision(ui, reference);
+                    self.reference_history(ui, reference);
+                } else {
+                    ui.weak("No human reference yet.");
+                }
+                self.reference_form(ui, snapshot, check);
+            },
+        );
+    }
+
+    fn reference_history(&mut self, ui: &mut Ui, reference: &JudgeReference) {
         let records = &mut self.work.review.human.history;
         if records.first().is_some_and(|r| r.id == reference.id) {
             if ui.button("Hide reference history").clicked() {
@@ -239,6 +276,7 @@ impl Session {
             },
             move |app, history| {
                 if !valid_history(&reference, &history) {
+                    app.work.review.human.refresh_needed = true;
                     app.error = Some(
                         "The reference history changed. Refresh references before reviewing."
                             .into(),
