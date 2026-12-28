@@ -112,7 +112,77 @@ fn abort(job: &mut Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::execution::example;
+    use crate::execution::{Work, admit, example, record};
+    use airstrike_model::{Observation, ObservationState};
+
+    fn command(run: &mut Run, command: CommandKind) {
+        let request = Control {
+            revision: run.revision,
+            command,
+            ..Default::default()
+        };
+        control(run, &request, "operator").unwrap();
+    }
+
+    fn complete(run: &mut Run, work: &Work, state: ObservationState) {
+        record(
+            run,
+            work,
+            Observation {
+                step: work.step.key.clone(),
+                state,
+                exit_code: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn resume_starts_at_the_next_step_and_last_receipt_wins_a_stop_race() {
+        let mut run = example(&["a", "b"], 1, 1);
+        let one = admit(&mut run, &[]).unwrap().unwrap();
+        command(&mut run, CommandKind::Stop);
+        assert_eq!(run.status, State::Stopping);
+        complete(&mut run, &one, ObservationState::Completed);
+        assert_eq!(run.status, State::Stopped);
+        assert!(admit(&mut run, &[]).unwrap().is_none());
+        command(&mut run, CommandKind::Resume);
+        let two = admit(&mut run, &[]).unwrap().unwrap();
+        assert_eq!(two.attempt_id, one.attempt_id);
+        assert_eq!(two.step.key, "b");
+        command(&mut run, CommandKind::Stop);
+        complete(&mut run, &two, ObservationState::Completed);
+        assert_eq!(run.status, State::Finished);
+        assert_eq!(run.jobs[0].trials[0].attempts[0].observations.len(), 2);
+    }
+
+    #[test]
+    fn stopping_between_trials_preserves_the_completed_attempt() {
+        let mut run = example(&["a"], 1, 2);
+        let one = admit(&mut run, &[]).unwrap().unwrap();
+        command(&mut run, CommandKind::Stop);
+        complete(&mut run, &one, ObservationState::Completed);
+        let saved = run.jobs[0].trials[0].clone();
+        assert_eq!(saved.attempts[0].status, State::Finished);
+        command(&mut run, CommandKind::Resume);
+        let two = admit(&mut run, &[]).unwrap().unwrap();
+        assert_ne!(two.trial_id, one.trial_id);
+        assert_eq!(run.jobs[0].trials[0], saved);
+    }
+
+    #[test]
+    fn abort_with_unknown_effects_holds_the_host_and_never_dispatches_more_work() {
+        let mut run = example(&["a", "b"], 2, 1);
+        let one = admit(&mut run, &[]).unwrap().unwrap();
+        command(&mut run, CommandKind::Abort);
+        assert_eq!(run.status, State::Aborting);
+        assert_eq!(run.jobs[1].status, State::Aborted);
+        complete(&mut run, &one, ObservationState::Uncertain);
+        assert_eq!(run.status, State::Aborted);
+        assert!(run.jobs[0].quarantined);
+        assert!(admit(&mut run, &[]).unwrap().is_none());
+    }
 
     #[test]
     fn run_pause_and_resume_preserve_individual_holds() {
