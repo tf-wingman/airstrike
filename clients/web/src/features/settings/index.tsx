@@ -3,12 +3,14 @@ import { PageHeader, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { AccessSection } from './Access'
 import { General } from './General'
+import { Revisions } from './Revisions'
 import { DefinitionSection } from './DefinitionSection'
 import './settings.css'
 
 const tabs = {
   general: { label: 'General', render: General },
   access: { label: 'Access', render: AccessSection },
+  revisions: { label: 'Revisions', render: Revisions },
   definition: { label: 'Definition', render: DefinitionSection },
 }
 

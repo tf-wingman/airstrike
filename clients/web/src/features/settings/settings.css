@@ -86,3 +86,19 @@
 .settings-end {
   text-align: end;
 }
+.settings-history {
+  min-width: 700px;
+}
+.settings-history td:first-child,
+.settings-history code {
+  white-space: nowrap;
+}
+.settings-history td:nth-child(2) {
+  min-width: 180px;
+}
+.settings-history td:nth-child(3) {
+  min-width: 112px;
+}
+.settings-history td:nth-child(4) {
+  min-width: 135px;
+}
