@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WorkspaceContext } from '../../workspace'
 import { sample, summary, workspace } from '../execution/tests/sample'
+import { newHost } from '../resources/records'
 import { OverviewPage, comparisonFor } from './index'
 
 afterEach(cleanup)
@@ -30,6 +31,47 @@ it('keeps the first run manual and offers the Host setup path', async () => {
   await user.click(screen.getByRole('button', { name: /Connect a test Host/ }))
   expect(state.navigate).toHaveBeenCalledWith('hosts', '~new')
 })
+
+it.each([
+  [false, 'linux', 2],
+  [true, 'windows', 2],
+  [true, 'linux', 3],
+] as const)(
+  'checks enabled=%s and platform=%s before calling a Host ready',
+  (enabled, platform, expected) => {
+    const run = sample()
+    run.plan.definition.hosts.push({
+      ...newHost(),
+      key: 'lab',
+      binding: 'bench',
+      platform: 'linux',
+    })
+    const state = workspace(run, {
+      latestRun: null,
+      runs: [],
+      bindings: [
+        {
+          key: 'bench',
+          name: 'Bench',
+          transport: 'local',
+          platform,
+          architecture: '',
+          browser: false,
+          sandbox: false,
+          commands: [],
+          origins: [],
+          enabled,
+        },
+      ],
+    })
+    render(
+      <WorkspaceContext.Provider value={state}>
+        <OverviewPage />
+      </WorkspaceContext.Provider>,
+    )
+    expect(screen.getByText(expected + ' of 3 ready')).toBeTruthy()
+  },
+)
 
 it('links a failed observation to the frozen matrix without posting a message', async () => {
   const state = workspace(sample())

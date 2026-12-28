@@ -28,18 +28,24 @@ import {
 import { useWorkspace } from '../../workspace'
 import { compareRuns } from '../execution/comparison'
 import { Breakdown, Elapsed, scopeLabel } from '../execution/summary'
+import { profileConflict } from '../resources/records'
 import './overview.css'
 
 function Setup() {
   const {
     snapshot: { definition },
+    bindings,
     target,
     isOwner,
     canWrite,
     launch,
     navigate,
   } = useWorkspace()
-  const ready = definition.hosts.some((h) => !h.disabled && h.test && h.binding)
+  const ready = definition.hosts.some((host) => {
+    if (host.disabled || !host.test || !host.binding) return false
+    const profile = bindings.find((item) => item.key === host.binding)
+    return profile?.enabled && !profileConflict(host, profile)
+  })
   const agent = definition.agents.find((a) => a.role === 'coordinator' && !a.disabled)
   const steps = [
     {
