@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import type { Assessment } from '../../generated'
 import { Breakdown, Coverage } from './summary'
+import { sample } from './tests/sample'
 
 afterEach(cleanup)
 
@@ -30,7 +31,7 @@ const assessment: Assessment = {
 it('keeps agreement separate from evaluated coverage and accounts for blocked work', () => {
   render(
     <>
-      <Coverage assessment={assessment} />
+      <Coverage run={{ ...sample(), assessment }} />
       <Breakdown counts={assessment.counts} />
     </>,
   )
@@ -45,10 +46,24 @@ it('does not turn an unknown or empty denominator into a passing percentage', ()
   const counts = { ...assessment.counts, pass: 0, error: 0, blocked: 0 }
   render(
     <>
-      <Coverage assessment={{ ...assessment, coverage, counts }} />
+      <Coverage run={{ ...sample(), assessment: { ...assessment, coverage, counts } }} />
       <Breakdown counts={counts} />
     </>,
   )
   expect(screen.getAllByText('Unavailable')).toHaveLength(3)
   expect(screen.getByText('No selection')).toBeTruthy()
+})
+
+it('counts usable trials once and includes terminal blocks in job accounting', () => {
+  const run = sample()
+  run.plan.assignments[0].trials = 2
+  run.jobs[0].status = 'blocked'
+  const check = run.assessment.checks[0]
+  run.assessment.checks.push(
+    { ...check, verdict: 'inconclusive' },
+    { ...check, trial_id: 'other', verdict: 'error' },
+  )
+  render(<Coverage run={run} />)
+  expect(screen.getByText('1 / 2 planned trials')).toBeTruthy()
+  expect(screen.getByText('1 / 1 planned jobs')).toBeTruthy()
 })

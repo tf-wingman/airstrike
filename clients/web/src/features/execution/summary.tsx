@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Assessment, Counts, Job, LaunchScope, Verdict } from '../../generated'
+import type { Counts, Job, LaunchScope, Run, Verdict } from '../../generated'
 import { Notice, Status, duration, humanize, timestamp } from '../../ui'
 import { terminal } from './controls'
 import './summary.css'
@@ -60,7 +60,9 @@ export function Breakdown({ counts, compact = false }: { counts: Counts; compact
       <div className="toolbar">
         {displayed.map((state) => (
           <span className="row small-text" key={state} title={humanize(state)}>
-            <Status status={state} compact label={humanize(state)} />
+            <span aria-hidden={!compact}>
+              <Status status={state} compact label={humanize(state)} />
+            </span>
             {counts[state]}
             {!compact && ' ' + humanize(state).toLowerCase()}
           </span>
@@ -86,7 +88,11 @@ function Ratio({
   return (
     <div>
       <dt>{title}</dt>
-      <dd>{denominator ? percent.format(numerator / denominator) : 'Unavailable'}</dd>
+      <dd>
+        {denominator && numerator <= denominator
+          ? percent.format(numerator / denominator)
+          : 'Unavailable'}
+      </dd>
       <dd className="small-text muted">
         {numerator} / {denominator ?? 'unknown'} {units}
       </dd>
@@ -94,18 +100,26 @@ function Ratio({
   )
 }
 
-export function Coverage({ assessment }: { assessment: Assessment }) {
-  const { coverage, counts } = assessment
+export function Coverage({ run }: { run: Run }) {
+  const { coverage, counts, checks } = run.assessment
+  const truncated = run.plan.truncated || coverage.truncated
+  // Mirror the canonical report. All checks in a trial must have usable
+  // evidence and additional attempts never increase the denominator.
+  const usable = new Map<string, boolean>()
+  for (const check of checks) {
+    const observed = !!check.attempt_id && ['pass', 'fail', 'inconclusive'].includes(check.verdict)
+    usable.set(check.trial_id, (usable.get(check.trial_id) ?? true) && observed)
+  }
   return (
     <>
-      {coverage.truncated && (
+      {truncated && (
         <Notice tone="warning">Planning stopped early. The full scope is unknown.</Notice>
       )}
       <dl className="execution-coverage">
         <Ratio
           title="Selection"
           numerator={coverage.selected}
-          denominator={coverage.truncated ? null : coverage.applicable}
+          denominator={truncated ? null : coverage.applicable}
           units="applicable obligations"
         />
         <Ratio
@@ -120,14 +134,24 @@ export function Coverage({ assessment }: { assessment: Assessment }) {
           denominator={coverage.evaluated}
           units="evaluated obligations"
         />
-        <div>
-          <dt>Specification gaps</dt>
-          <dd>{coverage.gaps}</dd>
-          <dd className="small-text muted">
-            {coverage.missing} missing · {coverage.excluded} excluded
-          </dd>
-        </div>
+        <Ratio
+          title="Trial completion"
+          numerator={[...usable.values()].filter(Boolean).length}
+          denominator={run.plan.assignments.reduce((total, item) => total + item.trials, 0)}
+          units="planned trials"
+        />
+        <Ratio
+          title="Accounted for"
+          numerator={run.jobs.filter((job) => terminal(job.status)).length}
+          denominator={run.plan.assignments.length}
+          units="planned jobs"
+        />
       </dl>
+      {(coverage.gaps > 0 || coverage.missing > 0) && (
+        <Notice tone="warning">
+          {coverage.gaps} unspecified · {coverage.missing} missing cases
+        </Notice>
+      )}
     </>
   )
 }
