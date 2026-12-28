@@ -5,6 +5,7 @@ import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp
 import { useWorkspace } from '../../workspace'
 import { Check, RunLogs } from '../execution/evidence'
 import { Output } from '../execution/output'
+import { activeSteps } from '../execution/steps'
 import { scopeLabel } from '../execution/summary'
 import { count } from '../resources/shared'
 import { caseLink } from './case-link'
@@ -233,6 +234,7 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
     )
   const job = jobs.get(assignment.key)
   const checks = run.assessment.checks.filter((item) => item.assignment_key === assignment.key)
+  const selectedSteps = new Set(activeSteps(test, assignment).map((step) => step.key))
   return (
     <div className="stack">
       <div className="toolbar">
@@ -266,6 +268,25 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
         </Notice>
       )}
       {!job && <Notice tone="warning">No job record is available for this assignment.</Notice>}
+      {selectedSteps.size < test.steps.length && (
+        <details>
+          <summary>
+            {selectedSteps.size} of {count(test.steps.length, 'step')} planned for this
+            configuration
+          </summary>
+          <p className="muted small-text">
+            The plan omits steps that no selected check or prerequisite needs.
+          </p>
+          <ol>
+            {test.steps.map((step) => (
+              <li key={step.key}>
+                {step.name || step.key} · {taskNames[step.task.kind]} ·{' '}
+                {selectedSteps.has(step.key) ? 'Planned' : 'Omitted'}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       {job && logs && <RunLogs run={run} job={job} />}
       <h3>
         Checks <span className="inventory-count">{checks.length}</span>

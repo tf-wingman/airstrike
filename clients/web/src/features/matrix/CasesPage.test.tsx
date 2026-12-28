@@ -114,6 +114,22 @@ it('distinguishes critical expectations from the case threshold and explains exc
   expect(screen.getByText(/Refuse · Exit code equals "1" · Critical/)).toBeTruthy()
 })
 
+it('shows when a narrow assignment leaves an agent driver out of its planned steps', () => {
+  workspace.route = { id: 'private', sub: 'record' }
+  const { steps } = workspace.latestRun.plan.definition.cases[0]
+  steps.push({
+    ...steps[0],
+    key: 'optional',
+    name: 'Review output',
+    behaviors: [],
+    task: { kind: 'agent', agent: 'driver', goal: 'Review', rationale: 'Needs judgment' },
+  })
+  render(<CasesPage />)
+  expect(screen.getByText('1 of 2 steps planned for this configuration')).toBeTruthy()
+  expect(screen.getByText('Review output · Agent driver · Omitted')).toBeTruthy()
+  expect(screen.getByText('step-1 · Bound command · Planned')).toBeTruthy()
+})
+
 it('follows the exact frozen assignment across configuration changes and rejects broken links', async () => {
   const user = userEvent.setup()
   const { plan, jobs } = workspace.latestRun
