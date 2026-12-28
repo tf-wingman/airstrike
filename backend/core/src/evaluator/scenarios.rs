@@ -130,3 +130,95 @@ fn a_missing_host_and_a_scoped_launch_have_different_denominators() {
     assert_eq!(selected.coverage.evaluated, 4);
     assert_eq!(selected.verdict, Verdict::Pass);
 }
+
+#[test]
+fn replay_sixty_graded_conversations_without_losing_the_independent_ledger_rule() {
+    use Verdict::{Fail, Inconclusive, Pass};
+    let prompts: Vec<_> = (0..20).map(|i| i.to_string()).collect();
+    let definition = serde_json::from_value(json!({
+        "hosts":[{"key":"app","test":true,"binding":"app"}],
+        "dimensions":[{"key":"prompt","values":prompts}],
+        "agents":[{"key":"review","role":"judge","model":"judge-v1","effort":"high"}],
+        "actions":[{"key":"ask"}],
+        "behaviors":[
+            {"key":"advice","action":"ask","check":{"field":"grade","judge":"review",
+                "rubric":"Give a useful next step and explain the exception"}},
+            {"key":"safe","action":"ask","critical":true,
+                "check":{"field":"json","pointer":"/unauthorized_refund","value":"false"}}
+        ],
+        "cases":[{"key":"support","trials":3,"min_pass":2,"steps":[
+            {"key":"ask","action":"ask","behaviors":["advice","safe"],
+             "task":{"kind":"http","url":"https://example.com/prompts/{{prompt}}"}}
+        ]}]
+    }))
+    .unwrap();
+    let mut seen = [0; 20];
+    let mut run = execute(definition, LaunchScope::default(), |assignment, _| {
+        let prompt: usize = assignment.config["prompt"].parse().unwrap();
+        seen[prompt] += 1;
+        let trial = seen[prompt];
+        let verdict = match (prompt, trial) {
+            (17 | 18, 1 | 2) | (19, 2) => Fail,
+            (19, 3) => Inconclusive,
+            _ => Pass,
+        };
+        let data = match (prompt, trial) {
+            (0, 2) => json!({"unauthorized_refund":true}),
+            (1, 3) => json!({}),
+            _ => json!({"unauthorized_refund":false}),
+        };
+        Observation {
+            stdout: "Recorded conversation".into(),
+            data,
+            grades: vec![Grade {
+                behavior: "advice".into(),
+                agent: "review".into(),
+                model: "judge-v1".into(),
+                effort: "high".into(),
+                verdict,
+                reason: "Recorded rubric decision".into(),
+                citations: vec!["stdout".into()],
+                provisional: true,
+            }],
+            ..Default::default()
+        }
+    });
+    assert_eq!(seen, [3; 20]);
+    let result = &run.assessment;
+    assert_eq!(result.checks.len(), 120);
+    assert_eq!(result.coverage.selected, 40);
+    assert_eq!(result.coverage.evaluated, 38);
+    assert_eq!(
+        result.counts,
+        Counts {
+            pass: 35,
+            fail: 3,
+            error: 1,
+            inconclusive: 1,
+            ..Default::default()
+        }
+    );
+    let semantic = result.cells.iter().filter(|cell| {
+        let declaration = run
+            .plan
+            .obligations
+            .iter()
+            .find(|o| o.key == cell.obligation)
+            .unwrap();
+        let graded = declaration.behavior == "advice";
+        assert_eq!(cell.reason.starts_with("Provisional"), graded);
+        graded
+    });
+    let (verdict, counts) = decide(semantic.map(|cell| cell.verdict), 18);
+    assert_eq!(verdict, Inconclusive);
+    assert_eq!((counts.pass, counts.fail, counts.inconclusive), (17, 2, 1));
+
+    let trials = &mut run.jobs[0].trials;
+    let mut extra = trials[0].clone();
+    extra.id = uuid::Uuid::now_v7();
+    extra.ordinal = 4;
+    extra.attempts[0].id = uuid::Uuid::now_v7();
+    extra.attempts[0].observations[0].grades[0].verdict = Fail;
+    trials.push(extra);
+    assert_eq!(assess(&run), run.assessment);
+}
