@@ -130,13 +130,13 @@ impl Scope {
         set_quarantines(&mut run, &released, true);
         if before != run {
             check_change(&before, &mut run)?;
-            self.save_change(&mut tx, &run, before.revision).await?;
+            self.save_change(&mut tx, &run, &before).await?;
         }
         set_quarantines(&mut run, &released, false);
         self.finish(tx, cmd, run).await
     }
 
-    async fn save_change(&self, tx: &mut Tx, run: &Run, revision: i32) -> Result<()> {
+    async fn save_change(&self, tx: &mut Tx, run: &Run, before: &Run) -> Result<()> {
         let result = sqlx::query(
             "UPDATE execution.run
              SET revision = $4, status = $5, started_at = $6, finished_at = $7,
@@ -145,7 +145,7 @@ impl Scope {
         )
         .bind(self.target)
         .bind(run.id)
-        .bind(revision)
+        .bind(before.revision)
         .bind(run.revision)
         .bind(run.status.to_string())
         .bind(run.started_at)
@@ -159,7 +159,7 @@ impl Scope {
                 "The run changed. Refresh its state.".into(),
             ));
         }
-        self.record_run(tx, run, "run.updated").await
+        self.record_run(tx, run, Some(before)).await
     }
 
     async fn insert_run(
@@ -240,20 +240,51 @@ impl Scope {
         .bind(Json(RunSummary::from(run)))
         .execute(&mut **tx)
         .await?;
-        self.record_run(tx, run, "run.created").await
+        self.record_run(tx, run, None).await
     }
 
-    async fn record_run(&self, tx: &mut Tx, run: &Run, kind: &str) -> Result<()> {
-        // The persisted document is the single input. Each RETURNING passes
-        // only changed subtrees to the next projection, including new attempts.
+    async fn record_run(&self, tx: &mut Tx, run: &Run, before: Option<&Run>) -> Result<()> {
+        // check_change guarantees stable job order. Filter before the upsert
+        // so a single receipt never locks every other job in the run.
+        let changed: Option<Vec<_>> = before.map(|previous| {
+            previous
+                .jobs
+                .iter()
+                .zip(&run.jobs)
+                .map(|(old, new)| old != new)
+                .collect()
+        });
+        if changed.as_ref().is_none_or(|mask| mask.contains(&true)) {
+            self.project_jobs(tx, run.id, changed.as_deref()).await?;
+        }
+        let kind = if before.is_some() {
+            "run.updated"
+        } else {
+            "run.created"
+        };
+        self.event(
+            tx,
+            kind,
+            Some(run.id),
+            json!({"id": run.id, "revision": run.revision, "status": run.status}),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn project_jobs(&self, tx: &mut Tx, id: Uuid, changed: Option<&[bool]>) -> Result<()> {
+        // Both WITH ORDINALITY and bound PostgreSQL arrays start at one.
+        // Each RETURNING projects only changed children to the next level.
         sqlx::query(
             "WITH jobs AS (
                  INSERT INTO execution.job AS j
                      (id, target_id, run_id, plan_id, assignment_key, host_key, status, data)
                  SELECT (value ->> 'id')::uuid, r.target_id, r.id, r.plan_id, value ->> 'assignment_key',
                         nullif(value ->> 'host', ''), value ->> 'status', value
-                 FROM execution.run r, jsonb_array_elements(r.data -> 'jobs')
+                 FROM execution.run r,
+                      jsonb_array_elements(r.data -> 'jobs') WITH ORDINALITY AS work(value, pos)
                  WHERE r.target_id = $1 AND r.id = $2
+                     AND ($3::boolean[] IS NULL OR $3[pos::int])
                  ON CONFLICT (target_id, run_id, id) DO UPDATE
                      SET host_key = excluded.host_key, status = excluded.status, data = excluded.data
                      WHERE j.data IS DISTINCT FROM excluded.data
@@ -276,15 +307,9 @@ impl Scope {
                  WHERE a.data IS DISTINCT FROM excluded.data",
         )
         .bind(self.target)
-        .bind(run.id)
+        .bind(id)
+        .bind(changed)
         .execute(&mut **tx)
-        .await?;
-        self.event(
-            tx,
-            kind,
-            Some(run.id),
-            json!({"id": run.id, "revision": run.revision, "status": run.status}),
-        )
         .await?;
         Ok(())
     }

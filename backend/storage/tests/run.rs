@@ -33,13 +33,22 @@ async fn resolved_quarantines_release_only_the_verified_jobs() -> anyhow::Result
     held.plan.assignments.push(second);
     held.plan.digest.clear();
     held.plan.digest = digest(&held.plan);
-    for job in &mut held.jobs {
+    let quarantine = |job: &mut airstrike_model::Job| {
         job.quarantined = true;
         job.status = State::Error;
         job.trials[0].attempts[0].status = State::Error;
-    }
+    };
+    quarantine(&mut held.jobs[0]);
     let start = Command::new("runs", Uuid::now_v7(), &held.plan.digest)?;
     scope.create_run(&start, target.revision, &held).await?;
+    // Only the second job changes. Its database projection must retain the
+    // claim after the first job is released and the run becomes terminal.
+    let held = scope
+        .update_run(held.id, None, |run| {
+            quarantine(&mut run.jobs[1]);
+            Ok(None)
+        })
+        .await?;
     let verified = |job_id| Incident {
         id: Uuid::now_v7(),
         target_id: target.id,
