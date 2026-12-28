@@ -46,7 +46,7 @@ the recorded evidence without another model call.
 
 ---
 
-<a href="assets/airstrike.svg"><img align="right" src="assets/airstrike.png" width="64" height="64" alt="AirStrike insignia"></a>
+<a href="assets/airstrike.svg"><img align="right" src="assets/airstrike.png" width="48" height="48" alt="AirStrike insignia"></a>
 
 AirStrike is part of **Project Wingman** · **Agent Fleet**<br>
 https://github.com/tf-wingman
