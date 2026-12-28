@@ -3,7 +3,7 @@ import { Download, RotateCcw } from 'lucide-react'
 import type { Assessment, Run } from '../../generated'
 import { Button, Dialog, Field, Notice, Status, errorMessage, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
-import { saveFile } from './evidence'
+import { saveFile } from './download'
 import { Breakdown } from './summary'
 
 const formats = {

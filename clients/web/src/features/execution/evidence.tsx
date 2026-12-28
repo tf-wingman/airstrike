@@ -4,18 +4,10 @@ import type { Artifact, CheckResult, Job, Observation, Run } from '../../generat
 import { Button, Notice, Status, duration, errorMessage, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { terminal } from './controls'
+import { saveFile } from './download'
 import { LogViewer } from './logs'
 import { observedValue, Output } from './output'
 import './evidence.css'
-
-export function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.download = name
-  link.href = url
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 
 const fileTypes = new Map([
   ['image/png', 'png'],

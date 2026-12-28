@@ -2,7 +2,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LogEntry } from '../../generated'
+import { saveFile } from './download'
 import { LogViewer } from './logs'
+
+vi.mock('./download', () => ({ saveFile: vi.fn() }))
 
 const entry: LogEntry = {
   sequence: 1,
@@ -58,6 +61,32 @@ it('preserves the reading position when live follow is paused', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Pause follow' }))
   expect(output.scrollTop).toBe(54)
   expect(screen.getByRole('button', { name: 'Follow live' })).toBeTruthy()
+})
+
+it('exports only filtered inert log entries with their original scope and timestamps', async () => {
+  const read = vi.fn().mockResolvedValue({
+    entries: [
+      entry,
+      { ...entry, sequence: 3, message: 'selected \x1b[2J[redacted]', internal: 'other' },
+    ],
+    next: 3,
+    more: false,
+  })
+  render(<LogViewer read={read} live={false} />)
+  await screen.findByText(entry.message)
+  fireEvent.change(screen.getByLabelText('Search log messages'), { target: { value: 'selected' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save visible logs' }))
+  const [[blob, name]] = vi.mocked(saveFile).mock.calls
+  expect(name).toBe('airstrike-logs-run-3.json')
+  const reader = new FileReader()
+  const body = new Promise<string>((resolve) => {
+    reader.onload = () => resolve(String(reader.result))
+    reader.readAsText(blob)
+  })
+  expect(JSON.parse(await body)).toEqual([
+    { ...entry, sequence: 3, message: 'selected \\x1b[2J[redacted]' },
+  ])
+  expect(read).toHaveBeenCalledOnce()
 })
 
 it('seeks across setup pages to the requested step and can search back to an earlier phase', async () => {

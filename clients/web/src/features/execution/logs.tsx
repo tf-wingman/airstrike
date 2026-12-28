@@ -3,12 +3,15 @@ import {
   ArrowDownToLine,
   ChevronLeft,
   ChevronRight,
+  Download,
   Pause,
   Play,
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react'
+import type { LogEntry } from '../../generated'
 import { Button, Field, Notice, Search, shortId, timestamp } from '../../ui'
+import { saveFile } from './download'
 import { useLogFeed } from './log-feed'
 import { displayOutput, Output, searchPattern } from './output'
 import './logs.css'
@@ -36,6 +39,28 @@ function phase(step: string) {
   if (step === '_fixture') return 'Fixture'
   if (step === '_cleanup') return 'Cleanup'
   return step ? 'Case' : 'Run'
+}
+
+// Export only the selected page of authorized, redacted log fields. Keep
+// identifiers and original timestamps alongside the same inert text as the UI.
+function saveLogs(entries: LogEntry[]) {
+  const first = entries[0]
+  if (!first) return
+  const rows = entries.map((entry) => ({
+    sequence: entry.sequence,
+    run_id: entry.run_id,
+    job_id: entry.job_id,
+    attempt_id: entry.attempt_id,
+    observed_at: entry.observed_at,
+    source: displayOutput(entry.source),
+    level: displayOutput(entry.level),
+    step_key: displayOutput(entry.step_key),
+    message: displayOutput(entry.message),
+  }))
+  saveFile(
+    new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' }),
+    'airstrike-logs-' + first.run_id + '-' + first.sequence + '.json',
+  )
 }
 
 export function LogViewer({ read, live, initialStep }: LogViewerProps) {
@@ -256,6 +281,17 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
         <span className="muted small-text">
           Page {feed.cursors.length} · {visible.length} of {feed.entries.length} entries
         </span>
+        {visible.length > 0 && !feed.error && (
+          <Button
+            small
+            icon={Download}
+            disabled={busy}
+            title="Download visible entries on this page as JSON"
+            onClick={() => saveLogs(visible)}
+          >
+            Save visible logs
+          </Button>
+        )}
         {feed.cursors.length > 2 && (
           <Button small disabled={busy} onClick={feed.first}>
             First page
