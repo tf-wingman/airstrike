@@ -84,6 +84,8 @@ pub(in crate::app) fn slice_label(ui: &mut Ui, plan: &Plan) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::testing::{click, exchange};
+    use serde_json::json;
 
     fn request(number: u32, rows: u32) -> LaunchScope {
         LaunchScope {
@@ -172,5 +174,109 @@ mod tests {
         }
         plan.configuration_range.as_mut().unwrap().last += 1;
         assert!(launch_blocker(&plan, &current, &scope).is_some());
+    }
+
+    #[tokio::test]
+    async fn preview_start_and_whole_run_retry_keep_the_filtered_slice() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let api = Client::new(&url, "test-only-token").unwrap();
+        let ctx = Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let mut app = Session::new(Network::new(&ctx, api), Theme::MaterialLight);
+        let mut current = TargetDetail::default();
+        current.target.id = Uuid::new_v4();
+        current.target.access = Access::Operator;
+        current.definition = serde_json::from_value(json!({
+            "hosts":[{"key":"runner","test":true}],
+            "campaigns":[{"key":"smoke"}],
+            "dimensions":[{"key":"mode","values":["light","dark"]}]
+        }))
+        .unwrap();
+        let id = current.target.id;
+        let path = format!("POST /api/v1/targets/{id}");
+        app.selected = Some(id);
+        app.work.detail = Some(Arc::new(current.clone()));
+        let mut scope = LaunchScope {
+            host: "runner".into(),
+            campaign: "smoke".into(),
+            when: [("mode".into(), vec!["dark".into()])].into(),
+            ..Default::default()
+        };
+        app.edit_scope(scope.clone());
+        for button in [
+            "Restrict cases, behaviors or configurations",
+            "Choose one configuration slice",
+        ] {
+            click(&ctx, button, |ui| app.launch_page(ui, &current));
+        }
+        scope.slice = Some(ConfigurationSlice {
+            number: 1,
+            rows: 64,
+        });
+        assert_eq!(app.work.launch.scope, scope);
+        assert!(!app.net.busy(Slot::Preview));
+        let plan = Plan {
+            target_id: id,
+            scope: scope.clone(),
+            digest: "accepted".into(),
+            configuration_range: Some(ConfigurationRange {
+                first: 1,
+                last: 1,
+                total: 1,
+                slices: 1,
+            }),
+            assignments: vec![Assignment::default()],
+            ..Default::default()
+        };
+        click(&ctx, "Preview plan", |ui| app.launch_page(ui, &current));
+        exchange(
+            &mut app,
+            &listener,
+            &format!("{path}/preview"),
+            Some(json!(scope)),
+            &plan,
+        )
+        .await;
+        assert!(app.net.write_key().is_none());
+        click(&ctx, "Start run", |ui| app.launch_page(ui, &current));
+        let run = Run {
+            id: Uuid::new_v4(),
+            target_id: id,
+            status: State::Finished,
+            revision: 8,
+            plan,
+            ..Default::default()
+        };
+        exchange(
+            &mut app,
+            &listener,
+            &format!("{path}/runs"),
+            Some(json!({"scope":scope,"digest":"accepted"})),
+            &run,
+        )
+        .await;
+        app.net.cancel(Slot::Snapshot);
+        click(&ctx, "Retry", |ui| app.runs(ui, &current));
+        assert!(app.net.write_key().is_none());
+        click(&ctx, "Confirm retry", |ui| app.runs(ui, &current));
+        let linked = Run {
+            id: Uuid::new_v4(),
+            parent_run_id: Some(run.id),
+            ..run.clone()
+        };
+        exchange(
+            &mut app,
+            &listener,
+            &format!("{path}/runs/{}/control", run.id),
+            Some(json!({"revision":8, "command":"retry","job_id":null})),
+            &linked,
+        )
+        .await;
+        app.net.cancel(Slot::Snapshot);
+        assert_eq!(app.work.execution.run.as_deref(), Some(&linked));
+        click(&ctx, "Plan another slice", |ui| app.runs(ui, &current));
+        assert_eq!(app.work.launch.scope, scope);
+        assert!(app.work.launch.plan.is_none() && !app.net.busy(Slot::Preview));
     }
 }
