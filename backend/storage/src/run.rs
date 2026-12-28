@@ -18,6 +18,39 @@ impl Scope {
         self.read_run(run_id, true).await
     }
 
+    /// Recheck a committed intent immediately before an external effect.
+    /// Abort invalidates admission. Stop allows the current step to finish.
+    /// The worker still needs to honor fencing and cancellation after dispatch.
+    pub async fn dispatchable(&self, run_id: Uuid, job_id: Uuid, attempt_id: Uuid) -> Result<bool> {
+        if self.lease.is_none() {
+            return Err(Error::Forbidden);
+        }
+        let mut tx = self.write().await?;
+        let ready: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT FROM execution.attempt a
+                 JOIN execution.job j ON j.target_id = a.target_id
+                     AND j.run_id = a.run_id AND j.id = a.job_id
+                 JOIN execution.run r ON r.target_id = a.target_id AND r.id = a.run_id
+                 WHERE a.target_id = $1 AND a.run_id = $2 AND a.job_id = $3 AND a.id = $4
+                     AND r.status IN ('running', 'stopping')
+                     AND j.status IN ('running', 'stopping')
+                     AND a.status IN ('running', 'stopping')
+                     AND NOT EXISTS (
+                         SELECT FROM execution.pending_quarantine
+                         WHERE target_id = $1 AND run_id = $2 AND job_id = $3
+                     )
+             )",
+        )
+        .bind(self.target)
+        .bind(run_id)
+        .bind(job_id)
+        .bind(attempt_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        self.finish(tx, None, ready).await
+    }
+
     async fn read_run(&self, run_id: Uuid, active: bool) -> Result<Run> {
         let mut tx = self.read().await?;
         let Json(mut run) =

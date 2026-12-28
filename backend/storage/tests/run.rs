@@ -18,6 +18,49 @@ fn fresh(run: &Run) -> Run {
 }
 
 #[tokio::test]
+async fn dispatch_rechecks_ownership_and_control_after_admission() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let scope = store.scope(actor.id, target.id);
+    let run = common::run(&store, &actor, &target).await?;
+    let job = &run.jobs[0];
+    let attempt = job.trials[0].attempts[0].id;
+    assert!(matches!(
+        scope.dispatchable(run.id, job.id, attempt).await,
+        Err(Error::Forbidden)
+    ));
+    let lease = scope.acquire_lease(Uuid::now_v7(), 60).await?.unwrap();
+    let scheduler = scope.with_lease(lease);
+    let check = || scheduler.dispatchable(run.id, job.id, attempt);
+    assert!(check().await?);
+    assert!(
+        !scheduler
+            .dispatchable(run.id, job.id, Uuid::now_v7())
+            .await?
+    );
+    scope
+        .update_run(run.id, None, |run| {
+            run.status = State::Stopping;
+            run.jobs[0].status = State::Stopping;
+            run.jobs[0].trials[0].attempts[0].status = State::Stopping;
+            Ok(None)
+        })
+        .await?;
+    assert!(check().await?);
+    scope
+        .update_run(run.id, None, |run| {
+            run.status = State::Aborting;
+            Ok(None)
+        })
+        .await?;
+    assert!(!check().await?);
+    scheduler.release_lease().await?;
+    assert!(matches!(check().await, Err(Error::Conflict(_))));
+    Ok(())
+}
+
+#[tokio::test]
 async fn resolved_quarantines_release_only_the_verified_jobs() -> anyhow::Result<()> {
     let Some((store, actor, target)) = common::fixture().await? else {
         return Ok(());
