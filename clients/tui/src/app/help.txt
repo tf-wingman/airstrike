@@ -1,0 +1,42 @@
+Navigate
+1 Overview     2 Action matrix    3 Cases      4 Campaigns
+5 Runs & jobs  6 Hosts            7 Chat       8 Agents
+9 Programs     0 Incidents        t Targets
+
+Tab / Shift+Tab     Next or previous workspace
+m / h / c           Matrix, Hosts or Coordinator chat
+↑ ↓ or k j          Move the selection
+Page Up / Down      Move one page
+Home / End          First or last row
+Enter               Open selected item
+i                   Toggle full-screen inspection
+← →                 Scroll the inspector
+Space               Actions and unavailable reasons
+/                   Filter by all words, including details
+Esc                 Leave inspection, clear filter, go back
+r                   Refresh from the server
+R                   Reconcile an uncertain request
+!                   Read the last notification
+T or Ctrl+T         Cycle and remember the theme
+q                   Quit. Accepted work continues
+
+Edit
+a Add    e Edit    E Edit JSON    y Duplicate    D Remove
+Tab and Shift+Tab change fields. Use ← → or Space in a choice.
+Ctrl+A selects the field. F2 or Ctrl+S submits. Esc cancels.
+On Overview, u opens the whole definition. z shows revisions.
+
+Run
+s previews the selected scope. S lets you narrow it first.
+Review placements and blockers. Press s on the preview to start.
+Open a run for run controls. Open a job to affect that job only.
+s Start job   o Stop   u Resume   x Abort   y Retry   Y Rerun
+l Logs    f Pause or follow    p Earlier page    n Next page
+v Report    b Replay    M Results matrix    g Matrix grid
+
+Chat
+a composes a prompt. Plain chat is read-only.
+/review requests a review. /discover asks for inferred entries.
+/edit requests changes. /run can author and start tests.
+/approve behavior KEY endorses one behavior via the Coordinator.
+Only use these commands in an Agent chat that supports them.

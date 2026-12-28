@@ -1,0 +1,506 @@
+use super::*;
+use crate::{
+    draft::{self, Section},
+    views,
+};
+use airstrike_model::{
+    Access, ChangeMembership, CommandKind, Control, IncidentAction, MessageStatus, ProbeRequest,
+    SendMessage, StartRun, TargetDetail, UpdateTarget,
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+
+fn incident_note(command: IncidentCommand) -> (&'static str, bool) {
+    match command {
+        IncidentCommand::Note => ("Add information to the timeline", true),
+        IncidentCommand::Investigate => (
+            "Provide new evidence for the Solver. This can call a model.",
+            false,
+        ),
+        IncidentCommand::Review => (
+            "Ask the Incident Reviewer about repeated problems. This can call a model.",
+            false,
+        ),
+        IncidentCommand::Propose => (
+            "Describe the exact effect, risks, rollback and verification",
+            true,
+        ),
+        IncidentCommand::Approve | IncidentCommand::Deny => (
+            "Only the displayed proposal and revision will be considered",
+            false,
+        ),
+        IncidentCommand::Resolve => (
+            "Describe independent verification. This can release quarantined resources.",
+            true,
+        ),
+        IncidentCommand::Dismiss => ("Give a reason for dismissal", true),
+    }
+}
+
+impl App {
+    fn detail(&self) -> Result<&TargetDetail> {
+        self.work
+            .store
+            .detail
+            .as_deref()
+            .context("Open a Target first")
+    }
+
+    fn edit(&mut self, purpose: Purpose, form: Form) {
+        self.dialog = Some(Dialog { purpose, form });
+    }
+
+    fn draft(&mut self, (draft, form): (Draft, Form)) {
+        self.edit(Purpose::Draft(Box::new(draft)), form);
+    }
+
+    fn export(&mut self, purpose: Purpose, label: &str) {
+        self.edit(
+            purpose,
+            Form::new(
+                label,
+                json!(""),
+                vec![
+                    Entry::new("", "New file", Kind::Text)
+                        .required()
+                        .help("Local path. Existing files are preserved."),
+                ],
+            )
+            .submit_label("Export"),
+        );
+    }
+
+    pub(super) fn act(&mut self, command: Command) -> Result<()> {
+        match command {
+            Command::Go(page) => self.work.open(page),
+            Command::Target(id) => self.work.switch(Some(id)).map_err(anyhow::Error::msg)?,
+            Command::NewTarget => self.edit(Purpose::NewTarget, draft::target_form(None)),
+            Command::EditTarget => {
+                let target = &self.detail()?.target;
+                if target.archived {
+                    let body = UpdateTarget {
+                        revision: target.revision,
+                        name: target.name.clone(),
+                        source: target.source.clone(),
+                        source_revision: target.source_revision.clone(),
+                        description: target.description.clone(),
+                        archived: false,
+                    };
+                    self.confirm(
+                        "Restore Target",
+                        format!("Restore {} from archive?", target.name),
+                        Change::Update(body),
+                    );
+                } else {
+                    self.edit(Purpose::UpdateTarget, draft::target_form(Some(target)));
+                }
+            }
+            Command::Member(id) => {
+                let member = id.and_then(|id| self.work.store.members.iter().find(|m| m.id == id));
+                let mut fields = vec![];
+                if member.is_none() {
+                    fields.push(Entry::new("id", "Principal UUID", Kind::Text).required());
+                }
+                fields.push(Entry::new("access", "Access", Kind::choices(Access::ALL)));
+                let label = member.map_or_else(
+                    || "Grant access".to_owned(),
+                    |m| format!("Access · {}", m.name),
+                );
+                self.edit(Purpose::Member,Form::new(label,json!({
+                    "id":id.map(|id|id.to_string()).unwrap_or_default(), "access":member.map_or(Access::Viewer,|m|m.access)
+                }),fields));
+            }
+            Command::Revoke(id) => self.confirm(
+                "Revoke Target access",
+                format!("Remove access for principal {id}?"),
+                Change::Membership(id, ChangeMembership { access: None }),
+            ),
+            Command::Add(section, seed) => {
+                self.draft(Draft::item(self.detail()?, section, None, seed, false)?)
+            }
+            Command::Edit(section, key, raw) => {
+                self.draft(Draft::item(self.detail()?, section, Some(&key), None, raw)?)
+            }
+            Command::Remove(section, key) => {
+                let body = Draft::remove(self.detail()?, section, &key)?;
+                let related = self
+                    .work
+                    .store
+                    .summaries
+                    .iter()
+                    .filter(|s| {
+                        !s.status.terminal()
+                            && match section {
+                                Section::Hosts => s.scope.host == key || s.hosts.contains(&key),
+                                Section::Cases => s.cases.contains(&key),
+                                Section::Campaigns => s.scope.campaign == key,
+                                _ => true,
+                            }
+                    })
+                    .count();
+                let text = format!(
+                    "Remove {} {key} from revision {}?\n\n{related} active or stopped runs may refer to this entry. Existing plans keep their definitions. The server checks remaining references.\n\nFor Agents, disabling the instance preserves its identity.",
+                    section.label(),
+                    body.revision
+                );
+                self.confirm(
+                    "Remove working entry",
+                    text,
+                    Change::Definition(Box::new(body)),
+                );
+            }
+            Command::Duplicate(section, key) => {
+                let mut seed = section
+                    .find(&self.detail()?.definition, &key)
+                    .context("Entry unavailable")?;
+                seed["key"] = json!("");
+                if let Some(title) = seed.get("name").and_then(Value::as_str) {
+                    seed["name"] = json!(format!("{title} copy"));
+                }
+                if section == Section::Programs {
+                    seed["active"] = json!(false);
+                    seed["parent"] = json!(key);
+                }
+                if section == Section::Hosts {
+                    seed["binding"] = json!("");
+                }
+                self.draft(Draft::item(
+                    self.detail()?,
+                    section,
+                    None,
+                    Some(seed),
+                    false,
+                )?);
+            }
+            Command::Definition(revision) => {
+                let detail = self.detail()?;
+                let initial = if let Some(revision) = revision {
+                    &self
+                        .work
+                        .store
+                        .historical
+                        .as_ref()
+                        .filter(|(n, _)| *n == revision)
+                        .context("Reopen this revision")?
+                        .1
+                } else {
+                    &detail.definition
+                };
+                self.draft(Draft::whole(detail, initial)?);
+            }
+            Command::CloneProgram(key) => {
+                let role = self
+                    .work
+                    .session
+                    .catalog
+                    .roles
+                    .iter()
+                    .find(|r| r.key == key)
+                    .context("Program missing from this release")?;
+                self.draft(Draft::clone_program(self.detail()?, role)?);
+            }
+            Command::Probe(host) => self
+                .work
+                .queue
+                .write(Change::Probe(ProbeRequest { host }))
+                .map_err(anyhow::Error::msg)?,
+            Command::Scope(scope) => self.edit(Purpose::Scope, draft::scope_form(&scope)),
+            Command::Preview(scope) => self.work.queue.read(Fetch::Plan(*scope)),
+            Command::Start => {
+                let plan = self
+                    .work
+                    .store
+                    .preview
+                    .as_ref()
+                    .context("Preview a scope first")?;
+                let target = &self.detail()?.target;
+                ensure!(
+                    plan.target_id == target.id
+                        && plan.revision == target.revision
+                        && !plan.truncated
+                        && !plan.assignments.is_empty(),
+                    "Preview the current scope again before launching"
+                );
+                let message = format!(
+                    "{} · {}\nWorking r{} · {} jobs\n{}\n\nDigest  {}\n\nThe accepted plan will be frozen. Eligible jobs enter scheduling immediately.",
+                    target.name,
+                    plan.source_revision,
+                    plan.revision,
+                    plan.assignments.len(),
+                    views::json(&plan.scope),
+                    plan.digest
+                );
+                self.confirm(
+                    "Start this run?",
+                    message,
+                    Change::Start(StartRun {
+                        scope: plan.scope.clone(),
+                        digest: plan.digest.clone(),
+                    }),
+                );
+            }
+            Command::Control(run_id, job_id, command) => {
+                let run = self.work.store.run(run_id).context("Run unavailable")?;
+                let scope = if let Some(id) = job_id {
+                    format!("Job  {id}")
+                } else {
+                    "Entire run, including all eligible jobs".into()
+                };
+                let consequence = match command {
+                    CommandKind::Start | CommandKind::Resume => {
+                        "The Executor rechecks eligibility before continuing."
+                    }
+                    CommandKind::Stop => "Work stops at a safe boundary and can resume.",
+                    CommandKind::Abort => {
+                        "Aborted work cannot resume. The Executor accounts for interruption and cleanup."
+                    }
+                    CommandKind::Retry | CommandKind::Rerun => {
+                        "Start a linked run with the selected work and required dependencies. Preserve the original outcome."
+                    }
+                };
+                self.confirm(
+                    format!("Confirm {command}"),
+                    format!(
+                        "Run  {run_id} · v{}\n{scope}\n\n{consequence}",
+                        run.revision
+                    ),
+                    Change::Control(
+                        run_id,
+                        Control {
+                            revision: run.revision,
+                            job_id,
+                            command,
+                        },
+                    ),
+                );
+            }
+            Command::ExportReport(id, format) => {
+                self.export(Purpose::ExportReport(id, format), "Save report")
+            }
+            Command::ExportArtifact(run, file) => {
+                self.export(Purpose::ExportArtifact(run, file), "Save evidence")
+            }
+            Command::Follow | Command::Older | Command::Newer => {
+                let feed = self.work.store.logs.as_mut().context("Open logs first")?;
+                if matches!(command, Command::Follow) {
+                    feed.follow = !feed.follow;
+                    if feed.follow {
+                        self.work.queue.read(Fetch::Logs(feed.scope, feed.after));
+                    }
+                } else if feed.page(matches!(command, Command::Older)) {
+                    self.work.route.position.cursor.reset();
+                    self.work.queue.read(Fetch::Logs(feed.scope, feed.after));
+                }
+                self.work.rebuild();
+            }
+            Command::Compose(agent, prefill) => {
+                let record = self
+                    .detail()?
+                    .definition
+                    .agents
+                    .iter()
+                    .find(|a| a.key == agent && !a.disabled)
+                    .context("Configure or enable this Agent first")?;
+                let title = format!(
+                    "{} · {} · {} · {}",
+                    record.key, record.provider, record.model, record.effort
+                );
+                let mut form = Form::new(
+                    title,
+                    json!(""),
+                    vec![
+                        Entry::new("", "Message", Kind::Multiline)
+                            .required()
+                            .help("Plain chat is read-only. Do not include secrets."),
+                    ],
+                )
+                .submit_label("Send");
+                if !prefill.is_empty() {
+                    form.paste(&prefill);
+                }
+                self.edit(Purpose::Chat(agent), form);
+            }
+            Command::Interrupt(agent) => {
+                let active = self
+                    .work
+                    .store
+                    .messages
+                    .get(&agent)
+                    .is_some_and(|messages| {
+                        messages.iter().any(|m| {
+                            matches!(m.status, MessageStatus::Queued | MessageStatus::Running)
+                        })
+                    });
+                ensure!(active, "This Agent has no active turn");
+                self.confirm(
+                    "Interrupt Agent",
+                    format!("Interrupt the current turn for {agent}?"),
+                    Change::Interrupt(agent),
+                );
+            }
+            Command::Model(agent, provider, model, effort) => {
+                let detail = self.detail()?;
+                let (draft, _) = Draft::item(detail, Section::Agents, Some(&agent), None, false)?;
+                let mut value = Section::Agents
+                    .find(&detail.definition, &agent)
+                    .context("Agent missing")?;
+                value["provider"] = json!(provider);
+                value["model"] = json!(model);
+                value["effort"] = json!(effort);
+                let body = draft.save(value)?;
+                self.confirm("Change Agent settings",
+                    format!("Agent  {agent}\nProvider  {provider}\nModel  {model}\nEffort  {effort}\n\nSubsequent turns use these settings."),
+                    Change::Definition(Box::new(body)));
+            }
+            Command::Decide(id, command) => {
+                let incident = self
+                    .work
+                    .store
+                    .incidents
+                    .iter()
+                    .find(|item| item.id == id)
+                    .context("Incident unavailable")?
+                    .clone();
+                let (help, required) = incident_note(command);
+                let mut field = Entry::new("", "Note", Kind::Multiline).help(help);
+                if required {
+                    field = field.required();
+                }
+                let title = format!("{command} · {} · r{}", incident.title, incident.revision);
+                self.edit(
+                    Purpose::Incident(Box::new(incident), command),
+                    Form::new(title, json!(""), vec![field]).submit_label("Review"),
+                );
+            }
+            Command::Inspect => {
+                self.work
+                    .route
+                    .position
+                    .navigate(&self.work.sheet, KeyCode::Char('i'));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn submit(&mut self, purpose: &Purpose, value: Value) -> Result<()> {
+        let text = || value.as_str().context("Expected a text value");
+        let change = match purpose {
+            Purpose::Login => {
+                self.client = Some(Client::new(&self.server, text()?)?);
+                self.work.refresh();
+                return Ok(());
+            }
+            Purpose::Search => {
+                self.work.route.position.search(text()?.trim().into());
+                self.work.rebuild();
+                return Ok(());
+            }
+            Purpose::NewTarget => Change::Create(serde_json::from_value(value)?),
+            Purpose::UpdateTarget => {
+                let target: UpdateTarget = serde_json::from_value(value)?;
+                if target.archived {
+                    self.confirm(
+                        "Archive Target",
+                        format!("Archive {}? This Target becomes read-only.", target.name),
+                        Change::Update(target),
+                    );
+                    return Ok(());
+                }
+                Change::Update(target)
+            }
+            Purpose::Draft(draft) => Change::Definition(Box::new(draft.save(value)?)),
+            Purpose::Member => {
+                let id = Uuid::parse_str(
+                    value["id"]
+                        .as_str()
+                        .context("Expected principal UUID")?
+                        .trim(),
+                )?;
+                let access: Access = serde_json::from_value(value["access"].clone())?;
+                self.confirm(
+                    "Grant Target access",
+                    format!("Set access to {access} for principal {id}?"),
+                    Change::Membership(
+                        id,
+                        ChangeMembership {
+                            access: Some(access),
+                        },
+                    ),
+                );
+                return Ok(());
+            }
+            Purpose::Scope => {
+                self.work
+                    .queue
+                    .read(Fetch::Plan(serde_json::from_value(value)?));
+                return Ok(());
+            }
+            Purpose::Chat(agent) => {
+                let content = text()?.trim().to_owned();
+                let body = SendMessage {
+                    agent: agent.clone(),
+                    content: content.clone(),
+                };
+                if matches!(
+                    content.split_whitespace().next(),
+                    Some("/discover" | "/edit" | "/run" | "/approve")
+                ) {
+                    ensure!(
+                        content.split_whitespace().count() > 1,
+                        "Describe the requested operation first"
+                    );
+                    self.confirm("Send an instruction",format!("Agent  {agent}\n\n{content}\n\nThis instruction can change the Target. /run can also start testing."),Change::Message(body));
+                    return Ok(());
+                }
+                Change::Message(body)
+            }
+            Purpose::Incident(incident, command) => {
+                let note = text()?.trim().to_owned();
+                let message = format!(
+                    "Incident  {} · r{}\n{}\n\nProposal\n{}\n\nDecision note\n{note}\n\n{}",
+                    incident.id,
+                    incident.revision,
+                    incident.title,
+                    incident.proposal,
+                    incident_note(*command).0
+                );
+                self.confirm(
+                    format!("Confirm {command}"),
+                    message,
+                    Change::Incident(
+                        incident.id,
+                        IncidentAction {
+                            revision: incident.revision,
+                            command: *command,
+                            note,
+                        },
+                    ),
+                );
+                return Ok(());
+            }
+            Purpose::ExportReport(run, format) => {
+                let (_, _, report) = self
+                    .work
+                    .store
+                    .report
+                    .as_ref()
+                    .filter(|(id, mode, _)| id == run && mode == format)
+                    .context("Open this report again")?;
+                save_export(text()?, report.as_bytes())?;
+                self.work
+                    .notify(Tone::Good, format!("Exported report to {}.", text()?));
+                return Ok(());
+            }
+            Purpose::ExportArtifact(run, file) => {
+                ensure!(
+                    self.download.is_none(),
+                    "Wait for the current artifact download"
+                );
+                self.download = Some((*file, PathBuf::from(text()?)));
+                self.work.queue.read(Fetch::Artifact(*run, *file));
+                return Ok(());
+            }
+        };
+        self.work.queue.write(change).map_err(anyhow::Error::msg)
+    }
+}

@@ -1,0 +1,162 @@
+use super::*;
+use crate::wire::{Reply, Request};
+use airstrike_model::{Access, Agent, Assignment, Host, Me, Plan, Target, TargetDetail};
+use ratatui::{Terminal, backend::TestBackend};
+
+fn press(app: &mut App, c: char) {
+    let code = match c {
+        '\n' => KeyCode::Enter,
+        '\u{1b}' => KeyCode::Esc,
+        _ => KeyCode::Char(c),
+    };
+    app.key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn response(app: &mut App, request: Request, reply: Reply) {
+    app.receive(Completion {
+        request,
+        result: Ok(reply),
+    });
+}
+
+fn ready(access: Access) -> App {
+    let server = airstrike_sdk::DEFAULT_URL.to_owned();
+    let client = Client::new(&server, "test-session").unwrap();
+    let mut app = App::new(
+        server,
+        Some(client),
+        None,
+        Theme::MaterialLight,
+        Depth::Mono,
+    );
+    let request = app.work.queue.outgoing.pop_front().unwrap();
+    let target = Target {
+        id: Uuid::new_v4(),
+        name: "Sample Target".into(),
+        source_revision: "sample".into(),
+        access,
+        revision: 7,
+        ..Target::default()
+    };
+    response(
+        &mut app,
+        request,
+        Reply::Login(Me::default(), Default::default(), vec![target.clone()]),
+    );
+    press(&mut app, '\n');
+    let request = app.work.queue.outgoing.pop_front().unwrap();
+    let mut detail = TargetDetail {
+        target,
+        ..TargetDetail::default()
+    };
+    detail.definition.hosts.push(Host {
+        key: "primary".into(),
+        test: true,
+        ..Host::default()
+    });
+    detail.definition.agents.push(Agent {
+        key: "coordinator".into(),
+        ..Agent::default()
+    });
+    response(&mut app, request, Reply::Summary(Box::new(detail), vec![]));
+    app
+}
+
+fn render(app: &mut App, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| app.render(frame)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
+}
+
+#[test]
+fn scoped_start_requires_preview_and_confirm_and_does_not_optimistically_show_a_run() {
+    let mut app = ready(Access::Operator);
+    press(&mut app, 'h');
+    press(&mut app, 's');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Read(Fetch::Plan(scope)) = &request.operation else {
+        panic!()
+    };
+    assert_eq!(scope.host, "primary");
+    let plan = Plan {
+        target_id: app.work.queue.target().unwrap(),
+        revision: 7,
+        scope: scope.clone(),
+        digest: "plan-fingerprint".into(),
+        assignments: vec![Assignment::default()],
+        ..Plan::default()
+    };
+    response(&mut app, request, Reply::Plan(Box::new(plan)));
+    assert_eq!(app.work.route.page, Page::Plan(None));
+    press(&mut app, 's');
+    assert!(!app.work.queue.busy());
+    press(&mut app, 'n');
+    assert!(!app.work.queue.busy());
+    press(&mut app, 's');
+    press(&mut app, 'y');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Write(write) = request.operation else {
+        panic!()
+    };
+    let Change::Start(body) = &write.change else {
+        panic!()
+    };
+    assert_eq!(body.digest, "plan-fingerprint");
+    assert_eq!(body.scope.host, "primary");
+    assert_eq!(app.work.route.page, Page::Plan(None));
+}
+
+#[test]
+fn modal_keys_only_edit_text_and_esc_restores_the_same_workspace() {
+    let mut app = ready(Access::Owner);
+    press(&mut app, 'h');
+    press(&mut app, 'e');
+    assert!(app.dialog.is_some());
+    for c in "qc123".chars() {
+        press(&mut app, c);
+    }
+    assert!(!app.quit);
+    assert_eq!(app.work.route.page, Page::root(Workspace::Hosts));
+    press(&mut app, '\u{1b}');
+    assert!(app.dialog.is_some());
+    press(&mut app, '\u{1b}');
+    assert!(app.dialog.is_none());
+    press(&mut app, 'C');
+    assert!(
+        matches!(app.dialog.as_ref().map(|d|&d.purpose),Some(Purpose::Chat(key)) if key=="coordinator")
+    );
+    press(&mut app, '\u{1b}');
+    press(&mut app, '\u{1b}');
+    assert_eq!(app.work.route.page, Page::root(Workspace::Hosts));
+    assert!(!app.work.queue.busy());
+}
+
+#[test]
+fn read_only_keyboard_actions_remain_disabled_in_a_narrow_terminal() {
+    let mut app = ready(Access::Viewer);
+    press(&mut app, 'h');
+    press(&mut app, 'e');
+    assert!(app.dialog.is_none());
+    assert!(app.work.notice.1.contains("Owner"));
+    assert!(!app.work.queue.busy());
+    press(&mut app, ' ');
+    let menu = render(&mut app, 80, 24);
+    assert!(menu.contains("Disabled"));
+    assert!(menu.contains("Actions"));
+    press(&mut app, '\u{1b}');
+    for c in "1234567890".chars() {
+        press(&mut app, c);
+        for (w, h) in [(32, 10), (80, 24), (132, 34)] {
+            let screen = render(&mut app, w, h);
+            assert!(screen.contains("AIRSTRIKE"));
+            assert!(screen.contains("viewer"));
+            assert!(screen.contains("Space actions"));
+        }
+    }
+}
