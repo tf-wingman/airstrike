@@ -14,7 +14,7 @@ pub(super) fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
         }
         Task::Http { url, body, .. } => {
             expand_url(url, config)?;
-            if body.contains("{{") || body.contains("\\u007b") || body.contains("\\u007B") {
+            if templated(body) {
                 *body = expand_body(body, config)?;
             }
         }
@@ -73,6 +73,34 @@ fn expand_url(url: &mut String, config: &Labels) -> Result<(), String> {
     Ok(())
 }
 
+fn templated(body: &str) -> bool {
+    body.contains("{{")
+        || (body.contains("\\u007")
+            && body
+                .replace("\\u007b", "{")
+                .replace("\\u007B", "{")
+                .contains("{{"))
+}
+
+/// Use the same decoded JSON for destination checks and interpolation. A
+/// static request may intentionally carry malformed JSON for a refusal test.
+pub(super) fn json_template(body: &str) -> Result<Option<Value>, String> {
+    if !templated(body) {
+        return Ok(None);
+    }
+    match airstrike_model::strict_json(body) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.is_data() => Err("Templated JSON requires distinct object keys".into()),
+        Err(_)
+            if body.trim_start().starts_with(['{', '['])
+                && !body.trim_start().starts_with("{{") =>
+        {
+            Err("Use placeholders in quoted JSON values".into())
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 fn expand_body(body: &str, config: &Labels) -> Result<String, String> {
     fn walk(value: &mut Value, config: &Labels, budget: &mut usize) -> Result<(), String> {
         match value {
@@ -92,15 +120,8 @@ fn expand_body(body: &str, config: &Labels) -> Result<String, String> {
         Ok(())
     }
 
-    let mut data: Value = match serde_json::from_str(body) {
-        Ok(data) => data,
-        Err(_)
-            if body.trim_start().starts_with(['{', '['])
-                && !body.trim_start().starts_with("{{") =>
-        {
-            return Err("Use placeholders in quoted JSON values".into());
-        }
-        Err(_) => return expand_text(body, config),
+    let Some(mut data) = json_template(body)? else {
+        return expand_text(body, config);
     };
     let mut budget = MAX_TEXT_BYTES;
     walk(&mut data, config, &mut budget)?;

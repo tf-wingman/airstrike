@@ -141,6 +141,30 @@ mod binding {
     }
 
     #[test]
+    fn templated_requests_reject_duplicate_decoded_json_keys_but_keep_static_bytes() {
+        let request = |body: &str| {
+            consumer(Task::Http {
+                url: "https://example.org".into(),
+                method: "POST".into(),
+                body: body.into(),
+            })
+        };
+        let config = Labels::from([("role".into(), "editor".into())]);
+        for body in [
+            r#"{"x":"{{role}}","\u0078":"other"}"#,
+            r#"[{"q":"first","q":"\u007B\u007bstep:ask.stdout}}"}]"#,
+        ] {
+            let step = request(body);
+            assert!(step_inputs(&step).is_err());
+            assert!(expand(&step.task, &config).is_err());
+        }
+        for body in [r#"{"x":0,"x":1}"#, r#"{"x": "\u007b"}"#, "{malformed"] {
+            let step = request(body);
+            assert_eq!(expand_step(&step, &config, &Labels::new()).unwrap(), step);
+        }
+    }
+
+    #[test]
     fn mark_only_fills_receiving_dynamic_bytes() {
         let step = consumer(Task::Browser {
             url: "https://example.org".into(),

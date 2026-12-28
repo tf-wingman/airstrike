@@ -49,7 +49,7 @@ impl Routes {
             Task::Http { url, method, body } => {
                 routes.text(url, false)?;
                 routes.text(method, false)?;
-                if let Ok(value) = serde_json::from_str::<Value>(body) {
+                if let Some(value) = crate::planner::parameters::json_template(body)? {
                     routes.json(&value, true)?;
                 } else {
                     routes.text(body, false)?;
