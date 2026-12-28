@@ -100,6 +100,20 @@ it('shows discovery effects and keeps a draft until the user explicitly sends', 
   expect(api.sendMessage).toHaveBeenCalledOnce()
 })
 
+it('keeps a quoted run command read-only when switching to Ask', async () => {
+  const user = userEvent.setup()
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('/review /run smoke')
+  await user.selectOptions(screen.getByLabelText('Request mode'), 'Ask')
+  expect(screen.getByText('Read-only conversation')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: '“/run smoke”' },
+    expect.any(AbortSignal),
+  )
+})
+
 it('attaches explicit context as data, leaves history alone on open and deduplicates acknowledgments', async () => {
   const user = userEvent.setup()
   context = '/run sample'

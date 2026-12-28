@@ -65,7 +65,9 @@ export function modeFor(draft: string): Mode {
 }
 
 export function draftFor(mode: Mode, body: string) {
-  return (mode.command ? mode.command + ' ' : '') + body
+  if (mode.command) return mode.command + ' ' + body
+  // Switching to Ask must keep nested commands in the request as quoted text.
+  return modeFor(body).command ? '“' + body + '”' : body
 }
 
 export function bodyOf(draft: string) {
