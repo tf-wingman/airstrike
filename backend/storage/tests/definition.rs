@@ -10,6 +10,49 @@ fn save(req: &SaveDefinition) -> anyhow::Result<Command> {
 }
 
 #[tokio::test]
+async fn definition_saves_recheck_the_role_before_writes_and_replay() -> anyhow::Result<()> {
+    let Some((store, actor, target)) = common::fixture().await? else {
+        return Ok(());
+    };
+    let owner = store.scope(actor.id, target.id);
+    let user = common::actor(&store).await?;
+    let author = store.scope(user.id, target.id);
+    let grant = async |role| {
+        let cmd = Command::new("membership", Uuid::now_v7(), &(user.id, role))?;
+        owner.change_membership(&cmd, user.id, Some(role)).await
+    };
+    grant(Access::Owner).await?;
+    author.authorize(Access::Owner).await?;
+    let change = SaveDefinition {
+        revision: target.revision,
+        reason: "Proposed revision".into(),
+        ..Default::default()
+    };
+    let cmd = save(&change)?;
+    let save_as = |minimum| author.save_definition_as(&cmd, &change, minimum);
+    grant(Access::Operator).await?;
+    assert!(matches!(
+        save_as(Access::Owner).await,
+        Err(Error::Forbidden)
+    ));
+    assert_eq!(owner.revisions().await?.len(), 1);
+    grant(Access::Owner).await?;
+    let saved = save_as(Access::Owner).await?;
+    assert_eq!(saved.target.revision, target.revision + 1);
+    grant(Access::Operator).await?;
+    assert!(matches!(
+        save_as(Access::Owner).await,
+        Err(Error::Forbidden)
+    ));
+    grant(Access::Viewer).await?;
+    assert!(matches!(
+        save_as(Access::Viewer).await,
+        Err(Error::Forbidden)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
 async fn optimistic_edits_preserve_history_and_reject_operator_inventory_changes()
 -> anyhow::Result<()> {
     let Some((store, actor, target)) = common::fixture().await? else {

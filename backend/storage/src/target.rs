@@ -155,7 +155,18 @@ impl Scope {
         cmd: &Command,
         req: &SaveDefinition,
     ) -> Result<TargetDetail> {
-        let (mut tx, current) = self.write_as(Access::Operator, false).await?;
+        self.save_definition_as(cmd, req, Access::Operator).await
+    }
+
+    /// Recheck any stronger role required by the caller under the Target lock.
+    /// Membership can change while an Agent prepares the proposed edits.
+    pub async fn save_definition_as(
+        &self,
+        cmd: &Command,
+        req: &SaveDefinition,
+        minimum: Access,
+    ) -> Result<TargetDetail> {
+        let (mut tx, current) = self.write_as(minimum.max(Access::Operator), false).await?;
         if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
             return Ok(response);
         }
