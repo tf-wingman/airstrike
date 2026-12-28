@@ -31,6 +31,8 @@ mod results;
 mod runs;
 mod settings;
 mod targets;
+#[cfg(test)]
+mod testing;
 mod widgets;
 
 pub struct Desktop {

@@ -1,8 +1,6 @@
 use super::*;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-};
+use crate::app::testing::{self, exchange};
+use tokio::net::TcpListener;
 
 fn example() -> (Run, Calibration) {
     let mut run = Run {
@@ -142,75 +140,11 @@ fn refreshing_a_correction_never_silently_moves_it_to_another_reference() {
 }
 
 fn click(ctx: &Context, app: &mut Session, run: &Run, label: &str) {
-    let mut frame = |events| {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                if let Some(report) = app.judge_review(ui, run) {
-                    app.human_reference(ui, &report, &run.assessment.checks[0]);
-                }
-            },
-        );
-        out.textures_delta.clear();
-        out
-    };
-    let pos = frame(vec![])
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() / 2.),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("Missing button {label}"));
-    for pressed in [true, false] {
-        frame(vec![
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]);
-    }
-}
-
-async fn exchange(
-    app: &mut Session,
-    listener: &TcpListener,
-    request: &str,
-    post: Option<&ReferenceInput>,
-    response: &impl serde::Serialize,
-) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut data = Vec::new();
-        while !data.ends_with(b"\r\n\r\n") {
-            data.push(socket.read_u8().await.unwrap());
+    testing::click(ctx, label, |ui| {
+        if let Some(report) = app.judge_review(ui, run) {
+            app.human_reference(ui, &report, &run.assessment.checks[0]);
         }
-        let header = String::from_utf8(data).unwrap();
-        assert_eq!(header.lines().next().unwrap(), format!("{request} HTTP/1.1"));
-        if let Some(post) = post {
-            let lower = header.to_ascii_lowercase();
-            let size = lower.lines().find_map(|s| s.strip_prefix("content-length: ")).unwrap();
-            let mut body = vec![0; size.parse().unwrap()];
-            socket.read_exact(&mut body).await.unwrap();
-            assert_eq!(serde_json::from_slice::<ReferenceInput>(&body).unwrap(), *post);
-        }
-        let body = serde_json::to_string(response).unwrap();
-        let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
-        socket.write_all(response.as_bytes()).await.unwrap();
-        loop {
-            if let Some(reply) = app.net.poll() {
-                reply.result.unwrap()(app);
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    }).await.unwrap();
+    });
 }
 
 #[tokio::test]
@@ -279,7 +213,7 @@ async fn desktop_buttons_read_then_correct_one_reference_without_mutating_the_ru
         &mut app,
         &listener,
         &format!("POST {path}"),
-        Some(&expected),
+        Some(serde_json::json!(expected)),
         &next,
     )
     .await;
