@@ -51,10 +51,12 @@ impl Ledger {
         work: &Work,
         mut obs: Observation,
     ) -> Result<Run> {
-        let overflow = self.budget.spill(snapshot, &mut obs, MAX_INLINE);
+        let mut allowance = self.budget.allowance(snapshot, MAX_INLINE);
+        let overflow = allowance.spill(&mut obs);
         let cutoff = overflow.is_some();
         if let Some(file) = overflow {
             receipt::attach(&runtime.artifacts, scope, work, &mut obs, file).await;
+            allowance.include_replacement(&obs);
         }
         let state = obs.state;
         let run = scope

@@ -16,8 +16,13 @@ pub(super) struct Budget {
     attempts: HashMap<Uuid, (usize, usize)>,
 }
 
+/// All receipts in one database transaction share this uncommitted allowance.
+pub(super) struct Allowance {
+    remaining: usize,
+}
+
 impl Budget {
-    fn used(&mut self, run: &Run) -> usize {
+    pub fn allowance(&mut self, run: &Run, limit: usize) -> Allowance {
         let mut total = 0;
         for attempt in run
             .jobs
@@ -32,19 +37,19 @@ impl Budget {
             *count = attempt.observations.len();
             total += *bytes;
         }
-        total
+        Allowance {
+            remaining: limit.saturating_sub(total),
+        }
     }
+}
 
+impl Allowance {
     /// Called by the serial receipt writer immediately before registration.
     /// Preserve overflow as an out-of-line attachment and fail closed.
-    pub fn spill(
-        &mut self,
-        run: &Run,
-        observation: &mut Observation,
-        limit: usize,
-    ) -> Option<WorkerFile> {
+    pub fn spill(&mut self, observation: &mut Observation) -> Option<WorkerFile> {
         let data = serde_json::to_vec(observation).expect("JSON observation");
-        if self.used(run) + data.len() <= limit {
+        if let Some(remaining) = self.remaining.checked_sub(data.len()) {
+            self.remaining = remaining;
             return None;
         }
         observation.stdout.clear();
@@ -63,6 +68,14 @@ impl Budget {
             media_type: "application/json".into(),
             data,
         })
+    }
+
+    /// Count the replacement observation after attaching the overflow file.
+    pub fn include_replacement(&mut self, observation: &Observation) {
+        let bytes = serde_json::to_vec(observation)
+            .expect("JSON observation")
+            .len();
+        self.remaining = self.remaining.saturating_sub(bytes);
     }
 }
 
@@ -87,21 +100,31 @@ mod tests {
         };
         let mut budget = Budget::default();
         let size = serde_json::to_vec(&obs).unwrap().len();
-        assert!(budget.spill(&run, &mut obs, size).is_none());
+        assert!(budget.allowance(&run, size).spill(&mut obs).is_none());
         run.jobs[0].trials[0].attempts[0]
             .observations
             .push(obs.clone());
-        assert!(budget.spill(&run, &mut obs, size * 2).is_none());
+        assert!(budget.allowance(&run, size * 2).spill(&mut obs).is_none());
         let original = obs.clone();
-        let file = budget.spill(&run, &mut obs, size * 2 - 1).unwrap();
+        let mut batch = budget.allowance(&run, size * 3 - 1);
+        assert!(batch.spill(&mut obs).is_none());
+        let file = batch.spill(&mut obs).unwrap();
         assert_eq!(
             serde_json::from_slice::<Observation>(&file.data).unwrap(),
             original
         );
         assert_eq!(obs.state, ObservationState::Uncertain);
         assert!(obs.stdout.is_empty());
+        batch.include_replacement(&obs);
         let mut completed = Observation::default();
-        budget.spill(&run, &mut completed, size).unwrap();
+        batch.spill(&mut completed).unwrap();
         assert_eq!(completed.state, ObservationState::Error);
+        // A rolled-back batch cannot consume another transaction's allowance.
+        assert!(
+            budget
+                .allowance(&run, size * 2)
+                .spill(&mut original.clone())
+                .is_none()
+        );
     }
 }
