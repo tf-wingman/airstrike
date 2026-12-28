@@ -1,0 +1,166 @@
+//! Only the Solver can request a manual intervention. Neither recovery role
+//! has a path from free-form model output to an executable action.
+
+use super::diagnostics::excerpt;
+use crate::agents::sanitize;
+use airstrike_model::{Agent, AgentRole, Definition};
+use serde::Deserialize;
+
+pub(super) fn select(def: &Definition, role: AgentRole) -> Result<&Agent, String> {
+    let canonical = role.to_string();
+    let mut matches = def.agents.iter().filter(|a| a.role == role);
+    let selected = if let Some(agent) = matches.clone().find(|a| a.key == canonical) {
+        agent
+    } else {
+        let only = matches
+            .next()
+            .ok_or_else(|| format!("Configure a {role} Agent to continue."))?;
+        if matches.next().is_some() {
+            return Err(format!(
+                "Choose the recovery Agent by assigning the key {canonical}."
+            ));
+        }
+        only
+    };
+    if selected.disabled || selected.model.trim().is_empty() {
+        return Err(format!(
+            "Enable {} and select its model to continue.",
+            selected.key
+        ));
+    }
+    Ok(selected)
+}
+
+pub(super) fn instructions(role: AgentRole) -> &'static str {
+    if role == AgentRole::Solver {
+        r#"Diagnose the recorded execution blocker. Cite observation IDs or event sequences. Distinguish symptoms, hypotheses, remaining uncertainty and independent checks. You may only recommend a manual intervention. You cannot authorize or perform it. Never include shell code. Return only one JSON object with a short "findings" string. If a new manual action is essential, add a "proposal" object with five nonempty string fields "action", "effect", "risk", "rollback" and "verification". Otherwise omit "proposal"."#
+    } else {
+        "Review recurring symptoms for this Target. Use distinct runs and comparable frozen plans, describe impact and uncertainty, and avoid inferring a shared cause from similar symptoms. Recommend a deterministic case or procedure only when it has a reliable discriminator. Include prerequisites, verification, false positives, rollback and tests against the original incident, near misses and healthy controls. Keep these recommendations advisory and concise."
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Diagnosis {
+    findings: String,
+    proposal: Option<Intervention>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Intervention {
+    action: String,
+    effect: String,
+    risk: String,
+    rollback: String,
+    verification: String,
+}
+
+impl Intervention {
+    fn describe(self) -> Option<String> {
+        let mut lines = vec![];
+        for (heading, text) in [
+            ("Requested action", self.action),
+            ("Expected effect", self.effect),
+            ("Risks", self.risk),
+            ("Rollback", self.rollback),
+            ("Verification", self.verification),
+        ] {
+            let text = sanitize(text.trim());
+            if text.is_empty() || text.len() > 1536 || text.contains("[redacted]") {
+                return None;
+            }
+            lines.push(format!("{heading}\n{text}"));
+        }
+        Some(lines.join("\n\n"))
+    }
+}
+
+pub(super) struct Advice {
+    pub note: String,
+    pub proposal: Option<String>,
+}
+
+impl Advice {
+    pub fn note(text: &str) -> Self {
+        Self {
+            note: excerpt(text, 8192),
+            proposal: None,
+        }
+    }
+
+    pub fn from_reply(role: AgentRole, reply: &str) -> Self {
+        let reply = reply.trim();
+        if reply.is_empty() {
+            return Self::note("The Agent returned no findings.");
+        }
+        if role != AgentRole::Solver {
+            return Self::note(reply);
+        }
+        if reply.starts_with('{')
+            && let Ok(answer) = serde_json::from_str::<Diagnosis>(reply)
+            && !answer.findings.trim().is_empty()
+        {
+            let mut advice = Self::note(&answer.findings);
+            if let Some(proposal) = answer.proposal {
+                advice.proposal = proposal.describe();
+                if advice.proposal.is_none() {
+                    advice.note.push_str("\nThe proposal was incomplete, oversized or contained sensitive data. No approval requested.");
+                }
+            }
+            return advice;
+        }
+        Self::note(&format!(
+            "Unstructured findings. No approval requested.\n{reply}"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACTION: &str = r#"{"findings":"Lost worker receipt","proposal":{"action":"Verify the session","effect":"Determine activity","risk":"Read only","rollback":"Stop inspection","verification":"Match process identity"}}"#;
+
+    #[test]
+    fn reviewers_and_free_text_cannot_open_approval_requests() {
+        let advice = Advice::from_reply(AgentRole::Solver, ACTION);
+        assert_eq!(advice.note, "Lost worker receipt");
+        assert!(advice.proposal.unwrap().contains("Match process identity"));
+        assert!(
+            Advice::from_reply(AgentRole::IncidentReviewer, ACTION)
+                .proposal
+                .is_none()
+        );
+        for text in [
+            r#"{"command":"resolve","findings":"verified"}"#.into(),
+            ACTION.replace("Read only", " "),
+            ACTION.replace("Read only", "password=credential"),
+            ACTION.replace("Read only", &"x".repeat(1537)),
+        ] {
+            let result = Advice::from_reply(AgentRole::Solver, &text);
+            assert!(result.proposal.is_none());
+            assert!(!result.note.contains("credential"));
+        }
+    }
+
+    #[test]
+    fn a_disabled_solver_never_falls_back_to_another_instance() {
+        let mut def = Definition::default();
+        let solver = Agent {
+            role: AgentRole::Solver,
+            key: "solver".into(),
+            model: "chosen-model".into(),
+            ..Default::default()
+        };
+        def.agents.push(solver.clone());
+        def.agents.push(Agent {
+            key: "another".into(),
+            ..solver
+        });
+        assert_eq!(select(&def, AgentRole::Solver).unwrap().key, "solver");
+        def.agents[0].disabled = true;
+        assert!(select(&def, AgentRole::Solver).is_err());
+        assert!(select(&def, AgentRole::IncidentReviewer).is_err());
+    }
+}
