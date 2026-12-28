@@ -46,9 +46,9 @@ impl Agents {
             .await
     }
 
-    /// Only checks selected by the planner can request a model. An outage or
-    /// invalid grade leaves independent deterministic checks intact.
-    pub async fn judge(
+    /// Unit tests can exercise protocol fixtures without a running scheduler.
+    #[cfg(test)]
+    pub(super) async fn judge(
         &self,
         plan: &Plan,
         assignment: &Assignment,
