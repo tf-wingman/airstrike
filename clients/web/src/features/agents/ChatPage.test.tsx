@@ -37,6 +37,7 @@ const api = {
 }
 let targetId: string
 let writes: boolean
+let isOwner: boolean
 let tick: number
 let route: { id?: string; sub?: string }
 let context: string
@@ -48,6 +49,7 @@ vi.mock('../../workspace', () => ({
     me: { id: 'me' },
     eventTick: tick,
     canWrite: writes,
+    isOwner,
     route,
     chatContext: context,
     clearChatContext,
@@ -66,6 +68,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   targetId = 'a'
   writes = true
+  isOwner = false
   tick = 1
   route = {}
   context = ''
@@ -195,4 +198,19 @@ it('pins a single explicit approval to the reviewed revision without a model', a
     { agent: 'coordinator', content: '/approve behavior save @2' },
     expect.any(AbortSignal),
   )
+})
+
+it('only offers interruption to the sender or an owner', async () => {
+  const user = userEvent.setup()
+  api.messages.mockResolvedValue([{ ...turn, actor: 'other' }])
+  const { rerender } = render(<ChatPage />)
+  const button = await screen.findByRole('button', { name: 'Interrupt' })
+  expect(button.hasAttribute('disabled')).toBe(true)
+  expect(screen.getByText(/Only the sender/)).toBeTruthy()
+  await user.click(button)
+  expect(api.interrupt).not.toHaveBeenCalled()
+  isOwner = true
+  rerender(<ChatPage />)
+  await user.click(button)
+  expect(api.interrupt).toHaveBeenCalledOnce()
 })

@@ -100,6 +100,8 @@ function Entry({ message, agent }: { message: Message; agent: Agent }) {
 function Thread({ agent }: { agent: Agent }) {
   const {
     target,
+    me,
+    isOwner,
     snapshot: { definition },
     revision,
     api,
@@ -142,6 +144,12 @@ function Thread({ agent }: { agent: Agent }) {
   if (receipt && !received) messages.push(receipt)
   const latest = messages.at(-1)
   const active = messages.findLast((m) => ['queued', 'running'].includes(m.status))
+  const interruptIssue =
+    editRestriction(canWrite, stale) ??
+    (active && active.actor !== me.id && !isOwner
+      ? 'Only the sender or a Target owner can interrupt this turn.'
+      : undefined) ??
+    (thread.error ? 'Refresh the conversation before interrupting.' : undefined)
   const needsRefresh = !!active || !received
   const mode = modeFor(draft)
   const supported = modes.includes(mode)
@@ -221,7 +229,7 @@ function Thread({ agent }: { agent: Agent }) {
   }
 
   async function interrupt() {
-    if (controller.current || !canWrite || !active || stopRequested === active.id) return
+    if (controller.current || interruptIssue || !active || stopRequested === active.id) return
     const operation = new AbortController()
     controller.current = operation
     setRequest('interrupt')
@@ -348,13 +356,16 @@ function Thread({ agent }: { agent: Agent }) {
               small
               icon={Square}
               busy={request === 'interrupt'}
-              disabled={!canWrite || !!request || stopRequested === active.id}
-              title={editRestriction(canWrite, stale)}
+              disabled={!!interruptIssue || !!request || stopRequested === active.id}
+              title={interruptIssue}
               onClick={interrupt}
             >
               Interrupt
             </Button>
           </div>
+        )}
+        {active && interruptIssue && canWrite && (
+          <span className="small-text muted">{interruptIssue}</span>
         )}
         <form className="agents-compose" onSubmit={submit}>
           {chatContext && (
