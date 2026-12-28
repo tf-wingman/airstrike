@@ -114,8 +114,9 @@ resources for this job alone.
 needed for selected checks, deterministic steps with empty `behaviors` and
 all their prerequisites. It skips unrelated Agent steps. A case with no
 checks can run as an explicit prerequisite, in which case all its steps run.
-For example, if a read depends on an Agent-generated prompt, include the
-prompt step's key in the read step's `requires`.
+For example, make `read` require `create` to run it only after a successful
+creation. The dependency gates execution. Outputs from earlier steps are
+never substituted into later commands.
 
 ## Task kinds and inputs
 
