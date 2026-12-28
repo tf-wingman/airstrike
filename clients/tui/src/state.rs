@@ -8,6 +8,9 @@ use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use uuid::Uuid;
 
+mod history;
+pub use history::{RUN_PAGE_SIZE, RunHistory};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Matrix {
     Working,
