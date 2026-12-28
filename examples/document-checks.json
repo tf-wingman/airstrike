@@ -1,0 +1,77 @@
+{
+  "hosts": [
+    { "key": "local", "name": "Local worker", "binding": "local", "test": true }
+  ],
+  "dimensions": [
+    { "key": "role", "name": "Document role", "values": ["editor", "viewer"] }
+  ],
+  "actions": [
+    { "key": "save", "name": "Save changes" },
+    { "key": "reopen", "name": "Reopen document" },
+    { "key": "audit", "name": "Read revision history" }
+  ],
+  "behaviors": [
+    {
+      "key": "accepted", "name": "Editors can save", "action": "save",
+      "when": { "role": ["editor"] },
+      "check": { "field": "stdout", "comparison": "equals", "value": "saved" }
+    },
+    {
+      "key": "refused", "name": "Viewers cannot save", "action": "save",
+      "when": { "role": ["viewer"] }, "expectation": "refuse",
+      "check": { "field": "stdout", "comparison": "equals", "value": "permission denied" }
+    },
+    {
+      "key": "persisted", "name": "The edit persists", "action": "reopen",
+      "when": { "role": ["editor"] },
+      "check": { "field": "stdout", "comparison": "equals", "value": "document v2" }
+    },
+    {
+      "key": "preserved", "name": "A refused save leaves the original intact", "action": "reopen",
+      "when": { "role": ["viewer"] },
+      "check": { "field": "stdout", "comparison": "equals", "value": "document v1" }
+    },
+    {
+      "key": "attributed", "name": "The revision names its editor", "action": "audit",
+      "when": { "role": ["editor"] },
+      "check": { "field": "stdout", "comparison": "equals", "value": "v2 by editor" }
+    }
+  ],
+  "cases": [
+    {
+      "key": "editor-save", "name": "Editor save and reopen",
+      "when": { "role": ["editor"] },
+      "steps": [
+        {
+          "key": "save", "name": "Read sample save receipt",
+          "action": "save", "behaviors": ["accepted"],
+          "task": { "kind": "echo", "text": "saved", "delay_ms": 3000 }
+        },
+        {
+          "key": "reopen", "name": "Read sample after edit",
+          "action": "reopen", "behaviors": ["persisted"],
+          "task": { "kind": "echo", "text": "document v2", "delay_ms": 1000 }
+        }
+      ]
+    },
+    {
+      "key": "viewer-save", "name": "Viewer refusal and reopen",
+      "when": { "role": ["viewer"] },
+      "steps": [
+        {
+          "key": "save", "name": "Read sample denial receipt",
+          "action": "save", "behaviors": ["refused"],
+          "task": { "kind": "echo", "text": "permission denied", "delay_ms": 3000 }
+        },
+        {
+          "key": "reopen", "name": "Read sample after refusal",
+          "action": "reopen", "behaviors": ["preserved"],
+          "task": { "kind": "echo", "text": "document v1", "delay_ms": 1000 }
+        }
+      ]
+    }
+  ],
+  "campaigns": [
+    { "key": "viewer", "name": "Viewer safeguards", "when": { "role": ["viewer"] } }
+  ]
+}
