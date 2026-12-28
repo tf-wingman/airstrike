@@ -50,15 +50,27 @@ async fn direct_corrections_protect_only_the_changed_drafts() -> Result<()> {
         definition["hosts"][0]["origin"] = json!("inferred");
         definition["dimensions"][0]["origin"] = json!("approved");
         definition["campaigns"][0]["origin"] = json!("inferred");
+        definition["actions"][0]["origin"] = json!("approved");
+        definition["behaviors"][0]["origin"] = json!("inferred");
+        definition["cases"][0]["origin"] = json!("inferred");
+        definition["cases"][1]["origin"] = json!("inferred");
         let base = app.save(&path, 1, definition).await?;
         let mut next = base["definition"].clone();
         next["hosts"][0]["name"] = json!("Dedicated local worker");
         next["dimensions"][0]["name"] = json!("Effective role");
+        next["actions"][0]["name"] = json!("Submit document");
+        next["behaviors"][0]["name"] = json!("Editor sees confirmation");
+        next["cases"][0]["name"] = json!("Edit and verify");
+        next["cases"][1]["origin"] = json!("approved");
         let saved = app.save(&path, 2, next).await?;
         let edited = &saved["definition"];
         assert_eq!(edited["hosts"][0]["origin"], "manual");
         assert_eq!(edited["dimensions"][0]["origin"], "manual");
         assert_eq!(edited["campaigns"][0]["origin"], "inferred");
+        assert_eq!(edited["actions"][0]["origin"], "manual");
+        assert_eq!(edited["behaviors"][0]["origin"], "manual");
+        assert_eq!(edited["cases"][0]["origin"], "manual");
+        assert_eq!(edited["cases"][1]["origin"], "approved");
         let old = app
             .get(&format!("{path}/revisions/2"), &app.owner, StatusCode::OK)
             .await?;

@@ -74,10 +74,15 @@ async fn save(
     Ok(Json(scope.save_definition(&cmd, &body).await?))
 }
 
-// These collections have no user-selected origin in older clients. Direct
-// edits take precedence over inference and invalidate a prior endorsement.
-// Preserve unchanged items when a client sends the whole definition back.
+// Direct edits take precedence over inference and invalidate a prior
+// endorsement. Preserve unchanged items and explicit reclassifications when
+// a client sends the whole definition back.
 fn mark_corrections(current: &Definition, proposed: &mut Definition) {
+    fn correct<T: Into<Option<Origin>> + From<Origin> + Copy>(origin: &mut T) {
+        if matches!((*origin).into(), Some(Origin::Inferred | Origin::Approved)) {
+            *origin = Origin::Manual.into();
+        }
+    }
     macro_rules! protect {
         ($collection:ident) => {{
             let prior: std::collections::HashMap<_, _> = current
@@ -88,10 +93,9 @@ fn mark_corrections(current: &Definition, proposed: &mut Definition) {
             for item in &mut proposed.$collection {
                 if let Some(old) = prior.get(item.key.as_str())
                     && old.origin == item.origin
-                    && matches!(item.origin, Some(Origin::Inferred | Origin::Approved))
                     && *old != item
                 {
-                    item.origin = Some(Origin::Manual);
+                    correct(&mut item.origin);
                 }
             }
         }};
@@ -101,6 +105,9 @@ fn mark_corrections(current: &Definition, proposed: &mut Definition) {
     protect!(dimensions);
     protect!(campaigns);
     protect!(programs);
+    protect!(actions);
+    protect!(behaviors);
+    protect!(cases);
 }
 
 async fn plan(
