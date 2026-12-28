@@ -80,7 +80,7 @@ pub(super) struct Reservations {
     claims: HashMap<(String, String), Pool>,
 }
 
-fn reserved(job: &Job) -> bool {
+pub(super) fn reserved(job: &Job) -> bool {
     job.quarantined
         || super::work::active(job.status)
         || job.trials.iter().any(|trial| {
@@ -102,33 +102,36 @@ impl Reservations {
                 if !reserved(occupied) || (other.id == run.id && Some(occupied.id) == skip) {
                     continue;
                 }
-                if occupied.quarantined {
-                    result.unresolved.insert(occupied.assignment_key.clone());
-                }
-                let (_, owner) = case_for(&other.plan, occupied)?;
-                let mut reserve = |host: &str| {
-                    result.slots.entry(host.to_owned()).or_default().add(
-                        1,
-                        owner.exclusive,
-                        occupied.quarantined,
-                    )
-                };
-                reserve(&occupied.host);
-                if !occupied.build_host.is_empty() && occupied.build_host != occupied.host {
-                    reserve(&occupied.build_host);
-                }
-                for (key, count) in &owner.claims {
-                    let id = pool(&other.plan.definition, &occupied.host, key);
-                    result.claims.entry(id).or_default().add(
-                        *count,
-                        owner.exclusive,
-                        occupied.quarantined,
-                    );
-                }
+                result.reserve(&other.plan, occupied)?;
             }
         }
 
         Ok(result)
+    }
+
+    pub(super) fn reserve(&mut self, plan: &Plan, job: &Job) -> Result<(), String> {
+        if job.quarantined {
+            self.unresolved.insert(job.assignment_key.clone());
+        }
+        let (_, owner) = case_for(plan, job)?;
+        let mut reserve = |host: &str| {
+            self.slots
+                .entry(host.to_owned())
+                .or_default()
+                .add(1, owner.exclusive, job.quarantined)
+        };
+        reserve(&job.host);
+        if !job.build_host.is_empty() && job.build_host != job.host {
+            reserve(&job.build_host);
+        }
+        for (key, count) in &owner.claims {
+            let id = pool(&plan.definition, &job.host, key);
+            self.claims
+                .entry(id)
+                .or_default()
+                .add(*count, owner.exclusive, job.quarantined);
+        }
+        Ok(())
     }
 
     fn choose(

@@ -1,0 +1,129 @@
+use super::*;
+use airstrike_model::{CommandKind, Control, Host, Observation, Resource, Run, State};
+
+fn complete(run: &mut Run, group: &[Work]) {
+    let receipts = group
+        .iter()
+        .map(|work| {
+            let observation = Observation {
+                step: work.step.key.clone(),
+                exit_code: Some(0),
+                ..Default::default()
+            };
+            (work, observation)
+        })
+        .collect();
+    record_many(run, receipts).unwrap();
+}
+
+fn keys(work: &[Work]) -> Vec<&str> {
+    work.iter().map(|w| w.assignment_key.as_str()).collect()
+}
+
+#[test]
+fn stable_scan_matches_individual_admissions_and_waits_for_verified_dependencies() {
+    let mut run = example(&["check"], 6, 1);
+    run.plan.definition.hosts[0].parallelism = 3;
+    run.plan.assignments[0].blocked = "Unavailable".into();
+    run.plan.assignments[1].requires.push("job0".into());
+    run.plan.assignments[3].requires.push("job2".into());
+    let mut single = run.clone();
+    assert!(admit_many(&mut run, &[], 0).unwrap().is_empty());
+    assert_eq!(run, single);
+
+    let mut group = admit_many(&mut run, &[], 2).unwrap();
+    assert_eq!(keys(&group), ["job2", "job4"]);
+    for item in &group {
+        let one = admit(&mut single, &[]).unwrap().unwrap();
+        assert_eq!(one.job_id, item.job_id);
+        assert_eq!(one.trial_id, item.trial_id);
+        assert_eq!(one.host, item.host);
+        assert_eq!(one.step, item.step);
+    }
+    assert_eq!(run.jobs[0].status, State::Blocked);
+    assert_eq!(run.jobs[1].status, State::Blocked);
+    assert_eq!(run.jobs[3].status, State::Queued);
+    assert_eq!(run.revision, single.revision);
+
+    group.extend(admit_many(&mut run, &[], usize::MAX).unwrap());
+    assert_eq!(keys(&group), ["job2", "job4", "job5"]);
+    assert_eq!(pending(&run).unwrap(), group);
+    assert!(admit_many(&mut run, &[], 3).unwrap().is_empty());
+    complete(&mut run, &group);
+    let next = admit_many(&mut run, &[], 3).unwrap();
+    assert_eq!(keys(&next), ["job3"]);
+    complete(&mut run, &next);
+    assert_eq!(run.status, State::Blocked);
+}
+
+#[test]
+fn charge_new_and_resumed_claims_once_across_runs_and_hosts() {
+    let mut run = example(&["open", "close"], 4, 1);
+    let def = &mut run.plan.definition;
+    def.hosts[0].parallelism = 4;
+    def.hosts[0].capacity.insert("ram".into(), 1);
+    for key in ["second", "third"] {
+        def.hosts.push(Host {
+            key: key.into(),
+            binding: key.into(),
+            ..def.hosts[0].clone()
+        });
+    }
+    def.resources.push(Resource {
+        key: "device".into(),
+        capacity: 2,
+        ..Default::default()
+    });
+    def.cases[0].claims = [("ram".into(), 1), ("device".into(), 1)].into();
+    for assignment in &mut run.plan.assignments {
+        assignment.hosts.extend(["second".into(), "third".into()]);
+    }
+    let mut other = run.clone();
+    other.id = uuid::Uuid::now_v7();
+    let first = admit_many(&mut other, &[], 1).unwrap();
+    assert_eq!(first[0].host, "test");
+    let open = admit_many(&mut run, &[other], 4).unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].host, "second");
+    complete(&mut run, &open);
+    let resumed = admit_many(&mut run, &[], 4).unwrap();
+    assert_eq!(keys(&resumed), ["job0", "job1"]);
+    assert_eq!(resumed[0].attempt_id, open[0].attempt_id);
+    assert_eq!(resumed[0].host, "second");
+    assert_eq!(resumed[1].host, "test");
+    assert!(admit_many(&mut run, &[], 4).unwrap().is_empty());
+}
+
+#[test]
+fn stopped_exclusive_build_holds_both_roles_until_abort() {
+    let mut run = example(&["test"], 3, 1);
+    let def = &mut run.plan.definition;
+    def.hosts[0].parallelism = 4;
+    def.hosts.push(Host {
+        key: "builder".into(),
+        binding: "builder".into(),
+        build: true,
+        parallelism: 4,
+        ..Default::default()
+    });
+    def.cases[0].build = "compile".into();
+    def.cases[0].exclusive = true;
+    for assignment in &mut run.plan.assignments {
+        assignment.build_hosts.push("builder".into());
+    }
+    let first = admit_many(&mut run, &[], 3).unwrap();
+    assert_eq!(keys(&first), ["job0"]);
+    assert_eq!(first[0].host, "builder");
+    let mut request = Control {
+        job_id: Some(first[0].job_id),
+        command: CommandKind::Stop,
+        revision: run.revision,
+    };
+    control(&mut run, &request, "operator").unwrap();
+    complete(&mut run, &first);
+    assert_eq!(run.jobs[0].status, State::Stopped);
+    assert!(admit_many(&mut run, &[], 3).unwrap().is_empty());
+    request.command = CommandKind::Abort;
+    control(&mut run, &request, "operator").unwrap();
+    assert_eq!(keys(&admit_many(&mut run, &[], 3).unwrap()), ["job1"]);
+}

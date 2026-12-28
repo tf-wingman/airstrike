@@ -1,5 +1,5 @@
 use super::lifecycle::{settle, transition};
-use super::placement::{Reservations, candidate};
+use super::placement::{Reservations, candidate, reserved};
 use super::work::intent;
 use super::{Placement, Work};
 use crate::{evaluator, planner};
@@ -12,8 +12,15 @@ use uuid::Uuid;
 /// returned intent before invoking a worker and include it in future snapshots.
 /// A scan without an admission can still finish blocked jobs.
 pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
-    if !matches!(run.status, State::Queued | State::Running) {
-        return Ok(None);
+    Ok(admit_many(run, others, 1)?.pop())
+}
+
+/// Choose up to `limit` distinct jobs in frozen roster order under one lease.
+/// Each new reservation becomes visible before evaluating the next job. Commit
+/// the entire update before dispatch and discard the transaction on any error.
+pub fn admit_many(run: &mut Run, others: &[Run], limit: usize) -> Result<Vec<Work>, String> {
+    if limit == 0 || !matches!(run.status, State::Queued | State::Running) {
+        return Ok(Vec::new());
     }
 
     let current = run.plan.compiler == planner::compiler();
@@ -40,12 +47,14 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
             .collect(),
         verified: HashMap::new(),
     };
+    let mut work = Vec::new();
     let mut changed = false;
     for index in 0..run.jobs.len() {
         let job = &run.jobs[index];
         if job.status != State::Queued || job.held {
             continue;
         }
+        let already_reserved = reserved(job);
         let decision = if current {
             roster.eligible(run, job, others)?
         } else {
@@ -54,6 +63,10 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
         match decision {
             Placement::Blocked(reason) => {
                 transition(&mut run.jobs[index], State::Blocked, &reason);
+                if already_reserved && !run.jobs[index].quarantined {
+                    // A blocked continuation releases both Host roles and claims.
+                    roster.reservations = Reservations::snapshot(run, None, others)?;
+                }
                 changed = true;
             }
             Placement::Wait => {
@@ -99,16 +112,21 @@ pub fn admit(run: &mut Run, others: &[Run]) -> Result<Option<Work>, String> {
                 transition(job, State::Running, "");
                 run.status = State::Running;
                 run.started_at.get_or_insert(now);
-                let work = intent(&run.plan, run.id, &run.jobs[index])?;
-                settle(run);
-                return Ok(Some(work));
+                work.push(intent(&run.plan, run.id, job)?);
+                changed = true;
+                if work.len() == limit {
+                    break;
+                }
+                if !already_reserved {
+                    roster.reservations.reserve(&run.plan, job)?;
+                }
             }
         }
     }
     if changed {
         settle(run);
     }
-    Ok(None)
+    Ok(work)
 }
 
 // Build lookup tables once per admission scan, even if thousands of

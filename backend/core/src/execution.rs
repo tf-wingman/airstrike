@@ -11,7 +11,7 @@ mod receipt;
 mod retry;
 mod work;
 
-pub use admission::admit;
+pub use admission::{admit, admit_many};
 pub use control::control;
 pub use launch::create;
 pub use lifecycle::{block_remaining, recover};
@@ -61,5 +61,7 @@ fn example(steps: &[&str], count: usize, trials: u32) -> airstrike_model::Run {
     create(plan, "author").unwrap()
 }
 
+#[cfg(test)]
+mod batch;
 #[cfg(test)]
 mod scoped;
