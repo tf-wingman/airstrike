@@ -27,6 +27,15 @@ pub struct ArtifactStore {
 
 impl ArtifactStore {
     pub fn new(root: PathBuf) -> Result<Self> {
+        Self::open_directory(root, true)
+    }
+
+    /// Open restored evidence without silently creating a missing directory.
+    pub fn open_existing(root: PathBuf) -> Result<Self> {
+        Self::open_directory(root, false)
+    }
+
+    fn open_directory(root: PathBuf, create: bool) -> Result<Self> {
         ensure!(
             root.is_absolute() && root.file_name().is_some(),
             "Choose an absolute directory for evidence"
@@ -40,7 +49,7 @@ impl ArtifactStore {
             ensure!(name != ".git", "Cannot store evidence in Git");
             directory = match openat(&directory, name, flags, Mode::empty()) {
                 Ok(fd) => fd,
-                Err(Errno::NOENT) => {
+                Err(Errno::NOENT) if create => {
                     match mkdirat(&directory, name, Mode::RWXU) {
                         Ok(()) => directory.sync_all()?,
                         Err(Errno::EXIST) => (),
@@ -200,10 +209,13 @@ mod tests {
     fn creates_a_private_store_and_rejects_insecure_reopens() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("state/evidence");
+        assert!(ArtifactStore::open_existing(path.clone()).is_err());
+        assert!(!temp.path().join("state").exists());
         let store = ArtifactStore::new(path.clone())?;
         assert_eq!(store.directory.metadata()?.mode() & 0o777, 0o700);
-        ArtifactStore::new(path.clone())?;
+        ArtifactStore::open_existing(path.clone())?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        assert!(ArtifactStore::open_existing(path.clone()).is_err());
         assert!(ArtifactStore::new(path).is_err());
         Ok(())
     }
