@@ -18,6 +18,8 @@ mod inventory;
 mod rules;
 #[cfg(target_os = "linux")]
 mod selection;
+#[cfg(target_os = "linux")]
+mod snapshot;
 
 #[derive(Clone, Default)]
 pub struct Sources(Arc<BTreeMap<Uuid, File>>);
@@ -48,6 +50,38 @@ impl Sources {
 
     pub fn contains(&self, target: Uuid) -> bool {
         self.0.contains_key(&target)
+    }
+
+    /// Call only after checking current Target membership and the provider's
+    /// source grant. Pass the result to the Agent as untrusted data.
+    pub async fn context(&self, target: &airstrike_model::Target) -> Result<String, String> {
+        let Some(root) = self.0.get(&target.id) else {
+            return Ok(String::new());
+        };
+        if target.archived {
+            return Err("Archived Targets cannot read project sources".into());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use tokio::sync::Semaphore;
+
+            static SCANS: Semaphore = Semaphore::const_new(4);
+            const UNAVAILABLE: &str = "Cannot inspect the approved project and its ignore rules";
+            let permit = SCANS.acquire().await.map_err(|_| UNAVAILABLE)?;
+            let root = root.try_clone().map_err(|_| UNAVAILABLE)?;
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                snapshot::render(&root)
+            })
+            .await
+            .map_err(|_| UNAVAILABLE)?
+            .map_err(|_| UNAVAILABLE.into())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = root;
+            Err("Local project discovery is unavailable on this platform".into())
+        }
     }
 }
 
