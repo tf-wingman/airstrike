@@ -1,5 +1,8 @@
 //! Provide the immutable Program catalog and controlled Target extensions.
 
+#[cfg(test)]
+mod acceptance;
+
 mod bindings;
 pub use bindings::{validate_lineage, validate_programs};
 
