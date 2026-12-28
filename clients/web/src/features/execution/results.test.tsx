@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { WorkspaceContext } from '../../workspace'
+import { ResultsPage } from './index'
+import { sample, summary, workspace } from './tests/sample'
+
+afterEach(cleanup)
+
+it('starts on the latest assessment and opens the contributing check, job and exact matrix cell', async () => {
+  const run = sample()
+  const ctx = workspace(run, { route: { page: 'results', targetId: run.target_id } })
+  render(
+    <WorkspaceContext.Provider value={ctx}>
+      <ResultsPage />
+    </WorkspaceContext.Provider>,
+  )
+  expect(screen.getByText('1 / 1 selected obligations')).toBeTruthy()
+  expect(screen.getByText('0 / 1 evaluated obligations')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /Acknowledge request/ }))
+  const drawer = within(screen.getByRole('dialog'))
+  expect(drawer.getByText('Expectation contradicted')).toBeTruthy()
+  expect(drawer.getByRole('link', { name: 'Job job' }).getAttribute('href')).toBe(
+    '#/targets/project/runs/first-run/job',
+  )
+  fireEvent.click(drawer.getByText('Observation and evidence'))
+  expect(drawer.getByText('Exit 0')).toBeTruthy()
+  fireEvent.click(drawer.getByRole('button', { name: 'Matrix cell' }))
+  expect(ctx.navigate).toHaveBeenCalledWith(
+    'matrix',
+    run.id,
+    JSON.stringify({ behavior: 'ack', configuration: { os: 'test' } }),
+  )
+  expect(ctx.ask).not.toHaveBeenCalled()
+})
+
+it('shows baseline-specific evidence and preserves both run IDs when switching direction', async () => {
+  const current = sample()
+  const baseline = sample('baseline')
+  baseline.assessment.cells[0].verdict = 'pass'
+  baseline.assessment.checks[0].reason = 'Earlier observation'
+  const ctx = workspace(current, {
+    route: { page: 'results', targetId: current.target_id, id: current.id, sub: baseline.id },
+    runs: [summary(current), summary(baseline)],
+  })
+  ctx.api.run = vi.fn().mockResolvedValue(baseline)
+  render(
+    <WorkspaceContext.Provider value={ctx}>
+      <ResultsPage />
+    </WorkspaceContext.Provider>,
+  )
+  await screen.findByText('1 changed since baseline', { exact: false })
+  fireEvent.change(screen.getByLabelText('Filter by change'), { target: { value: 'decision' } })
+  fireEvent.click(screen.getByRole('button', { name: /Acknowledge request/ }))
+  const drawer = within(screen.getByRole('dialog'))
+  fireEvent.click(drawer.getByRole('button', { name: 'Baseline' }))
+  expect(drawer.getByText('Earlier observation')).toBeTruthy()
+  expect(drawer.getByRole('link', { name: 'Job job' }).getAttribute('href')).toBe(
+    '#/targets/project/runs/baseline/job',
+  )
+  fireEvent.click(drawer.getByRole('button', { name: 'Done' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Swap runs' }))
+  expect(ctx.navigate).toHaveBeenCalledWith('results', baseline.id, current.id)
+})
+
+it('does not manufacture a verdict for missing coverage', () => {
+  const run = sample()
+  run.plan.obligations[0].disposition = 'missing'
+  run.plan.obligations[0].reason = 'No matching case'
+  run.assessment.cells = []
+  run.assessment.counts.fail = 0
+  run.assessment.coverage = { ...run.assessment.coverage, evaluated: 0, selected: 0, missing: 1 }
+  render(
+    <WorkspaceContext.Provider value={workspace(run)}>
+      <ResultsPage />
+    </WorkspaceContext.Provider>,
+  )
+  expect(screen.getByText('No selection')).toBeTruthy()
+  expect(screen.getByText('No matching case')).toBeTruthy()
+  expect(screen.queryByText('Fail')).toBeNull()
+})
