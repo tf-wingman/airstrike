@@ -30,7 +30,15 @@ pub enum Execution {
         selection: Selection,
     },
     /// List Target run summaries, newest first.
-    Runs { target: Uuid },
+    Runs {
+        target: Uuid,
+        /// Fetch 1 to 200 summaries. Defaults to 50 with --before.
+        #[arg(long, value_parser=clap::value_parser!(u16).range(1..=200))]
+        limit: Option<u16>,
+        /// Continue strictly before this Target's run ID from the previous page.
+        #[arg(long)]
+        before: Option<Uuid>,
+    },
     /// Fetch a frozen run with Jobs, observations and assessment.
     Run {
         target: Uuid,
@@ -209,7 +217,21 @@ impl Execution {
                 );
                 emit(&client.start_run(target, &body).await?)
             }
-            Self::Runs { target } => emit(&client.runs(target).await?),
+            Self::Runs {
+                target,
+                limit,
+                before,
+            } => {
+                let summaries = match (limit, before) {
+                    (None, None) => client.runs(target).await?,
+                    (limit, before) => {
+                        client
+                            .runs_page(target, limit.unwrap_or(50), before)
+                            .await?
+                    }
+                };
+                emit(&summaries)
+            }
             Self::Run {
                 target,
                 run,

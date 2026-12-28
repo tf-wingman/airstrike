@@ -84,7 +84,10 @@ airstrike replay "$target" "$run"
   `--digest DIGEST` with the same selectors used for `preview`. Repeat
   `--case`, `--behavior` or `--when DIMENSION=VALUE` to include more values.
   `--policy` and `--seed` select the coverage policy and seed.
-- `runs TARGET` lists summaries. `run TARGET RUN` returns the full snapshot.
+- `runs TARGET` lists all summaries, newest first. For a page, add
+  `--limit 50` (1 to 200). Use the last ID from that page as `--before RUN`
+  to fetch older runs. With only `--before`, the page size defaults to 50.
+- `run TARGET RUN` returns the full snapshot.
   `--wait` polls until a terminal state. `--check` also waits, writes the
   snapshot and exits 5 unless the state is `finished`, the verdict is
   `pass` and no current check has a provisional Judge decision. Inspect

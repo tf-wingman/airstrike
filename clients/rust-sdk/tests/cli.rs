@@ -15,6 +15,49 @@ fn cli(url: &str) -> Command {
 }
 
 #[tokio::test]
+async fn runs_requests_a_page_only_when_given_a_limit_or_cursor() {
+    let target = Uuid::new_v4().to_string();
+    let run = Uuid::new_v4().to_string();
+    let (url, requests) = server([ok("[]"), ok("[]"), ok("[]"), ok("[]")]).await;
+    for limit in ["0", "201"] {
+        let result = cli(&url)
+            .args(["runs", &target, "--limit", limit])
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+    }
+    let options: [&[&str]; 4] = [
+        &[],
+        &["--limit", "1"],
+        &["--before", &run],
+        &["--limit", "200", "--before", &run],
+    ];
+    for args in options {
+        let result = cli(&url)
+            .args(["runs", &target])
+            .args(args)
+            .output()
+            .await
+            .unwrap();
+        assert!(result.status.success());
+        assert_eq!(result.stdout, b"[]\n");
+    }
+    let requests = requests.await.unwrap();
+    let base = format!("GET /api/v1/targets/{target}/runs");
+    assert_eq!(requests[0].line, format!("{base} HTTP/1.1"));
+    assert_eq!(requests[1].line, format!("{base}?limit=1 HTTP/1.1"));
+    assert_eq!(
+        requests[2].line,
+        format!("{base}?limit=50&before={run} HTTP/1.1")
+    );
+    assert_eq!(
+        requests[3].line,
+        format!("{base}?limit=200&before={run} HTTP/1.1")
+    );
+}
+
+#[tokio::test]
 async fn create_and_import_via_stdin_then_export_the_definition() {
     let target = Uuid::new_v4().to_string();
     let key = Uuid::new_v4().to_string();
