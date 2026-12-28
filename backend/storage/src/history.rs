@@ -1,7 +1,7 @@
-//! Durable chat history and private provider bindings.
+//! Durable chat, private provider bindings and incident history.
 
 use crate::{Command, Error, Result, Scope, Tx};
-use airstrike_model::{Message, MessageRole, MessageStatus};
+use airstrike_model::{Access, Incident, IncidentStatus, Message, MessageRole, MessageStatus};
 use chrono::Utc;
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -117,6 +117,109 @@ impl Scope {
         self.finish(tx, None, message).await
     }
 
+    pub async fn incidents(&self) -> Result<Vec<Incident>> {
+        let mut tx = self.read().await?;
+        let records: Vec<Json<Incident>> = sqlx::query_scalar(
+            "SELECT data FROM recovery.incident
+             WHERE target_id = $1 ORDER BY created_at DESC, id DESC",
+        )
+        .bind(self.target)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(records.into_iter().map(|Json(incident)| incident).collect())
+    }
+
+    pub async fn create_incident(&self, incident: &Incident) -> Result<Incident> {
+        let (mut tx, target) = self.write_as(Access::Operator, false).await?;
+        if incident.target_id != self.target {
+            return Err(Error::NotFound);
+        }
+        if incident.status == IncidentStatus::Resolved && target.access != Access::Owner {
+            return Err(Error::Forbidden);
+        }
+        if incident.id.is_nil() || incident.revision != 1 {
+            return Err(Error::Invalid(
+                "Invalid initial incident identity or revision.".into(),
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO recovery.incident (target_id, id, run_id, job_id, revision, status, data)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(self.target)
+        .bind(incident.id)
+        .bind(incident.run_id)
+        .bind(incident.job_id)
+        .bind(incident.revision)
+        .bind(incident.status.to_string())
+        .bind(Json(incident))
+        .execute(&mut *tx)
+        .await?;
+        self.event(
+            &mut tx,
+            "incident.created",
+            Some(incident.run_id),
+            json!({"id": incident.id, "revision": incident.revision, "status": incident.status}),
+        )
+        .await?;
+        self.finish(tx, None, incident.clone()).await
+    }
+
+    /// The controller checks its expected revision and authority inside the
+    /// callback. Preserve all prior actions and the original affected work.
+    pub async fn update_incident(
+        &self,
+        id: Uuid,
+        cmd: &Command,
+        edit: impl FnOnce(&mut Incident) -> Result<()> + Send,
+    ) -> Result<Incident> {
+        let (mut tx, target) = self.write_as(Access::Operator, false).await?;
+        if let Some(response) = self.replay(&mut tx, Some(cmd)).await? {
+            return Ok(response);
+        }
+        let Json(before): Json<Incident> = sqlx::query_scalar(
+            "SELECT data FROM recovery.incident WHERE target_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(self.target)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let mut incident = before.clone();
+        edit(&mut incident)?;
+        if incident == before {
+            return self.finish(tx, Some(cmd), incident).await;
+        }
+        let revision = next_incident_revision(&before, &incident, target.access)?;
+        incident.revision = revision;
+        incident.updated_at = Utc::now();
+        let result = sqlx::query(
+            "UPDATE recovery.incident SET revision = $4, status = $5, data = $6
+             WHERE target_id = $1 AND id = $2 AND revision = $3",
+        )
+        .bind(self.target)
+        .bind(id)
+        .bind(before.revision)
+        .bind(revision)
+        .bind(incident.status.to_string())
+        .bind(Json(&incident))
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(Error::Conflict(
+                "Incident revision changed. Refresh the incident.".into(),
+            ));
+        }
+        self.event(
+            &mut tx,
+            "incident.updated",
+            Some(incident.run_id),
+            json!({"id": id, "revision": revision, "status": incident.status}),
+        )
+        .await?;
+        self.finish(tx, Some(cmd), incident).await
+    }
+
     /// Private provider state is available only to callers allowed to start a turn.
     pub async fn thread(&self, agent_key: &str, binding_key: &str) -> Result<Option<Value>> {
         let mut tx = self.write().await?;
@@ -182,6 +285,37 @@ impl Scope {
     }
 }
 
+fn next_incident_revision(before: &Incident, incident: &Incident, access: Access) -> Result<i32> {
+    if incident.id != before.id
+        || incident.target_id != before.target_id
+        || incident.run_id != before.run_id
+        || incident.job_id != before.job_id
+        || incident.created_at != before.created_at
+        || !incident.actions.starts_with(&before.actions)
+    {
+        return Err(Error::Invalid(
+            "Incident identity and prior actions are immutable.".into(),
+        ));
+    }
+    // Resolution is the owner's verification that quarantined work may resume.
+    if incident.status == IncidentStatus::Resolved
+        && (incident.status != before.status || incident.resolution != before.resolution)
+        && access != Access::Owner
+    {
+        return Err(Error::Forbidden);
+    }
+    let revision = before
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| Error::Conflict("Incident revision exhausted.".into()))?;
+    if incident.revision != before.revision && incident.revision != revision {
+        return Err(Error::Conflict(
+            "Incident revision changed. Refresh the incident.".into(),
+        ));
+    }
+    Ok(revision)
+}
+
 fn check_message_edit(before: &Message, message: &Message) -> Result<()> {
     if message.id != before.id
         || message.target_id != before.target_id
@@ -231,6 +365,37 @@ fn validate_thread(target: Uuid, binding: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incident_actions_are_append_only_and_resolution_requires_an_owner() {
+        let initial = Incident {
+            revision: 1,
+            actions: vec![Default::default()],
+            ..Default::default()
+        };
+        let mut next = initial.clone();
+        next.status = IncidentStatus::Resolved;
+        next.resolution = "Verified".into();
+        assert!(matches!(
+            next_incident_revision(&initial, &next, Access::Operator),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(
+            next_incident_revision(&initial, &next, Access::Owner).unwrap(),
+            2
+        );
+        next.actions.clear();
+        assert!(matches!(
+            next_incident_revision(&initial, &next, Access::Owner),
+            Err(Error::Invalid(_))
+        ));
+        next.actions = initial.actions.clone();
+        next.revision = 4;
+        assert!(matches!(
+            next_incident_revision(&initial, &next, Access::Owner),
+            Err(Error::Conflict(_))
+        ));
+    }
 
     #[test]
     fn reconnects_may_settle_an_uncertain_turn_without_dispatching_it_again() {
