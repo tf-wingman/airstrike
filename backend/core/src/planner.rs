@@ -42,6 +42,16 @@ pub fn compiler() -> String {
     )
 }
 
+/// Older plans pin only the compiler and Program catalog. Newer fingerprints
+/// include the exact evaluator release between the two.
+pub fn pinned_evaluator(compiler: &str) -> Option<&str> {
+    let (_, suffix) = compiler
+        .strip_prefix("airstrike-planner/")?
+        .split_once('+')?;
+    let (version, _) = suffix.split_once('@')?;
+    Some(version)
+}
+
 /// Compile a deterministic preview from one Target revision. The original
 /// snapshot stays immutable while an ordered copy drives selection and hashing.
 pub fn compile(detail: &TargetDetail, scope: &LaunchScope) -> Result<Plan, String> {
@@ -124,7 +134,11 @@ mod tests {
         let detail = TargetDetail::default();
         let plan = compile(&detail, &LaunchScope::default()).unwrap();
         assert!(plan.assignments.is_empty() && plan.obligations.is_empty());
-        assert!(plan.compiler.contains(crate::evaluator::VERSION));
+        assert_eq!(
+            pinned_evaluator(&plan.compiler),
+            Some(crate::evaluator::VERSION)
+        );
+        assert_eq!(pinned_evaluator("airstrike-planner/v1@catalog"), None);
         assert!(plan.compiler.ends_with(&crate::programs::catalog_digest()));
         assert_eq!(plan.digest, plan_digest(&plan));
         assert_eq!(plan, compile(&detail, &LaunchScope::default()).unwrap());
