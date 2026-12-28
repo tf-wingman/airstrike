@@ -112,18 +112,28 @@ describe('definition editor', () => {
 it('filters long lists without losing selected keys outside the results', async () => {
   const user = userEvent.setup()
   const onChange = vi.fn()
+  const submit = vi.fn()
   const items = Array.from({ length: 8 }, (_, i) => ({ key: 'vm-' + i, name: 'Host ' + i }))
   render(
-    <Selection
-      label="Hosts"
-      items={items}
-      selected={['vm-1']}
-      all="All hosts"
-      empty="No hosts"
-      onChange={onChange}
-    />,
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <Selection
+        label="Hosts"
+        items={items}
+        selected={['vm-1']}
+        all="All hosts"
+        empty="No hosts"
+        onChange={onChange}
+      />
+      <button type="submit">Save</button>
+    </form>,
   )
-  await user.type(screen.getByLabelText('Filter hosts'), 'vm-6')
+  await user.type(screen.getByLabelText('Filter hosts'), 'vm-6{Enter}')
+  expect(submit).not.toHaveBeenCalled()
   await user.click(screen.getByRole('checkbox', { name: /Host 6/ }))
   expect(onChange).toHaveBeenCalledWith(['vm-1', 'vm-6'])
 })

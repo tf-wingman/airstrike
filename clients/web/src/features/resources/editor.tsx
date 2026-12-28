@@ -190,7 +190,17 @@ export function Selection({
   const found = items.filter((item) => (item.name + ' ' + item.key).toLowerCase().includes(search))
   const page = usePage(found, label, 60, search)
   return (
-    <fieldset className="inventory-selection">
+    <fieldset
+      className="inventory-selection"
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Enter' &&
+          event.target instanceof HTMLInputElement &&
+          event.target.type === 'search'
+        )
+          event.preventDefault()
+      }}
+    >
       <legend>{label}</legend>
       {items.length === 0 ? (
         <span className="small-text muted">{empty}</span>
