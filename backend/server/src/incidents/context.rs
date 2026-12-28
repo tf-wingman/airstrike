@@ -4,7 +4,7 @@
 use super::{
     consultation::Ticket,
     diagnostics::{diagnosis, excerpt, receipts},
-    review,
+    feasibility, review,
 };
 use airstrike_model::{Incident, IncidentAction, IncidentCommand as Action};
 use airstrike_storage::{Result, Scope};
@@ -41,6 +41,8 @@ impl Context {
             )?;
             summary.push('\n');
             summary.push_str(&impact);
+            summary.push('\n');
+            summary.push_str(&feasibility::explain(incident, &run, revision));
             evidence["recurrence"] = recurrence;
         }
         Ok(Some(Self::build(
