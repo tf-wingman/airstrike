@@ -29,6 +29,11 @@ pub(crate) struct Claim {
     payload: String,
 }
 
+enum Check {
+    Dispatch,
+    Recovery,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
@@ -75,12 +80,12 @@ impl Journal {
     }
 
     pub(crate) fn lookup(&self, req: &Invocation) -> Result<Option<Outcome>> {
-        self.claim(req).lookup()
+        self.claim(req).lookup(Check::Recovery)
     }
 
     pub(crate) fn begin(&self, req: &Invocation) -> Result<Delivery> {
         let claim = self.claim(req);
-        if let Some(known) = claim.lookup()? {
+        if let Some(known) = claim.lookup(Check::Dispatch)? {
             return Ok(Delivery::Known(known));
         }
         // Publish only complete, synced intents. Concurrent workers race on
@@ -91,14 +96,16 @@ impl Journal {
         )? {
             return Ok(Delivery::Launch(claim));
         }
-        Ok(Delivery::Known(claim.lookup()?.unwrap_or_else(|| {
-            Outcome::uncertain("Dispatch intent unavailable. Reconcile before retrying")
-        })))
+        Ok(Delivery::Known(
+            claim.lookup(Check::Dispatch)?.unwrap_or_else(|| {
+                Outcome::uncertain("Dispatch intent unavailable. Reconcile before retrying")
+            }),
+        ))
     }
 }
 
 impl Claim {
-    fn lookup(&self) -> Result<Option<Outcome>> {
+    fn lookup(&self, check: Check) -> Result<Option<Outcome>> {
         let receipt = self.path.with_extension("receipt");
         let Some(payload) = read(&self.path.with_extension("intent"), 64)? else {
             ensure!(!receipt.try_exists()?, "Orphaned worker receipt");
@@ -109,6 +116,12 @@ impl Claim {
             "Invalid worker intent"
         );
         if payload != self.payload.as_bytes() {
+            // The conflicting delivery can be denied before launch. During
+            // recovery the original operation may already have taken effect.
+            ensure!(
+                matches!(check, Check::Dispatch),
+                "Conflicting worker receipt identity"
+            );
             return Ok(Some(Outcome::blocked(
                 "Step ID was already claimed by a different payload",
             )));
@@ -235,10 +248,14 @@ mod tests {
         assert_eq!(restarted.lookup(&req).unwrap(), Some(result));
         let mut changed = req.clone();
         changed.timeout_ms += 1;
-        assert_eq!(
-            restarted.lookup(&changed).unwrap().unwrap().state,
-            OutcomeState::Blocked
-        );
+        assert!(restarted.lookup(&changed).is_err());
+        assert!(matches!(
+            restarted.begin(&changed).unwrap(),
+            Delivery::Known(Outcome {
+                state: OutcomeState::Blocked,
+                ..
+            })
+        ));
         changed.step_id = "second".into();
         assert!(restarted.lookup(&changed).unwrap().is_none());
         assert!(
