@@ -108,10 +108,16 @@ Coordinator by default. It returns an acknowledgment. `interrupt TARGET KEY`
 requests interruption of the Agent's current turn.
 
 Ordinary chat is read-only. Use `/review` for requested analysis,
-`/discover` to save inferred additions, `/edit` for changes or `/run` to
-authorize the Coordinator to prepare and launch tests. The server enforces
+`/discover` to save inferred additions or `/edit` for changes. The server enforces
 permissions and role restrictions. Use `/approve case KEY`, `/approve action KEY`
 or `/approve behavior KEY` in Coordinator chat to approve one item.
+
+`/run` authorizes one launch. Use `/iterate` with an optional goal only when
+the fixtures are safe to repeat. The Coordinator prepares a scoped run and
+waits for final evidence. It may add selected deterministic checks and run
+the same steps once more, then stops. `interrupt` stops iteration. Use
+`control` separately for jobs already accepted. Summaries appear in chat
+only when requested.
 
 Owners manage access with `members TARGET` and
 `member TARGET PRINCIPAL viewer|operator|owner|remove`. Inspect decisions

@@ -18,10 +18,15 @@ pub enum Agents {
     /// Send one request from a UTF-8 file or - for stdin. Returns the acknowledgment.
     ///
     /// Ordinary chat is read-only. Prefix a request with /review for analysis,
-    /// /discover to save inferred additions, /edit for changes, or /run to
-    /// authorize the Coordinator to prepare and launch tests. Agent roles
+    /// /discover to save inferred additions or /edit for changes. Agent roles
     /// restrict actions. Use /approve action KEY, /approve behavior KEY or
     /// /approve case KEY with the Coordinator to approve a definition.
+    ///
+    /// /run authorizes one launch. /iterate [goal] lets the Coordinator run a
+    /// scope, wait for final evidence, then optionally add deterministic checks
+    /// and repeat the same steps once. Only use fixtures safe to repeat.
+    /// Interrupt stops iteration. Control accepted jobs separately. Request
+    /// a summary explicitly with /review.
     Message {
         target: Uuid,
         file: PathBuf,
