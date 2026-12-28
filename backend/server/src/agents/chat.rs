@@ -47,8 +47,14 @@ impl Pending {
             .clone();
         let (mode, prompt, reference) = Mode::parse(agent.role, &input.content)?;
         let endorsement = if mode == Mode::Chat {
-            approval::approve(agent.role, prompt, &detail.definition, target.revision)
-                .map_err(Error::Invalid)?
+            approval::approve(
+                agent.role,
+                prompt,
+                &detail.definition,
+                target.revision,
+                target.access,
+            )
+            .map_err(Error::Invalid)?
         } else {
             None
         };
