@@ -9,6 +9,27 @@ fn pending(
     step: &str,
 ) -> CheckResult {
     let status = attempt.map_or(job.status, |a| a.status);
+    if status == State::Error {
+        let earlier = attempt.and_then(|a| {
+            a.observations.iter().find(|o| {
+                matches!(
+                    o.state,
+                    ObservationState::Error | ObservationState::Uncertain
+                )
+            })
+        });
+        if attempt.is_none() || earlier.is_some() {
+            let reason = earlier.map_or_else(
+                || format!("Job ended before this trial. {}", job.reason),
+                |o| format!("Blocked by step {}. {}", o.step, o.message),
+            );
+            return CheckResult {
+                verdict: Verdict::Blocked,
+                reason: outcome::excerpt(reason.trim()),
+                ..Default::default()
+            };
+        }
+    }
     let active = attempt.is_some_and(|a| {
         matches!(a.status, State::Running | State::Stopping | State::Aborting)
             && case.is_some_and(|case| {
@@ -137,6 +158,29 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    #[test]
+    fn one_worker_error_blocks_later_steps_and_trials() {
+        let job = Job {
+            status: State::Error,
+            ..Default::default()
+        };
+        let attempt = Attempt {
+            status: State::Error,
+            observations: vec![Observation {
+                state: ObservationState::Uncertain,
+                step: "open".into(),
+                message: "Worker disconnected".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let later = pending(&job, Some(&attempt), None, "read");
+        assert_eq!(later.verdict, Verdict::Blocked);
+        assert!(later.reason.contains("open"));
+        assert!(later.reason.contains("Worker disconnected"));
+        assert_eq!(pending(&job, None, None, "open").verdict, Verdict::Blocked);
+    }
 
     #[test]
     fn started_steps_are_distinct_from_later_unstarted_work() {
