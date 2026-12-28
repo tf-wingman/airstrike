@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Definition } from '../../generated'
+import { blankEntries, newBehavior } from './declarations'
+import { RuleEditor, type RuleEdit } from './RuleEditor'
+
+const action = { ...blankEntries.actions, key: 'read', name: 'Read' }
+const definition: Definition = {
+  actions: [action],
+  behaviors: [{ ...newBehavior('read'), key: 'found', name: 'File found' }],
+  dimensions: [{ key: 'os', name: 'System', values: ['mac', 'linux'] }],
+  agents: [],
+  programs: [],
+  campaigns: [],
+  resources: [],
+  hosts: [],
+  cases: [],
+  exclusions: [],
+}
+const workspace = { revision: 3, snapshot: { definition }, canWrite: true, saveDefinition: vi.fn() }
+vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
+beforeEach(() => {
+  workspace.revision = 3
+  workspace.saveDefinition.mockReset()
+})
+afterEach(cleanup)
+
+const open = (request: RuleEdit) => (
+  <RuleEditor request={request} onClose={vi.fn()} onSaved={vi.fn()} />
+)
+
+describe('matrix editor', () => {
+  it('saves a scoped observable expectation against its captured definition', async () => {
+    const user = userEvent.setup()
+    render(open({ section: 'behaviors', value: newBehavior('read'), creating: true }))
+    await user.type(screen.getByLabelText('Name'), 'Refuse access')
+    await user.selectOptions(screen.getByLabelText('Expectation'), 'refuse')
+    await user.selectOptions(screen.getByLabelText('Observe'), 'http_status')
+    const expected = screen.getByLabelText('Expected value')
+    await user.clear(expected)
+    await user.type(expected, '403')
+    await user.click(screen.getByLabelText('linux'))
+    await user.click(screen.getByRole('button', { name: 'Add behavior' }))
+    expect(workspace.saveDefinition).toHaveBeenCalledWith(
+      {
+        ...definition,
+        behaviors: [
+          ...definition.behaviors,
+          expect.objectContaining({
+            key: 'refuse-access',
+            name: 'Refuse access',
+            action: 'read',
+            expectation: 'refuse',
+            when: { os: ['linux'] },
+            check: expect.objectContaining({
+              field: 'http_status',
+              comparison: 'equals',
+              value: '403',
+            }),
+          }),
+        ],
+      },
+      'Add behavior refuse-access',
+      3,
+    )
+  })
+  it('rejects invalid JSON before returning to a form and preserves the draft on conflicts', async () => {
+    const user = userEvent.setup()
+    const request: RuleEdit = { section: 'dimensions', value: definition.dimensions[0] }
+    const view = render(open(request))
+    await user.click(screen.getByRole('button', { name: 'JSON' }))
+    const edit = screen.getByLabelText('Dimension JSON')
+    const replace = (values: unknown) =>
+      fireEvent.change(edit, { target: { value: JSON.stringify({ ...request.value, values }) } })
+    replace(1)
+    await user.click(screen.getByRole('button', { name: 'Form' }))
+    expect(screen.getByRole('alert').textContent).toContain('Check the JSON')
+    replace(['linux', 'mac', 'win'])
+    await user.click(screen.getByRole('button', { name: 'Form' }))
+    workspace.revision = 4
+    view.rerender(open(request))
+    expect((screen.getByLabelText('Values') as HTMLTextAreaElement).value).toContain('win')
+    expect(screen.getByText(/target changed/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  })
+  it('requires explicit removal and protects referenced declarations', async () => {
+    const user = userEvent.setup()
+    render(open({ section: 'actions', value: action }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(screen.getByText('Behavior · File found')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Remove action' }))
+    expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  })
+})
