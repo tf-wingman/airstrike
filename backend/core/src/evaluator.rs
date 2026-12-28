@@ -11,7 +11,7 @@ mod history;
 mod outcome;
 
 use airstrike_model::*;
-pub use assessment::{VERSION, assess};
+pub use assessment::{VERSION, assess, replay};
 pub use cells::cells;
 pub use checks::checks;
 pub use decision::decide;

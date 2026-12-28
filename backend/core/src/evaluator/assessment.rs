@@ -58,9 +58,42 @@ pub fn assess(run: &Run) -> Assessment {
     assessment
 }
 
+/// Verify a saved assessment offline. A later evaluator release must
+/// supply the accepted version explicitly before handling historical runs.
+pub fn replay(run: &Run) -> Result<Assessment, String> {
+    if run.target_id != run.plan.target_id
+        || crate::planner::plan_digest(&run.plan) != run.plan.digest
+    {
+        return Err("Frozen plan failed its integrity check".into());
+    }
+    if run.assessment.evaluator != VERSION {
+        return Err("The evaluator version for this run is unavailable".into());
+    }
+    let result = assess(run);
+    if result != run.assessment {
+        return Err("Recorded decisions differ from the replay".into());
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_the_plan_revision_and_saved_decision_before_returning_a_replay() {
+        let mut run = Run::default();
+        run.plan.digest = crate::planner::plan_digest(&run.plan);
+        run.assessment = assess(&run);
+        assert_eq!(replay(&run).unwrap(), run.assessment);
+        run.assessment.evaluator = "unavailable".into();
+        assert!(replay(&run).unwrap_err().contains("version"));
+        run.assessment.evaluator = VERSION.into();
+        run.assessment.verdict = Verdict::Pass;
+        assert!(replay(&run).unwrap_err().contains("decisions"));
+        run.plan.revision += 1;
+        assert!(replay(&run).unwrap_err().contains("integrity"));
+    }
 
     #[test]
     fn planning_dispositions_never_turn_into_product_passes() {
