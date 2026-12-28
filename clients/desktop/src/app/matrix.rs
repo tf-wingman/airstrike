@@ -32,6 +32,14 @@ fn exact_configuration(config: &Labels) -> Filters {
         .collect()
 }
 
+fn status_text(cell: &MatrixCell) -> std::borrow::Cow<'static, str> {
+    if cell.provisional {
+        format!("{} · Provisional", cell.status_label()).into()
+    } else {
+        cell.status_label().into()
+    }
+}
+
 fn draft_case(current: &TargetDetail, config: &Labels, behavior: &Behavior) -> Editor {
     let mut editor = Editor::create(current, Kind::Case);
     let case = editor.draft.cases.last_mut().unwrap();
@@ -78,7 +86,7 @@ impl<'a> Pivot<'a> {
             if !query.is_empty()
                 && !format!(
                     "{row} {col} {} {} {}",
-                    cell.status_label(),
+                    status_text(cell),
                     cell.behaviors.join(" "),
                     cell.cases.join(" ")
                 )
@@ -355,7 +363,7 @@ impl Session {
     fn cell(&mut self, ui: &mut Ui, current: &TargetDetail, cell: &MatrixCell, run: Option<&Run>) {
         section(ui, format!("{}   /   {}", cell.action, cell.row_label()));
         ui.horizontal_wrapped(|ui| {
-            light(ui, self.theme, cell.light, cell.status_label());
+            light(ui, self.theme, cell.light, &status_text(cell));
             ui.label(counts(&cell.counts));
             if ui.button("Ask Coordinator").clicked() {
                 self.ask_coordinator(Some(format!(
@@ -521,12 +529,13 @@ impl Session {
 }
 
 fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bool {
-    let label = format!("{} {}", cell.light.symbol(), cell.status_label());
+    let status = status_text(cell);
+    let label = format!("{} {status}", cell.light.symbol());
     let detail = format!(
         "{}   /   {}\n{}\n{}\n{}",
         cell.action,
         cell.row_label(),
-        cell.status_label(),
+        status,
         counts(&cell.counts),
         cell.reasons.join("\n")
     );
@@ -569,6 +578,27 @@ fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provisional_verdicts_keep_their_light_and_can_be_filtered() {
+        let inputs = [
+            MatrixCell {
+                action: "save".into(),
+                light: Light::Green,
+                provisional: true,
+                ..Default::default()
+            },
+            MatrixCell {
+                action: "load".into(),
+                light: Light::Green,
+                ..Default::default()
+            },
+        ];
+        let grid = Pivot::new(&inputs, "provisional", false);
+        assert_eq!(grid.columns, ["save"]);
+        assert_eq!(status_text(&inputs[0]), "Pass · Provisional");
+        assert_eq!(status_text(&inputs[1]), "Pass");
+    }
 
     #[test]
     fn a_missing_case_draft_pins_the_behavior_and_configuration_without_executing_anything() {

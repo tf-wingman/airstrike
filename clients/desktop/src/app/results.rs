@@ -1,5 +1,5 @@
 use super::{widgets::*, *};
-use airstrike_sdk::{ReportFormat, verdict_light};
+use airstrike_sdk::ReportFormat;
 
 #[derive(Default)]
 pub(super) struct Review {
@@ -7,6 +7,7 @@ pub(super) struct Review {
     replay: Option<(Uuid, i32, Assessment)>,
     filter: String,
     attention: bool,
+    provisional: bool,
 }
 
 pub(super) fn previous<'a>(runs: &'a [RunSummary], current: &RunSummary) -> Option<&'a RunSummary> {
@@ -44,13 +45,7 @@ impl Session {
         let assessment = &run.assessment;
         let coverage = &assessment.coverage;
         ui.horizontal_wrapped(|ui| {
-            light(
-                ui,
-                self.theme,
-                verdict_light(assessment.verdict),
-                &assessment.verdict.to_string().replace('_', " "),
-            );
-            ui.label(counts(&assessment.counts));
+            assessment_summary(ui, self.theme, assessment);
             if ui.link("View jobs").clicked() {
                 self.open_run(id, None);
             }
@@ -158,7 +153,8 @@ impl Session {
                     .desired_width(265.)
                     .hint_text("Filter step, behavior or reason"),
             );
-            ui.checkbox(&mut state.attention, "Only unresolved or failed");
+            ui.checkbox(&mut state.attention, "Needs attention");
+            ui.checkbox(&mut state.provisional, "Provisional only");
         });
         let q = state.filter.to_lowercase();
         let attention = state.attention;
@@ -166,7 +162,8 @@ impl Session {
             .checks
             .iter()
             .filter(|check| {
-                (!attention || check.verdict != Verdict::Pass)
+                (!attention || check.provisional || check.verdict != Verdict::Pass)
+                    && (!state.provisional || check.provisional)
                     && (q.is_empty()
                         || format!("{} {} {}", check.step, check.behavior, check.reason)
                             .to_lowercase()

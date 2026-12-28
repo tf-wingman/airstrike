@@ -93,6 +93,23 @@ pub(super) fn counts(c: &Counts) -> String {
     .join("   ·   ")
 }
 
+pub(super) fn assessment_summary(ui: &mut Ui, theme: Theme, assessment: &Assessment) {
+    light(
+        ui,
+        theme,
+        airstrike_sdk::verdict_light(assessment.verdict),
+        &assessment.verdict.to_string().replace('_', " "),
+    );
+    ui.label(counts(&assessment.counts));
+    let provisional = assessment.checks.iter().filter(|c| c.provisional).count();
+    if provisional != 0 {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            quantity(provisional, "provisional check"),
+        );
+    }
+}
+
 pub(super) fn short(id: Uuid) -> String {
     let value = id.simple().to_string();
     value[value.len() - 8..].into()

@@ -245,14 +245,7 @@ impl Session {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            let signal = airstrike_sdk::verdict_light(run.assessment.verdict);
-            light(
-                ui,
-                self.theme,
-                signal,
-                &run.assessment.verdict.to_string().replace('_', " "),
-            );
-            ui.label(counts(&run.assessment.counts));
+            assessment_summary(ui, self.theme, &run.assessment);
         });
         self.controls(ui, current, &run, None);
         ui.horizontal_wrapped(|ui| {
