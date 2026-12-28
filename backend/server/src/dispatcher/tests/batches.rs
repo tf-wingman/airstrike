@@ -93,14 +93,18 @@ async fn recovered_receipts_share_one_commit_with_distinct_log_identities() -> a
     let scope = f.lease().await?;
     let mut jobs = roster::Roster::restore(&scope, runtime).await?;
     let (batch, plan) = jobs.admit_batch(&scope, 0, 3).await?.unwrap();
+    let mut ready = Vec::new();
     for work in &batch {
-        runtime
+        let obs = runtime
             .perform(&scope, &plan, work, CancellationToken::new())
             .await?;
+        ready.push((work, obs));
     }
     let admitted = scope.run(f.run.id).await?;
     scope.release_lease().await?;
     let next = f.lease().await?;
+    assert!(jobs.record_ready(runtime, &scope, ready).await.is_err());
+    assert_eq!(next.run(f.run.id).await?, admitted);
     roster::Roster::restore(&next, runtime).await?;
     let run = next.run(f.run.id).await?;
     assert_eq!(run.revision, admitted.revision + 1);
