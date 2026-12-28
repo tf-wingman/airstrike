@@ -64,6 +64,12 @@
   text-align: right;
 }
 
+.inventory-form .inventory-map {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+}
+
 @media (max-width: 620px) {
   .inventory-fields {
     grid-template-columns: minmax(0, 1fr);

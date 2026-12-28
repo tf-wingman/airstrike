@@ -1,0 +1,293 @@
+import { useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import type { Host, Resource } from '../../generated'
+import { Button, Field, IconButton, Notice } from '../../ui'
+import { useWorkspace } from '../../workspace'
+import { Editor, Selection } from './editor'
+import { newHost, newResource } from './records'
+
+interface Props<T> {
+  value?: T
+  onClose: () => void
+  onSaved: (entry: T) => void
+}
+
+type Row = [string, string]
+
+function Attributes({
+  title,
+  values,
+  numeric,
+  onChange,
+}: {
+  title: string
+  values: Host['labels'] | Host['capacity']
+  numeric?: boolean
+  onChange: (rows: Row[]) => void
+}) {
+  const [rows, setRows] = useState<Row[]>(() =>
+    Object.entries(values).map(([key, value]) => [key, String(value)]),
+  )
+
+  function update(next: Row[]) {
+    setRows(next)
+    onChange(next)
+  }
+
+  function edit(i: number, row: Row) {
+    update(rows.map((old, index) => (index === i ? row : old)))
+  }
+
+  return (
+    <fieldset data-map="" className="inventory-map">
+      <legend>{title}</legend>
+      {rows.map(([key, value], i) => (
+        <div key={i} className="row">
+          <input
+            className="mono"
+            value={key}
+            required
+            aria-label={title + ' key ' + (i + 1)}
+            placeholder={numeric ? 'Resource key' : 'Label key'}
+            ref={(el) => {
+              const duplicate = rows.some(([k], index) => index !== i && k === key)
+              el?.setCustomValidity(duplicate ? 'Each key must be unique.' : '')
+            }}
+            onChange={(e) => edit(i, [e.target.value, value])}
+          />
+          <input
+            type={numeric ? 'number' : 'text'}
+            aria-label={title + ' value ' + (i + 1)}
+            placeholder={numeric ? 'Quantity' : 'Value'}
+            value={value}
+            required
+            min={numeric ? 1 : undefined}
+            onChange={(e) => edit(i, [key, e.target.value])}
+          />
+          <IconButton
+            label={'Remove ' + title.toLowerCase() + ' row ' + (i + 1)}
+            icon={X}
+            onClick={() => update(rows.filter((_, index) => index !== i))}
+          />
+        </div>
+      ))}
+      <Button small icon={Plus} onClick={() => update([...rows, ['', numeric ? '1' : '']])}>
+        {numeric ? 'Add capacity' : 'Add label'}
+      </Button>
+    </fieldset>
+  )
+}
+
+function Options({
+  item,
+  patch,
+}: {
+  item: Host | Resource
+  patch: (change: { notes: string } | { disabled: boolean }) => void
+}) {
+  return (
+    <>
+      <Field label="Notes" hint="Keep credentials and secrets out of the inventory.">
+        <textarea rows={2} value={item.notes} onChange={(e) => patch({ notes: e.target.value })} />
+      </Field>
+      <label className="inventory-check">
+        <input
+          type="checkbox"
+          checked={item.disabled}
+          onChange={(e) => patch({ disabled: e.target.checked })}
+        />
+        Disable for future runs
+      </label>
+    </>
+  )
+}
+
+export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
+  const { bindings } = useWorkspace()
+  return (
+    <Editor initial={value ?? newHost()} creating={!value} onClose={onClose} onSaved={onSaved}>
+      {(host, patch) => {
+        const profile = bindings.find((binding) => binding.key === host.binding)
+        return (
+          <>
+            <div className="inventory-fields">
+              <Field
+                label="Execution profile"
+                hint="Profiles set the connection and permissions on the server."
+              >
+                <select
+                  value={host.binding}
+                  onChange={(e) => {
+                    const binding = bindings.find((b) => b.key === e.target.value)
+                    patch(
+                      binding
+                        ? {
+                            binding: binding.key,
+                            transport: binding.transport,
+                            platform: binding.platform,
+                            architecture: binding.architecture,
+                          }
+                        : { binding: '' },
+                    )
+                  }}
+                >
+                  <option value="">Unbound</option>
+                  {host.binding && !profile && (
+                    <option value={host.binding} disabled>
+                      {host.binding} · Unavailable
+                    </option>
+                  )}
+                  {bindings.map((b) => (
+                    <option key={b.key} value={b.key} disabled={!b.enabled}>
+                      {b.name || b.key} · {b.transport === 'ssh' ? 'SSH' : 'Local'}
+                      {!b.enabled && ' · Disabled'}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Connection"
+                hint={
+                  host.transport === 'local'
+                    ? 'Local means the execution service machine.'
+                    : 'The server handles SSH keys and credentials.'
+                }
+              >
+                <select
+                  value={host.transport}
+                  disabled={!!host.binding}
+                  onChange={(e) => patch({ transport: e.target.value === 'ssh' ? 'ssh' : 'local' })}
+                >
+                  <option value="local">Local</option>
+                  <option value="ssh">SSH</option>
+                </select>
+              </Field>
+            </div>
+            {!profile?.enabled && (
+              <Notice tone="warning">
+                You can declare this host now. Probing and execution need an enabled profile
+                dedicated to this target.
+              </Notice>
+            )}
+            <div className="inventory-fields">
+              <Field label="Platform">
+                <input
+                  value={host.platform}
+                  placeholder="linux"
+                  onChange={(e) => patch({ platform: e.target.value })}
+                />
+              </Field>
+              <Field label="Architecture">
+                <input
+                  value={host.architecture}
+                  placeholder="x86_64"
+                  onChange={(e) => patch({ architecture: e.target.value })}
+                />
+              </Field>
+              <fieldset>
+                <legend>Roles</legend>
+                <div className="toolbar">
+                  <label className="inventory-check">
+                    <input
+                      type="checkbox"
+                      checked={host.build}
+                      onChange={(e) => patch({ build: e.target.checked })}
+                    />
+                    Build
+                  </label>
+                  <label className="inventory-check">
+                    <input
+                      type="checkbox"
+                      checked={host.test}
+                      onChange={(e) => patch({ test: e.target.checked })}
+                    />
+                    Test
+                  </label>
+                </div>
+              </fieldset>
+              <Field label="Parallel jobs" hint="Defaults to one">
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="1"
+                  value={host.parallelism || ''}
+                  onChange={(e) => patch({ parallelism: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+            <Attributes
+              title="Labels"
+              values={host.labels}
+              onChange={(rows) => patch({ labels: Object.fromEntries(rows) })}
+            />
+            <Attributes
+              title="Capacity"
+              values={host.capacity}
+              numeric
+              onChange={(rows) =>
+                patch({ capacity: Object.fromEntries(rows.map(([k, v]) => [k, Number(v)])) })
+              }
+            />
+            <Options item={host} patch={patch} />
+          </>
+        )
+      }}
+    </Editor>
+  )
+}
+
+export function ResourceEditor({
+  value,
+  host,
+  onClose,
+  onSaved,
+}: Props<Resource> & { host?: string }) {
+  return (
+    <Editor
+      initial={value ?? newResource(host)}
+      creating={!value}
+      onClose={onClose}
+      onSaved={onSaved}
+    >
+      {(item, patch, base) => (
+        <>
+          <Field label="Kind">
+            <input
+              required
+              value={item.kind}
+              placeholder="Disk, account, service…"
+              onChange={(e) => patch({ kind: e.target.value })}
+            />
+          </Field>
+          <div className="inventory-fields">
+            <Field label="Total capacity">
+              <input
+                required
+                type="number"
+                min={1}
+                value={item.capacity || ''}
+                onChange={(e) => patch({ capacity: Number(e.target.value) })}
+              />
+            </Field>
+            <Field label="Unit">
+              <input
+                value={item.unit}
+                placeholder="GiB, slots, seats…"
+                onChange={(e) => patch({ unit: e.target.value })}
+              />
+            </Field>
+          </div>
+          <Selection
+            label="Attached hosts"
+            items={base.hosts}
+            selected={item.hosts}
+            onChange={(hosts) => patch({ hosts })}
+            all="All current and future hosts share this capacity."
+            empty="This resource will be available to all hosts added to the target."
+          />
+          <Options item={item} patch={patch} />
+        </>
+      )}
+    </Editor>
+  )
+}
