@@ -10,6 +10,7 @@ pub(super) fn approve(
     role: AgentRole,
     prompt: &str,
     current: &Definition,
+    revision: i32,
 ) -> Result<Option<Outcome>, String> {
     let mut words = prompt.split_whitespace();
     if words.next() != Some("/approve") {
@@ -19,9 +20,19 @@ pub(super) fn approve(
         return Err("Use the Coordinator for explicit approvals.".into());
     }
     let usage = "Use /approve action, /approve behavior or /approve case followed by one key.";
-    let (Some(kind), Some(key), None) = (words.next(), words.next(), words.next()) else {
+    let (Some(kind), Some(key)) = (words.next(), words.next()) else {
         return Err(usage.into());
     };
+    if let Some(expected) = words.next() {
+        let requested = expected
+            .strip_prefix('@')
+            .and_then(|number| number.parse::<i32>().ok())
+            .filter(|number| *number > 0 && words.next().is_none())
+            .ok_or(usage)?;
+        if requested != revision {
+            return Err("The Target revision changed. Review the entry before approving.".into());
+        }
+    }
     if !valid_key(key) {
         return Err(usage.into());
     }
@@ -76,15 +87,16 @@ mod tests {
             origin: Origin::Inferred,
             ..Default::default()
         });
-        let command = "/approve behavior save";
-        let result = approve(Coordinator, command, &def).unwrap().unwrap();
+        let command = "/approve behavior save @2";
+        assert!(approve(Coordinator, command, &def, 3).is_err());
+        let result = approve(Coordinator, command, &def, 2).unwrap().unwrap();
         let revised = result.changes.unwrap();
         assert!(result.launch.is_none());
         assert_eq!(revised.behaviors[0].origin, Origin::Approved);
         assert_eq!(revised.actions, def.actions);
         assert_eq!(def.behaviors[0].origin, Origin::Inferred);
         assert!(
-            approve(Coordinator, command, &revised)
+            approve(Coordinator, "/approve behavior save", &revised, 3)
                 .unwrap()
                 .unwrap()
                 .changes
@@ -96,17 +108,17 @@ mod tests {
     fn approval_cannot_be_inferred_from_quoted_text_or_extended_to_a_grant() {
         let def = Definition::default();
         assert!(
-            approve(Coordinator, "What does /approve mean?", &def)
+            approve(Coordinator, "What does /approve mean?", &def, 1)
                 .unwrap()
                 .is_none()
         );
-        assert!(approve(AgentRole::Analyst, "/approve action save", &def).is_err());
+        assert!(approve(AgentRole::Analyst, "/approve action save", &def, 1).is_err());
         for request in [
             "/approve host worker",
             "/approve action missing",
             "/approve case all override",
         ] {
-            assert!(approve(Coordinator, request, &def).is_err());
+            assert!(approve(Coordinator, request, &def, 1).is_err());
         }
     }
 }
