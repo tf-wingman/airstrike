@@ -27,14 +27,23 @@ const clock = new Intl.DateTimeFormat(undefined, {
   hourCycle: 'h23',
 })
 
-const fields = { source: 'Source', step_key: 'Step', level: 'Severity' }
-const noFilters = { source: '', step_key: '', level: '', start: '', end: '' }
+const fields = { phase: 'Phase', source: 'Source', step_key: 'Step', level: 'Severity' }
+const noFilters = { phase: '', source: '', step_key: '', level: '', start: '', end: '' }
+
+// Executor preparation steps use reserved keys outside the case namespace.
+function phase(step: string) {
+  if (step === '_build') return 'Build'
+  if (step === '_fixture') return 'Fixture'
+  if (step === '_cleanup') return 'Cleanup'
+  return step ? 'Case' : 'Run'
+}
 
 export function LogViewer({ read, live, initialStep }: LogViewerProps) {
   const feed = useLogFeed(read, live)
   const [query, setQuery] = useState('')
   const [showFilters, setShowFilters] = useState(!!initialStep)
   const [filters, setFilters] = useState({ ...noFilters, step_key: initialStep ?? '' })
+  const [seek, setSeek] = useState<'previous' | 'next' | null>(initialStep && !live ? 'next' : null)
   const viewport = useRef<HTMLDivElement>(null)
   const pattern = useMemo(() => searchPattern(query), [query])
   const visible = useMemo(() => {
@@ -43,6 +52,7 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
     return feed.entries.filter((entry) => {
       const time = Date.parse(entry.observed_at)
       return (
+        (!filters.phase || filters.phase === phase(entry.step_key)) &&
         (!filters.source || filters.source === entry.source) &&
         (!filters.level || filters.level === entry.level) &&
         (!filters.step_key || filters.step_key === entry.step_key) &&
@@ -53,6 +63,17 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
   }, [feed.entries, filters, pattern])
   const filterCount = Object.values(filters).filter(Boolean).length
   const busy = !!feed.request
+  const invalidRange = Date.parse(filters.start) > Date.parse(filters.end)
+
+  // Keep one page in memory and follow server cursors to the next match.
+  // Opening a completed step should reach its first log even after long setup.
+  useEffect(() => {
+    if (!seek || busy) return
+    if (feed.error || visible.length || invalidRange) setSeek(null)
+    else if (seek === 'next' && feed.more) feed.nextPage()
+    else if (seek === 'previous' && feed.cursors.length > 1) feed.previous()
+    else setSeek(null)
+  }, [seek, busy, feed, visible.length, invalidRange])
 
   useEffect(() => {
     if (viewport.current) viewport.current.scrollTop = 0
@@ -69,7 +90,7 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
         <Search
           value={query}
           onChange={setQuery}
-          placeholder="Search this page…"
+          placeholder="Search log messages…"
           label="Search log messages"
         />
         <Button
@@ -79,7 +100,16 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
         >
           Filters{filterCount > 0 && ' (' + filterCount + ')'}
         </Button>
-        {feed.following ? (
+        {seek ? (
+          <Button
+            onClick={() => {
+              setSeek(null)
+              feed.pause()
+            }}
+          >
+            Stop search
+          </Button>
+        ) : feed.following ? (
           <Button icon={Pause} onClick={feed.pause}>
             Pause follow
           </Button>
@@ -110,7 +140,12 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
         <div className="execution-log-filters">
           {Object.entries(fields).map(([name, label]) => {
             const field = name as keyof typeof fields
-            const choices = new Set([...feed.entries.map((entry) => entry[field]), filters[field]])
+            const choices = new Set([
+              ...feed.entries.map((entry) =>
+                field === 'phase' ? phase(entry.step_key) : entry[field],
+              ),
+              filters[field],
+            ])
             return (
               <Field key={field} label={label}>
                 <select
@@ -140,6 +175,37 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
               />
             </Field>
           ))}
+        </div>
+      )}
+      {invalidRange && <Notice tone="warning">The end time must follow the start time.</Notice>}
+      {!invalidRange && (query || filterCount > 0) && (feed.more || feed.cursors.length > 1) && (
+        <div className="toolbar">
+          {feed.cursors.length > 1 && (
+            <Button
+              small
+              disabled={busy}
+              icon={ChevronLeft}
+              onClick={() => {
+                setSeek('previous')
+                feed.previous()
+              }}
+            >
+              Earlier matches
+            </Button>
+          )}
+          {feed.more && (
+            <Button
+              small
+              disabled={busy}
+              icon={ChevronRight}
+              onClick={() => {
+                setSeek('next')
+                feed.nextPage()
+              }}
+            >
+              Later matches
+            </Button>
+          )}
         </div>
       )}
       {feed.error && (

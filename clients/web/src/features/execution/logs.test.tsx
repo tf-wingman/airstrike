@@ -59,3 +59,28 @@ it('preserves the reading position when live follow is paused', async () => {
   expect(output.scrollTop).toBe(54)
   expect(screen.getByRole('button', { name: 'Follow live' })).toBeTruthy()
 })
+
+it('seeks across setup pages to the requested step and can search back to an earlier phase', async () => {
+  const entries = Array.from({ length: 401 }, (_, index) => ({
+    ...entry,
+    sequence: index + 1,
+    step_key: index === 400 ? 'launch' : index < 200 ? '_build' : '_fixture',
+    message: index === 400 ? 'ready' : 'setup ' + index,
+  }))
+  const read = vi.fn(async (after: number, limit: number) => ({
+    entries: entries.slice(after, after + limit),
+    next: Math.min(entries.length, after + limit),
+    more: entries.length > after + limit,
+  }))
+  render(<LogViewer read={read} live={false} initialStep="launch" />)
+  await screen.findByText('ready')
+  expect(read.mock.calls.map(([after]) => after)).toEqual([0, 200, 400])
+  fireEvent.change(screen.getByLabelText('Step'), { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText('Search log messages'), { target: { value: 'setup 101' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Earlier matches' }))
+  await screen.findByText('setup 101')
+  expect(read.mock.calls.map(([after]) => after)).toEqual([0, 200, 400, 200, 0])
+  expect(screen.getByRole('option', { name: 'Build' })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'Build' } })
+  expect(screen.getByText('setup 101')).toBeTruthy()
+})
