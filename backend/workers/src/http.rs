@@ -160,11 +160,27 @@ fn lost_response(read_only: bool) -> Outcome {
 }
 
 async fn observe(mut response: Response, read_only: bool) -> Outcome {
+    // Reqwest reports the body size hint, so a HEAD response can describe
+    // a large resource without being mistaken for a large transfer.
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_BODY as u64)
+    {
+        return Outcome::error("HTTP response exceeds 64 KiB");
+    }
+    let encoded = response
+        .headers()
+        .get_all(header::CONTENT_ENCODING)
+        .iter()
+        .any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity"));
     let mut bytes = Vec::new();
     while let Some(chunk) = match response.chunk().await {
         Ok(chunk) => chunk,
         Err(_) => return lost_response(read_only),
     } {
+        if encoded && !chunk.is_empty() {
+            return Outcome::error("HTTP response requires an unsupported content encoding");
+        }
         if bytes.len() + chunk.len() > MAX_BODY {
             return Outcome::error("HTTP response exceeds 64 KiB");
         }
@@ -186,15 +202,19 @@ pub(crate) async fn execute(profile: &WorkerProfile, task: &Task) -> Outcome {
     let Some(url) = approved_url(profile, url) else {
         return Outcome::blocked("HTTP URL is invalid or outside the approved origins");
     };
-    let method = match method.to_ascii_uppercase().as_str() {
-        "" | "GET" => Method::GET,
-        "HEAD" => Method::HEAD,
-        "OPTIONS" => Method::OPTIONS,
-        "POST" => Method::POST,
-        "PUT" => Method::PUT,
-        "PATCH" => Method::PATCH,
-        "DELETE" => Method::DELETE,
-        _ => return Outcome::blocked("Unsupported HTTP method"),
+    let verb = if method.is_empty() { "GET" } else { method };
+    let Some(method) = [
+        Method::GET,
+        Method::HEAD,
+        Method::OPTIONS,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::DELETE,
+    ]
+    .into_iter()
+    .find(|candidate| verb.eq_ignore_ascii_case(candidate.as_str())) else {
+        return Outcome::blocked("Unsupported HTTP method");
     };
     let read_only = method.is_safe();
     if body.len() > MAX_BODY || (read_only && !body.is_empty()) {
@@ -236,7 +256,7 @@ mod tests {
     use crate::OutcomeState;
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::time::timeout;
 
     fn profile(origin: &str) -> WorkerProfile {
@@ -335,21 +355,56 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_invalid_requests_before_dispatch() {
-        let origin = "http://localhost:8000";
-        let profile = profile(origin);
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let origin = format!("http://{addr}");
+        let profile = profile(&origin);
         for task in [
-            task("http://localhost:8001", "POST", ""),
-            task(origin, "CONNECT", ""),
-            task(origin, "GET", "unexpected"),
-            task(origin, "POST", &"x".repeat(MAX_BODY + 1)),
+            task(&format!("http://localhost:{}", addr.port()), "POST", ""),
+            task(&origin, "CONNECT", ""),
+            task(&origin, "GET", "unexpected"),
+            task(&origin, "POST", &"x".repeat(MAX_BODY + 1)),
             task(&format!("{origin}/{}", "x".repeat(MAX_URL)), "GET", ""),
         ] {
-            assert_eq!(execute(&profile, &task).await.state, OutcomeState::Blocked);
+            tokio::select! {
+                result = execute(&profile, &task) => assert_eq!(result.state, OutcomeState::Blocked),
+                _ = listener.accept() => panic!("Rejected request reached the server"),
+            }
         }
     }
 
     // Serve only one request. An unintended retry or redirect will lose its
     // listener and fail the observation instead of consuming another fixture.
+    async fn accept_request(listener: TcpListener) -> (BufReader<TcpStream>, String) {
+        let (socket, _) = listener.accept().await.unwrap();
+        drop(listener);
+        let mut io = BufReader::new(socket);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert_ne!(io.read_line(&mut headers).await.unwrap(), 0);
+        }
+        (io, headers)
+    }
+
+    #[tokio::test]
+    async fn cancelling_an_inflight_observation_releases_the_socket() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let profile = profile(&origin);
+        let task = task(&origin, "GET", "");
+        timeout(Duration::from_secs(5), async {
+            let mut pending = Box::pin(execute(&profile, &task));
+            let mut socket = tokio::select! {
+                _ = &mut pending => panic!("Observation finished before a response"),
+                (socket, _) = accept_request(listener) => socket,
+            };
+            drop(pending);
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+        })
+        .await
+        .unwrap();
+    }
+
     async fn exchange(method: &str, body: &str, reply: &[u8]) -> (Outcome, String) {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -357,13 +412,7 @@ mod tests {
         let profile = profile(&origin);
         let task = task(&format!("{origin}/test?private=query"), method, body);
         let server = async move {
-            let (socket, _) = listener.accept().await.unwrap();
-            drop(listener);
-            let mut io = BufReader::new(socket);
-            let mut headers = String::new();
-            while !headers.ends_with("\r\n\r\n") {
-                assert_ne!(io.read_line(&mut headers).await.unwrap(), 0);
-            }
+            let (mut io, headers) = accept_request(listener).await;
             let mut sent = vec![0; body.len()];
             io.read_exact(&mut sent).await.unwrap();
             assert_eq!(sent, body.as_bytes());
@@ -422,6 +471,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn head_does_not_read_the_described_representation() {
+        let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 90000\r\nContent-Encoding: gzip\r\n\r\n";
+        let (result, _) = exchange("HEAD", "", reply).await;
+        assert_eq!(result.state, OutcomeState::Completed);
+        assert_eq!(result.http_status, Some(200));
+        assert!(result.stdout.is_empty());
+    }
+
+    #[tokio::test]
     async fn incomplete_or_unreadable_evidence_cannot_pass_a_body_check() {
         let oversized = format!(
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10000\r\n{}\r\n1\r\nx\r\n0\r\n\r\n",
@@ -429,6 +487,8 @@ mod tests {
         );
         for reply in [
             oversized.as_bytes(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 90000\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 1\r\n\r\nx",
             b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n\xff",
         ] {
             let (result, _) = exchange("GET", "", reply).await;
