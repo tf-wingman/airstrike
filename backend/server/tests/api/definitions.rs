@@ -43,6 +43,32 @@ impl App {
 }
 
 #[tokio::test]
+async fn direct_corrections_protect_only_the_changed_drafts() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Authoring").await?;
+        let mut definition = document_cases();
+        definition["hosts"][0]["origin"] = json!("inferred");
+        definition["dimensions"][0]["origin"] = json!("approved");
+        definition["campaigns"][0]["origin"] = json!("inferred");
+        let base = app.save(&path, 1, definition).await?;
+        let mut next = base["definition"].clone();
+        next["hosts"][0]["name"] = json!("Dedicated local worker");
+        next["dimensions"][0]["name"] = json!("Effective role");
+        let saved = app.save(&path, 2, next).await?;
+        let edited = &saved["definition"];
+        assert_eq!(edited["hosts"][0]["origin"], "manual");
+        assert_eq!(edited["dimensions"][0]["origin"], "manual");
+        assert_eq!(edited["campaigns"][0]["origin"], "inferred");
+        let old = app
+            .get(&format!("{path}/revisions/2"), &app.owner, StatusCode::OK)
+            .await?;
+        assert_eq!(old, base["definition"]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn preview_loses_authority_after_a_revision_but_history_survives() -> Result<()> {
     with_app(async |app| {
         let path = app.target("Document check").await?;

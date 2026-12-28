@@ -62,6 +62,8 @@ async fn save(
     let registry = server.registry.clone();
     let body = server
         .compute(move || {
+            let mut body = body;
+            mark_corrections(&current.definition, &mut body.definition);
             validate_edit(current.target.access, &current.definition, &body.definition)?;
             if body.definition.hosts != current.definition.hosts {
                 registry.check(id, &body.definition)?;
@@ -70,6 +72,35 @@ async fn save(
         })
         .await?;
     Ok(Json(scope.save_definition(&cmd, &body).await?))
+}
+
+// These collections have no user-selected origin in older clients. Direct
+// edits take precedence over inference and invalidate a prior endorsement.
+// Preserve unchanged items when a client sends the whole definition back.
+fn mark_corrections(current: &Definition, proposed: &mut Definition) {
+    macro_rules! protect {
+        ($collection:ident) => {{
+            let prior: std::collections::HashMap<_, _> = current
+                .$collection
+                .iter()
+                .map(|item| (item.key.as_str(), item))
+                .collect();
+            for item in &mut proposed.$collection {
+                if let Some(old) = prior.get(item.key.as_str())
+                    && old.origin == item.origin
+                    && matches!(item.origin, Some(Origin::Inferred | Origin::Approved))
+                    && *old != item
+                {
+                    item.origin = Some(Origin::Manual);
+                }
+            }
+        }};
+    }
+    protect!(hosts);
+    protect!(resources);
+    protect!(dimensions);
+    protect!(campaigns);
+    protect!(programs);
 }
 
 async fn plan(
