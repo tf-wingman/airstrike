@@ -1,9 +1,10 @@
 //! Check the structure and references of working definitions.
 
 mod filters;
+mod inventory;
 pub use filters::validate_filters;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_model::Definition;
 use regex::{Regex, RegexBuilder};
@@ -20,11 +21,10 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
     if encoded.split(r"\\").any(|s| s.contains(r"\u0000")) {
         return Err("Definitions cannot contain NUL characters".into());
     }
-    index("host", &definition.hosts, 1024, |v| &v.key)?;
-    index("resource", &definition.resources, 4096, |v| &v.key)?;
     index("action", &definition.actions, 16384, |v| &v.key)?;
     index("behavior", &definition.behaviors, 16384, |v| &v.key)?;
     index("case", &definition.cases, 4096, |v| &v.key)?;
+    inventory::check(definition)?;
     index("agent", &definition.agents, 1024, |v| &v.key)?;
     index("campaign", &definition.campaigns, 4096, |v| &v.key)?;
     index("exclusion", &definition.exclusions, 4096, |v| &v.key)?;
@@ -63,6 +63,22 @@ fn index<'a, T>(
         }
     }
     Ok(result)
+}
+
+fn references<T>(kind: &str, keys: &[String], known: &BTreeMap<&str, T>) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for key in keys {
+        if !valid_key(key) {
+            return Err(format!("Invalid {kind} reference"));
+        }
+        if !known.contains_key(key.as_str()) {
+            return Err(format!("Unknown {kind} '{key}'"));
+        }
+        if !seen.insert(key) {
+            return Err(format!("Duplicate {kind} reference '{key}'"));
+        }
+    }
+    Ok(())
 }
 
 /// Local keys are stable identifiers, separate from display names.
