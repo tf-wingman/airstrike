@@ -285,7 +285,8 @@ fn normalize(req: &mut Invocation) -> Result<()> {
 
 fn validate_profile(profile: &WorkerProfile) -> Result<()> {
     ensure!(
-        !profile.identity.trim().is_empty()
+        !profile.identity.is_empty()
+            && profile.identity == profile.identity.trim()
             && profile.identity.len() <= 256
             && !profile.identity.contains(char::is_control),
         "A stable worker identity is required"
@@ -470,6 +471,16 @@ mod tests {
                 .await;
             assert_eq!(result.state, OutcomeState::Blocked);
             assert!(result.stdout.is_empty() && result.exit_code.is_none());
+        }
+    }
+
+    #[test]
+    fn identity_aliases_cannot_vary_by_surrounding_whitespace() {
+        let dir = tempfile::tempdir().unwrap();
+        for identity in ["", "host ", " host", "host\n"] {
+            let mut profile = profile();
+            profile.identity = identity.into();
+            assert!(Worker::new(profile, dir.path().into()).is_err());
         }
     }
 }
