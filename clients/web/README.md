@@ -62,6 +62,26 @@ identical retry, including after a reload if session storage is available.
 Only the pending key and a request fingerprint are saved. Closing the tab
 leaves accepted runs on the server.
 
+## Launch one configuration slice
+
+In **Start run**, expand **Cases and filters** and choose **Use a
+configuration slice**. An incomplete preview also offers a shortcut to
+preview slice 1 with 64 rows. You can change the slice number and size
+before starting. Pairwise coverage requires the entire filtered grid.
+
+Campaign, Host and dimension filters narrow the grid first. Each row
+represents one combination of dimension values before applicability rules
+and exclusions. For 130 matching rows, slice 3 at 64 rows per slice covers
+rows 129 and 130. Check the separate job count before choosing **Start
+slice 3**. If the preview is still incomplete, reduce the slice size or
+narrow the filters.
+
+Each launch starts one slice. Keep the same Target revision, filters,
+coverage policy and slice size when stepping through a series. **Preview
+all matching rows** removes the slice while keeping the other filters.
+Review the new scope before starting. See the [scale guide](../../docs/scale.md)
+for ordering and limits.
+
 ## Review provisional grades
 
 When a completed run contains provisional Judge decisions, expand **Judge
