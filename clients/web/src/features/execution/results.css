@@ -1,8 +1,12 @@
 .execution-selectors {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: end;
+}
+
+.execution-selectors.comparing {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
 }
 
 .execution-selectors .field {
@@ -78,6 +82,9 @@
 
 @media (max-width: 680px) {
   .execution-selectors {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .execution-selectors.comparing {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .execution-selectors > :first-child {
@@ -85,5 +92,8 @@
   }
   .execution-result-band {
     gap: 10px;
+  }
+  .execution-results .execution-link {
+    min-width: 132px;
   }
 }

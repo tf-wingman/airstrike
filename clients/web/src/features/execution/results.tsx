@@ -32,7 +32,7 @@ function SelectRun({ id, reference }: { id: string; reference?: string }) {
       </option>
     ))
   return (
-    <div className="execution-selectors">
+    <div className={reference ? 'execution-selectors comparing' : 'execution-selectors'}>
       <Field label="Run">
         <select
           value={id}
@@ -176,10 +176,10 @@ function ResultTable({ run, baseline }: { run: Run; baseline?: Run }) {
             <thead>
               <tr>
                 <th>Behavior and configuration</th>
-                <th>Expectation</th>
-                {baseline && <th>Baseline</th>}
                 <th>Result</th>
+                {baseline && <th>Baseline</th>}
                 {baseline && <th>Change</th>}
+                <th>Expectation</th>
                 <th>Reason</th>
               </tr>
             </thead>
@@ -226,16 +226,13 @@ function DecisionRow({
         </button>
       </th>
       <td>
-        <Expectation result={result} />
+        <Decision result={row.current} />
       </td>
       {comparing && (
         <td>
           <Decision result={row.prior} />
         </td>
       )}
-      <td>
-        <Decision result={row.current} />
-      </td>
       {row.change && (
         <td>
           <div>{changes[row.change]}</div>
@@ -244,6 +241,9 @@ function DecisionRow({
           )}
         </td>
       )}
+      <td>
+        <Expectation result={result} />
+      </td>
       <td>
         <div className="execution-reason">
           <Output text={reason || '—'} />
