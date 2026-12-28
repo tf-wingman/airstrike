@@ -228,6 +228,14 @@ impl Queue {
         self.reads.iter().any(|q| !matches!(q, Fetch::Events(_)))
     }
 
+    pub fn revoke(&mut self) {
+        self.pending = None;
+        self.uncertain = None;
+        self.invalidate();
+        self.target = None;
+        self.stale = true;
+    }
+
     pub fn switch(&mut self, target: Option<Uuid>) -> Result<(), &'static str> {
         if self.busy() {
             return Err("Wait for the pending request before switching Targets");
