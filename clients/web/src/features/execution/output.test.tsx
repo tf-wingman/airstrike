@@ -10,6 +10,7 @@ describe('worker output', () => {
     expect(displayOutput('\x1b[2J\x9b!\r\tpath/\u202eexe\u2069\n')).toBe(
       '\\x1b[2J\\x9b!\\x0d\tpath/\\u202eexe\\u2069\n',
     )
+    expect(displayOutput('one\u2028two\u2029three')).toBe('one\\u2028two\\u2029three')
   })
 
   it('renders markup as text and highlights the first literal match', () => {

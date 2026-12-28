@@ -2,7 +2,7 @@
 // copying worker output. Leave tabs and line feeds intact for diagnostics.
 export function displayOutput(text: string) {
   return text.replace(
-    /[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+    /[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
     (char) => {
       const code = char.charCodeAt(0)
       return code < 256
