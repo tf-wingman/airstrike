@@ -2,9 +2,7 @@
 
 use super::{logs, request::Request};
 use crate::agents::Agents;
-use airstrike_model::{
-    AgentRole, Definition, Field, Grade, Observation, ObservationState, Verdict,
-};
+use airstrike_model::{AgentRole, Definition, Field, Observation, ObservationState};
 use airstrike_storage::{Result, Scope};
 use tokio_util::sync::CancellationToken;
 
@@ -40,7 +38,7 @@ impl Request<'_> {
             return Ok(());
         }
         let definition = &self.plan.definition;
-        let selected: Vec<_> = self
+        let selected = self
             .assignment
             .checks
             .iter()
@@ -51,40 +49,19 @@ impl Request<'_> {
                     .iter()
                     .find(|behavior| behavior.key == check.behavior)
             })
-            .filter(|behavior| behavior.check.field == Field::Grade)
-            .collect();
-        if selected.is_empty() {
-            return Ok(());
-        }
-        let current = scope.detail().await?.definition;
-        for behavior in &selected {
-            let key = &behavior.check.judge;
-            if !allowed(definition, &current, key, AgentRole::Judge) {
-                let accepted = definition.agents.iter().find(|a| &a.key == key);
-                obs.grades.push(Grade {
-                    behavior: behavior.key.clone(),
-                    agent: key.clone(),
-                    model: accepted.map(|a| a.model.clone()).unwrap_or_default(),
-                    effort: accepted.map(|a| a.effort.clone()).unwrap_or_default(),
-                    verdict: Verdict::Blocked,
-                    provisional: true,
-                    reason: "Judge was disabled or its provider changed".into(),
-                    ..Default::default()
-                });
-            }
-        }
-        if obs.grades.len() < selected.len() {
+            .any(|behavior| behavior.check.field == Field::Grade);
+        if selected {
             logs::status(scope, self.work, "Evaluating selected semantic checks").await?;
             obs.grades = agents
-                .judge(
+                .judge_leased(
                     self.plan,
                     self.assignment,
                     &self.step,
                     obs,
-                    self.work.attempt_id,
+                    (scope, self.work.attempt_id),
                     cancel,
                 )
-                .await;
+                .await?;
         }
         Ok(())
     }
