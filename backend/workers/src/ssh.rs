@@ -27,6 +27,10 @@ pub enum Request {
         identity: String,
         invocation: Invocation,
     },
+    Receipt {
+        identity: String,
+        invocation: Invocation,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -170,6 +174,29 @@ pub(crate) async fn invoke(
     };
     let deadline = Duration::from_millis(req.timeout_ms) + TRANSPORT_GRACE;
     invocation_outcome(call(command, request, deadline, cancel, logs).await)
+}
+
+/// Lookup never dispatches the effect, even if the journal has no record.
+pub(crate) async fn receipt(config: &SshConfig, identity: &str, req: &Invocation) -> Outcome {
+    let Ok(command) = config.command() else {
+        return Outcome::uncertain("cannot verify receipt with this SSH profile");
+    };
+    let request = Request::Receipt {
+        identity: identity.into(),
+        invocation: req.clone(),
+    };
+    match call(
+        command,
+        request,
+        TRANSPORT_GRACE,
+        CancellationToken::new(),
+        None,
+    )
+    .await
+    {
+        Ok(Response::Outcome { outcome }) => outcome,
+        _ => Outcome::uncertain("remote receipt unavailable"),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -437,6 +464,38 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(reply, Response::Probe { probe: observed } if observed == probe));
+    }
+
+    #[tokio::test]
+    async fn receipt_lookup_is_distinct_from_dispatch_and_fails_closed() {
+        let Request::Invoke {
+            identity,
+            invocation,
+        } = request()
+        else {
+            unreachable!()
+        };
+        let lookup = Request::Receipt {
+            identity: identity.clone(),
+            invocation: invocation.clone(),
+        };
+        let payload = serde_json::to_value(&lookup).unwrap();
+        assert_eq!(payload["kind"], "receipt");
+        assert_eq!(
+            payload["invocation"],
+            serde_json::to_value(&invocation).unwrap()
+        );
+        let invalid = SshConfig {
+            host: String::new(),
+            port: 22,
+            user: "runner".into(),
+            identity_file: "/invalid/key".into(),
+            known_hosts: "/invalid/pins".into(),
+        };
+        assert_eq!(
+            receipt(&invalid, &identity, &invocation).await.state,
+            OutcomeState::Uncertain
+        );
     }
 
     #[tokio::test]
