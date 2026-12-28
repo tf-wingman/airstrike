@@ -55,3 +55,39 @@ fn admission_uses_only_granted_build_and_test_hosts() {
     assert_eq!(build.host, "builder");
     assert_eq!(run.jobs[0].host, "browser");
 }
+
+#[test]
+fn grant_revocation_or_an_incompatible_pin_blocks_work_without_hiding_checks() {
+    let (detail, mut bindings) = project();
+    let mut scope = LaunchScope {
+        host: "basic".into(),
+        ..Default::default()
+    };
+    let pinned = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    let job = &pinned.assignments[0];
+    assert!(job.hosts.is_empty());
+    assert_eq!(job.build_hosts, ["builder"]);
+    assert!(job.blocked.contains("basic lacks fixture command 'start'"));
+    assert_eq!(job.checks.len(), 1);
+    let mut run = execution::create(pinned, "test").unwrap();
+    assert!(execution::admit(&mut run, &[]).unwrap().is_none());
+    assert_eq!(run.jobs[0].status, airstrike_model::State::Blocked);
+    assert!(run.jobs[0].trials[0].attempts.is_empty());
+
+    scope.host = "browser".into();
+    let ready = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    let absent = compile_with_bindings(&detail, &scope, &[]).unwrap();
+    assert_ne!(ready.digest, absent.digest);
+    assert!(absent.assignments[0].blocked.contains("worker grant"));
+    assert!(absent.assignments[0].build_hosts.is_empty());
+    bindings[2].commands.clear();
+    let no_build = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    assert_eq!(no_build.assignments[0].hosts, ["browser"]);
+    assert!(
+        no_build.assignments[0]
+            .blocked
+            .contains("build command 'package'")
+    );
+    bindings.push(bindings[0].clone());
+    assert!(compile_with_bindings(&detail, &scope, &bindings).is_err());
+}
