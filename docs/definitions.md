@@ -11,6 +11,12 @@ Agent settings and adds only new Agent keys. Keep live definitions outside
 Git and keep credentials out of fields, test inputs, URLs and logs.
 The [CLI tour](../examples/README.md) walks through import, preview and replay.
 
+Use a JSON object with named fields for the definition and each record.
+The CLI file contains the definition itself. The HTTP save request wraps
+it with `revision`, `definition` and `reason`. An empty definition `{}`
+explicitly clears every collection. A missing definition or a positional
+array such as `[]` fails decoding.
+
 | Goal | Sections |
 | --- | --- |
 | Define what to test | [Example](#a-complete-example) · [Keys](#keys-and-values) · [Actions and checks](#actions-behaviors-and-checks) |
