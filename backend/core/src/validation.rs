@@ -1,6 +1,7 @@
 //! Check the structure and references of working definitions.
 
 mod agents;
+mod dependencies;
 mod filters;
 mod inventory;
 mod matchers;
@@ -26,6 +27,7 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
     let actions = index("action", &definition.actions, 16384, |v| &v.key)?;
     let behaviors = index("behavior", &definition.behaviors, 16384, |v| &v.key)?;
     let cases = index("case", &definition.cases, 4096, |v| &v.key)?;
+    dependencies::check(&cases)?;
     inventory::check(definition)?;
     agents::check(definition)?;
     index("campaign", &definition.campaigns, 4096, |v| &v.key)?;
