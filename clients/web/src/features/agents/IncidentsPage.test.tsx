@@ -68,6 +68,7 @@ it('presents the exact approval and only submits against the reviewed revision',
   const inspector = within(await screen.findByRole('dialog'))
   expect(inspector.getAllByText(base.proposal)).toHaveLength(2)
   expect(inspector.getAllByText('reviewed-digest').length).toBeGreaterThan(0)
+  expect(inspector.getByText('Receipt digest')).toBeTruthy()
   expect(inspector.getByText('Approval window ends')).toBeTruthy()
   await user.click(inspector.getByRole('button', { name: 'Approve proposal' }))
   expect(api.incident).not.toHaveBeenCalled()

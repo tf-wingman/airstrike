@@ -91,7 +91,7 @@ function Timeline({ incident }: { incident: Incident }) {
                   )}
                   {entry.digest && (
                     <>
-                      <dt>Proposal digest</dt>
+                      <dt>Receipt digest</dt>
                       <dd>
                         <code>{entry.digest}</code>
                       </dd>
