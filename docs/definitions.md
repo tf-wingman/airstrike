@@ -15,7 +15,7 @@ The [CLI tour](../examples/README.md) walks through import, preview and replay.
 | --- | --- |
 | Define what to test | [Example](#a-complete-example) · [Keys](#keys-and-values) · [Actions and checks](#actions-behaviors-and-checks) |
 | Decide where and how to run | [Inventory](#inventory-and-placement) · [Cases](#cases-and-ordered-steps) · [Tasks](#task-kinds-and-inputs) |
-| Customize or narrow a run | [Agents](#agent-settings-and-semantic-checks) · [Campaigns](#campaign-selection-and-limits) |
+| Customize or narrow a run | [Programs](#program-clones) · [Agents](#agent-settings-and-semantic-checks) · [Campaigns](#campaign-selection-and-limits) |
 
 ## A complete example
 
@@ -185,6 +185,15 @@ checks for the same promise must pass together within a trial. For two
 required passes in three trials, a pass, a failure and a missing observation
 leave the decision unresolved. A second failure settles it. Replay uses
 recorded evidence and never requests another sample.
+
+## Program clones
+
+Add a Target-owned clone to `programs` with a fresh `key`. Set `kind` to
+`collector`, `parser`, `renderer` or `recovery`. The `parent` identifies its
+source, and `content` is a string containing a JSON object. Set `active` to
+true to enable it. Several parsers can be active for different steps. Each
+other kind permits one active clone. Core and shipped Programs stay intact.
+See [Program settings](../defaults/README.md) for parent keys and examples.
 
 ## Agent settings and semantic checks
 
