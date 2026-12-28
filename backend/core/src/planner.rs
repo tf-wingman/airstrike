@@ -4,6 +4,7 @@ mod hosts;
 mod identity;
 mod limits;
 mod parameters;
+mod scope;
 mod subset;
 
 pub use hosts::Inventory;
@@ -13,6 +14,7 @@ pub use limits::{
     check_limits,
 };
 pub use parameters::{expand, expand_text};
+pub use scope::{Selection, resolve_scope};
 pub use subset::subset;
 
 /// Pin both the compilation rules and the immutable Program implementations.

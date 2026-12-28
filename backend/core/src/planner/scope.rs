@@ -1,0 +1,153 @@
+use super::hosts;
+use crate::validation;
+use airstrike_model::{Coverage, Definition, Filters, LaunchScope};
+use std::collections::BTreeSet;
+
+/// Resolved selectors. An empty set here means that the intersection is empty.
+pub struct Selection<'a> {
+    pub cases: BTreeSet<&'a str>,
+    pub behaviors: BTreeSet<&'a str>,
+    pub when: Filters,
+    pub policy: Coverage,
+    pub cases_restricted: bool,
+}
+
+/// Resolve references only in this Target. A Host narrows dimensions with
+/// matching semantics and later constrains placement of every primary job.
+pub fn resolve_scope<'a>(
+    def: &'a Definition,
+    scope: &LaunchScope,
+) -> Result<Selection<'a>, String> {
+    validation::validate_filters(&def.dimensions, &scope.when)?;
+    let host = if scope.host.is_empty() {
+        None
+    } else {
+        Some(
+            def.hosts
+                .iter()
+                .find(|h| h.key == scope.host)
+                .ok_or("Unknown launch Host")?,
+        )
+    };
+    let campaign = if scope.campaign.is_empty() {
+        None
+    } else {
+        let campaign = def
+            .campaigns
+            .iter()
+            .find(|c| c.key == scope.campaign)
+            .ok_or("Unknown Campaign")?;
+        if campaign.retired {
+            return Err("Cannot launch a retired Campaign".into());
+        }
+        Some(campaign)
+    };
+    let mut when = Filters::new();
+    for dim in &def.dimensions {
+        let declared = campaign.and_then(|c| c.when.get(&dim.key));
+        let requested = scope.when.get(&dim.key);
+        let pinned = host
+            .and_then(|h| hosts::attribute(h, &dim.key))
+            .filter(|v| !v.is_empty());
+        if declared.is_some() || requested.is_some() || pinned.is_some() {
+            let values = dim
+                .values
+                .iter()
+                .filter(|v| declared.is_none_or(|set| set.contains(v)))
+                .filter(|v| requested.is_none_or(|set| set.contains(v)))
+                .filter(|v| pinned.is_none_or(|value| value == *v))
+                .cloned()
+                .collect();
+            when.insert(dim.key.clone(), values);
+        }
+    }
+    Ok(Selection {
+        policy: scope
+            .policy
+            .or_else(|| campaign.map(|c| c.policy))
+            .unwrap_or_default(),
+        when,
+        cases_restricted: !scope.cases.is_empty() || campaign.is_some_and(|c| !c.cases.is_empty()),
+        cases: members(
+            def.cases.iter().map(|c| c.key.as_str()),
+            &scope.cases,
+            campaign.map(|c| c.cases.as_slice()),
+            "case",
+        )?,
+        behaviors: members(
+            def.behaviors.iter().map(|b| b.key.as_str()),
+            &scope.behaviors,
+            campaign.map(|c| c.behaviors.as_slice()),
+            "behavior",
+        )?,
+    })
+}
+
+fn members<'a>(
+    known: impl Iterator<Item = &'a str>,
+    requested: &[String],
+    campaign: Option<&[String]>,
+    kind: &str,
+) -> Result<BTreeSet<&'a str>, String> {
+    let mut selected: BTreeSet<_> = known.collect();
+    if !requested.is_empty() {
+        let keys: BTreeSet<_> = requested.iter().map(String::as_str).collect();
+        if keys.len() != requested.len() || !keys.is_subset(&selected) {
+            return Err(format!("Unknown or repeated launch {kind}"));
+        }
+        selected.retain(|k| keys.contains(k));
+    }
+    if let Some(saved) = campaign.filter(|keys| !keys.is_empty()) {
+        let keys: BTreeSet<_> = saved.iter().map(String::as_str).collect();
+        selected.retain(|k| keys.contains(k));
+    }
+    Ok(selected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_model::{Campaign, Dimension, Host, TestCase};
+
+    #[test]
+    fn never_broaden_an_empty_intersection() {
+        let def = Definition {
+            dimensions: vec![Dimension {
+                key: "platform".into(),
+                values: vec!["a".into(), "b".into()],
+                ..Default::default()
+            }],
+            hosts: vec![Host {
+                key: "local".into(),
+                platform: "a".into(),
+                ..Default::default()
+            }],
+            cases: ["a", "b"]
+                .map(|key| TestCase {
+                    key: key.into(),
+                    ..Default::default()
+                })
+                .into(),
+            campaigns: vec![Campaign {
+                key: "smoke".into(),
+                cases: vec!["a".into()],
+                policy: Coverage::Boundary,
+                when: [("platform".into(), vec!["b".into()])].into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut scope = LaunchScope {
+            host: "local".into(),
+            campaign: "smoke".into(),
+            cases: vec!["b".into()],
+            ..Default::default()
+        };
+        let selected = resolve_scope(&def, &scope).unwrap();
+        assert_eq!(selected.policy, Coverage::Boundary);
+        assert!(selected.cases.is_empty());
+        assert!(selected.when["platform"].is_empty());
+        scope.host = "foreign".into();
+        assert!(resolve_scope(&def, &scope).is_err());
+    }
+}
