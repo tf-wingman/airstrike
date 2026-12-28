@@ -29,6 +29,7 @@ evidence. Keep those paths distinct.
 | Hosts and Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
 | Action Matrix | Edit actions, behaviors, profiles, dimensions, exceptions and fixtures. Pivot by subject, state and environment. Resolve gaps or defer explicitly |
 | Cases | Follow an obligation to reusable cases, ask an authoring Agent for coverage, compare revisions, inspect evidence requirements and review unmapped behavior |
+| Campaigns | Create, edit, duplicate, retire and run saved selections. Inspect included cases, conditions, coverage and prior runs |
 | Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
 | Runs | Start, pause, resume, cancel, reconnect, collect and rerun. Distinguish pending placement, product execution, cleanup and evidence transfer |
 | Results | Show verdicts beside expectations, expand causes, inspect observations, compare versions, replay recorded decisions and export authorized reports |
@@ -54,6 +55,32 @@ attached as context. Return to the same selection after the conversation.
   one cell or a selected group. Show inherited rules and the coverage change.
   Switch between working expectations and an identified run's frozen
   expectations with results. Edits apply to future plans.
+
+## Start a test run manually
+
+Expose **Start run** on the Target overview, Campaign page, Host page and
+Runs workspace in all three clients. Starting scripted work requires no
+chat session or connected Agent. Every request belongs to exactly one Target.
+
+| Start from | What the user selects | What runs |
+| --- | --- | --- |
+| Target | A Target and source revision or build | The Target's test scope under its selected coverage policy. The Executor places jobs on eligible Hosts |
+| Campaign | A named Campaign in this Target | The cases and configurations selected by that Campaign revision, with their prerequisites |
+| Host | A specific test Host in this Target | Compatible work with that Host pinned as the primary execution Host. List any separate build or supporting Hosts |
+
+A **Campaign** saves a name, case or behavior selectors, configuration
+filters and coverage policy. For example, “Reader regression” can select
+the open, read and write-refusal behaviors on supported reader platforms.
+Users can narrow a Campaign to one Host for a single launch without
+changing the saved Campaign. Show the intersection and any omissions.
+
+The launch view shows the active Target, source or artifact, scope, selected
+cases and jobs, expected Hosts, required privileges, excluded combinations
+and blockers. Explain an empty selection and provide a way to change it.
+Starting freezes the resolved selection and any Host constraint in the
+plan. Later Campaign edits affect future runs. If a pinned Host becomes
+unavailable, report the wait or blocker. Never silently move that job to
+another Host. Link the accepted request to its run and live matrix.
 
 ## Review when the user asks
 
@@ -116,7 +143,8 @@ provider credentials or an arbitrary shell command to a general executor.
 | --- | --- |
 | Read a matrix | Target, revision or run, filters, grouping and cursor. Return immutable view identity, scoped totals and next cursor |
 | Apply a change or user decision | Target, base revisions, structured edits or approval scope and request key. Return the recorded decision, resulting revisions or a conflict diff |
-| Start or control work | Target, plan digest or run, expected state and request key. Return durable operation ID and resulting state |
+| Preview and start a run | Target, build or source, optional Campaign revision, optional primary Host and coverage policy. Start with the preview digest and request key. Return the run ID or a stale preview conflict |
+| Control work | Target, run, expected state and request key. Return durable operation ID and resulting state |
 | Answer an approval | Target, request ID, exact effect digest, decision and authority. Expired or changed requests cannot be reused |
 | Subscribe | Authorized Target stream plus last sequence. Deduplicate events, detect gaps and refresh a consistent snapshot when history is unavailable |
 | Read evidence | Target, authorized object version and intended use. Return a scoped read or redacted derivative with integrity metadata |

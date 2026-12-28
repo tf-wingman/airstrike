@@ -104,6 +104,7 @@ Manual authoring and scripted execution remain available without a provider.
 | Behavior | One observable promise under stated conditions, such as preserving the original bytes after refusal |
 | Obligation | One applicable behavior in context. This is what coverage counts |
 | Test Case | One schedulable scenario. It may take several steps and establish multiple obligations |
+| Campaign | A reusable, named selection of test scope and coverage policy within one Target. Each launch creates a distinct run |
 | Assignment | A case bound to a configuration and resource requirements in a plan |
 | Check | One required comparison in the plan. Several checks may jointly establish an obligation |
 | Trial | One planned sample of a scenario. An ordinary scripted case usually has one |

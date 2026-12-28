@@ -47,6 +47,16 @@ another order. Verify stable keys and digest. Change only the viewer's
 expectation and verify an explicit diff on both platforms. A reviewer must
 be able to explain that change without opening generated cases.
 
+## Manual launch from each client
+
+Use the document service with the Coordinator disconnected. Start the whole
+Target with exhaustive coverage and verify four assignments. Save a viewer
+Campaign and start it on both platforms for two assignments. Start by Linux
+Host for two assignments. Narrow the viewer Campaign to that Host for one.
+Editing the Campaign cannot change these runs. Disconnect the pinned Host
+and verify the client shows the blocker without moving the test. A Campaign
+or Host from a different Target must be rejected.
+
 ## Review on demand
 
 Run two rounds without asking the user to review the suite. Include a

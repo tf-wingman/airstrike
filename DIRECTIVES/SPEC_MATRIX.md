@@ -114,6 +114,13 @@ https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/faqs
 
 ## Accept and identify the plan
 
+For a [manual launch](CLIENTS.md), resolve the Target scope, any Campaign
+revision and any primary Host constraint together. Freeze the selectors,
+resolved membership and placement constraints with the plan. Distinguish
+configurations intentionally outside the selected Host's platform from
+selected work blocked by a missing runtime prerequisite. Changing the Host
+constraint or scope requires a new plan.
+
 A preview compares working revisions with the previous plan. Group added,
 changed, removed and uncovered obligations by shared cause. Highlight changed
 expectations, weaker checks, new privileges, increased demand and loss of a

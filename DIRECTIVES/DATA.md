@@ -21,7 +21,7 @@ implementation.
 | `specification` | `source_snapshot`, `matrix_revision`, `subject`, `dimension`, `action`, `behavior`, `rule_revision`, `fixture_revision`, `case_revision` | Target intent, scenarios, mappings and provenance |
 | `program` | `definition`, `revision`, `binding`, `invocation` | Target implementations, ancestry, active extension selections and supervision |
 | `agent` | `connection`, `instance`, `turn`, `message`, `permission_request` | One Target per conversation and per provider binding |
-| `planning` | `plan`, `obligation`, `assignment`, `planned_check`, `planned_check_in_obligation`, `claim` | Immutable accepted contents, selection reasons and explicit mappings |
+| `planning` | `campaign`, `campaign_revision`, `plan`, `obligation`, `assignment`, `planned_check`, `planned_check_in_obligation`, `claim` | Target-local selections, immutable accepted contents, placement constraints and explicit mappings |
 | `execution` | `run`, `trial`, `attempt`, `reservation`, `lease`, `receipt` | Current ownership and append-only dispatch and release evidence |
 | `evidence` | `object_version`, `observation`, `grade`, `assessment`, `check_result`, `report` | Raw identity, typed facts and revisioned derivations |
 | `recovery` | `incident`, `attempt_in_incident`, `intervention`, `verification`, `proposal` | Incidents, affected work, authority and remedies |
