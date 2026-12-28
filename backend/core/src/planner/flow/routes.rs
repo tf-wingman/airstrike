@@ -135,7 +135,23 @@ fn normalized(value: &str) -> String {
 }
 
 fn sensitive(value: &str) -> bool {
-    let words = value.to_ascii_lowercase();
+    // Match the browser worker's short credential words at camel-case,
+    // acronym and numeric boundaries, including "OTPCode" and "pin1".
+    let mut words = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    let mut previous = ' ';
+    while let Some(ch) = chars.next() {
+        if previous.is_ascii_alphabetic()
+            && (ch.is_ascii_digit()
+                || ch.is_ascii_uppercase()
+                    && (previous.is_ascii_lowercase()
+                        || chars.peek().is_some_and(char::is_ascii_lowercase)))
+        {
+            words.push(' ');
+        }
+        words.push(ch.to_ascii_lowercase());
+        previous = ch;
+    }
     let key = normalized(value);
     let protected = [
         "pw", "pwd", "pin", "otp", "totp", "mfa", "2fa", "cvv", "cvc", "ssn", "auth", "key", "sig",
@@ -228,6 +244,9 @@ mod tests {
         for body in [
             "{{step:ask.stdout}}",
             r#"{"api-key":"{{step:ask.stdout}}"}"#,
+            r#"{"currentMFA":"{{step:ask.stdout}}"}"#,
+            r#"{"OTPCode":"{{step:ask.stdout}}"}"#,
+            r#"{"pin1":{"value":"{{step:ask.stdout}}"}}"#,
             r#"{"password":{"value":"{{step:ask.stdout}}"}}"#,
             r#"{"{{step:ask.stdout}}":1}"#,
             r#"{"tools":[{"value":"{{step:ask.stdout}}"}]}"#,
@@ -247,6 +266,7 @@ mod tests {
     fn credential_fields_and_browser_controls_never_receive_step_bytes() {
         for operation in [
             json!({"op":"fill","selector":{"label":"PIN"},"value":"{{step:x.stdout}}"}),
+            json!({"op":"fill","selector":"#enterOTPCode","value":"{{step:x.stdout}}"}),
             json!({"op":"fill","selector":"input[name=otp]","value":"{{step:x.stdout}}"}),
             json!({"op":"fill","selector":{"role":"textbox","name":"API key"},"value":"{{step:x.stdout}}"}),
             json!({"op":"click","selector":{"text":"{{step:x.stdout}}"}}),
