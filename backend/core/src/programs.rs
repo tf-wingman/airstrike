@@ -12,6 +12,9 @@ pub use parser::{parse, valid_data};
 mod recovery;
 pub use recovery::retry_limit;
 
+mod template;
+pub use template::{Heading, heading};
+
 use airstrike_model::{Definition, Program, ProgramKind};
 use serde::de::DeserializeOwned;
 
