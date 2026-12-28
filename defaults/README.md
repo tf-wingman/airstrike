@@ -42,3 +42,25 @@ The corresponding entry in `Definition.programs` is shown below. For a direct AP
 **Recovery** allows an additional attempt only when the Executor verifies a safe first-step infrastructure failure. Current eligible cases have no build or fixture, and start with an echo or a bodyless GET, HEAD or OPTIONS request. The HTTP worker must confirm that no connection was established. A product failure, received reply or uncertain effect rules out this retry. Each permitted attempt stays in the same trial's history.
 
 Edit scripted cases under the case definition. Configure Agents separately using the starter instructions and available provider models. Neither a Program clone nor an Agent instruction can grant new host access.
+
+## Read and export a report
+
+A report uses the selected run revision and its recorded assessment. Fetching one never starts a test or contacts a model. Set `TARGET_ID` and `RUN_ID` to the authorized records. Choose a new output path outside a source repository.
+
+```sh
+airstrike report "$TARGET_ID" "$RUN_ID"
+airstrike report "$TARGET_ID" "$RUN_ID" --format html --output report.html
+airstrike report "$TARGET_ID" "$RUN_ID" --format json --output report.json
+```
+
+The HTML file works offline and prints without navigation links. Select a check’s attempt ID to see its place in trial history. The report lists file references. Fetch a particular attachment using its artifact ID and a new output filename.
+
+```sh
+airstrike artifact "$TARGET_ID" "$RUN_ID" "$ARTIFACT_ID" --output evidence.png
+```
+
+**Reading the numbers.** If a campaign selects four of eight obligations and only three receive a decision, three passes mean 50% selection, 75% evaluated coverage and 100% agreement among evaluated obligations. A blocked job can finish accounting without producing a verdict. Trial completion counts each trial once when its planned checks have usable results, including recorded abstentions. An unavailable ratio has a zero or unknown denominator.
+
+**Machine exports.** The JSON `schema` is `airstrike.report.v1`. `run` contains the summary, scope, plan digest and timestamps. `definition_revision`, `compiler`, `warnings`, `truncated`, `assignments` and `obligations` describe the frozen plan. `metrics` carries named numerators, denominators and units. `assessment` contains the canonical decisions and counts. Use `assessment.checks[].attempt_id` to find receipts in `jobs[].trials[].attempts[]`. An unstarted check can have a null attempt ID.
+
+Reports exclude scripts, Agent instructions, raw worker streams and file contents. They can still contain private Target details, comparison excerpts and Agent citations. Keep exports within the same access boundary as the run.
