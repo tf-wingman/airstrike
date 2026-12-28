@@ -142,6 +142,10 @@ export class TargetApi {
     return this.#request<RunSummary[]>('/runs' + query(options), { signal })
   }
 
+  openRuns(signal?: AbortSignal) {
+    return this.#request<RunSummary[]>('/runs?open=true', { signal })
+  }
+
   runSummary(id: string, signal?: AbortSignal) {
     return this.#request<RunSummary>('/runs/' + segment(id) + '/summary', { signal })
   }
