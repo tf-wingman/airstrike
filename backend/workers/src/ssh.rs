@@ -22,7 +22,7 @@ const TRANSPORT_GRACE: Duration = Duration::from_secs(15);
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Probe,
+    Probe {},
     Invoke {
         identity: String,
         invocation: Invocation,
@@ -143,7 +143,7 @@ fn check_file(path: &Path, private: bool) -> Result<()> {
 pub(crate) async fn probe(config: &SshConfig) -> Result<Probe> {
     match call(
         config.command()?,
-        Request::Probe,
+        Request::Probe {},
         TRANSPORT_GRACE,
         CancellationToken::new(),
         None,
@@ -245,7 +245,7 @@ async fn call(
         biased;
         _ = cancel.cancelled() => Err("SSH cancelled during dispatch"),
         _ = tokio::time::sleep(deadline) => Err("SSH worker deadline expired"),
-        result = exchange(&mut child, payload, matches!(request, Request::Probe), logs) => result,
+        result = exchange(&mut child, payload, matches!(request, Request::Probe {}), logs) => result,
     };
     if result.is_err() {
         #[cfg(unix)]
@@ -435,8 +435,9 @@ mod tests {
 
     #[tokio::test]
     async fn probe_sends_no_invocation_or_credentials() {
+        assert!(serde_json::from_str::<Request>(r#"{"kind":"probe","extra":"field"}"#).is_err());
         assert_eq!(
-            serde_json::to_string(&Request::Probe).unwrap(),
+            serde_json::to_string(&Request::Probe {}).unwrap(),
             r#"{"kind":"probe"}"#
         );
         let probe = Probe {
@@ -448,7 +449,7 @@ mod tests {
             browser: false,
         };
         let command = fixture(
-            &Request::Probe,
+            &Request::Probe {},
             &line(Response::Probe {
                 probe: probe.clone(),
             }),
@@ -456,7 +457,7 @@ mod tests {
         );
         let reply = call(
             command,
-            Request::Probe,
+            Request::Probe {},
             TRANSPORT_GRACE,
             CancellationToken::new(),
             None,
