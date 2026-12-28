@@ -1,6 +1,8 @@
 //! Hold the first product response until the test authorizes completion.
 //! The same request key must survive every phase without repeating a turn.
 
+mod limits;
+
 use super::*;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, mpsc};
