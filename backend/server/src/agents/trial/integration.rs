@@ -92,6 +92,54 @@ async fn the_driver_and_judge_only_receive_their_own_inputs() -> anyhow::Result<
 }
 
 #[tokio::test]
+async fn cancelling_a_driver_interrupts_its_turn_and_skips_grading() -> anyhow::Result<()> {
+    use std::time::Duration;
+
+    let simulator = Simulator::new()?;
+    simulator.hold()?;
+    let target = Uuid::now_v7();
+    let agents = simulator.service(target);
+    let detail = TargetDetail {
+        target: Target {
+            id: target,
+            revision: 1,
+            ..Default::default()
+        },
+        definition: scenario()?,
+    };
+    let plan = planner::compile(&detail, &Default::default()).map_err(anyhow::Error::msg)?;
+    let assignment = &plan.assignments[0];
+    let step = &plan.definition.cases[0].steps[0];
+    let attempt = Uuid::now_v7();
+    let cancel = CancellationToken::new();
+    let pending = agents.drive(&plan, assignment, step, attempt, cancel.clone());
+    tokio::pin!(pending);
+    tokio::select! {
+        ready = simulator.wait_for_start() => ready?,
+        _ = &mut pending => anyhow::bail!("Driver returned before interruption")
+    }
+    cancel.cancel();
+    let obs = tokio::time::timeout(Duration::from_secs(5), pending).await?;
+    assert_eq!(obs.state, ObservationState::Aborted);
+    assert_eq!(simulator.calls("turn/interrupt")?.len(), 1);
+
+    // The persisted receipt alone should prevent a later grading request.
+    let grades = agents
+        .judge(
+            &plan,
+            assignment,
+            step,
+            &obs,
+            attempt,
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(grades.is_empty());
+    assert_eq!(simulator.calls("turn/start")?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_persisted_abort_prevents_grading_even_before_cancellation_arrives() -> anyhow::Result<()>
 {
     use crate::agents::integration::postgres::project;
