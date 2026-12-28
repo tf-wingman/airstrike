@@ -15,7 +15,11 @@ cleanup() {
     if [[ -f "$AIRSTRIKE_PG_DIR/airstrike-local-v1" ]]; then
         backend/db/local.sh stop || return
     fi
-    rm -rf -- "$work"
+    if [[ -e "$AIRSTRIKE_PG_DIR/data/postmaster.pid" ]]; then
+        printf 'Test PostgreSQL may still be running. Kept %s\n' "$work" >&2
+        return 1
+    fi
+    rm -r -- "$work"
 }
 trap cleanup EXIT
 
