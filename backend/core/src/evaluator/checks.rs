@@ -98,7 +98,9 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
             })
             .collect();
         let job = jobs.get(assignment.key.as_str()).copied().flatten();
-        let trials = job.map(history::trials).unwrap_or_default();
+        let trials = job
+            .map(|job| history::trials(job, assignment.trials))
+            .unwrap_or_default();
         for ordinal in 1..=assignment.trials {
             let trial = trials
                 .get(&ordinal)

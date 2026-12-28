@@ -41,7 +41,7 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
     else {
         return false;
     };
-    let trials = history::trials(job);
+    let trials = history::trials(job, assignment.trials.max(1));
     let mut patterns = compare::Patterns::default();
     let active = crate::planner::active_steps(assignment, case);
     !active.is_empty()

@@ -3,18 +3,29 @@
 use airstrike_model::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn trials(job: &Job) -> BTreeMap<u32, Result<&Trial, &'static str>> {
+pub(super) fn trials(job: &Job, count: u32) -> BTreeMap<u32, Result<&Trial, &'static str>> {
     let mut ids = BTreeSet::new();
+    let mut attempts = BTreeMap::new();
     let mut duplicates = BTreeSet::new();
-    for trial in &job.trials {
+    let roster = job
+        .trials
+        .iter()
+        .filter(|t| (1..=count).contains(&t.ordinal));
+    for trial in roster.clone() {
         if !ids.insert(trial.id) {
             duplicates.insert(trial.id);
         }
+        // A copied attempt cannot establish another independent sample.
+        if let Ok(Some(accepted)) = attempt(trial)
+            && let Some(previous) = attempts.insert(accepted.id, trial.id)
+        {
+            duplicates.extend([previous, trial.id]);
+        }
     }
     let mut trials = BTreeMap::new();
-    for trial in &job.trials {
+    for trial in roster {
         let entry = if duplicates.contains(&trial.id) || trial.id.is_nil() {
-            Err("Invalid or duplicate trial ID")
+            Err("Invalid or duplicate trial or attempt ID")
         } else {
             Ok(trial)
         };
@@ -61,6 +72,29 @@ pub(super) fn receipts(attempt: &Attempt) -> BTreeMap<&str, Result<&Observation,
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    #[test]
+    fn an_attempt_belongs_to_only_one_planned_trial() {
+        let id = Uuid::now_v7();
+        let job = Job {
+            trials: [1, 2]
+                .map(|ordinal| Trial {
+                    ordinal,
+                    id: Uuid::now_v7(),
+                    attempts: vec![Attempt {
+                        id,
+                        ordinal: 1,
+                        ..Default::default()
+                    }],
+                })
+                .into(),
+            ..Default::default()
+        };
+        assert!(trials(&job, 2).values().all(Result::is_err));
+        let only_first_planned = trials(&job, 1);
+        assert_eq!(only_first_planned.len(), 1);
+        assert!(only_first_planned[&1].is_ok());
+    }
 
     #[test]
     fn retries_cannot_erase_an_observed_failure_or_resample_a_response() {
