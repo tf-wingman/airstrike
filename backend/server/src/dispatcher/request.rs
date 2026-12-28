@@ -203,6 +203,7 @@ mod tests {
             host: "test".into(),
             binding: "local".into(),
             outputs: Default::default(),
+            attachments: Vec::new(),
             step: Step {
                 key: "send".into(),
                 task: Task::Echo {

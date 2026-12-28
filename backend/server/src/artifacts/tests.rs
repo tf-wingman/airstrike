@@ -100,6 +100,7 @@ async fn redelivery_after_restart_reuses_verified_bytes_for_the_same_step() -> a
         host: job.host.clone(),
         binding: String::new(),
         outputs: Default::default(),
+        attachments: Vec::new(),
         step: airstrike_model::Step {
             key: "home".into(),
             ..Default::default()

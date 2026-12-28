@@ -1,4 +1,4 @@
-use airstrike_model::{Job, Labels, Plan, Run, State, Step, Task, TestCase};
+use airstrike_model::{Artifact, Job, Labels, Plan, Run, State, Step, Task, TestCase};
 use std::borrow::Cow;
 use uuid::Uuid;
 
@@ -16,6 +16,8 @@ pub struct Work {
     pub step: Step,
     /// Only requested, verified stdout from prior steps in this attempt.
     pub outputs: Labels,
+    /// References to published setup files available to enrolled commands.
+    pub attachments: Vec<Artifact>,
 }
 
 impl std::fmt::Debug for Work {
@@ -119,6 +121,7 @@ pub(super) fn intent(plan: &Plan, run_id: Uuid, job: &Job) -> Result<Work, Strin
         binding: binding.clone(),
         step: step.into_owned(),
         outputs,
+        attachments: Vec::new(),
     })
 }
 
@@ -170,6 +173,7 @@ mod tests {
             run.jobs[0].status = state;
             let mut work = pending(&run).unwrap().remove(0);
             assert!(work.outputs.is_empty());
+            assert!(work.attachments.is_empty());
             work.outputs.insert("answer".into(), "private input".into());
             assert!(!format!("{work:?}").contains("private input"));
             assert_eq!(work.attempt_id, id);

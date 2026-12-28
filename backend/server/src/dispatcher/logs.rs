@@ -74,6 +74,7 @@ mod tests {
             host: "builder".into(),
             binding: "dedicated".into(),
             outputs: Default::default(),
+            attachments: Vec::new(),
             step: Step {
                 key: "_build".into(),
                 ..Default::default()

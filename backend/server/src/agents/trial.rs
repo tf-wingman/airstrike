@@ -50,5 +50,6 @@ fn fixture(plan: &Plan, assignment: &Assignment, step: &Step, attempt_id: Uuid) 
         binding: "local".into(),
         step: frozen(plan, assignment, step).unwrap_or(step).clone(),
         outputs: Default::default(),
+        attachments: Vec::new(),
     }
 }
