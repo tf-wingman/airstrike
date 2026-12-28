@@ -30,6 +30,12 @@ if [[ -e $home ]]; then
 fi
 export AIRSTRIKE_CONFIG="$home/config/server.toml"
 export AIRSTRIKE_PG_DIR="$home/postgres"
+if [[ $action != cli && -d $home/state ]]; then
+    # Stop before replacing the web bundle or shutting down a live database.
+    # The server and migrator also hold their own PostgreSQL ownership lock.
+    exec 8< "$home/state"
+    flock -n 8 || fail 'Stop the service or finish verification before changing this installation.'
+fi
 if [[ $action == stop-db ]]; then
     exec backend/db/local.sh stop
 fi
@@ -59,6 +65,8 @@ fi
 [[ -x "$bin/airstrike-server" && -f $AIRSTRIKE_CONFIG ]] ||
     fail 'Run scripts/local.sh setup first.'
 "$bin/airstrike-server" check
+# Do not let the PostgreSQL server inherit this lock.
+exec 8<&-
 backend/db/local.sh start
 if [[ $action != serve ]]; then
     (

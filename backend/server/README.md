@@ -17,7 +17,8 @@ The commands below assume both binaries are on `PATH`.
 | --- | --- |
 | `airstrike-server init` | Creates a private TOML file, a separate administrator token and an Echo-only local binding. Add `--web-dir clients/web/dist` to serve a built SPA. Existing credentials are never replaced. |
 | `airstrike-server check` | Checks settings, paths and grants without connecting to PostgreSQL, running a test or calling a model. It can create private state directories. |
-| `airstrike-server migrate` | Applies embedded migrations using the database owner's `AIRSTRIKE_MIGRATION_URL`. Run in a separate shell with the service stopped. |
+| `airstrike-server migrate` | Applies embedded migrations using the database owner's `AIRSTRIKE_MIGRATION_URL`. Requires exclusive database ownership while the service is stopped. |
+| `airstrike-server verify` | Replays saved Runs and verifies registered evidence with the service stopped. Add `--history` to check every stored revision. |
 | `airstrike-server serve` | Reads `DATABASE_URL` for the restricted `airstrike_service` login and listens on http://127.0.0.1:8484 by default. |
 
 Pass `--config` or set `AIRSTRIKE_CONFIG` to the private TOML file.
