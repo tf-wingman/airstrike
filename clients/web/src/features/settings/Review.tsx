@@ -95,7 +95,7 @@ type ReviewProps = {
 }
 
 export function Review({ base, proposed, changes, reason, back, close }: ReviewProps) {
-  const { target, stale, canWrite, saveDefinition } = useWorkspace()
+  const { target, stale, canWrite, saveDefinition, notice } = useWorkspace()
   const [note, setNote] = useState(reason)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -118,6 +118,7 @@ export function Review({ base, proposed, changes, reason, back, close }: ReviewP
     try {
       await saveDefinition(proposed, note.trim(), base.target.revision)
       close()
+      notice('Definition saved as a new revision.')
     } catch (reason) {
       setError(errorMessage(reason))
       setBusy(false)

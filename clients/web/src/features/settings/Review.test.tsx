@@ -44,6 +44,24 @@ it('lets operators inspect changes before saving against the starting revision',
   await user.click(screen.getByRole('button', { name: 'Save revision' }))
   expect(workspace.saveDefinition).toHaveBeenCalledWith(props.proposed, 'Reviewed', 3)
   expect(props.close).toHaveBeenCalledOnce()
+  expect(workspace.notice).toHaveBeenCalledWith('Definition saved as a new revision.')
+})
+
+it('keeps the review open and preserves the reason when the service rejects the revision', async () => {
+  const user = userEvent.setup()
+  const { workspace, props } = proposal()
+  vi.mocked(workspace.saveDefinition).mockRejectedValueOnce(new Error('Unknown role'))
+  render(
+    <WorkspaceContext.Provider value={workspace}>
+      <Review {...props} />
+    </WorkspaceContext.Provider>,
+  )
+  await user.type(screen.getByLabelText('Reason for change'), ' by owner')
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  expect(screen.getByRole('alert').textContent).toContain('Unknown role')
+  expect(screen.getByDisplayValue('Reviewed by owner')).toBeTruthy()
+  expect(props.close).not.toHaveBeenCalled()
+  expect(workspace.notice).not.toHaveBeenCalled()
 })
 
 it('requires an owner for inventory and prevents saving a stale proposal', async () => {
