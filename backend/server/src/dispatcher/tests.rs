@@ -11,6 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::storage_test as common;
 
+mod preparation;
+
 struct Fixture {
     store: airstrike_storage::Store,
     _root: tempfile::TempDir,
