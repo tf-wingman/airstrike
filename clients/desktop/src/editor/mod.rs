@@ -354,4 +354,4 @@ mod tests {
 
 mod case;
 mod form;
-pub use form::{EditorAction, FormData};
+pub use form::{EditorAction, FormData, SaveState};

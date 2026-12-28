@@ -8,8 +8,16 @@ use crate::{
 use airstrike_model::*;
 use eframe::egui::{self, Button, Context, Id, Modal, ScrollArea, TextEdit, Ui};
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum SaveState {
+    Ready,
+    Sending,
+    Uncertain(uuid::Uuid),
+}
+
 pub enum EditorAction {
     Cancel,
+    Reconcile,
     Save(Box<SaveDefinition>),
 }
 
@@ -18,45 +26,59 @@ pub struct FormData<'a> {
     pub providers: &'a [ProviderCatalog],
     pub current: &'a TargetDetail,
     pub denial: Option<&'a str>,
-    pub pending: bool,
+    pub state: SaveState,
     pub error: Option<&'a str>,
 }
 
 impl Editor {
     pub fn show(&mut self, ctx: &Context, data: &FormData<'_>) -> Option<EditorAction> {
-        let mut result = None;
-        let area = ctx.content_rect();
         let frame = egui::Frame::window(&ctx.global_style()).inner_margin(18);
-        Modal::new(Id::unique(self.window_id)).frame(frame).show(ctx, |ui| {
-            ui.set_width((area.width() - 100.).clamp(350., 730.));
-            ui.add_space(6.);
-            ui.horizontal(|ui| {
-                ui.heading(self.title());
-                ui.weak(format!("{}   /   Revision {}", data.current.target.name, self.revision));
-            });
-            let stale = data.current.target.revision != self.revision;
-            if stale {
-                ui.colored_label(ui.visuals().warn_fg_color, format!(
-                    "Revision {} is now current. Copy the draft before reopening the editor.", data.current.target.revision));
-            }
-            if let Some(error) = self.error.as_deref().or(data.error) {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            if self.kind != Kind::Definition && !self.removing {
-                ui.horizontal(|ui| {
-                    if ui.selectable_label(self.json.is_none(), "Fields").clicked() && self.json.is_some() {
-                        match self.parsed() {
-                            Ok(draft) => { self.draft = draft; self.json = None; self.error = None; }
-                            Err(error) => self.error = Some(error.to_string()),
-                        }
-                    }
-                    if ui.selectable_label(self.json.is_some(), "JSON").clicked() && self.json.is_none() { self.raw(); }
-                    if self.key.is_some() && ui.button("Remove…").clicked() { self.removing = true; }
-                });
-            }
-            ui.separator();
-            ScrollArea::vertical().max_height((area.height()-295.).max(160.)).id_salt("fields").show(ui, |ui| {
-                ui.add_enabled_ui(!data.pending, |ui| {
+        Modal::new(Id::unique(self.window_id))
+            .frame(frame)
+            .show(ctx, |ui| self.content(ui, data))
+            .inner
+    }
+
+    fn content(&mut self, ui: &mut Ui, data: &FormData<'_>) -> Option<EditorAction> {
+        let mut result = None;
+        let area = ui.ctx().content_rect();
+        let editable = data.state == SaveState::Ready;
+        let stale = data.current.target.revision != self.revision;
+        ui.set_width((area.width() - 100.).clamp(350., 730.));
+        ui.horizontal(|ui| {
+            ui.heading(self.title());
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!(
+                        "{}   /   Revision {}",
+                        data.current.target.name, self.revision
+                    ))
+                    .weak(),
+                )
+                .truncate(),
+            );
+        });
+        if stale && editable {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "Revision {} is now current. Copy the draft before reopening the editor.",
+                    data.current.target.revision
+                ),
+            );
+        }
+        if let Some(error) = self.error.as_deref().or(data.error) {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        if self.kind != Kind::Definition && !self.removing {
+            ui.add_enabled_ui(editable, |ui| self.tabs(ui));
+        }
+        ui.separator();
+        ScrollArea::vertical()
+            .max_height((area.height() - 295.).max(160.))
+            .id_salt("fields")
+            .show(ui, |ui| {
+                ui.add_enabled_ui(editable, |ui| {
                     ui.set_min_width(ui.available_width());
                     if self.removing {
                         ui.label(format!("Remove {} from future plans? Accepted runs keep their frozen definition.",
@@ -71,27 +93,81 @@ impl Editor {
                     } else { self.fields(ui, data); }
                 });
             });
-            ui.separator();
-            field(ui, "Change reason", &mut self.reason);
-            if let Some(reason) = data.denial { ui.weak(reason); }
-            ui.horizontal(|ui| {
-                let caption = if data.pending { "Saving…" } else if self.removing { "Confirm removal" } else { "Save revision" };
-                let button = if self.removing {
-                    Button::new(egui::RichText::new(caption).color(ui.visuals().error_fg_color))
-                } else { primary(ui, caption) };
-                if ui.add_enabled(!data.pending && !stale && data.denial.is_none(), button).clicked() {
-                    match self.prepare() {
-                        Ok(payload) => { self.error = None; result = Some(EditorAction::Save(Box::new(payload))); }
-                        Err(error) => self.error = Some(error.to_string()),
+        ui.separator();
+        ui.add_enabled_ui(editable, |ui| field(ui, "Change reason", &mut self.reason));
+        match data.state {
+            SaveState::Sending => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("Saving revision…");
+                });
+            }
+            SaveState::Uncertain(id) => {
+                ui.weak(format!(
+                    "Delivery uncertain. Reconcile the original request {id}."
+                ));
+                ui.horizontal(|ui| {
+                    if ui.add(primary(ui, "Reconcile request")).clicked() {
+                        result = Some(EditorAction::Reconcile);
                     }
+                    if ui.button("Close draft").clicked() {
+                        result = Some(EditorAction::Cancel);
+                    }
+                });
+            }
+            SaveState::Ready => {
+                if let Some(reason) = data.denial {
+                    ui.weak(reason);
                 }
-                if ui.add_enabled(!data.pending, Button::new("Cancel")).clicked() {
-                    result = Some(EditorAction::Cancel);
-                }
-                if data.pending { ui.spinner(); }
-            });
-        });
+                ui.horizontal(|ui| {
+                    let button = if self.removing {
+                        Button::new(
+                            egui::RichText::new("Confirm removal")
+                                .color(ui.visuals().error_fg_color),
+                        )
+                    } else {
+                        primary(ui, "Save revision")
+                    };
+                    if ui
+                        .add_enabled(!stale && data.denial.is_none(), button)
+                        .clicked()
+                    {
+                        match self.prepare() {
+                            Ok(payload) => {
+                                self.error = None;
+                                result = Some(EditorAction::Save(Box::new(payload)));
+                            }
+                            Err(error) => self.error = Some(error.to_string()),
+                        }
+                    }
+                    if ui.button("Cancel").clicked() {
+                        result = Some(EditorAction::Cancel);
+                    }
+                });
+            }
+        }
         result
+    }
+
+    fn tabs(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            if ui.selectable_label(self.json.is_none(), "Fields").clicked() && self.json.is_some() {
+                match self.parsed() {
+                    Ok(draft) => {
+                        self.draft = draft;
+                        self.json = None;
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
+            if ui.selectable_label(self.json.is_some(), "JSON").clicked() && self.json.is_none() {
+                self.raw();
+            }
+            if self.key.is_some() && ui.button("Remove…").clicked() {
+                self.removing = true;
+            }
+        });
     }
 
     fn fields(&mut self, ui: &mut Ui, data: &FormData<'_>) {
@@ -314,6 +390,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_uncertain_delivery_only_offers_reconciliation_of_the_original_draft() {
+        let context = Context::default();
+        let current = TargetDetail::default();
+        let mut editor = Editor::create(&current, Kind::Action);
+        let draft = editor.draft.clone();
+        let data = FormData {
+            bindings: &[],
+            providers: &[],
+            current: &current,
+            denial: None,
+            state: SaveState::Uncertain(uuid::Uuid::new_v4()),
+            error: None,
+        };
+        let mut frame = context.run_ui(Default::default(), |ui| {
+            assert!(editor.content(ui, &data).is_none());
+        });
+        let labels: Vec<_> = frame
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"Reconcile request"));
+        assert!(!labels.contains(&"Save revision"));
+        assert_eq!(editor.draft, draft);
+        frame.textures_delta.clear();
+    }
+
+    #[test]
     fn rendering_fields_preserves_drafts_and_never_implies_submission() {
         let context = Context::default();
         let current = TargetDetail::default();
@@ -322,7 +429,7 @@ mod tests {
             providers: &[],
             current: &current,
             denial: None,
-            pending: false,
+            state: SaveState::Ready,
             error: None,
         };
         for kind in [

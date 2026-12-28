@@ -1,7 +1,7 @@
 //! Native application shell and lifecycle of an authenticated client.
 use crate::{
     appearance::{Appearance, primary, rgb},
-    editor::{Editor, EditorAction, FormData, Kind},
+    editor::{Editor, EditorAction, FormData, Kind, SaveState},
     navigation::{self, Page},
     network::{Network, Slot},
 };
@@ -457,7 +457,11 @@ impl Session {
             providers: &self.work.providers,
             current: &detail,
             denial: self.denial(matches!(kind, Kind::Host | Kind::Resource)),
-            pending: self.net.busy(Slot::Write),
+            state: match self.net.write_key() {
+                None => SaveState::Ready,
+                Some(_) if self.net.busy(Slot::Write) => SaveState::Sending,
+                Some(id) => SaveState::Uncertain(id),
+            },
             error: self.error.as_deref(),
         };
         match self
@@ -467,6 +471,7 @@ impl Session {
             .and_then(|editor| editor.show(ctx, &data))
         {
             Some(EditorAction::Cancel) => self.work.editor = None,
+            Some(EditorAction::Reconcile) => self.net.retry(),
             Some(EditorAction::Save(body)) => {
                 self.error = None;
                 let id = detail.target.id;
