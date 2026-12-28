@@ -111,6 +111,9 @@ function compareInputs(run: Run, baseline: Run) {
     plan.scope.policy ??
     plan.definition.campaigns.find((item) => item.key === plan.scope.campaign)?.policy
   const policyChanged = policy(now) !== policy(then)
+  const sliceChanged =
+    now.scope.slice?.number !== then.scope.slice?.number ||
+    now.scope.slice?.rows !== then.scope.slice?.rows
 
   return (current: Result, prior: Result) => {
     const changed = new Set<string>()
@@ -119,7 +122,7 @@ function compareInputs(run: Run, baseline: Run) {
       changed.add('Source revision')
     if (now.compiler !== then.compiler) changed.add('Compiler')
     if (run.assessment.evaluator !== baseline.assessment.evaluator) changed.add('Evaluator')
-    if (now.scope.seed !== then.scope.seed || policyChanged) changed.add('Sampling')
+    if (now.scope.seed !== then.scope.seed || policyChanged || sliceChanged) changed.add('Sampling')
     if (current.behavior && agents.has(current.behavior.check.judge)) changed.add('Judge')
     const before = new Map(prior.contributions.map((link) => [link.check.key, link]))
     for (const { assignment, check, test, job } of current.contributions) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Counts, Job, LaunchScope, Run, Verdict } from '../../generated'
+import type { Counts, Job, LaunchScope, Plan, Run, Verdict } from '../../generated'
 import { Notice, Status, duration, humanize, timestamp } from '../../ui'
 import { terminal } from './controls'
 import './summary.css'
@@ -27,7 +27,14 @@ export function scopeLabel(scope: LaunchScope) {
         : scope.behaviors.length + ' behaviors',
     )
   if (Object.keys(scope.when).length) parts.push('Filtered')
-  return parts.join(' · ') || 'Target'
+  if (!parts.length) parts.push('Target')
+  if (scope.slice) parts.push(`Slice ${scope.slice.number} (size ${scope.slice.rows})`)
+  return parts.join(' · ')
+}
+
+export function sliceRange({ scope, configuration_range: range }: Plan) {
+  if (!scope.slice || !range) return ''
+  return `Slice ${scope.slice.number} of ${range.slices} · Configuration rows ${range.first}–${range.last} of ${range.total} before exclusions`
 }
 
 export function Elapsed({ work }: { work: Pick<Job, 'started_at' | 'finished_at' | 'status'> }) {
@@ -112,6 +119,11 @@ export function Coverage({ run }: { run: Run }) {
   }
   return (
     <>
+      {run.plan.scope.slice && (
+        <Notice>
+          {sliceRange(run.plan) || scopeLabel(run.plan.scope)}. Coverage applies to this slice only.
+        </Notice>
+      )}
       {truncated && (
         <Notice tone="warning">Planning stopped early. The full scope is unknown.</Notice>
       )}

@@ -2,6 +2,14 @@ import { expect, it } from 'vitest'
 import { compareRuns } from './comparison'
 import { sample } from './tests/sample'
 
+it('identifies different slice boundaries when comparing a shared obligation', () => {
+  const current = sample()
+  const prior = sample('prior')
+  current.plan.scope.slice = { number: 1, rows: 64 }
+  prior.plan.scope.slice = { number: 1, rows: 32 }
+  expect(compareRuns(current, prior)[0].differences).toEqual(['Sampling'])
+})
+
 it('aligns by logical promise and distinguishes changed verdicts from changed conditions', () => {
   const current = sample()
   const prior = sample('old')

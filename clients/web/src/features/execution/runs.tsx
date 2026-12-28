@@ -32,7 +32,7 @@ import { JobDetail } from './job'
 import { steps } from './steps'
 import { Output } from './output'
 import { useRun } from './run-data'
-import { Breakdown, Elapsed, scopeLabel } from './summary'
+import { Breakdown, Elapsed, scopeLabel, sliceRange } from './summary'
 import './runs.css'
 
 const emptyFilter = { query: '', state: '', host: '', limit: pageSize }
@@ -342,6 +342,12 @@ function RunPlan({ run }: { run: Run }) {
           </dd>
           <dt>Seed</dt>
           <dd>{scope.seed}</dd>
+          {scope.slice && (
+            <>
+              <dt>Configuration slice</dt>
+              <dd>{sliceRange(plan) || scopeLabel(scope)}</dd>
+            </>
+          )}
           <dt>Cases</dt>
           <dd>{scope.cases.join(', ') || 'All in scope'}</dd>
           <dt>Behaviors</dt>

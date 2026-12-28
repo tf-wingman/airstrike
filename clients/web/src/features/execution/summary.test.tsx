@@ -2,10 +2,21 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import type { Assessment } from '../../generated'
-import { Breakdown, Coverage } from './summary'
+import { Breakdown, Coverage, scopeLabel } from './summary'
 import { sample } from './tests/sample'
 
 afterEach(cleanup)
+
+it('identifies a partial final slice and keeps its row count separate from jobs', () => {
+  const run = sample()
+  run.plan.scope.host = 'lab'
+  run.plan.scope.slice = { number: 3, rows: 64 }
+  run.plan.configuration_range = { first: 129, last: 130, total: 130, slices: 3 }
+  expect(scopeLabel(run.plan.scope)).toBe('Campaign smoke · Host lab · Slice 3 (size 64)')
+  render(<Coverage run={run} />)
+  expect(screen.getByText(/Slice 3 of 3 · Configuration rows 129–130 of 130/)).toBeTruthy()
+  expect(screen.getByText('1 / 1 planned jobs')).toBeTruthy()
+})
 
 const assessment: Assessment = {
   verdict: 'blocked',
