@@ -301,3 +301,52 @@ async fn shutdown_records_interruption_without_releasing_resources() -> anyhow::
     assert!(f.scope.active_run(f.incident.run_id).await?.jobs[0].quarantined);
     Ok(())
 }
+
+#[tokio::test]
+async fn restart_reconciles_only_unowned_requests_and_never_resubmits() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let request = IncidentAction {
+        command: IncidentCommand::Investigate,
+        revision: 1,
+        note: "Inspect".into(),
+    };
+    let context = Context::prepare(&f.scope, &f.incident, &request, 2)
+        .await?
+        .unwrap();
+    let cmd = Command::new("crash", Uuid::now_v7(), &request)?;
+    f.scope
+        .update_incident(f.incident.id, &cmd, |issue| {
+            let now = Utc::now();
+            decision::record(
+                issue,
+                "operator",
+                &request,
+                airstrike_model::Access::Operator,
+                now,
+                2,
+            )?;
+            context.ticket.reserve(issue, now)
+        })
+        .await?;
+    f.service.recover(&f.scope).await?;
+    let settled = f.scope.incident(f.incident.id).await?;
+    assert_eq!(settled.status, IncidentStatus::Open);
+    assert!(settled.actions.last().unwrap().note.contains("uncertain"));
+    f.service.recover(&f.scope).await?;
+    assert_eq!(f.scope.incident(f.incident.id).await?, settled);
+    assert!(f.simulator.calls("turn/start")?.is_empty());
+    assert!(f.scope.active_run(f.incident.run_id).await?.jobs[0].quarantined);
+
+    f.simulator.hold()?;
+    let live = f
+        .act(IncidentCommand::Investigate, "New evidence from operator")
+        .await?;
+    f.simulator.wait_for_start().await?;
+    f.service.recover(&f.scope).await?;
+    assert_eq!(f.scope.incident(f.incident.id).await?, live);
+    f.service.shutdown().await;
+    assert_eq!(f.simulator.calls("turn/start")?.len(), 1);
+    Ok(())
+}

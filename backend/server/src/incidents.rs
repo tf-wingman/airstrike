@@ -18,7 +18,10 @@ use airstrike_workers::Worker;
 use chrono::Utc;
 use context::Context;
 use resources::Resources;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use uuid::Uuid;
 
@@ -28,6 +31,21 @@ pub struct Incidents {
     resources: Resources,
     stop: CancellationToken,
     tasks: TaskTracker,
+    active: Arc<Mutex<BTreeSet<Uuid>>>,
+}
+
+struct ActiveTurn {
+    id: Uuid,
+    active: Arc<Mutex<BTreeSet<Uuid>>>,
+}
+
+impl Drop for ActiveTurn {
+    fn drop(&mut self) {
+        self.active
+            .lock()
+            .expect("active incident turns")
+            .remove(&self.id);
+    }
 }
 
 impl Incidents {
@@ -40,12 +58,40 @@ impl Incidents {
             },
             stop: CancellationToken::new(),
             tasks: TaskTracker::new(),
+            active: Arc::default(),
         }
     }
 
     pub fn with_grants(mut self, grants: Arc<BTreeMap<String, Uuid>>) -> Self {
         self.resources.grants = grants;
         self
+    }
+
+    fn orphan(&self, incident: &Incident) -> Option<Uuid> {
+        let id = consultation::pending(&incident.actions)?.request_id?;
+        (!self
+            .active
+            .lock()
+            .expect("active incident turns")
+            .contains(&id))
+        .then_some(id)
+    }
+
+    /// The server holds the installation lock. A request with no local owner
+    /// may have reached a provider before the previous service stopped.
+    pub async fn recover(&self, scope: &Scope) -> Result<()> {
+        for incident in scope.incidents().await? {
+            if let Some(id) = self.orphan(&incident) {
+                let cmd = Command::new(format!("incident/{}/recover", incident.id), id, &id)?;
+                scope
+                    .update_incident(incident.id, &cmd, |current| {
+                        consultation::abandon(current, id, Utc::now());
+                        Ok(())
+                    })
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     /// The acknowledgement is the durable action. Agent findings arrive as a
@@ -84,10 +130,26 @@ impl Incidents {
             .before_decision(&scope, &incident, input.command)
             .await?;
         let context = Context::prepare(&scope, &incident, &input, target.revision).await?;
+        // Register before publishing the request, including the interval
+        // between the database commit and spawning the provider task.
+        let registration = context.as_ref().map(|context| {
+            let id = context.ticket.id;
+            self.active
+                .lock()
+                .expect("active incident turns")
+                .insert(id);
+            ActiveTurn {
+                id,
+                active: self.active.clone(),
+            }
+        });
         let mut fresh = false;
         let accepted = scope
             .update_incident_at(id, cmd, target.revision, |current| {
                 let now = Utc::now();
+                if let Some(id) = self.orphan(current) {
+                    consultation::abandon(current, id, now);
+                }
                 decision::record(current, &user, &input, target.access, now, target.revision)?;
                 if let Some(context) = &context {
                     context.ticket.reserve(current, now)?;
@@ -106,6 +168,7 @@ impl Incidents {
             let cancel = self.stop.child_token();
             let request = accepted.clone();
             self.tasks.spawn(async move {
+                let _turn = registration;
                 if let Err(error) = context.complete(scope, request, agents, resources, cancel).await {
                     tracing::warn!(incident = %id, %error, "Unable to record incident consultation");
                 }
