@@ -153,6 +153,52 @@ fn a_missing_host_and_a_scoped_launch_have_different_denominators() {
 }
 
 #[test]
+fn a_narrowed_run_preserves_refusal_evidence_and_blocks_missing_outputs() {
+    let mut definition = documents();
+    definition.cases[0].steps[1].requires = vec!["request".into()];
+    let scope = LaunchScope {
+        behaviors: vec!["preserve".into()],
+        ..Default::default()
+    };
+    let run = execute(definition, scope, |assignment, step| {
+        assert_eq!(step, "request");
+        normal(assignment, step)
+    });
+    let result = run.assessment;
+    assert_eq!(result.coverage.selected, 4);
+    assert_eq!(result.coverage.evaluated, 2);
+    assert_eq!(result.counts.pass, 2);
+    assert_eq!(result.counts.blocked, 2);
+    for check in result.checks {
+        if check.behavior == "deny" {
+            assert_eq!(check.reason, "Verified refusal");
+        } else {
+            assert_eq!(check.verdict, Verdict::Blocked);
+            assert!(check.reason.contains("request"));
+        }
+    }
+}
+
+#[test]
+fn a_missing_observer_preserves_other_completed_decisions() {
+    let run = execute(documents(), LaunchScope::default(), |assignment, step| {
+        let mut obs = normal(assignment, step);
+        if step == "read"
+            && assignment.config["role"] == "editor"
+            && assignment.config["platform"] == "linux"
+        {
+            obs.state = ObservationState::Error;
+            obs.message = "Reader disconnected".into();
+        }
+        obs
+    });
+    assert_eq!(run.status, State::Error);
+    assert_eq!(run.assessment.coverage.evaluated, 7);
+    assert_eq!(run.assessment.counts.pass, 7);
+    assert_eq!(run.assessment.counts.error, 1);
+}
+
+#[test]
 fn replay_sixty_graded_conversations_without_losing_the_independent_ledger_rule() {
     use Verdict::{Fail, Inconclusive, Pass};
     let prompts: Vec<_> = (0..20).map(|i| i.to_string()).collect();
