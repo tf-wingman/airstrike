@@ -59,6 +59,45 @@ pub(super) fn check_text(check: &CheckResult) -> String {
     )
 }
 
+fn observation_text(obs: &Observation, checks: &[&CheckResult]) -> String {
+    let mut info = obs.observed_at.to_string();
+    if let Some(code) = obs.exit_code {
+        info.push_str(&format!("\nExit code  {code}"));
+    }
+    if let Some(status) = obs.http_status {
+        info.push_str(&format!("\nHTTP  {status}"));
+    }
+    if !obs.message.is_empty() {
+        info.push_str(&format!("\n{}", obs.message));
+    }
+    for check in checks {
+        info.push_str(&format!("\n\n{}", check_text(check)));
+    }
+    for grade in &obs.grades {
+        info.push_str(&format!(
+            "\n\nJudge  {} · {}\nBehavior  {}\nModel  {}\nReasoning  {}\n{}",
+            grade.agent,
+            judgment(grade.verdict, grade.provisional),
+            grade.behavior,
+            grade.model,
+            optional(&grade.effort, "Unspecified"),
+            grade.reason
+        ));
+        for citation in &grade.citations {
+            info.push_str(&format!("\nCitation  {citation}"));
+        }
+    }
+    info.push_str(&format!(
+        "\n\nStandard output\n{}\n\nStandard error\n{}",
+        optional(&obs.stdout, "(empty)"),
+        optional(&obs.stderr, "(empty)")
+    ));
+    if !obs.data.is_null() {
+        info.push_str(&format!("\n\nData\n{}", json(&obs.data)));
+    }
+    info
+}
+
 fn controls_allowed(
     run: &Run,
     job: Option<&Job>,
@@ -434,26 +473,20 @@ impl Context<'_> {
             "Attempt logs",
             logs(run_id, Some(job_id), Some(attempt_id)),
         );
+        let mut by_step: HashMap<&str, Vec<&CheckResult>> = HashMap::new();
+        for check in run
+            .assessment
+            .checks
+            .iter()
+            .filter(|c| c.attempt_id == Some(attempt_id))
+        {
+            by_step.entry(&check.step).or_default().push(check);
+        }
         for obs in &attempt.observations {
-            let mut info = format!(
-                "{}\n{}\nDuration  {} ms\nExit  {:?}\nHTTP  {:?}",
-                obs.message, obs.observed_at, obs.duration_ms, obs.exit_code, obs.http_status
-            );
-            for check in run
-                .assessment
-                .checks
-                .iter()
-                .filter(|c| c.attempt_id == Some(attempt_id) && c.step == obs.step)
-            {
-                info.push_str(&format!("\n\n{}", check_text(check)));
-            }
-            info.push_str(&format!(
-                "\n\nStandard output\n{}\n\nStandard error\n{}\n\nData\n{}\n\nGrades\n{}",
-                obs.stdout,
-                obs.stderr,
-                json(&obs.data),
-                json(&obs.grades)
-            ));
+            let checks = by_step
+                .get(obs.step.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             page.push(
                 Row::new(&obs.step, &obs.step, format!("{} ms", obs.duration_ms))
                     .badge(
@@ -464,7 +497,7 @@ impl Context<'_> {
                         },
                         judgment(obs.state, obs.grades.iter().any(|grade| grade.provisional)),
                     )
-                    .detail(info)
+                    .detail(observation_text(obs, checks))
                     .open("Read", Cmd::Inspect),
             );
             for file in &obs.files {
@@ -648,6 +681,44 @@ impl Context<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attempt_evidence_shows_only_recorded_driver_fields_and_readable_grade_sources() {
+        let mut obs = Observation {
+            http_status: Some(201),
+            grades: vec![Grade {
+                agent: "reviewer".into(),
+                model: "sample-model".into(),
+                effort: "high".into(),
+                behavior: "relevance".into(),
+                citations: vec!["excerpt 1".into(), "excerpt 2".into()],
+                reason: "Clear answer".into(),
+                provisional: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let text = observation_text(&obs, &[]);
+        for expected in [
+            "HTTP  201",
+            "Provisional AI",
+            "Judge  reviewer",
+            "Behavior  relevance",
+            "Model  sample-model",
+            "Reasoning  high",
+            "Clear answer",
+            "Citation  excerpt 1",
+            "Citation  excerpt 2",
+        ] {
+            assert!(text.contains(expected));
+        }
+        assert!(!text.contains("Exit code"));
+        obs.http_status = None;
+        obs.exit_code = Some(0);
+        let text = observation_text(&obs, &[]);
+        assert!(text.contains("Exit code  0"));
+        assert!(!text.contains("HTTP"));
+    }
 
     #[test]
     fn job_rows_follow_server_order_and_show_only_matching_checks() {
