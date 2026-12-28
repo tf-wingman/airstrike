@@ -27,9 +27,9 @@ function ResourceLink({ item }: { item: Resource }) {
   return (
     <div className="inventory-name">
       <button className="inventory-link" onClick={() => navigate('hosts', '~resource', item.key)}>
-        {item.name}
+        {item.name || item.key}
       </button>
-      <code className="inventory-caption">{item.key}</code>
+      {item.name && <code className="inventory-caption">{item.key}</code>}
     </div>
   )
 }
@@ -111,7 +111,11 @@ function HostTree({
                             small
                             icon={ChevronRight}
                             className="inventory-toggle"
-                            label={(open ? 'Collapse ' : 'Expand ') + host.name + ' resources'}
+                            label={
+                              (open ? 'Collapse ' : 'Expand ') +
+                              (host.name || host.key) +
+                              ' resources'
+                            }
                             aria-expanded={open}
                             onClick={() => setExpanded(toggle(expanded, host.key))}
                           />
@@ -123,7 +127,7 @@ function HostTree({
                             className="inventory-link"
                             onClick={() => navigate('hosts', host.key)}
                           >
-                            {host.name}
+                            {host.name || host.key}
                           </button>
                           <span className="inventory-caption">
                             {count(items.length, 'resource')}
@@ -170,7 +174,7 @@ function HostTree({
                           </div>
                         </th>
                         <td colSpan={3}>
-                          {item.kind} ·{' '}
+                          {item.kind || 'Resource'} ·{' '}
                           {item.hosts.length ? count(item.hosts.length, 'host') : 'All hosts'}
                         </td>
                         <td>
@@ -259,7 +263,7 @@ function ResourceTable({
                 columns.visible.map((h) => (
                   <th key={h.key}>
                     <button className="inventory-link" onClick={() => navigate('hosts', h.key)}>
-                      {h.name}
+                      {h.name || h.key}
                     </button>
                   </th>
                 ))
@@ -277,7 +281,7 @@ function ResourceTable({
                 <th scope="row">
                   <ResourceLink item={item} />
                 </th>
-                <td>{item.kind}</td>
+                <td>{item.kind || '—'}</td>
                 <td>
                   <Capacity item={item} activity={activity} />
                 </td>
@@ -290,7 +294,10 @@ function ResourceTable({
                           className="inventory-cell"
                           title={linked ? 'Attached' : 'Not attached'}
                           aria-label={
-                            item.name + ' on ' + h.name + (linked ? ', attached' : ', not attached')
+                            (item.name || item.key) +
+                            ' on ' +
+                            (h.name || h.key) +
+                            (linked ? ', attached' : ', not attached')
                           }
                           onClick={() => navigate('hosts', '~resource', item.key)}
                         >
@@ -345,7 +352,7 @@ function ResourceTable({
                       <button
                         className="inventory-cell"
                         onClick={() => navigate('hosts', host.key)}
-                        aria-label={host.name + ' ' + key + ' ' + host.capacity[key]}
+                        aria-label={(host.name || host.key) + ' ' + key + ' ' + host.capacity[key]}
                       >
                         {host.capacity[key]}
                       </button>

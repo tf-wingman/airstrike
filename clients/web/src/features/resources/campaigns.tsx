@@ -81,7 +81,7 @@ function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) 
             {base.dimensions.map((dimension) => (
               <Selection
                 key={dimension.key}
-                label={dimension.name}
+                label={dimension.name || dimension.key}
                 items={dimension.values.map((v) => ({ key: v, name: v }))}
                 selected={Object.hasOwn(item.when, dimension.key) ? item.when[dimension.key] : []}
                 all="All values"
@@ -215,7 +215,7 @@ function CampaignDetail({ item }: { item: Campaign }) {
   const scope = runs.filter((r) => r.scope.campaign === item.key)
   return (
     <Drawer
-      title={item.name}
+      title={item.name || item.key}
       description={
         <>
           <code>{item.key}</code> · {item.retired ? 'Retired' : 'Campaign'}
@@ -302,7 +302,7 @@ function CampaignDetail({ item }: { item: Campaign }) {
                   .filter((h) => h.test && !h.disabled)
                   .map((h) => (
                     <option value={h.key} key={h.key}>
-                      {h.name}
+                      {h.name || h.key}
                     </option>
                   ))}
               </select>
@@ -436,7 +436,7 @@ function Campaigns() {
                             className="inventory-link"
                             onClick={() => navigate('campaigns', item.key)}
                           >
-                            {item.name}
+                            {item.name || item.key}
                           </button>
                           <span className="inventory-caption">
                             {item.retired && 'Retired · '}
@@ -464,7 +464,7 @@ function Campaigns() {
                             <IconButton
                               small
                               icon={Copy}
-                              label={'Duplicate ' + item.name}
+                              label={'Duplicate ' + (item.name || item.key)}
                               disabled={!canWrite}
                               title={!canWrite ? 'Operator access required' : 'Duplicate campaign'}
                               onClick={() => navigate('campaigns', item.key, '~copy')}

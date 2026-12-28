@@ -187,7 +187,7 @@ function Jobs({ entries, activity }: { entries: Placement[]; activity: Activity 
         <div className="inventory-line" key={job.id}>
           <div>
             <button className="inventory-link" onClick={() => navigate('runs', run, job.id)}>
-              {scenario.name} · <code>{shortId(job.id)}</code>
+              {scenario.name || scenario.key} · <code>{shortId(job.id)}</code>
             </button>
             {job.reason && <p className="inventory-caption">{job.reason}</p>}
           </div>
@@ -295,8 +295,8 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
               className="inventory-link"
               onClick={() => navigate('hosts', '~resource', item.key)}
             >
-              {item.name}
-              <span className="inventory-caption">{item.kind}</span>
+              {item.name || item.key}
+              {item.kind && <span className="inventory-caption">{item.kind}</span>}
             </button>
             <Capacity item={item} activity={activity} />
           </div>
@@ -325,7 +325,7 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
           <Status status={item.disabled ? 'disabled' : 'enabled'} />
         </dd>
         <dt>Kind</dt>
-        <dd>{item.kind}</dd>
+        <dd>{item.kind || 'Unspecified'}</dd>
         <dt>Total capacity</dt>
         <dd>
           <Capacity item={item} activity={activity} />
@@ -340,7 +340,7 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
         {hostPage.visible.map((h) => (
           <div key={h.key} className="inventory-line">
             <button className="inventory-link" onClick={() => navigate('hosts', h.key)}>
-              {h.name}
+              {h.name || h.key}
             </button>
             <span className="muted">{roles(h)}</span>
           </div>
@@ -353,7 +353,7 @@ function ResourceInfo({ item, activity }: { item: Resource; activity: Activity }
         {casePage.visible.map((c) => (
           <div key={c.key} className="inventory-line">
             <button className="inventory-link" onClick={() => navigate('cases', c.key)}>
-              {c.name}
+              {c.name || c.key}
             </button>
             <span>
               {c.claims[item.key]} {item.unit}
@@ -409,7 +409,7 @@ function Removal({
   }
   return (
     <Dialog
-      title={'Remove ' + item.name + '?'}
+      title={'Remove ' + (item.name || item.key) + '?'}
       onClose={back}
       busy={busy}
       footer={
@@ -478,7 +478,7 @@ export function Details({
   if (mode === 'remove') return <Removal item={item} activity={activity} back={back} />
   return (
     <Drawer
-      title={item.name}
+      title={item.name || item.key}
       description={
         <>
           {host ? 'Host' : 'Resource'} · <code>{item.key}</code>

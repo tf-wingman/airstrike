@@ -95,6 +95,20 @@ it('clears a draft when the target changes at an identical revision', async () =
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
 })
 
+it('keeps key-only imported declarations reachable by keyboard', async () => {
+  const original = state.snapshot
+  state.snapshot = { definition: { ...definition, hosts: [{ ...hosts[0], name: '' }] } }
+  try {
+    render(<HostsPage />)
+    const link = screen.getByRole('button', { name: 'reader' })
+    link.focus()
+    await userEvent.setup().keyboard('{Enter}')
+    expect(state.navigate).toHaveBeenCalledWith('hosts', 'reader')
+  } finally {
+    state.snapshot = original
+  }
+})
+
 it('exposes the same shared resource through the tree, list and matrix', async () => {
   const user = userEvent.setup()
   render(<HostsPage />)
