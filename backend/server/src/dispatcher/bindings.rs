@@ -10,24 +10,10 @@ pub(crate) fn check_host(
     binding: &Binding,
     grants: &BTreeMap<String, Uuid>,
 ) -> Result<(), String> {
-    if host.disabled || !binding.enabled || host.binding.is_empty() || host.binding != binding.key {
-        return Err("Host is disabled or has no matching worker binding".into());
-    }
     if grants.get(&binding.key).is_some_and(|id| *id != target_id) {
         return Err("Worker is unavailable to this Target".into());
     }
-    if host.transport != binding.transport
-        || !compatible(&host.platform, &binding.platform)
-        || !compatible(&host.architecture, &binding.architecture)
-    {
-        return Err("Worker no longer matches the accepted Host".into());
-    }
-    Ok(())
-}
-
-// A remote worker may only advertise platform details during its live probe.
-fn compatible(expected: &str, declared: &str) -> bool {
-    expected.is_empty() || declared.is_empty() || expected == declared
+    airstrike_core::planner::check_binding(host, binding)
 }
 
 #[cfg(test)]
