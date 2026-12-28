@@ -93,6 +93,38 @@ mod tests {
     }
 
     #[test]
+    fn planning_another_slice_keeps_all_filters_and_waits_for_an_explicit_preview() {
+        let scope = LaunchScope {
+            host: "builder".into(),
+            campaign: "smoke".into(),
+            cases: vec!["login".into()],
+            behaviors: vec!["redirect".into()],
+            when: [("browser".into(), vec!["webkit".into()])].into(),
+            policy: Some(Coverage::Exhaustive),
+            seed: 7,
+            ..request(4, 64)
+        };
+        let client = Client::new("http://127.0.0.1:0", "test-only-token").unwrap();
+        let mut app = Session::new(
+            Network::new(&Context::default(), client),
+            Theme::MaterialLight,
+        );
+        app.selected = Some(Uuid::new_v4());
+        app.work.launch.plan = Some(Arc::new(Plan::default()));
+        app.edit_scope(scope.clone());
+        assert_eq!(app.work.page, Page::Plan);
+        assert_eq!(app.work.launch.scope, scope);
+        assert!(app.work.launch.plan.is_none());
+        assert!(!app.net.busy(Slot::Preview));
+        assert!(app.net.write_key().is_none());
+        assert_eq!(
+            slice_identity(&scope).unwrap(),
+            "Slice 4   ·   64 rows per slice"
+        );
+        assert_eq!(slice_identity(&LaunchScope::default()), None);
+    }
+
+    #[test]
     fn limits_and_inherited_pairwise_policy_do_not_reset_the_requested_slice() {
         let definition = Definition {
             campaigns: vec![Campaign {

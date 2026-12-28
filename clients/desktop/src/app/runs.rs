@@ -1,5 +1,5 @@
 use super::{
-    plan::{configuration, plan_details},
+    plan::{configuration, plan_details, slice_identity, slice_label},
     widgets::*,
     *,
 };
@@ -94,10 +94,11 @@ impl Session {
                             &mut selected,
                             Some(run.id),
                             format!(
-                                "{}   {}   {}",
+                                "{}   {}   {}   {}",
                                 short(run.id),
                                 self.work.history.status(run),
-                                run.created_at.format("%d %b %H:%M UTC")
+                                run.created_at.format("%d %b %H:%M UTC"),
+                                slice_identity(&run.scope).unwrap_or_default()
                             ),
                         );
                     }
@@ -115,6 +116,9 @@ impl Session {
                 self.load_run();
             }
         });
+        if let Some(run) = &self.work.execution.run {
+            slice_label(ui, &run.plan);
+        }
     }
 
     pub(super) fn open_run(&mut self, id: Uuid, job: Option<Uuid>) {
@@ -201,6 +205,9 @@ impl Session {
                 if !run.scope.campaign.is_empty() {
                     ui.weak(format!("Campaign    {}", run.scope.campaign));
                 }
+                if let Some(identity) = slice_identity(&run.scope) {
+                    ui.weak(identity);
+                }
                 if !run.hosts.is_empty() {
                     ui.weak(format!("Hosts    {}", run.hosts.join(", ")));
                 }
@@ -228,7 +235,7 @@ impl Session {
                             .hint_text("Filter loaded runs or paste a full run UUID")
                             .desired_width(340.),
                     )
-                    .on_hover_text("Filter by run, Host, case, campaign or revision.");
+                    .on_hover_text("Filter by run, Host, case, campaign, slice or revision.");
                 let id = self.work.execution.search.trim().parse::<Uuid>().ok();
                 let launch = action(
                     ui,
@@ -254,12 +261,13 @@ impl Session {
                 .filter(|r| {
                     q.is_empty()
                         || format!(
-                            "{} {} {} {} {} {}",
+                            "{} {} {} {} {} {} {}",
                             r.id,
                             self.work.history.status(r),
                             r.hosts.join(" "),
                             r.cases.join(" "),
                             r.scope.campaign,
+                            slice_identity(&r.scope).unwrap_or_default(),
                             r.source_revision
                         )
                         .to_lowercase()
@@ -294,6 +302,7 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             assessment_summary(ui, self.theme, &run.assessment);
         });
+        slice_label(ui, &run.plan);
         self.controls(ui, current, &run, None);
         ui.horizontal_wrapped(|ui| {
             if ui.button("Results").clicked() {
@@ -304,6 +313,11 @@ impl Session {
             }
             if ui.button("Run logs").clicked() {
                 self.follow(run.id, None, None, String::new());
+            }
+            if run.plan.scope.slice.is_some() && ui.button("Plan another slice")
+                .on_hover_text("Copy the filters into the current Target revision. Preview the new selection before launching.")
+                .clicked() {
+                self.edit_scope(run.plan.scope.clone());
             }
         });
         self.logs(ui, &run);
@@ -434,6 +448,12 @@ impl Session {
                 CommandKind::Abort => {
                     "Ends the selected work and starts cleanup. It cannot resume."
                 }
+                _ if job_id.is_some() => {
+                    "Starts a linked run for this assignment and its prerequisites only."
+                }
+                _ if run.plan.scope.slice.is_some() => {
+                    "Starts a linked run with the same frozen configuration slice and filters."
+                }
                 _ => "Starts a linked run. The original evidence and outcome remain available.",
             };
             ui.label(format!(
@@ -444,7 +464,15 @@ impl Session {
             ui.horizontal(|ui| {
                 let denial = self
                     .denial(false)
-                    .or(changed.then_some("The run changed. Review the command again."));
+                    .or(changed.then_some("The run changed. Review the command again."))
+                    .or_else(|| {
+                        command_denial(
+                            run.status,
+                            job.map(|j| j.status),
+                            control.command,
+                            run.plan.revision != current.target.revision,
+                        )
+                    });
                 if call(ui, &format!("Confirm {}", control.command), denial) {
                     self.control(target, id, control);
                 }

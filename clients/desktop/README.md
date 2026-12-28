@@ -82,6 +82,25 @@ session. Ctrl+Q or Command+Q closes the window.
    If another reviewer saved first, refresh references and review their
    decision before discarding your draft and preparing a new correction.
 
+## Run one configuration slice
+
+In **Plan a run**, choose the Target, Campaign or Host and open **Restrict
+cases, behaviors or configurations**. Apply any dimension filters, then
+select **Choose one configuration slice**. Slice numbers start at 1. Each
+slice covers 1–16,384 rows, with 64 suggested. Pairwise coverage requires
+the full grid, including when inherited from a Campaign.
+
+Preview one slice at a time. The inclusive range counts configurations
+after filters and before exclusions and applicability checks. For example,
+slice 3 at 64 rows per slice covers rows 129–137 of a 137-row grid. The
+job count can differ from the row count. Press **Start run** to launch
+only that preview.
+
+**Plan another slice** copies the filters and slice into the current Target
+revision for manual editing. Compare the new preview if that revision changed.
+Whole-run retries and reruns reuse the frozen slice. Retrying one job creates
+a linked run for its exact configuration and prerequisites.
+
 ## Programs and Agents
 
 - **Programs** identifies the shipped implementation and its contract. Clone

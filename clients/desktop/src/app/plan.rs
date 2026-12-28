@@ -13,10 +13,14 @@ pub(super) struct Launch {
 
 impl Session {
     pub(super) fn plan(&mut self, scope: LaunchScope) {
+        self.edit_scope(scope);
+        self.preview();
+    }
+
+    pub(super) fn edit_scope(&mut self, scope: LaunchScope) {
         self.net.cancel(Slot::Preview);
         self.work.launch = Launch { scope, plan: None };
-        self.work.page = Page::Plan;
-        self.preview();
+        self.navigate(Page::Plan);
     }
 
     fn preview(&mut self) {
@@ -178,6 +182,13 @@ impl Session {
             plan_details(ui, &plan);
         }
     }
+}
+
+pub(super) fn slice_identity(scope: &LaunchScope) -> Option<String> {
+    scope
+        .slice
+        .as_ref()
+        .map(|slice| format!("Slice {}   ·   {} rows per slice", slice.number, slice.rows))
 }
 
 fn launch_blocker(

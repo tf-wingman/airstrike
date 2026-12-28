@@ -206,6 +206,9 @@ impl Session {
                 if !summary.scope.campaign.is_empty() {
                     ui.weak(&summary.scope.campaign);
                 }
+                if let Some(identity) = plan::slice_identity(&summary.scope) {
+                    ui.weak(identity);
+                }
                 if ui.button("Compare & inspect jobs").clicked() {
                     let id = current.target.id;
                     let run_id = summary.id;
@@ -219,6 +222,7 @@ impl Session {
             if let Some(prior) = self.work.library.prior.clone()
                 && prior.id == summary.id
             {
+                plan::slice_label(ui, &prior.plan);
                 if let Some(frozen) = prior
                     .plan
                     .definition
