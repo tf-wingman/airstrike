@@ -59,14 +59,17 @@ function state(row, col, t) {
   return t < start || final === 'Not run' ? 'Not run' : t < end ? 'Running' : final;
 }
 
-export function matrix(c, t) {
+export function matrix(c, t, preview) {
   const advance = clamp((t - 5.07) / 0.93);
   const p = advance * advance * (3 - 2 * advance);
   const lock = ease((t - 3.46) / 0.48);
   const scale = mix(1, radius / 26, p);
   const x = mix(focus[0], dial[0], p),
     y = mix(focus[1], dial[1], p);
-  field(c, mix(830, 300, p), 468);
+  // Keep the light still and shorten the dissolve at preview size. A gradual
+  // change across the entire grid leaves visible trails between WebP frames.
+  const opacity = 1 - (preview ? ease((p - 0.78) / 0.22) : p);
+  field(c, preview ? 300 : mix(830, 300, p), 468);
   group(c, 0, 0, 1, 0, 1 - ease((t - 4.9) / 0.27), () => {
     chapter(c, '04', 'RESULT MATRIX   /   EXAMPLE RUN', 'Find the failing check.', t);
     for (const [i, name] of Object.keys(lights).entries()) {
@@ -77,7 +80,7 @@ export function matrix(c, t) {
       });
     }
   });
-  group(c, x, y, scale, 0, 1 - p, () => {
+  group(c, x, y, scale, 0, opacity, () => {
     c.translate(-focus[0], -focus[1]);
     rect(c, 90, 285, 930, 474, '#0b172beb');
     rect(c, 90, 285, 930, 82, '#26405f');

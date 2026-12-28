@@ -9,14 +9,17 @@ import { fps, seconds } from './flight.mjs';
 import { draw } from './scenes.mjs';
 import { rate, score } from './score.mjs';
 
-const destination = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(output('airstrike.mp4'));
-const width = 1920;
+const preview = process.argv[2] === '--preview';
+const filename = preview ? 'airstrike-preview.webp' : 'airstrike.mp4';
+const destination = resolve(process.argv[preview ? 3 : 2] ?? fileURLToPath(output(filename)));
+const frequency = preview ? 12 : fps;
+const width = preview ? 640 : 1920;
 const height = (width * 9) / 16;
 
 async function* frames() {
   const c = surface(width);
-  for (let frame = 0; frame < seconds * fps; frame++) {
-    draw(c, frame);
+  for (let frame = 0; frame < seconds * fps; frame += fps / frequency) {
+    draw(c, frame, preview);
     // The canvas is reused as soon as the next frame is requested.
     yield Buffer.from(c.canvas.data());
   }
@@ -26,8 +29,48 @@ async function* frames() {
 const temp = mkdtempSync(join(dirname(destination), '.film-'));
 try {
   const audio = join(temp, 'mix.f32');
-  const movie = join(temp, 'film.mp4');
-  writeFileSync(audio, score());
+  const movie = join(temp, filename);
+  if (!preview) writeFileSync(audio, score());
+  const codec = preview
+    ? ['-c:v', 'libwebp_anim', '-pix_fmt', 'bgra', '-quality', '74', '-compression_level', '5', '-loop', '0']
+    : [
+        '-f',
+        'f32le',
+        '-ar',
+        String(rate),
+        '-ac',
+        '2',
+        '-i',
+        audio,
+        '-threads',
+        '5',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'medium',
+        '-crf',
+        '17',
+        '-pix_fmt',
+        'yuv420p',
+        '-vf',
+        'scale=out_color_matrix=bt709',
+        '-colorspace',
+        'bt709',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '144k',
+        '-movflags',
+        '+faststart',
+        '-metadata',
+        'title=AirStrike — Agentic Testing Framework',
+        '-metadata',
+        'artist=Project Wingman',
+      ];
   const encoder = spawn(
     'ffmpeg',
     [
@@ -41,45 +84,10 @@ try {
       '-s',
       width + 'x' + height,
       '-r',
-      String(fps),
+      String(frequency),
       '-i',
       'pipe:0',
-      '-f',
-      'f32le',
-      '-ar',
-      String(rate),
-      '-ac',
-      '2',
-      '-i',
-      audio,
-      '-threads',
-      '5',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'medium',
-      '-crf',
-      '17',
-      '-pix_fmt',
-      'yuv420p',
-      '-vf',
-      'scale=out_color_matrix=bt709',
-      '-colorspace',
-      'bt709',
-      '-color_primaries',
-      'bt709',
-      '-color_trc',
-      'bt709',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '144k',
-      '-movflags',
-      '+faststart',
-      '-metadata',
-      'title=AirStrike — Agentic Testing Framework',
-      '-metadata',
-      'artist=Project Wingman',
+      ...codec,
       movie,
     ],
     { stdio: ['pipe', 'ignore', 'inherit'] },
