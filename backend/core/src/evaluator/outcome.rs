@@ -21,6 +21,22 @@ fn label(expectation: Expectation, verdict: Verdict) -> &'static str {
     }
 }
 
+pub(super) fn expected(matcher: &Matcher) -> String {
+    if matcher.field == Field::Grade {
+        return format!("Judge {} • {}", matcher.judge, excerpt(&matcher.rubric));
+    }
+    let field = format!("{}{}", matcher.field, excerpt(&matcher.pointer));
+    if matcher.comparison == Comparison::Exists {
+        return format!("{field} exists");
+    }
+    let value = if matcher.value.is_empty() {
+        "\"\"".to_owned()
+    } else {
+        excerpt(&matcher.value)
+    };
+    format!("{field} {} {value}", matcher.comparison)
+}
+
 pub(super) fn observed(
     definition: &Definition,
     config: &Labels,
@@ -39,17 +55,7 @@ pub(super) fn observed(
             return result;
         }
     };
-    result.expected = if matcher.field == Field::Grade {
-        format!("Judge {} • {}", matcher.judge, excerpt(&matcher.rubric))
-    } else {
-        format!(
-            "{}{} {} {}",
-            matcher.field,
-            excerpt(&matcher.pointer),
-            matcher.comparison,
-            excerpt(&matcher.value)
-        )
-    };
+    result.expected = expected(&matcher);
     if obs.state != ObservationState::Completed {
         if obs.state == ObservationState::Blocked {
             result.verdict = Verdict::Blocked;

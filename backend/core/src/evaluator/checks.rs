@@ -107,6 +107,12 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                     }
                     (_, _, None) => error("Missing or conflicting jobs"),
                 };
+                if result.expected.is_empty()
+                    && let Some(behavior) = behavior
+                    && let Ok(matcher) = compare::resolve(&behavior.check, &assignment.config)
+                {
+                    result.expected = outcome::expected(&matcher);
+                }
                 result.trial_id = trial.map(|t| t.id).unwrap_or_default();
                 result.attempt_id = attempt.ok().flatten().map(|a| a.id);
                 result.key.clone_from(&check.key);
@@ -132,9 +138,17 @@ mod tests {
             key: key.into(),
             ..Default::default()
         });
-        run.plan.definition.behaviors.push(Behavior::default());
+        run.plan.definition.behaviors.push(Behavior {
+            check: Matcher {
+                field: Field::Stdout,
+                value: "{{message}}".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
         run.plan.assignments.push(Assignment {
             trials: 1,
+            config: Labels::from([("message".into(), "ready".into())]),
             checks: steps
                 .iter()
                 .map(|s| PlannedCheck {
@@ -167,6 +181,7 @@ mod tests {
         let results = checks(&run).unwrap();
         assert_eq!(results[0].verdict, Verdict::Running);
         assert_eq!(results[1].verdict, Verdict::NotRun);
+        assert_eq!(results[1].expected, "stdout equals ready");
         run.jobs[0].trials[0].attempts[0].status = State::Finished;
         assert_eq!(checks(&run).unwrap()[0].verdict, Verdict::Error);
         run.jobs[0].trials.clear();
