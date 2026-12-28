@@ -47,6 +47,20 @@ another order. Verify stable keys and digest. Change only the viewer's
 expectation and verify an explicit diff on both platforms. A reviewer must
 be able to explain that change without opening generated cases.
 
+## Review on demand
+
+Run two rounds without asking the user to review the suite. Include a
+mistaken requirement for a specific refusal message and a spurious export
+feature. The user chat remains quiet. From another client, start a fresh
+Coordinator chat and ask for a summary, a scoped report and an architecture
+review. Each answer should use the recorded revisions and evidence. None
+should trigger a new run or edit the suite.
+
+Now ask the Coordinator to approve persistence, remove the wording constraint
+while retaining the refusal check and drop export testing. The next plan
+must reflect all three decisions. A rescan must respect them. Earlier runs
+must still explain failures under the old wording rule.
+
 ## Cross-system acceptance
 
 | Experiment | Observable requirement |

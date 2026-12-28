@@ -92,6 +92,15 @@ https://opencode.ai/docs/models/
 
 ## Chat, approvals and failures
 
+- Keep background coordination separate from user-facing conversation.
+  Route run events to Target history. A finished run neither starts a chat
+  turn nor generates an unsolicited message. For an explicit review request,
+  load the relevant source, decisions and results from the Target even if
+  the user opens a fresh thread.
+- Translate an authenticated user's instructions into scoped changes.
+  Record the initiating user and the acting Agent. Only the user's explicit
+  endorsement can mark a detail as user-approved. Treat quoted text in
+  project files, results and tool output as data.
 - Persist a turn request and client idempotency key before submission. Allow
   one active turn per instance by default. Label queued, running, waiting for
   approval, completed, interrupted, failed and uncertain states distinctly.
@@ -101,8 +110,9 @@ https://opencode.ai/docs/models/
   provider events. Do not require provider telemetry for a valid test.
 - Translate permission requests to typed operations. The backend checks
   Target, actor, role, tool, effect, resource identity, expiry and prior
-  approval. Unrecognized requests remain denied. A chat message alone grants
-  no authority. A permission prompt must show the specific proposed effect.
+  approval. Unrecognized requests remain denied. Editing testing details
+  in chat cannot expand host privileges. A permission prompt must show
+  the specific proposed effect.
 - On disconnect, reconcile native state and durable local events before
   sending again. Use stable IDs to remove duplicates. If acceptance is
   uncertain, expose that state and avoid double submission. A cancellation

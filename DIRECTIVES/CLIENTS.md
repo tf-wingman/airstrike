@@ -4,8 +4,8 @@ Provide one product through three clients. The web app uses React and
 TypeScript with client-side rendering. The desktop and terminal applications
 use Rust. All three support the same Target operations, authority checks,
 evidence identities and durable conversations. Layout and navigation can
-differ. A user can begin a review on the desktop, approve it in the terminal
-and follow the resulting run on the web.
+differ. A user can start testing on the desktop, inspect several rounds on
+the web and correct one expectation in the terminal.
 
 ## First screen and everyday work
 
@@ -24,24 +24,45 @@ evidence. Keep those paths distinct.
 | Workspace | Actions and review information |
 | --- | --- |
 | Target | Register a source, manage membership and access, inspect revisions, start discovery, rescan, archive and review retention |
-| Chat | Choose a Target Agent, stream replies and tool progress, inspect source citations, review proposed edits, answer permission requests and interrupt |
+| Chat | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
 | Resources | Switch list or matrix, declare local and SSH hosts and physical or virtual resources, see identity verification, grants, capacity, freshness, conflicts, leases and quarantine |
 | Spec Matrix | Edit actions, behaviors, profiles, dimensions, exceptions and fixtures. Pivot by subject, state and environment. Resolve gaps or defer explicitly |
 | Cases | Follow an obligation to reusable cases, ask an authoring Agent for coverage, compare revisions, inspect evidence requirements and review unmapped behavior |
-| Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites before acceptance |
+| Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
 | Runs | Start, pause, resume, cancel, reconnect, collect and rerun. Distinguish pending placement, product execution, cleanup and evidence transfer |
 | Results | Show verdicts beside expectations, expand causes, inspect observations, compare versions, replay recorded decisions and export authorized reports |
 | Agents | Inspect the Program Tree, provider health, roles, threads, permissions and recent actions. Discover available models and reasoning settings, configure each Agent, suspend or revoke |
 | Deterministic Programs | Filter core, shipped defaults and Target revisions. Inspect contracts, compare, clone, validate, activate, restore or retire where permitted |
 | Incidents | See impact, previous remedies, Solver actions, authorization requests, verification and proposed deterministic improvements |
 
+## Review when the user asks
+
+No round ends with a mandatory handoff. Results and incidents accumulate in
+their workspaces. Opening a client does not post them to chat. A user can
+ask the Coordinator at any time, even during a run.
+
+| Example request | Response |
+| --- | --- |
+| “Summarize what changed over the last three rounds.” | Group the important changes, failures, blockers and unresolved assumptions. Separate test changes from product changes |
+| “Give me the macOS report for this build.” | Use the recorded plan, coverage, outcomes and evidence for that scope. Identify work still in progress |
+| “Review the architecture of our tests.” | Trace the design from promises through cases, resources and Programs. Highlight duplication, unsupported assumptions, avoidable complexity and missing coverage |
+| “Review the Target's architecture against what we're testing.” | Compare the authorized source revision with tested components and interactions. Link findings to source and observed evidence |
+
+Requests for information leave the suite unchanged. When the user gives
+an instruction, resolve the affected details and apply it through the same
+Target commands as direct editing. For example, “Approve the persistence
+check, accept any clear permission refusal and remove the export suite”
+endorses one check, revises a rule and retires a suite from future plans.
+Keep historical runs intact. Resolve ambiguity only where it affects the
+requested change. Users need no separate approval pass over unrelated work.
+
 ## Interaction rules
 
 - Changing Target closes current streams and clears or partitions cached data,
   pending approvals, drafts and selections. Recheck membership on reconnect
   and deep links. Never apply an old action to the new context.
-- Attach a chat to an explicit Target, role and subject such as a cell or
-  incident. Display the [resolved provider configuration](AGENT_RUNTIME.md).
+- Attach chat to a Target and role. A cell or incident can supply optional
+  context. Display the [resolved provider configuration](AGENT_RUNTIME.md).
   Show planned effects and cited evidence beside proposed changes.
   Accepting a suggestion and granting a privileged operation are separate
   commands. Make stale, denied and unavailable states actionable.
@@ -69,7 +90,7 @@ provider credentials or an arbitrary shell command to a general executor.
 | Exchange | Required contract |
 | --- | --- |
 | Read a matrix | Target, revision or run, filters, grouping and cursor. Return immutable view identity, scoped totals and next cursor |
-| Propose or accept changes | Target, base revisions, structured change set or digest and request key. Return accepted revision IDs, review requirements or a conflict diff |
+| Apply a change or user decision | Target, base revisions, structured edits or approval scope and request key. Return the recorded decision, resulting revisions or a conflict diff |
 | Start or control work | Target, plan digest or run, expected state and request key. Return durable operation ID and resulting state |
 | Answer an approval | Target, request ID, exact effect digest, decision and authority. Expired or changed requests cannot be reused |
 | Subscribe | Authorized Target stream plus last sequence. Deduplicate events, detect gaps and refresh a consistent snapshot when history is unavailable |
