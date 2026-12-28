@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { History } from 'lucide-react'
 import type { JudgeReference, Run } from '../../generated'
-import { Button, Drawer, Notice, Status, shortId, timestamp } from '../../ui'
+import { Button, Drawer, Field, Notice, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { useRead } from '../agents/useRead'
-import { checkId, verifyReference, type JudgeCheck } from './calibration'
+import { checkId, decisions, verifyReference, type JudgeCheck } from './calibration'
 import { Check, Evidence } from './evidence'
 import { Output } from './output'
+import { useReference, type Review } from './useReference'
 
 type Subject = { run: Run; check: JudgeCheck }
 
@@ -95,12 +96,11 @@ function ReferenceHistory({ run, check }: Subject) {
   )
 }
 
-export function ReferenceDrawer({
-  run,
-  check,
-  current,
-  close,
-}: Subject & { current?: JudgeReference; close: () => void }) {
+export function ReferenceDrawer(props: Review) {
+  const { run, check, current, close, refresh } = props
+  const draft = useReference(props)
+  const form = useId()
+  const hint = useId()
   const [history, setHistory] = useState(false)
   return (
     <Drawer
@@ -115,12 +115,30 @@ export function ReferenceDrawer({
         shortId(check.attempt_id)
       }
       onClose={close}
-      footer={<Button onClick={close}>Done</Button>}
+      busy={draft.busy}
+      footer={
+        <>
+          <Button disabled={draft.busy} onClick={close}>
+            {draft.writable ? 'Cancel' : 'Done'}
+          </Button>
+          {draft.writable && (
+            <Button
+              type="submit"
+              form={form}
+              variant="primary"
+              busy={draft.busy}
+              disabled={!draft.ready}
+            >
+              {current ? 'Correct reference' : 'Record reference'}
+            </Button>
+          )}
+        </>
+      }
     >
       <div className="stack execution-result-detail">
         <TrialEvidence run={run} check={check} />
         <div className="stack execution-contribution">
-          <div className="spread">
+          <div className="spread calibration-reference-title">
             <h3>Human reference</h3>
             <Button
               small
@@ -138,6 +156,75 @@ export function ReferenceDrawer({
           )}
           {history && <ReferenceHistory key={current?.id} run={run} check={check} />}
         </div>
+        {draft.writable && (
+          <form
+            id={form}
+            className="stack execution-contribution"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void draft.save()
+            }}
+          >
+            <Field label="Human decision">
+              <select
+                required
+                disabled={draft.busy}
+                value={draft.verdict}
+                onChange={(event) =>
+                  draft.setVerdict(decisions.find((item) => item === event.target.value) ?? '')
+                }
+              >
+                <option value="">Choose a decision</option>
+                {decisions.map((item) => (
+                  <option key={item} value={item}>
+                    {humanize(item)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="Reason"
+              error={draft.invalid}
+              hint={
+                <span id={hint}>
+                  {draft.bytes.toLocaleString()} / 1,024 UTF-8 bytes · Saved in reference history
+                </span>
+              }
+            >
+              <textarea
+                required
+                rows={3}
+                disabled={draft.busy}
+                aria-describedby={hint}
+                aria-invalid={!!draft.invalid}
+                value={draft.reason}
+                onChange={(event) => draft.setReason(event.target.value)}
+              />
+            </Field>
+            {draft.error && <Notice tone="danger">{draft.error}</Notice>}
+            {refresh.stale ? (
+              <Notice tone="warning">
+                The data is out of date. Refresh before saving.{' '}
+                <Button small busy={refresh.loading} onClick={refresh.reload}>
+                  Refresh references
+                </Button>
+              </Notice>
+            ) : (
+              draft.changed && (
+                <Notice tone="warning">
+                  A new human reference arrived. Read it before correcting it.{' '}
+                  <Button
+                    small
+                    disabled={draft.busy || refresh.loading}
+                    onClick={draft.acceptLatest}
+                  >
+                    Use latest reference
+                  </Button>
+                </Notice>
+              )
+            )}
+          </form>
+        )}
       </div>
     </Drawer>
   )

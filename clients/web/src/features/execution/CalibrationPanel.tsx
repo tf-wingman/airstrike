@@ -8,6 +8,7 @@ import { checkId, comparison, eligibleChecks, type JudgeCheck } from './calibrat
 import { ReferenceDrawer } from './ReferenceDrawer'
 import { inaccessible } from './run-data'
 import { Ratio } from './summary'
+import type { Refresh } from './useReference'
 import './calibration.css'
 
 function Metrics({ group }: { group: CalibrationGroup }) {
@@ -64,10 +65,12 @@ function Grades({
   run,
   checks,
   references,
+  refresh,
 }: {
   run: Run
   checks: JudgeCheck[]
   references: Map<string, JudgeReference>
+  refresh: Refresh
 }) {
   const [limit, setLimit] = useState(10)
   const [selected, setSelected] = useState<JudgeCheck>()
@@ -121,6 +124,7 @@ function Grades({
           run={run}
           check={selected}
           current={references.get(checkId(selected))}
+          refresh={refresh}
           close={() => setSelected(undefined)}
         />
       )}
@@ -188,6 +192,7 @@ function Comparison({ run, stale, checks }: { run: Run; stale: boolean; checks: 
             run={run}
             checks={checks.filter((check) => check.behavior === selected.behavior)}
             references={data.references}
+            refresh={{ stale: stale || !!error, loading, reload }}
           />
         </>
       )}

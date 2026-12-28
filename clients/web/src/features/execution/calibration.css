@@ -26,6 +26,7 @@
   gap: 12px;
   padding-block: 15px;
 }
+.calibration-reference-title,
 .calibration-body .spread {
   flex-wrap: wrap;
 }
