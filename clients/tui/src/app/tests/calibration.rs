@@ -140,6 +140,35 @@ fn key(app: &mut App, code: KeyCode) {
 }
 
 #[test]
+fn opening_from_a_later_job_or_check_keeps_the_displayed_trial_selected() {
+    for from_job in [true, false] {
+        let mut app = ready(Access::Operator);
+        let (mut run, report) = graded(&mut app);
+        if from_job {
+            run.jobs.push(Job {
+                id: Uuid::new_v4(),
+                assignment_key: "case-2".into(),
+                ..Default::default()
+            });
+            run.assessment.checks[1].assignment_key = "case-2".into();
+            app.work.store.put_run(Box::new(run.clone()));
+            app.work.rebuild();
+            press(&mut app, 'j');
+        } else {
+            press(&mut app, '\n');
+            key(&mut app, KeyCode::End);
+        }
+        open_review(&mut app, &report);
+        press(&mut app, 'e');
+        let Purpose::Review(subject) = &app.dialog.as_ref().unwrap().purpose else {
+            panic!()
+        };
+        assert_eq!(subject.trial, run.assessment.checks[1].trial_id);
+        assert!(subject.previous.is_none());
+    }
+}
+
+#[test]
 fn submitting_an_abstention_review_preserves_frozen_ids_and_waits_for_acknowledgment() {
     let mut app = ready(Access::Operator);
     let (run, report) = graded(&mut app);

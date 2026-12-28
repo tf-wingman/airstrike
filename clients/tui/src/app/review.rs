@@ -10,6 +10,25 @@ use serde_json::Value;
 const VERDICTS: [Verdict; 3] = [Verdict::Pass, Verdict::Fail, Verdict::Inconclusive];
 
 impl App {
+    pub(super) fn compare_judgments(&mut self, id: Uuid) {
+        let work = &mut self.work;
+        let focus = work
+            .sheet
+            .selected(&work.route.position.cursor)
+            .and_then(|row| {
+                let job = match work.route.page {
+                    Page::Job(_, job) => job,
+                    Page::Run(_) => Uuid::parse_str(&row.id).ok()?,
+                    _ => return None,
+                };
+                crate::review::focus(work.store.run(id)?, job, &row.id)
+            });
+        work.open(Page::Calibration(id));
+        if let Some(key) = focus {
+            work.route.position.cursor.select(key);
+        }
+    }
+
     fn current_review(&self, subject: &Subject) -> Result<Decision<'_>, &'static str> {
         let work = &self.work;
         let target = &work.store.detail.as_ref().ok_or(STALE)?.target;

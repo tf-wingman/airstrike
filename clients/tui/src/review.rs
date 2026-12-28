@@ -19,9 +19,38 @@ pub struct Subject {
     pub previous: Option<Uuid>,
 }
 
+fn row_id(trial: Uuid, attempt: Uuid, key: &str) -> String {
+    format!("check:{trial}:{attempt}:{key}")
+}
+
+pub fn check_id(check: &CheckResult) -> String {
+    row_id(
+        check.trial_id,
+        check.attempt_id.unwrap_or_default(),
+        &check.key,
+    )
+}
+
+/// Follow a selected check or attempt into the comparison. Opening from a
+/// job summary starts with its first eligible decision.
+pub fn focus(run: &Run, job_id: Uuid, selected: &str) -> Option<String> {
+    let job = run.jobs.iter().find(|j| j.id == job_id)?;
+    let mut checks = run
+        .assessment
+        .checks
+        .iter()
+        .filter(|check| check.assignment_key == job.assignment_key && eligible(run, check));
+    let first = checks.clone().next()?;
+    let attempt = Uuid::parse_str(selected).ok();
+    let chosen = checks
+        .find(|c| c.attempt_id == attempt || check_id(c) == selected)
+        .unwrap_or(first);
+    Some(check_id(chosen))
+}
+
 impl Subject {
     pub fn row_id(&self) -> String {
-        format!("check:{}:{}:{}", self.trial, self.attempt, self.key)
+        row_id(self.trial, self.attempt, &self.key)
     }
 
     /// Only the human verdict and reason come from editable fields.

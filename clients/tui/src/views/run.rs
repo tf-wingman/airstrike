@@ -336,7 +336,7 @@ impl Context<'_> {
             .iter()
             .any(|check| crate::review::eligible(run, check))
         {
-            page.action('K', "Run Judge review", Cmd::Go(Page::Calibration(id)));
+            page.action('K', "Judge review", Cmd::Go(Page::Calibration(id)));
         }
         page.action('J', "Run", Cmd::Go(Page::Run(id)));
         page.action(
@@ -432,19 +432,15 @@ impl Context<'_> {
         );
         for check in checks {
             let light = verdict_light(check.verdict);
-            let mut row = Row::new(
-                format!("{}-{}-{:?}", check.key, check.trial_id, check.attempt_id),
-                &check.behavior,
-                &check.step,
-            )
-            .badge(
-                light.into(),
-                judgment(
-                    format!("{} {}", light.symbol(), check.verdict),
-                    check.provisional,
-                ),
-            )
-            .detail(check_text(check));
+            let mut row = Row::new(crate::review::check_id(check), &check.behavior, &check.step)
+                .badge(
+                    light.into(),
+                    judgment(
+                        format!("{} {}", light.symbol(), check.verdict),
+                        check.provisional,
+                    ),
+                )
+                .detail(check_text(check));
             if let Some(attempt) = check.attempt_id {
                 row = row
                     .open("Step evidence", Cmd::Go(Page::Attempt(id, job_id, attempt)))

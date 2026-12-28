@@ -76,6 +76,7 @@ impl App {
 
     pub(super) fn act(&mut self, command: Command) -> Result<()> {
         match command {
+            Command::Go(Page::Calibration(id)) => self.compare_judgments(id),
             Command::Go(page) => self.work.open(page),
             Command::Review(subject) => self.open_review(subject)?,
             Command::Target(id) => self.work.switch(Some(id)).map_err(anyhow::Error::msg)?,
