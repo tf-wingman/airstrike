@@ -2,6 +2,7 @@ use super::*;
 use crate::wire::LogScope;
 use airstrike_sdk::{ReportFormat, verdict_light};
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 
 fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> String {
     let Some(start) = start else {
@@ -152,19 +153,30 @@ impl Context<'_> {
             page.action('P', "Parent run", Cmd::Go(Page::Run(parent)));
         }
         self.controls(&mut page, run, None);
+        // A live page is rebuilt on every event. Index once so a large
+        // campaign doesn't scan the complete plan and assessment per job.
+        let assignments = run
+            .plan
+            .assignments
+            .iter()
+            .map(|task| (task.key.as_str(), task))
+            .collect::<HashMap<_, _>>();
+        let mut by_assignment: HashMap<&str, Vec<&CheckResult>> = HashMap::new();
+        for check in &result.checks {
+            by_assignment
+                .entry(&check.assignment_key)
+                .or_default()
+                .push(check);
+        }
         for job in &run.jobs {
-            let task = assignment(run, job);
+            let task = assignments.get(job.assignment_key.as_str()).copied();
             let case = task.map_or(job.assignment_key.as_str(), |a| a.case.as_str());
             let config = task.map(|a| labels(&a.config)).unwrap_or_default();
-            let checks = result
-                .checks
-                .iter()
-                .filter(|check| check.assignment_key == job.assignment_key)
-                .collect::<Vec<_>>();
-            let failures = checks
-                .iter()
-                .filter(|check| check.verdict == Verdict::Fail)
-                .count();
+            let checks = by_assignment
+                .get(job.assignment_key.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let failed = checks.iter().any(|check| check.verdict == Verdict::Fail);
             let active = job.status == State::Running;
             let note = format!(
                 "{} · {config}",
@@ -195,7 +207,7 @@ impl Context<'_> {
                 .badge(state_tone(job.status), job.status.to_string())
                 .open("Job", Cmd::Go(Page::Job(id, job.id)))
                 .action('l', "Job logs", logs(id, Some(job.id), None));
-            if failures > 0 {
+            if failed {
                 row.lights.push((airstrike_sdk::Light::Red, active));
             }
             page.push(row);
@@ -607,6 +619,54 @@ impl Context<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_rows_follow_server_order_and_show_only_matching_checks() {
+        let session = Session::default();
+        let detail = TargetDetail::default();
+        let mut store = Store::default();
+        store.set_detail(Box::new(detail.clone()));
+        let mut run = Box::<Run>::default();
+        let id = run.id;
+        for key in ["first", "second"] {
+            run.plan.assignments.push(Assignment {
+                key: key.into(),
+                case: format!("case-{key}"),
+                ..Default::default()
+            });
+            run.jobs.insert(
+                0,
+                Job {
+                    id: Uuid::new_v4(),
+                    assignment_key: key.into(),
+                    ..Default::default()
+                },
+            );
+            run.assessment.checks.push(CheckResult {
+                assignment_key: key.into(),
+                actual: format!("output-{key}"),
+                verdict: if key == "first" {
+                    Verdict::Fail
+                } else {
+                    Verdict::Pass
+                },
+                ..Default::default()
+            });
+        }
+        store.put_run(run);
+        let page = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        }
+        .run(id);
+        assert_eq!(page.rows[0].title, "case-second");
+        assert!(page.rows[0].detail.contains("output-second"));
+        assert!(!page.rows[0].detail.contains("output-first"));
+        assert!(page.rows[0].lights.is_empty());
+        assert_eq!(page.rows[1].title, "case-first");
+        assert_eq!(page.rows[1].lights, [(airstrike_sdk::Light::Red, false)]);
+    }
 
     #[test]
     fn control_scope_and_availability_follow_job_and_run_state() {
