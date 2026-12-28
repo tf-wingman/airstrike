@@ -14,7 +14,7 @@ mod author;
 mod bindings;
 mod chat;
 #[cfg(all(test, unix))]
-mod integration;
+pub(crate) mod integration;
 mod isolated;
 mod mode;
 mod trial;
