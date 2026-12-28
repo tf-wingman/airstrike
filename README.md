@@ -15,13 +15,14 @@ Our goal is **millions of test cases simultaneously per project**.
 
 ## 4 passes. 1 blind spot.
 
-A viewer gets `permission denied` in the [demo](examples/README.md). Did the document change anyway?
+A viewer gets `permission denied`. Did the document change anyway?
 
 [![Spec Matrix. The editor saves version 2. The viewer gets a refusal and still sees version 1. Four checks pass. No check identifies the editor in revision history.](assets/matrix.svg)](examples/document-checks.json)
 
-Change the viewer’s second response to `document v2`. **Reopen** turns red
-while **Save** stays green. The yellow cell marks a separate risk. No test
-checks who made the edit.
+The matrix shows both roles. [Run the viewer campaign](examples/README.md)
+and change the second response to `document v2`. **Reopen** turns red while
+**Save** stays green. The yellow cell marks a separate risk. No test checks
+who made the edit.
 
 ## Flight plan
 
