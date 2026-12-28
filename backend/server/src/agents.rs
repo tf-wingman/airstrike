@@ -17,6 +17,7 @@ mod chat;
 pub(crate) mod integration;
 mod isolated;
 mod mode;
+mod object;
 mod trial;
 
 use crate::discovery::Sources;

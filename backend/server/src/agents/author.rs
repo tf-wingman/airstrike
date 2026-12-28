@@ -1,16 +1,14 @@
 //! Validate and scope proposed changes to a Target's working definition.
 
 mod merge;
-mod object;
 mod prompt;
 mod refinement;
 mod scope;
 
-use super::Mode;
+use super::{Mode, object::Object};
 use airstrike_core::programs::catalog;
 use airstrike_model::{AgentRole, Definition, LaunchScope, Origin, ProgramKind, Task};
 use merge::merge;
-use object::Object;
 use scope::Scope;
 use serde::Deserialize;
 

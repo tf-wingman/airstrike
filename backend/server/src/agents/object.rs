@@ -1,8 +1,8 @@
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor, value::MapAccessDeserializer};
 use std::{fmt, marker::PhantomData};
 
-/// Serde normally accepts positional arrays for structs. An empty array
-/// would silently expand to a default selector and launch the entire Target.
+/// Provider decisions need named fields. Serde also accepts positional
+/// arrays for structs, including an empty array as a default launch scope.
 #[derive(Default)]
 pub(super) struct Object<T>(pub T);
 
