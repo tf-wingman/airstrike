@@ -1,0 +1,554 @@
+//! Single-request SSH transport. Only the operator chooses the SSH endpoint.
+//! Remote effects may outlive the connection, so a lost reply holds the host.
+
+pub use crate::SshConfig;
+use crate::{Invocation, Outcome, Probe, WorkerLog};
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{net::IpAddr, path::Path, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{Child, Command},
+    sync::mpsc::Sender,
+};
+use tokio_util::sync::CancellationToken;
+
+/// Sizes of individual JSON records, excluding the newline delimiter.
+pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+pub const MAX_RESPONSE_BYTES: usize = 40 * 1024 * 1024;
+const MAX_WIRE_BYTES: usize = 48 * 1024 * 1024;
+const TRANSPORT_GRACE: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    Probe,
+    Invoke {
+        identity: String,
+        invocation: Invocation,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Response {
+    Probe { probe: Probe },
+    Log { log: WorkerLog },
+    Outcome { outcome: Outcome },
+}
+
+impl SshConfig {
+    pub fn validate(&self) -> Result<()> {
+        let host = &self.host;
+        let dns_name = host.len() <= 253
+            && host.split('.').all(|label| {
+                (1..=63).contains(&label.len())
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            });
+        ensure!(
+            dns_name || host.parse::<IpAddr>().is_ok(),
+            "invalid SSH host"
+        );
+        ensure!(self.port != 0, "invalid SSH port");
+        ensure!(
+            (1..=64).contains(&self.user.len())
+                && !self.user.starts_with('-')
+                && self
+                    .user
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+            "invalid SSH user"
+        );
+        ensure!(
+            self.identity_file != self.known_hosts,
+            "separate SSH key and host pins required"
+        );
+        check_file(&self.identity_file, true)?;
+        check_file(&self.known_hosts, false)
+    }
+
+    fn command(&self) -> Result<Command> {
+        self.validate()?;
+        let mut command = Command::new("/usr/bin/ssh");
+        command.env_clear().args(["-F", "none", "-T", "-x"]);
+        for option in [
+            "BatchMode=yes",
+            "PreferredAuthentications=publickey",
+            "IdentitiesOnly=yes",
+            "IdentityAgent=none",
+            "ForwardAgent=no",
+            "ClearAllForwardings=yes",
+            "StrictHostKeyChecking=yes",
+            "GlobalKnownHostsFile=/dev/null",
+            "UpdateHostKeys=no",
+            "VerifyHostKeyDNS=no",
+            "CheckHostIP=no",
+            "ConnectionAttempts=1",
+            "ConnectTimeout=10",
+            "ServerAliveInterval=5",
+            "ServerAliveCountMax=2",
+        ] {
+            command.args(["-o", option]);
+        }
+        command
+            .arg("-o")
+            .arg(format!("UserKnownHostsFile={}", self.known_hosts.display()))
+            .arg("-i")
+            .arg(&self.identity_file)
+            .arg("-p")
+            .arg(self.port.to_string())
+            .arg("-l")
+            .arg(&self.user)
+            .arg("--")
+            .arg(&self.host)
+            .arg("airstrike-worker serve");
+        Ok(command)
+    }
+}
+
+fn check_file(path: &Path, private: bool) -> Result<()> {
+    // OpenSSH expands tokens, variables and whitespace inside path options.
+    ensure!(
+        path.is_absolute()
+            && path.to_str().is_some_and(|p| {
+                p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+            }),
+        "invalid SSH credential path"
+    );
+    let metadata = path
+        .metadata()
+        .map_err(|_| anyhow::anyhow!("missing SSH credential file"))?;
+    ensure!(metadata.is_file(), "expected a regular SSH credential file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let forbidden = if private { 0o077 } else { 0o022 };
+        ensure!(
+            metadata.permissions().mode() & forbidden == 0,
+            "unsafe SSH credential permissions"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) async fn probe(config: &SshConfig) -> Result<Probe> {
+    match call(
+        config.command()?,
+        Request::Probe,
+        TRANSPORT_GRACE,
+        CancellationToken::new(),
+        None,
+    )
+    .await?
+    {
+        Response::Probe { probe } => Ok(probe),
+        _ => anyhow::bail!("unexpected SSH probe response"),
+    }
+}
+
+pub(crate) async fn invoke(
+    config: &SshConfig,
+    identity: &str,
+    req: &Invocation,
+    cancel: CancellationToken,
+    logs: Option<Sender<WorkerLog>>,
+) -> Outcome {
+    let Ok(command) = config.command() else {
+        return Outcome::blocked("invalid SSH profile or credential files");
+    };
+    if identity.is_empty() {
+        return Outcome::blocked("missing remote worker identity");
+    }
+    let request = Request::Invoke {
+        identity: identity.into(),
+        invocation: req.clone(),
+    };
+    let deadline = Duration::from_millis(req.timeout_ms) + TRANSPORT_GRACE;
+    invocation_outcome(call(command, request, deadline, cancel, logs).await)
+}
+
+#[derive(Debug, thiserror::Error)]
+enum Failure {
+    #[error("{0}")]
+    Blocked(&'static str),
+    #[error("{0}")]
+    Uncertain(&'static str),
+}
+
+fn invocation_outcome(reply: Result<Response, Failure>) -> Outcome {
+    match reply {
+        Ok(Response::Outcome { outcome }) => outcome,
+        Ok(_) => Outcome::uncertain("unexpected SSH response"),
+        Err(Failure::Blocked(reason)) => Outcome::blocked(reason),
+        Err(Failure::Uncertain(reason)) => Outcome::uncertain(reason),
+    }
+}
+
+async fn call(
+    mut command: Command,
+    request: Request,
+    deadline: Duration,
+    cancel: CancellationToken,
+    logs: Option<Sender<WorkerLog>>,
+) -> Result<Response, Failure> {
+    use Failure::{Blocked, Uncertain};
+    let mut payload = serde_json::to_vec(&request).map_err(|_| Blocked("invalid SSH request"))?;
+    if payload.len() > MAX_REQUEST_BYTES {
+        return Err(Blocked("SSH request too large"));
+    }
+    payload.push(b'\n');
+    if cancel.is_cancelled() {
+        return Err(Blocked("SSH dispatch cancelled before launch"));
+    }
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| Blocked("could not launch OpenSSH"))?;
+    let result = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err("SSH cancelled during dispatch"),
+        _ = tokio::time::sleep(deadline) => Err("SSH worker deadline expired"),
+        result = exchange(&mut child, payload, matches!(request, Request::Probe), logs) => result,
+    };
+    if result.is_err() {
+        #[cfg(unix)]
+        if let Some(pid) = child
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .filter(|id| *id > 1)
+        {
+            // SAFETY: the unreaped child leads a process group created for this call alone.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
+    result.map_err(Uncertain)
+}
+
+async fn exchange(
+    child: &mut Child,
+    payload: Vec<u8>,
+    probing: bool,
+    logs: Option<Sender<WorkerLog>>,
+) -> Result<Response, &'static str> {
+    let mut input = child.stdin.take().ok_or("missing SSH input")?;
+    input
+        .write_all(&payload)
+        .await
+        .map_err(|_| "SSH delivery interrupted")?;
+    drop(input);
+
+    let mut output = BufReader::new(child.stdout.take().ok_or("missing SSH output")?);
+    let mut remaining = MAX_WIRE_BYTES;
+    let mut terminal = None;
+    loop {
+        let mut line = Vec::new();
+        let limit = remaining.min(MAX_RESPONSE_BYTES) + 1;
+        let n = (&mut output)
+            .take(limit as u64)
+            .read_until(b'\n', &mut line)
+            .await
+            .map_err(|_| "SSH reply interrupted")?;
+        if n == 0 {
+            break;
+        }
+        if terminal.is_some() || n > remaining || line.pop() != Some(b'\n') {
+            return Err("trailing, oversized or incomplete SSH reply");
+        }
+        remaining -= n;
+        let record = serde_json::from_slice(&line).map_err(|_| "malformed SSH reply")?;
+        match record {
+            Response::Log { log } if !probing => {
+                // A slow log subscriber must never prevent receipt collection.
+                if let Some(sender) = &logs {
+                    let _ = sender.try_send(log);
+                }
+            }
+            Response::Probe { .. } if probing => terminal = Some(record),
+            Response::Outcome { .. } if !probing => terminal = Some(record),
+            _ => return Err("unexpected SSH reply"),
+        }
+    }
+    let status = child.wait().await.map_err(|_| "SSH status unavailable")?;
+    if !status.success() {
+        return Err("SSH session failed, verify host key, account and worker");
+    }
+    terminal.ok_or("SSH worker returned no receipt")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::{OutcomeState, WorkerFile};
+    use airstrike_model::Task;
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+    use tempfile::NamedTempFile;
+    use uuid::Uuid;
+
+    fn request() -> Request {
+        Request::Invoke {
+            identity: "worker-1".into(),
+            invocation: Invocation {
+                target_id: Uuid::from_u128(1),
+                attempt_id: Uuid::from_u128(2),
+                step_id: "check".into(),
+                task: Task::Echo {
+                    text: "test\n$HOME".into(),
+                    delay_ms: 0,
+                },
+                timeout_ms: 1000,
+            },
+        }
+    }
+
+    fn line(record: Response) -> String {
+        serde_json::to_string(&record).unwrap() + "\n"
+    }
+
+    fn log_line() -> String {
+        line(Response::Log {
+            log: WorkerLog {
+                stream: "stdout".into(),
+                text: "running".into(),
+            },
+        })
+    }
+
+    // No network or SSH process. Check the exact single request and EOF before replying.
+    fn fixture(request: &Request, reply: &str, status: i32) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.env_clear().args([
+            "-c",
+            r#"IFS= read -r line && test "$line" = "$1" || exit 1
+               if IFS= read -r extra; then exit 2; fi
+               printf '%s' "$2"
+               printf 'private diagnostic' >&2
+               exit "$3""#,
+            "worker-fixture",
+            &serde_json::to_string(request).unwrap(),
+            reply,
+            &status.to_string(),
+        ]);
+        command
+    }
+
+    #[test]
+    fn only_the_operator_pin_and_key_are_used_for_a_fixed_command() {
+        let key = NamedTempFile::new().unwrap();
+        let pins = NamedTempFile::new().unwrap();
+        let mut config = SshConfig {
+            host: "worker.example.org".into(),
+            port: 2222,
+            user: "runner".into(),
+            identity_file: key.path().to_owned(),
+            known_hosts: pins.path().to_owned(),
+        };
+        let command = config.command().unwrap();
+        let args: Vec<_> = command
+            .as_std()
+            .get_args()
+            .map(|a| a.to_str().unwrap())
+            .collect();
+        assert_eq!(command.as_std().get_program(), "/usr/bin/ssh");
+        assert_eq!(&args[..4], ["-F", "none", "-T", "-x"]);
+        for setting in [
+            "BatchMode=yes",
+            "IdentityAgent=none",
+            "IdentitiesOnly=yes",
+            "ForwardAgent=no",
+            "ClearAllForwardings=yes",
+            "StrictHostKeyChecking=yes",
+            "GlobalKnownHostsFile=/dev/null",
+            "UpdateHostKeys=no",
+            &format!("UserKnownHostsFile={}", pins.path().display()),
+        ] {
+            assert!(args.contains(&setting));
+        }
+        assert_eq!(
+            &args[args.len() - 9..],
+            [
+                "-i",
+                key.path().to_str().unwrap(),
+                "-p",
+                "2222",
+                "-l",
+                "runner",
+                "--",
+                "worker.example.org",
+                "airstrike-worker serve"
+            ]
+        );
+        for bad in ["-V", "other@host", "a b", "worker\n", "worker:23", ""] {
+            config.host = bad.into();
+            assert!(config.command().is_err());
+        }
+        config.host = "2001:db8::1".into();
+        config.validate().unwrap();
+        config.known_hosts = "/keys/%h".into();
+        assert!(config.command().is_err());
+        config.known_hosts = pins.path().to_owned();
+        key.as_file()
+            .set_permissions(Permissions::from_mode(0o644))
+            .unwrap();
+        assert!(config.command().is_err());
+    }
+
+    #[tokio::test]
+    async fn probe_sends_no_invocation_or_credentials() {
+        assert_eq!(
+            serde_json::to_string(&Request::Probe).unwrap(),
+            r#"{"kind":"probe"}"#
+        );
+        let probe = Probe {
+            identity: "worker-1".into(),
+            os: "linux".into(),
+            arch: "aarch64".into(),
+            cpu_count: 8,
+            commands: vec!["verify".into()],
+            browser: false,
+        };
+        let command = fixture(
+            &Request::Probe,
+            &line(Response::Probe {
+                probe: probe.clone(),
+            }),
+            0,
+        );
+        let reply = call(
+            command,
+            Request::Probe,
+            TRANSPORT_GRACE,
+            CancellationToken::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(reply, Response::Probe { probe: observed } if observed == probe));
+    }
+
+    #[tokio::test]
+    async fn slow_log_consumer_cannot_block_a_valid_negative_product_result() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let mut result = Outcome::completed();
+        result.exit_code = Some(5);
+        result.files.push(WorkerFile {
+            name: "sample".into(),
+            media_type: "application/octet-stream".into(),
+            data: vec![0, 255],
+        });
+        let reply = log_line()
+            + &log_line()
+            + &line(Response::Outcome {
+                outcome: result.clone(),
+            });
+        let command = fixture(&request(), &reply, 0);
+        let actual = call(
+            command,
+            request(),
+            Duration::from_secs(2),
+            CancellationToken::new(),
+            Some(tx),
+        )
+        .await;
+        assert_eq!(invocation_outcome(actual), result);
+        assert_eq!(rx.recv().await.unwrap().text, "running");
+        assert!(rx.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn truncated_duplicate_and_lost_receipts_hold_the_host() {
+        let done = line(Response::Outcome {
+            outcome: Outcome::completed(),
+        });
+        for (reply, status) in [
+            ("", 0),
+            (&log_line(), 0),
+            ("unknown\n", 0),
+            (done.trim_end(), 0),
+            (&(done.clone() + &done), 0),
+            (&(done.clone() + &log_line()), 0),
+            (&done, 255),
+        ] {
+            let command = fixture(&request(), reply, status);
+            let result = invocation_outcome(
+                call(
+                    command,
+                    request(),
+                    Duration::from_secs(2),
+                    CancellationToken::new(),
+                    None,
+                )
+                .await,
+            );
+            assert_eq!(result.state, OutcomeState::Uncertain);
+            assert!(!result.message.contains("private diagnostic"));
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_and_timeout_during_dispatch_cannot_confirm_remote_cleanup() {
+        for abort in [true, false] {
+            let mut command = Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"IFS= read -r line; printf '%s' "$1"; exec /bin/sleep 10"#,
+                "worker-fixture",
+                &log_line(),
+            ]);
+            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+            let cancel = CancellationToken::new();
+            let deadline = if abort {
+                Duration::from_secs(3)
+            } else {
+                Duration::from_millis(50)
+            };
+            let call = call(command, request(), deadline, cancel.clone(), Some(tx));
+            let (reply, ()) = tokio::join!(call, async {
+                if abort {
+                    rx.recv().await.unwrap();
+                    cancel.cancel();
+                }
+            });
+            let result = invocation_outcome(reply);
+            assert_eq!(result.state, OutcomeState::Uncertain);
+            assert!(
+                result
+                    .message
+                    .contains(if abort { "cancelled" } else { "deadline" })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_request_is_rejected_before_launch() {
+        let mut oversized = request();
+        if let Request::Invoke { identity, .. } = &mut oversized {
+            *identity = "x".repeat(MAX_REQUEST_BYTES);
+        }
+        let result = call(
+            Command::new("/missing"),
+            oversized,
+            TRANSPORT_GRACE,
+            CancellationToken::new(),
+            None,
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(Failure::Blocked("SSH request too large"))
+        ));
+    }
+}
