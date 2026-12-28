@@ -2,9 +2,15 @@
 //! invalidates stale snapshots. An uncertain write stays bound to its original
 //! body, key and Target across reconnects.
 
+use crate::state::RUN_PAGE_SIZE;
 use airstrike_model::*;
 use airstrike_sdk::{Client, Error, EventQuery, LogQuery, ReportFormat};
-use std::{collections::VecDeque, path::PathBuf, sync::Arc};
+use futures::{StreamExt, TryStreamExt, stream};
+use std::{
+    collections::{HashSet, VecDeque},
+    path::PathBuf,
+    sync::Arc,
+};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -19,7 +25,8 @@ pub enum Fetch {
     Login,
     Targets,
     Activity(Uuid),
-    Summary { opening: bool },
+    Summary { opening: bool, active: Vec<Uuid> },
+    MoreRuns(Uuid),
     Revisions,
     Revision(i32),
     Bindings,
@@ -62,6 +69,7 @@ pub struct Write {
 pub struct Snapshot {
     pub detail: Box<TargetDetail>,
     pub runs: Vec<RunSummary>,
+    pub extra: Vec<RunSummary>,
     pub cursor: Option<i64>,
 }
 
@@ -70,6 +78,7 @@ pub enum Reply {
     Targets(Vec<Target>),
     Activity(Uuid, usize, Option<(State, Counts)>),
     Summary(Snapshot),
+    MoreRuns(Uuid, Vec<RunSummary>),
     Revisions(Vec<Revision>),
     Revision(i32, Definition),
     Bindings(Vec<Binding>),
@@ -108,12 +117,14 @@ impl Fetch {
             }
             Self::Targets => Reply::Targets(client.targets().await?),
             Self::Activity(selected) => {
-                let runs = client.runs(*selected).await?;
-                let active = runs.iter().filter(|run| !run.status.terminal()).count();
+                let (runs, open) = tokio::try_join!(
+                    client.runs_page(*selected, 1, None),
+                    client.open_runs(*selected)
+                )?;
                 let latest = runs.into_iter().next().map(|run| (run.status, run.counts));
-                Reply::Activity(*selected, active, latest)
+                Reply::Activity(*selected, open.len(), latest)
             }
-            Self::Summary { opening } => {
+            Self::Summary { opening, active } => {
                 // Capture the tail first. Anything committed while fetching
                 // the initial workspace will arrive through the live stream.
                 let cursor = if *opening {
@@ -121,13 +132,39 @@ impl Fetch {
                 } else {
                     None
                 };
-                let (detail, runs) = tokio::try_join!(client.target(id()), client.runs(id()))?;
+                let (detail, runs, mut extra) = tokio::try_join!(
+                    client.target(id()),
+                    client.runs_page(id(), RUN_PAGE_SIZE + 1, None),
+                    client.open_runs(id())
+                )?;
+                // Older jobs can finish outside the latest page. Refresh only
+                // previously unfinished runs missing from both current reads.
+                let seen = runs
+                    .iter()
+                    .take(usize::from(RUN_PAGE_SIZE))
+                    .chain(&extra)
+                    .map(|r| r.id)
+                    .collect::<HashSet<_>>();
+                let completed =
+                    stream::iter(active.iter().copied().filter(|run| !seen.contains(run)))
+                        .map(|run| client.run_summary(id(), run))
+                        .buffer_unordered(4)
+                        .try_collect::<Vec<_>>()
+                        .await?;
+                extra.extend(completed);
                 Reply::Summary(Snapshot {
                     detail: Box::new(detail),
                     runs,
+                    extra,
                     cursor,
                 })
             }
+            Self::MoreRuns(before) => Reply::MoreRuns(
+                *before,
+                client
+                    .runs_page(id(), RUN_PAGE_SIZE + 1, Some(*before))
+                    .await?,
+            ),
             Self::Revisions => Reply::Revisions(client.revisions(id()).await?),
             Self::Revision(rev) => Reply::Revision(*rev, client.revision(id(), *rev).await?),
             Self::Bindings => Reply::Bindings(client.bindings(id()).await?),
@@ -309,7 +346,13 @@ impl Queue {
         if matches!(fetch, Fetch::Activity(_)) && self.target.is_some() {
             return;
         }
-        if self.reads.contains(&fetch) {
+        if self.reads.contains(&fetch)
+            || matches!(fetch, Fetch::Summary { .. })
+                && self
+                    .reads
+                    .iter()
+                    .any(|q| matches!(q, Fetch::Summary { .. }))
+        {
             return;
         }
         self.reads.push(fetch.clone());
@@ -434,8 +477,14 @@ mod tests {
         let mut queue = Queue::default();
         let target = Some(Uuid::new_v4());
         queue.switch(target).unwrap();
-        queue.read(Fetch::Summary { opening: true });
-        queue.read(Fetch::Summary { opening: true });
+        queue.read(Fetch::Summary {
+            opening: true,
+            active: vec![],
+        });
+        queue.read(Fetch::Summary {
+            opening: true,
+            active: vec![],
+        });
         assert_eq!(queue.outgoing.len(), 1);
         let request = queue.outgoing.pop_front().unwrap();
         queue.switch(None).unwrap();

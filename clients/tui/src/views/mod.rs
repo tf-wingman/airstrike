@@ -248,6 +248,21 @@ impl Context<'_> {
         sheet.action('S', "Narrow scope", Cmd::scope(scope));
     }
 
+    fn run_count(&self, count: usize) -> String {
+        let mut text = quantity(count, "run");
+        if self.store.history.before.is_some() {
+            text.push_str(" loaded");
+        }
+        text
+    }
+
+    fn history_action(&self, sheet: &mut Sheet) {
+        if self.store.history.before.is_some() {
+            sheet.action('n', "Load older runs", Cmd::MoreRuns);
+            sheet.subtitle.push_str(" · n older runs");
+        }
+    }
+
     pub fn overview(&self) -> Sheet {
         let target = &self.detail.target;
         let def = &self.detail.definition;
@@ -258,7 +273,7 @@ impl Context<'_> {
                 quantity(def.hosts.len(), "Host"),
                 quantity(def.cases.len(), "case"),
                 quantity(def.behaviors.len(), "behavior"),
-                quantity(self.store.summaries.len(), "run")
+                self.run_count(self.store.history.rows.len())
             ),
             "",
         );
@@ -279,12 +294,13 @@ impl Context<'_> {
         page.actions
             .push(self.owner(Button::new('w', "Members", Cmd::Go(Page::Members))));
         page.action('g', "Activity", Cmd::Go(Page::Events));
-        if let Some(latest) = self.store.summaries.first() {
+        if let Some(latest) = self.store.history.rows.first() {
             let mut row = run_row(latest);
             row.title = format!("Latest · {}", row.title);
             if let Some(previous) = self
                 .store
-                .summaries
+                .history
+                .rows
                 .iter()
                 .skip(1)
                 .find(|prior| prior.scope == latest.scope && prior.digest == latest.digest)
@@ -376,14 +392,7 @@ impl Context<'_> {
                     "{} active",
                     def.campaigns.iter().filter(|c| !c.retired).count()
                 ),
-                Workspace::Runs => format!(
-                    "{} unfinished",
-                    self.store
-                        .summaries
-                        .iter()
-                        .filter(|run| !run.status.terminal())
-                        .count()
-                ),
+                Workspace::Runs => format!("{} unfinished", self.store.history.active().count()),
                 Workspace::Chat => "Ask for discovery, changes or review".to_owned(),
                 Workspace::Agents => format!(
                     "{} enabled",
@@ -529,11 +538,16 @@ impl Context<'_> {
     pub fn runs(&self) -> Sheet {
         let mut sheet = Sheet::new(
             "Runs & jobs",
-            "Frozen scope and assessment by run · latest first",
+            format!(
+                "{} · {} unfinished · newest first",
+                self.run_count(self.store.history.rows.len()),
+                self.store.history.active().count()
+            ),
             "No runs yet. Press s to preview a Target run.",
         );
         self.launch_actions(&mut sheet, LaunchScope::default());
-        for run in &self.store.summaries {
+        self.history_action(&mut sheet);
+        for run in &self.store.history.rows {
             sheet.push(run_row(run));
         }
         sheet
@@ -624,7 +638,7 @@ mod tests {
             },
             ..RunSummary::default()
         };
-        store.summaries = vec![run("new", 4), run("old", 12), run("new", 2)];
+        store.history.rows = vec![run("new", 4), run("old", 12), run("new", 2)];
         let context = Context {
             session: &session,
             store: &store,

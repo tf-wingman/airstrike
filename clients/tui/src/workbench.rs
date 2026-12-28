@@ -171,6 +171,7 @@ impl Workbench {
     fn read_summary(&mut self) {
         self.queue.read(Fetch::Summary {
             opening: self.store.detail.is_none(),
+            active: self.store.history.active().map(|r| r.id).collect(),
         });
     }
 
@@ -412,7 +413,8 @@ impl Workbench {
             }
             Reply::Summary(Snapshot {
                 detail,
-                runs: summaries,
+                runs,
+                extra,
                 cursor,
             }) => {
                 if Some(detail.target.id) != self.queue.target() {
@@ -431,8 +433,8 @@ impl Workbench {
                     .detail
                     .as_ref()
                     .is_some_and(|d| d.target.access != detail.target.access);
+                self.store.history.refresh(detail.target.id, runs, extra);
                 self.store.set_detail(detail);
-                self.store.summaries = summaries;
                 if first || stale || changed {
                     self.fetch_page(true);
                 } else if matches!(self.route.page, Page::Detail(..)) {
@@ -448,6 +450,15 @@ impl Workbench {
                 }
                 if stale && self.queue.uncertain.is_none() {
                     self.notify(Tone::Good, "Reconnected and refreshed.");
+                }
+            }
+            Reply::MoreRuns(before, runs) => {
+                let Some(target) = self.queue.target() else {
+                    return Update::Ignored;
+                };
+                self.store.history.older(target, before, runs);
+                if matches!(self.route.page, Page::Detail(..)) {
+                    self.fetch_page(false);
                 }
             }
             Reply::Revisions(revisions) => self.store.revisions = revisions,
@@ -689,7 +700,7 @@ mod tests {
         });
         assert!(matches!(
             work.queue.outgoing.back().unwrap().operation,
-            Operation::Read(Fetch::Summary { opening: false })
+            Operation::Read(Fetch::Summary { opening: false, .. })
         ));
         work.receive(Completion {
             request: prior,

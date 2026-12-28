@@ -29,6 +29,8 @@ In a case, a adds a step. Select a step for w Edit or X Remove.
 Choose the driver with ← →, then press Enter for its inputs.
 
 Run
+5 lists recent and unfinished runs. n loads older history.
+Filters apply to loaded rows, including each added page.
 s previews the selected scope. S lets you narrow it first.
 Review placements and blockers. Press s on the preview to start.
 Open a run for run controls. Open a job to affect that job only.

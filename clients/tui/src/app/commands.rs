@@ -150,16 +150,13 @@ impl App {
                 let related = self
                     .work
                     .store
-                    .summaries
-                    .iter()
-                    .filter(|s| {
-                        !s.status.terminal()
-                            && match section {
-                                Section::Hosts => s.scope.host == key || s.hosts.contains(&key),
-                                Section::Cases => s.cases.contains(&key),
-                                Section::Campaigns => s.scope.campaign == key,
-                                _ => true,
-                            }
+                    .history
+                    .active()
+                    .filter(|s| match section {
+                        Section::Hosts => s.scope.host == key || s.hosts.contains(&key),
+                        Section::Cases => s.cases.contains(&key),
+                        Section::Campaigns => s.scope.campaign == key,
+                        _ => true,
                     })
                     .count();
                 let text = format!(
@@ -303,6 +300,15 @@ impl App {
             }
             Command::ExportArtifact(run, file) => {
                 self.export(Purpose::ExportArtifact(run, file), "Save evidence")
+            }
+            Command::MoreRuns => {
+                let before = self
+                    .work
+                    .store
+                    .history
+                    .before
+                    .context("Entire run history loaded")?;
+                self.work.queue.read(Fetch::MoreRuns(before));
             }
             Command::Follow | Command::Older | Command::Newer => {
                 let feed = self.work.store.logs.as_mut().context("Open logs first")?;

@@ -122,6 +122,103 @@ fn scoped_start_requires_preview_and_confirm_and_does_not_optimistically_show_a_
 }
 
 #[test]
+fn paging_runs_keeps_filters_and_focus_across_refresh_and_counts_all_unfinished_work() {
+    use airstrike_model::{RunSummary, State};
+    let mut app = ready(Access::Viewer);
+    let target_id = app.work.queue.target().unwrap();
+    let page = |newest: u128| {
+        (1..=newest)
+            .rev()
+            .take(51)
+            .map(|id| RunSummary {
+                id: Uuid::from_u128(id),
+                target_id,
+                revision: 1,
+                status: State::Finished,
+                hosts: vec!["primary".into()],
+                ..Default::default()
+            })
+            .collect()
+    };
+    let active = RunSummary {
+        id: Uuid::from_u128(1),
+        target_id,
+        revision: 2,
+        status: State::Stopped,
+        ..Default::default()
+    };
+    app.work
+        .store
+        .history
+        .refresh(target_id, page(251), vec![active]);
+    press(&mut app, '5');
+    assert!(
+        app.work
+            .sheet
+            .subtitle
+            .contains("51 runs loaded · 1 unfinished")
+    );
+    press(&mut app, '/');
+    app.paste("primary");
+    press(&mut app, '\n');
+    assert_eq!(app.work.sheet.rows.len(), 50);
+    press(&mut app, 'j');
+    press(&mut app, 'n');
+    press(&mut app, 'n');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Read(Fetch::MoreRuns(before)) = request.operation else {
+        panic!()
+    };
+    assert_eq!(before, Uuid::from_u128(202));
+    assert!(
+        !app.work
+            .queue
+            .outgoing
+            .iter()
+            .any(|r| matches!(r.operation, Operation::Read(Fetch::MoreRuns(_))))
+    );
+    response(&mut app, request, Reply::MoreRuns(before, page(201)));
+    assert_eq!(app.work.sheet.rows.len(), 100);
+    press(&mut app, 'r');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let Operation::Read(Fetch::Summary {
+        opening: false,
+        ref active,
+    }) = request.operation
+    else {
+        panic!()
+    };
+    assert_eq!(active, &[Uuid::from_u128(1)]);
+    let snapshot = Snapshot {
+        detail: app.work.store.detail.clone().unwrap(),
+        runs: page(253),
+        extra: vec![RunSummary {
+            id: Uuid::from_u128(1),
+            target_id,
+            revision: 3,
+            status: State::Finished,
+            ..Default::default()
+        }],
+        cursor: None,
+    };
+    response(&mut app, request, Reply::Summary(snapshot));
+    assert_eq!(app.work.sheet.rows.len(), 102);
+    assert!(
+        app.work
+            .sheet
+            .subtitle
+            .contains("103 runs loaded · 0 unfinished")
+    );
+    let selected = app
+        .work
+        .sheet
+        .selected(&app.work.route.position.cursor)
+        .unwrap();
+    assert_eq!(selected.id, Uuid::from_u128(250).to_string());
+    assert_eq!(app.work.store.history.before, Some(Uuid::from_u128(152)));
+}
+
+#[test]
 fn job_controls_pin_the_selected_scope_and_display_the_acknowledged_successor() {
     use airstrike_model::{CommandKind, Job, Run, State};
     let mut app = ready(Access::Operator);

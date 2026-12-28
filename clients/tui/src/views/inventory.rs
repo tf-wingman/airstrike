@@ -321,14 +321,15 @@ impl Context<'_> {
                 for case in &def.cases {
                     let history = self
                         .store
-                        .summaries
+                        .history
+                        .rows
                         .iter()
                         .filter(|run| run.cases.contains(&case.key))
                         .count();
                     let note = format!(
                         "{} · {}",
                         quantity(case.steps.len(), "step"),
-                        quantity(history, "run")
+                        self.run_count(history)
                     );
                     page.push(
                         self.record(section, &case.key, &case.name, note, case)
@@ -382,6 +383,12 @@ impl Context<'_> {
             return page;
         };
         page.actions.extend(self.entry_buttons(section, key));
+        if matches!(
+            section,
+            Section::Hosts | Section::Cases | Section::Campaigns
+        ) {
+            self.history_action(&mut page);
+        }
         page.push(
             Row::new(
                 "definition",
@@ -693,7 +700,7 @@ mod tests {
         });
         let mut store = Store::default();
         let id = Uuid::new_v4();
-        store.summaries.push(RunSummary {
+        store.history.rows.push(RunSummary {
             id,
             cases: vec!["happy".into()],
             ..RunSummary::default()
@@ -747,7 +754,7 @@ mod tests {
                 ..Default::default()
             });
         }
-        store.summaries.push(RunSummary::from(&run));
+        store.history.rows.push(RunSummary::from(&run));
         store.put_run(Box::new(run));
         let context = Context {
             session: &session,

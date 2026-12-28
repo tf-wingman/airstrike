@@ -149,6 +149,7 @@ pub enum Command {
     ExportReport(Uuid, ReportFormat),
     ExportArtifact(Uuid, Uuid),
     Follow,
+    MoreRuns,
     Older,
     Newer,
     Compose(String, String),
@@ -271,7 +272,7 @@ impl LogFeed {
 #[derive(Default)]
 pub struct Store {
     pub detail: Option<Box<TargetDetail>>,
-    pub summaries: Vec<RunSummary>,
+    pub history: RunHistory,
     runs: VecDeque<Box<Run>>,
     pub revisions: Vec<Revision>,
     pub historical: Option<(i32, Definition)>,
@@ -295,7 +296,8 @@ impl Store {
     /// within both groups. Details prefetch only the first three runs.
     pub fn related(&self, section: Section, key: &str) -> Vec<&RunSummary> {
         let mut runs = self
-            .summaries
+            .history
+            .rows
             .iter()
             .filter(|run| match section {
                 Section::Hosts => run.scope.host == key || run.hosts.iter().any(|h| h == key),
@@ -327,6 +329,8 @@ impl Store {
             return;
         }
         self.runs.retain(|r| r.id != run.id);
+        self.history
+            .merge(run.target_id, [RunSummary::from(run.as_ref())]);
         self.runs.push_front(run);
         self.runs.truncate(4);
     }

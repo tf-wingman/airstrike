@@ -269,7 +269,8 @@ impl Context<'_> {
         );
         for successor in self
             .store
-            .summaries
+            .history
+            .rows
             .iter()
             .filter(|s| s.parent_run_id == Some(id))
         {

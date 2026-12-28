@@ -50,6 +50,8 @@ When creating a case, press F2 to move from its metadata to the first step. Sele
 
 ## Matrix and evidence
 
+Workspace `5` loads the 50 newest runs and every unfinished run, including stopped work. Press `n` to add 50 older runs at a time. The same shortcut expands history on Host, case and Campaign detail pages. Filters and comparison views use the runs loaded so far. A count labeled “loaded” excludes unseen history. Refresh keeps earlier pages and the selected row. Opening Activity with `g` on Overview reads a recent window of event sequences. Live updates start at the cursor captured before the workspace opened.
+
 The working matrix uses a server preview. Press `M` to switch to the latest run or select an older run in workspace `5` and press `M`. Press `g` to toggle between a list of cells and a grid grouped by configuration. In a wide grid the inspector lists every action column. Enter drills down through the configuration to a cell, its obligations, contributing cases and jobs. The displayed denominator is the plan's obligations. The filter count is only a count of matching rows.
 
 | Symbol | Meaning |

@@ -74,7 +74,7 @@ impl Context<'_> {
         );
         legend(&mut page);
         if source == Matrix::Working {
-            if let Some(latest) = self.store.summaries.first() {
+            if let Some(latest) = self.store.history.rows.first() {
                 page.action(
                     'M',
                     "Latest results",
