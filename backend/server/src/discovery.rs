@@ -45,6 +45,8 @@ impl Sources {
             );
             grants.insert(target, pin(path)?);
         }
+        #[cfg(target_os = "linux")]
+        verify_distinct(&grants)?;
         Ok(Self(Arc::new(grants)))
     }
 
@@ -85,6 +87,22 @@ impl Sources {
     }
 }
 
+// Bind mounts can give the same directory two unrelated absolute names.
+#[cfg(target_os = "linux")]
+fn verify_distinct(grants: &BTreeMap<Uuid, File>) -> Result<()> {
+    use std::{collections::BTreeSet, os::unix::fs::MetadataExt};
+
+    let mut identities = BTreeSet::new();
+    for dir in grants.values() {
+        let stat = dir.metadata()?;
+        ensure!(
+            identities.insert((stat.dev(), stat.ino())),
+            "Two Target source grants identify the same directory"
+        );
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn pin(path: &std::path::Path) -> Result<File> {
     use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
@@ -120,6 +138,16 @@ mod tests {
         assert!(sources.clone().contains(target));
         assert!(!sources.contains(Uuid::now_v7()));
         assert!(!Sources::default().contains(target));
+    }
+
+    #[test]
+    fn two_handles_to_one_directory_cannot_authorize_different_targets() {
+        let root = tempfile::tempdir().unwrap();
+        let grants = BTreeMap::from([
+            (Uuid::now_v7(), pin(root.path()).unwrap()),
+            (Uuid::now_v7(), pin(root.path()).unwrap()),
+        ]);
+        assert!(verify_distinct(&grants).is_err());
     }
 
     #[test]
