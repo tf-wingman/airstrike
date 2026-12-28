@@ -270,6 +270,7 @@ dependencies = [
 name = "airstrike-storage"
 version = "0.1.0"
 dependencies = [
+ "airstrike-core",
  "airstrike-model",
  "anyhow",
  "chrono",
