@@ -130,6 +130,9 @@ impl Session {
             if call(ui, "Start run", self.denial(false)) {
                 self.plan(LaunchScope::default());
             }
+            if ui.button("Hosts & resources").clicked() {
+                self.navigate(Page::Hosts);
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }

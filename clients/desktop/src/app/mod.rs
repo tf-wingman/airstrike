@@ -18,6 +18,7 @@ use std::{
 };
 use uuid::Uuid;
 
+mod inventory;
 mod plan;
 mod runs;
 mod targets;
@@ -55,6 +56,7 @@ struct Workspace {
     runs: Arc<Vec<RunSummary>>,
     launch: plan::Launch,
     execution: runs::Execution,
+    inventory: inventory::Inventory,
     bindings: Vec<Binding>,
     providers: Vec<ProviderCatalog>,
     editor: Option<Editor>,
@@ -556,6 +558,7 @@ impl Session {
                                         self.navigate(Page::Overview);
                                     }
                                     match self.work.page {
+                                        Page::Hosts => self.hosts(ui, &current),
                                         Page::Plan => self.launch_page(ui, &current),
                                         Page::Runs => self.runs(ui, &current),
                                         _ => self.overview(ui, &current),
