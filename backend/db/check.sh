@@ -37,10 +37,16 @@ for mode in canonical migrated; do
     ./local.sh start
     # shellcheck disable=SC1091
     source "$AIRSTRIKE_PG_DIR/migration.env"
+    # shellcheck disable=SC1091
+    source "$AIRSTRIKE_PG_DIR/runtime.env"
     files=(airstrike.sql)
     if [[ $mode == migrated ]]; then files=(migrations/*.sql); fi
     for file in "${files[@]}"; do
         private_pg dbo "$AIRSTRIKE_MIGRATION_URL" psql -qXw -v ON_ERROR_STOP=1 -1f "$file" >/dev/null
+        setup="tests/upgrades/${file##*/}"
+        if [[ "$mode" == migrated && -f "$setup" ]]; then
+            private_pg airstrike_service "$DATABASE_URL" psql -qXw -v ON_ERROR_STOP=1 -f "$setup" >/dev/null
+        fi
     done
     private_pg dbo "$AIRSTRIKE_MIGRATION_URL" pg_dump --restrict-key=AirStrikeTest --schema-only > "$work/$mode.sql"
     private_pg dbo "$AIRSTRIKE_MIGRATION_URL" pg_dump --restrict-key=AirStrikeTest --data-only --schema=catalog \
@@ -48,8 +54,6 @@ for mode in canonical migrated; do
 done
 diff -u "$work/canonical.sql" "$work/migrated.sql"
 
-# shellcheck disable=SC1091
-source "$AIRSTRIKE_PG_DIR/runtime.env"
 for file in tests/*.sql; do
     printf 'Checking %s\n' "$file"
     private_pg airstrike_service "$DATABASE_URL" psql -qXw -v ON_ERROR_STOP=1 -f "$file" >/dev/null

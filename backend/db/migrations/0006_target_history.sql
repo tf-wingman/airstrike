@@ -18,6 +18,8 @@ CREATE TABLE access.target_revision (
 -- Earlier schemas only retained the current metadata. Never infer previous names or sources.
 INSERT INTO access.target_revision (target_id, revision, name, source, details, archived_at)
 SELECT id, revision, name, source, details, deleted_at FROM access.target;
+-- Drain the deferred revision FK before enabling policies on the populated table.
+SET CONSTRAINTS ALL IMMEDIATE;
 
 CREATE FUNCTION access.record_target() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER

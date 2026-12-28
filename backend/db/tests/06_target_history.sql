@@ -34,3 +34,13 @@ BEGIN
 END
 $$;
 ROLLBACK;
+
+BEGIN;
+SET LOCAL airstrike.actor_id = '00000000-0000-0000-0000-000000000004';
+SET LOCAL airstrike.target_id = '00000000-0000-0000-0000-000000000014';
+DO $$
+BEGIN
+    ASSERT (SELECT name = 'Legacy' AND source = 'source' FROM access.target_revision WHERE revision = 1);
+END
+$$;
+ROLLBACK;
