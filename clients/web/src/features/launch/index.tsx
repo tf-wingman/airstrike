@@ -6,6 +6,7 @@ import { useWorkspace, type Selection } from '../../workspace'
 import { Selection as Filter } from '../resources/editor'
 import { policyHints, policyNames } from '../resources/records'
 import { PlanPreview } from './plan'
+import { invalidScope, maxNumber, verifyPreview } from './scope'
 import './launch.css'
 
 const policies = Object.keys(policyNames) as Coverage[]
@@ -128,7 +129,7 @@ function Filters({
               <input
                 type="number"
                 min={0}
-                max={4294967295}
+                max={maxNumber}
                 value={draft.seed}
                 onChange={(e) => change({ seed: Number(e.target.value) })}
               />
@@ -157,19 +158,26 @@ export function LaunchDialog({
   const [attempt, setAttempt] = useState(0)
   const current = preview?.scope === draft ? preview : undefined
   const plan = current?.plan
-  const invalidSeed = !Number.isInteger(draft.seed) || draft.seed < 0 || draft.seed > 4294967295
+  const invalid = invalidScope(draft, snapshot.definition)
   const changed = plan && (plan.revision !== target.revision || plan.target_id !== target.id)
   const allowed =
-    canWrite && !changed && plan && plan.assignments.length > 0 && !plan.truncated && plan.digest
+    canWrite &&
+    !invalid &&
+    !changed &&
+    plan &&
+    plan.assignments.length > 0 &&
+    !plan.truncated &&
+    plan.digest
 
   useEffect(() => {
-    if (invalidSeed) return
+    if (invalid) return
     const request = new AbortController()
     const timer = window.setTimeout(() => {
       api
         .preview(draft, request.signal)
         .then((value) => {
-          if (!request.signal.aborted) setPreview({ scope: draft, plan: value })
+          if (!request.signal.aborted)
+            setPreview({ scope: draft, plan: verifyPreview(draft, value) })
         })
         .catch((reason) => {
           if (!request.signal.aborted) setPreview({ scope: draft, error: errorMessage(reason) })
@@ -179,7 +187,7 @@ export function LaunchDialog({
       clearTimeout(timer)
       request.abort()
     }
-  }, [api, draft, attempt, invalidSeed])
+  }, [api, draft, attempt, invalid])
 
   const reload = async () => {
     setError('')
@@ -193,7 +201,7 @@ export function LaunchDialog({
     setBusy(true)
     setError('')
     try {
-      const run = await api.start({ scope: draft, digest: plan.digest })
+      const run = await api.start({ scope: plan.scope, digest: plan.digest })
       onClose()
       notice('Run accepted')
       navigate('runs', run.id)
@@ -255,8 +263,8 @@ export function LaunchDialog({
             Starting a run requires a connected, active Target and operator access.
           </Notice>
         )}
-        {invalidSeed ? (
-          <Notice tone="danger">Choose a whole number from 0 to 4294967295.</Notice>
+        {invalid ? (
+          <Notice tone="danger">{invalid}</Notice>
         ) : !current ? (
           <div role="status" className="row muted">
             <LoaderCircle size={16} aria-hidden className="spin" />

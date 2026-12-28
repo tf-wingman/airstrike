@@ -35,7 +35,7 @@ function mount(plan: Plan, selection: Selection = {}) {
     capacity: {},
     parallelism: 1,
   })
-  state.api.preview = vi.fn().mockResolvedValue(plan)
+  state.api.preview = vi.fn().mockImplementation(async (scope) => ({ ...plan, scope }))
   state.api.start = vi.fn().mockResolvedValue(run)
   render(
     <WorkspaceContext.Provider value={state}>
@@ -46,6 +46,17 @@ function mount(plan: Plan, selection: Selection = {}) {
 }
 
 afterEach(cleanup)
+
+it('refuses a preview that silently drops a pinned Host or selected case', async () => {
+  const plan = sample().plan
+  const state = mount(plan, { campaign_id: 'smoke', host_id: 'lab', case_id: 'request' })
+  vi.mocked(state.api.preview).mockResolvedValue(plan)
+  await screen.findByText(/preview changed the requested scope/)
+  expect((screen.getByRole('button', { name: 'Start run' }) as HTMLButtonElement).disabled).toBe(
+    true,
+  )
+  expect(state.api.start).not.toHaveBeenCalled()
+})
 
 it('previews a Host and Campaign intersection, then starts only the reviewed plan digest', async () => {
   const user = userEvent.setup()
