@@ -1,7 +1,9 @@
 //! Durable chat, private provider bindings and incident history.
 
 use crate::{Command, Error, Result, Scope, Tx};
-use airstrike_model::{Access, Incident, IncidentStatus, Message, MessageRole, MessageStatus};
+use airstrike_model::{
+    Access, Incident, IncidentCommand, IncidentStatus, Message, MessageRole, MessageStatus,
+};
 use chrono::Utc;
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -117,6 +119,19 @@ impl Scope {
         self.finish(tx, None, message).await
     }
 
+    pub async fn incident(&self, id: Uuid) -> Result<Incident> {
+        let mut tx = self.read().await?;
+        let Json(incident) = sqlx::query_scalar(
+            "SELECT data FROM recovery.incident WHERE target_id = $1 AND id = $2",
+        )
+        .bind(self.target)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(incident)
+    }
+
     pub async fn incidents(&self) -> Result<Vec<Incident>> {
         let mut tx = self.read().await?;
         let records: Vec<Json<Incident>> = sqlx::query_scalar(
@@ -135,9 +150,7 @@ impl Scope {
         if incident.target_id != self.target {
             return Err(Error::NotFound);
         }
-        if incident.status == IncidentStatus::Resolved && target.access != Access::Owner {
-            return Err(Error::Forbidden);
-        }
+        check_decisions(None, incident, target.access)?;
         if incident.id.is_nil() || incident.revision != 1 {
             return Err(Error::Invalid(
                 "Invalid initial incident identity or revision.".into(),
@@ -285,6 +298,29 @@ impl Scope {
     }
 }
 
+// Recheck authority inside the transaction. Prior owner decisions can stay in
+// the timeline when an operator adds a note or investigates a later event.
+fn check_decisions(before: Option<&Incident>, incident: &Incident, access: Access) -> Result<()> {
+    use IncidentCommand::{Approve, Deny, Dismiss, Resolve};
+    use IncidentStatus::{Approved, Dismissed, Resolved};
+    if access == Access::Owner {
+        return Ok(());
+    }
+    let prior_actions = before.map_or(0, |i| i.actions.len());
+    let owner_action = incident
+        .actions
+        .iter()
+        .skip(prior_actions)
+        .any(|action| matches!(action.command, Approve | Deny | Dismiss | Resolve));
+    let owner_status = matches!(incident.status, Approved | Dismissed | Resolved)
+        && before
+            .is_none_or(|i| i.status != incident.status || i.resolution != incident.resolution);
+    if owner_action || owner_status {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
+}
+
 fn next_incident_revision(before: &Incident, incident: &Incident, access: Access) -> Result<i32> {
     if incident.id != before.id
         || incident.target_id != before.target_id
@@ -297,13 +333,7 @@ fn next_incident_revision(before: &Incident, incident: &Incident, access: Access
             "Incident identity and prior actions are immutable.".into(),
         ));
     }
-    // Resolution is the owner's verification that quarantined work may resume.
-    if incident.status == IncidentStatus::Resolved
-        && (incident.status != before.status || incident.resolution != before.resolution)
-        && access != Access::Owner
-    {
-        return Err(Error::Forbidden);
-    }
+    check_decisions(Some(before), incident, access)?;
     let revision = before
         .revision
         .checked_add(1)
@@ -365,6 +395,42 @@ fn validate_thread(target: Uuid, binding: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operators_can_review_prior_decisions_but_cannot_record_them() {
+        let mut issue = Incident::default();
+        for &command in &[
+            IncidentCommand::Approve,
+            IncidentCommand::Deny,
+            IncidentCommand::Dismiss,
+            IncidentCommand::Resolve,
+        ] {
+            issue.actions.push(airstrike_model::IncidentEntry {
+                command,
+                ..Default::default()
+            });
+            assert!(matches!(
+                check_decisions(None, &issue, Access::Operator),
+                Err(Error::Forbidden)
+            ));
+            check_decisions(None, &issue, Access::Owner).unwrap();
+            let mut review = issue.clone();
+            review.actions.push(Default::default());
+            check_decisions(Some(&issue), &review, Access::Operator).unwrap();
+        }
+        issue.actions.clear();
+        for status in [
+            IncidentStatus::Approved,
+            IncidentStatus::Dismissed,
+            IncidentStatus::Resolved,
+        ] {
+            issue.status = status;
+            assert!(matches!(
+                check_decisions(None, &issue, Access::Operator),
+                Err(Error::Forbidden)
+            ));
+        }
+    }
 
     #[test]
     fn incident_actions_are_append_only_and_resolution_requires_an_owner() {
