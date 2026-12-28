@@ -27,12 +27,36 @@ export async function networkGuard(origins) {
   };
 }
 
+async function watchRedirects(session, page, guard, permitted) {
+  // A rejected proxy connection can settle before Playwright sees a second
+  // request. Decide from each redirect's Location while Chromium is paused.
+  session.on("Fetch.requestPaused", async response => {
+    const { requestId, responseStatusCode, responseHeaders, resourceType, request } = response;
+    const redirect = [301, 302, 303, 307, 308].includes(responseStatusCode);
+    const location = redirect && responseHeaders?.find(h => h.name.toLowerCase() === "location");
+    try {
+      if (location && !permitted(location.value, request.url)) {
+        guard.blocked++;
+        if (resourceType === "Document") guard.issue ??= new BrowserIssue("blocked", "origin_denied");
+        await session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+      } else {
+        await session.send("Fetch.continueRequest", { requestId });
+      }
+    } catch {
+      if (page.isClosed()) return;
+      guard.issue ??= new BrowserIssue("error", "network_error");
+      await page.close().catch(() => {});
+    }
+  });
+  await session.send("Fetch.enable", { patterns: [{ requestStage: "Response" }] });
+}
+
 export async function watchPage(context, page, origins) {
   const guard = { issue: undefined, blocked: 0 };
   const block = code => { guard.issue ??= new BrowserIssue("blocked", code); };
-  const permitted = url => {
+  const permitted = (url, base) => {
     try {
-      allowedUrl(url, origins);
+      allowedUrl(url, origins, base);
       return true;
     } catch {
       return false;
@@ -48,6 +72,7 @@ export async function watchPage(context, page, origins) {
   // arrives. Observe window creation directly and intercept native download
   // links in an isolated script world, without adding globals to the app.
   const session = await context.newCDPSession(page);
+  await watchRedirects(session, page, guard, permitted);
   await session.send("Page.enable");
   await session.send("Runtime.enable");
   session.on("Page.windowOpen", () => block("popup_denied"));

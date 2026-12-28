@@ -55,8 +55,9 @@ function mockPage(request, response) {
         }, 200);
       }
       if (location.pathname==='/external') {
-        Promise.all([fetch('/outside').catch(()=>{}),fetch('${denied}').catch(()=>{})])
-          .then(()=>result.textContent='Finished');
+        const redirects = Array.from({length: 5}, (_, i) => fetch('/outside?id='+i));
+        Promise.allSettled([...redirects, fetch('${denied}')])
+          .then(results => result.textContent=results.every(r=>r.status==='rejected')?'Denied':'Unexpected');
       }
       if (location.pathname==='/private') {
         result.textContent=localStorage.getItem('test')||'new';
@@ -188,11 +189,11 @@ test("deny cross-origin navigation and asset redirects before they reach a secon
   assert.equal(redirected.code, "origin_denied");
   const embedded = await run({
     url: origin + "/external",
-    steps: [{ op: "text", selector: "#result", value: "Finished" }],
+    steps: [{ op: "text", selector: "#result", value: "Denied" }],
   });
-  assert.equal(embedded.status, "pass", JSON.stringify(embedded));
-  assert.ok(embedded.blocked_requests >= 2);
   assert.equal(forbiddenHits, 0);
+  assert.equal(embedded.status, "pass", JSON.stringify(embedded));
+  assert.equal(embedded.blocked_requests, 6);
 });
 
 test("do not read staged symlinks or overwrite evidence", async t => {
