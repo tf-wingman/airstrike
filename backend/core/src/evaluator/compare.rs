@@ -88,8 +88,21 @@ pub(super) fn matches<'a>(
     };
     let expected = matcher.value.as_str();
     let passed = match matcher.comparison {
-        Comparison::Equals => actual == expected,
-        Comparison::NotEquals => actual != expected,
+        Comparison::Equals | Comparison::NotEquals => {
+            let equal = match matcher.field {
+                Field::ExitCode | Field::HttpStatus | Field::DurationMs => {
+                    let value = expected
+                        .parse::<i128>()
+                        .map_err(|_| "Invalid numeric expectation")?;
+                    actual
+                        .parse::<i128>()
+                        .map_err(|_| "Invalid numeric observation")?
+                        == value
+                }
+                _ => actual == expected,
+            };
+            equal == (matcher.comparison == Comparison::Equals)
+        }
         Comparison::Contains => actual.contains(expected),
         Comparison::NotContains => !actual.contains(expected),
         Comparison::Matches => patterns.is_match(expected, &actual)?,
@@ -104,6 +117,25 @@ pub(super) fn matches<'a>(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn distinguish_integer_fields_from_text_that_looks_numeric() {
+        let mut patterns = Patterns::default();
+        let obs = Observation {
+            exit_code: Some(1),
+            stdout: "1".into(),
+            ..Default::default()
+        };
+        let mut check = Matcher {
+            value: "001".into(),
+            ..Default::default()
+        };
+        assert!(matches(&check, &obs, &mut patterns).unwrap().0);
+        check.field = Field::Stdout;
+        assert!(!matches(&check, &obs, &mut patterns).unwrap().0);
+        check.comparison = Comparison::NotEquals;
+        assert!(matches(&check, &obs, &mut patterns).unwrap().0);
+    }
 
     #[test]
     fn compiled_patterns_have_a_bounded_lifetime_and_count() {
