@@ -228,7 +228,7 @@ impl Scope {
         self.record_run(tx, run, Some(before)).await
     }
 
-    async fn insert_run(
+    pub(super) async fn insert_run(
         &self,
         tx: &mut Tx,
         target: &Target,

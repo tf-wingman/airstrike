@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 mod run;
 #[allow(unused_imports)]
-pub use run::run;
+pub use run::{draft, run};
 
 pub async fn actor(store: &Store) -> anyhow::Result<Actor> {
     let actor = Actor {

@@ -6,6 +6,15 @@ use uuid::Uuid;
 /// A real persisted run with one active attempt for log, evidence and control tests.
 #[allow(dead_code)]
 pub async fn run(store: &Store, actor: &Actor, target: &Target) -> anyhow::Result<Run> {
+    let run = draft(store, actor, target).await?;
+    let cmd = Command::new("runs", Uuid::now_v7(), &run.plan.digest)?;
+    Ok(store
+        .scope(actor.id, target.id)
+        .create_run(&cmd, target.revision, &run)
+        .await?)
+}
+
+pub async fn draft(store: &Store, actor: &Actor, target: &Target) -> anyhow::Result<Run> {
     let scope = store.scope(actor.id, target.id);
     let mut plan = Plan {
         target_id: target.id,
@@ -24,9 +33,8 @@ pub async fn run(store: &Store, actor: &Actor, target: &Target) -> anyhow::Resul
         ..Default::default()
     };
     plan.digest = digest(&plan);
-    let cmd = Command::new("runs", Uuid::now_v7(), &plan.digest)?;
     let now = Utc::now();
-    let run = Run {
+    Ok(Run {
         id: Uuid::now_v7(),
         target_id: target.id,
         revision: 1,
@@ -54,6 +62,5 @@ pub async fn run(store: &Store, actor: &Actor, target: &Target) -> anyhow::Resul
             ..Default::default()
         }],
         ..Default::default()
-    };
-    Ok(scope.create_run(&cmd, target.revision, &run).await?)
+    })
 }

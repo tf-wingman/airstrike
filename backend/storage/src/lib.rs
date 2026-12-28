@@ -12,12 +12,14 @@ mod discovery;
 mod enrollment;
 mod evidence;
 mod history;
+mod iteration;
 mod lease;
 mod membership;
 mod run;
 mod streams;
 mod target;
 pub use command::Command;
+pub use iteration::Iteration;
 pub use lease::Lease;
 
 type Tx = sqlx::Transaction<'static, Postgres>;
