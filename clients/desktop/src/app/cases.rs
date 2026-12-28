@@ -185,13 +185,14 @@ impl Session {
         }
         ui.collapsing("Working definition", |ui| json(ui, case));
         section(ui, "Execution history");
-        let runs = self.work.runs.clone();
+        self.history_controls(ui);
+        let runs = self.work.history.rows.clone();
         let history: Vec<_> = runs
             .iter()
             .filter(|r| r.cases.contains(&case.key))
             .collect();
         if history.is_empty() {
-            ui.weak("This case has no recorded runs.");
+            ui.weak("No runs for this case in the loaded history.");
         }
         for summary in history {
             ui.horizontal_wrapped(|ui| {
@@ -200,7 +201,7 @@ impl Session {
                 }
                 ui.weak(summary.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
                 ui.label(details([
-                    summary.status.to_string().as_str(),
+                    self.work.history.status(summary).as_str(),
                     &summary.source_revision,
                     &summary.hosts.join(", "),
                 ]));
@@ -334,7 +335,8 @@ impl Session {
         }
         ui.weak("Preview the campaign to see resolved cases, placements and exclusions.");
         section(ui, "Campaign history");
-        let runs = self.work.runs.clone();
+        self.history_controls(ui);
+        let runs = self.work.history.rows.clone();
         self.run_list(
             ui,
             &runs

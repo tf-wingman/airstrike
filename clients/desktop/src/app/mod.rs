@@ -21,6 +21,7 @@ use uuid::Uuid;
 mod cases;
 mod chat;
 mod evidence;
+mod history;
 mod incidents;
 mod inventory;
 mod matrix;
@@ -61,7 +62,7 @@ struct Session {
 #[derive(Default)]
 struct Workspace {
     detail: Option<Arc<TargetDetail>>,
-    runs: Arc<Vec<RunSummary>>,
+    history: history::History,
     launch: plan::Launch,
     execution: runs::Execution,
     inventory: inventory::Inventory,
@@ -289,6 +290,11 @@ impl Session {
             self.refresh();
         }
         if let Some(id) = self.selected
+            && !self.stale
+        {
+            self.refresh_completed(id);
+        }
+        if let Some(id) = self.selected
             && self.work.detail.is_some()
             && !self.stale
             && !self.net.busy(Slot::Events)
@@ -392,18 +398,14 @@ impl Session {
             }
             self.net.read(
                 Slot::Snapshot,
-                move |api| async move {
-                    // Capture the cursor before reading state so changes that
-                    // arrive during the snapshot still trigger a refresh.
-                    let cursor = if baseline {
-                        Some(api.event_cursor(id).await?)
-                    } else {
-                        None
-                    };
-                    let (detail, runs) = tokio::try_join!(api.target(id), api.runs(id))?;
-                    Ok((cursor, detail, runs))
-                },
-                |app, (cursor, detail, runs)| {
+                move |api| history::snapshot(api, id, baseline),
+                move |app, snapshot| {
+                    let history::Snapshot {
+                        cursor,
+                        detail,
+                        page,
+                        open,
+                    } = snapshot;
                     if Some(detail.target.id) != app.selected {
                         return;
                     }
@@ -412,7 +414,7 @@ impl Session {
                     }
                     app.stale = false;
                     app.set_detail(detail);
-                    app.work.runs = Arc::new(runs);
+                    app.work.history.recent(id, page, open);
                     if app.work.page == Page::Settings {
                         app.load_settings();
                     }
@@ -422,9 +424,7 @@ impl Session {
                     if app.work.page == Page::Chat && !app.net.busy(Slot::Messages) {
                         app.refresh_messages();
                     }
-                    if app.work.execution.selected.is_some() && !app.net.busy(Slot::Run) {
-                        app.load_run();
-                    }
+                    app.refresh_selected_run();
                 },
             );
         } else {
@@ -811,7 +811,7 @@ mod tests {
         let ctx = Context::default();
         let mut owner = session(&ctx, Access::Owner);
         owner.work.cursor = Some(42);
-        Arc::make_mut(&mut owner.work.runs).push(RunSummary::default());
+        Arc::make_mut(&mut owner.work.history.rows).push(RunSummary::default());
         owner.edit(Editor::create(
             owner.work.detail.as_ref().unwrap(),
             Kind::Action,
@@ -819,7 +819,7 @@ mod tests {
         let field = egui::Id::unique("draft");
         ctx.data_mut(|data| data.insert_temp(field, "first".to_owned()));
         owner.switch(None);
-        assert!(owner.work.runs.is_empty());
+        assert!(owner.work.history.rows.is_empty());
         assert!(owner.work.detail.is_none());
         assert!(owner.work.editor.is_none());
         assert_eq!(owner.work.cursor, None);

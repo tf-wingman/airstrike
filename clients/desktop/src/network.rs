@@ -20,6 +20,8 @@ pub enum Slot {
     Preview,
     Matrix,
     Run,
+    OlderRuns,
+    ClosedRun,
     History,
     Logs,
     Report,

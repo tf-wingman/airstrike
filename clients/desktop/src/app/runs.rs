@@ -59,7 +59,7 @@ pub(super) fn elapsed(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) 
 impl Session {
     pub(super) fn ensure_run(&mut self) {
         if self.work.execution.selected.is_none() {
-            self.work.execution.selected = self.work.runs.first().map(|r| r.id);
+            self.work.execution.selected = self.work.history.rows.first().map(|r| r.id);
         }
         if self.work.execution.run.is_none() && !self.net.busy(Slot::Run) {
             self.load_run();
@@ -67,24 +67,25 @@ impl Session {
     }
 
     pub(super) fn run_picker(&mut self, ui: &mut Ui) {
-        if self.work.runs.is_empty() && self.work.execution.run.is_none() {
+        if self.work.history.rows.is_empty() && self.work.execution.run.is_none() {
             ui.weak("No runs are available yet.");
             return;
         }
+        self.history_controls(ui);
         let mut selected = self.work.execution.selected;
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_label("Run")
                 .selected_text(selected.map_or("Choose a run".into(), short))
                 .width(300.)
                 .show_ui(ui, |ui| {
-                    for run in self.work.runs.iter() {
+                    for run in self.work.history.rows.iter() {
                         ui.selectable_value(
                             &mut selected,
                             Some(run.id),
                             format!(
                                 "{}   {}   {}",
                                 short(run.id),
-                                run.status,
+                                self.work.history.status(run),
                                 run.created_at.format("%d %b %H:%M UTC")
                             ),
                         );
@@ -125,6 +126,9 @@ impl Session {
             |app, result| {
                 let view = &mut app.work.execution;
                 if app.selected == Some(result.target_id) && view.selected == Some(result.id) {
+                    app.work
+                        .history
+                        .record(result.target_id, RunSummary::from(&result));
                     view.run = Some(Arc::new(result));
                 }
             },
@@ -141,6 +145,9 @@ impl Session {
         let id = run.id;
         view.job = job.filter(|id| run.jobs.iter().any(|j| j.id == *id));
         view.selected = Some(id);
+        self.work
+            .history
+            .record(run.target_id, RunSummary::from(&run));
         view.run = Some(Arc::new(run));
         self.notice = Some(format!("Run {} acknowledged.", short(id)));
         self.refresh();
@@ -148,7 +155,7 @@ impl Session {
 
     pub(super) fn run_list(&mut self, ui: &mut Ui, records: &[&RunSummary]) {
         if records.is_empty() {
-            ui.weak("No matching runs.");
+            ui.weak("No matches in the loaded run history.");
         }
         for run in records {
             ui.horizontal_wrapped(|ui| {
@@ -159,7 +166,10 @@ impl Session {
                 {
                     self.open_run(run.id, None);
                 }
-                ui.label(run.status.to_string());
+                ui.label(self.work.history.status(run));
+                if !run.status.terminal() && !self.work.history.open(run.id) {
+                    return;
+                }
                 let signal = airstrike_sdk::light(&run.counts, run.status == State::Running);
                 light(ui, self.theme, signal, signal.label());
                 ui.label(counts(&run.counts));
@@ -195,13 +205,14 @@ impl Session {
             }
         });
         if self.work.execution.selected.is_none() {
+            self.history_controls(ui);
             ui.add(
                 TextEdit::singleline(&mut self.work.execution.search)
                     .hint_text("Filter by run, Host, case, campaign or revision")
                     .desired_width(380.),
             );
             let q = self.work.execution.search.to_lowercase();
-            let runs = self.work.runs.clone();
+            let runs = self.work.history.rows.clone();
             let shown: Vec<_> = runs
                 .iter()
                 .filter(|r| {

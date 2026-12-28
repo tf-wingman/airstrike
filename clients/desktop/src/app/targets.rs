@@ -157,10 +157,10 @@ impl Session {
             }
         }
         section(ui, "Latest activity");
-        if self.work.runs.is_empty() {
+        if self.work.history.rows.is_empty() {
             ui.weak("No runs yet. Define a Host, an action and a case to plan the first run.");
         }
-        let runs = self.work.runs.clone();
+        let runs = self.work.history.rows.clone();
         if !runs.is_empty() {
             if let Some(previous) = results::previous(&runs, &runs[0]) {
                 results::comparison(ui, &runs[0], previous);

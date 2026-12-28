@@ -64,8 +64,8 @@ impl Session {
         if coverage.truncated {
             ui.colored_label(ui.visuals().warn_fg_color, "Coverage is truncated.");
         }
-        if let Some(summary) = self.work.runs.iter().find(|s| s.id == id)
-            && let Some(before) = previous(&self.work.runs, summary)
+        if let Some(summary) = self.work.history.rows.iter().find(|s| s.id == id)
+            && let Some(before) = previous(&self.work.history.rows, summary)
         {
             comparison(ui, summary, before);
         }

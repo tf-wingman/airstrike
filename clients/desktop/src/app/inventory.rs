@@ -315,16 +315,20 @@ impl Session {
         for resource in attached_resources {
             self.resource(ui, current, resource);
         }
-        let runs = self.work.runs.clone();
+        let runs = self.work.history.rows.clone();
         let history: Vec<_> = runs
             .iter()
             .filter(|r| r.scope.host == *key || r.hosts.contains(key))
             .collect();
-        let active = history.iter().filter(|r| !r.status.terminal()).count();
+        let active = history
+            .iter()
+            .filter(|r| self.work.history.open(r.id))
+            .count();
         section(ui, format!("Run history   ·   {active} unfinished"));
         if active > 0 {
             ui.weak("Review unfinished jobs before disabling or removing this Host.");
         }
+        self.history_controls(ui);
         self.run_list(ui, &history);
     }
 
