@@ -299,6 +299,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "unicode-width",
+ "url",
  "uuid",
 ]
 
