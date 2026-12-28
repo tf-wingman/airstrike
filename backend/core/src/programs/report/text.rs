@@ -49,6 +49,25 @@ mod tests {
     use airstrike_model::{Program, ProgramKind, Verdict};
 
     #[test]
+    fn report_uses_frozen_campaign_and_scope() {
+        use airstrike_model::{Campaign, Coverage};
+        let mut run = Run::default();
+        run.plan.scope.host = "linux".into();
+        run.plan.scope.campaign = "quick".into();
+        run.plan.definition.campaigns.push(Campaign {
+            key: "quick".into(),
+            policy: Coverage::Boundary,
+            ..Default::default()
+        });
+        let report = render(&run).unwrap();
+        assert!(report.contains("Host  |  linux"));
+        assert!(report.contains("Campaign  |  quick"));
+        assert!(report.contains("Policy  |  boundary"));
+        run.plan.scope.policy = Some(Coverage::Pairwise);
+        assert!(render(&run).unwrap().contains("Policy  |  pairwise"));
+    }
+
+    #[test]
     fn heading_changes_cannot_replace_the_recorded_verdict() {
         let mut run = Run::default();
         run.assessment.verdict = Verdict::Fail;

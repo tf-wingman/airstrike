@@ -74,6 +74,14 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             [text("Execution"), text(run.status)],
             [text("Run"), text(run.id)],
             [text("Target"), text(run.target_id)],
+            [
+                text("Campaign"),
+                text(optional(&run.plan.scope.campaign, "No campaign restriction")),
+            ],
+            [
+                text("Host"),
+                text(optional(&run.plan.scope.host, "Any eligible host")),
+            ],
             [text("Revision"), text(run.revision)],
             [text("Created"), text(run.created_at)],
             [
@@ -81,7 +89,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 text(
                     run.finished_at
                         .map(|t| t.to_string())
-                        .unwrap_or_else(|| "In progress".into()),
+                        .unwrap_or_else(|| "Open".into()),
                 ),
             ],
         ],
@@ -142,4 +150,52 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         ["Plan warning"],
         run.plan.warnings.iter().map(|reason| [text(reason)]),
     );
+    provenance(out, run);
+}
+
+fn optional<'a>(value: &'a str, fallback: &'a str) -> &'a str {
+    if value.is_empty() { fallback } else { value }
+}
+
+fn provenance(out: &mut impl Encoder, run: &Run) {
+    let plan = &run.plan;
+    let scope = &plan.scope;
+    let campaign = plan
+        .definition
+        .campaigns
+        .iter()
+        .find(|c| c.key == scope.campaign);
+    let policy = scope
+        .policy
+        .or_else(|| campaign.map(|c| c.policy))
+        .unwrap_or_default();
+    let mut fields = vec![
+        [
+            text("Source revision"),
+            text(optional(&plan.source_revision, "Unspecified")),
+        ],
+        [text("Definition revision"), text(plan.revision)],
+        [text("Policy"), text(policy)],
+        [text("Seed"), text(scope.seed)],
+        [text("Plan"), text(&plan.digest)],
+        [text("Compiler"), text(&plan.compiler)],
+        [text("Assessment"), text(&run.assessment.digest)],
+        [text("Evaluator"), text(&run.assessment.evaluator)],
+    ];
+    if let Some(parent) = run.parent_run_id {
+        fields.push([text("Parent run"), text(parent)]);
+    }
+    if !scope.cases.is_empty() {
+        fields.push([text("Case filter"), text(scope.cases.join(", "))]);
+    }
+    if !scope.behaviors.is_empty() {
+        fields.push([text("Behavior filter"), text(scope.behaviors.join(", "))]);
+    }
+    for (dimension, values) in &scope.when {
+        fields.push([
+            text(format!("Filter on {dimension}")),
+            text(values.join(", ")),
+        ]);
+    }
+    table(out, "Reproduction", ["Input", "Value"], fields);
 }
