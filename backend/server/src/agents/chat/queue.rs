@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{Pending, provider::Failure};
 use crate::{
-    agents::{Agents, sanitize},
+    agents::{Agents, Mode, sanitize},
     dispatcher::Dispatcher,
 };
 
@@ -69,13 +69,20 @@ impl Pending {
             return Err(airstrike_providers::Error::Interrupted.into());
         }
         let completion = self.propose(&service, scope, cancel, None).await?;
-        let (request, effects) = tokio::task::spawn_blocking(move || {
+        let (service, request, effects) = tokio::task::spawn_blocking(move || {
             let effects = self.stage(&service, completion);
-            (self, effects)
+            (service, self, effects)
         })
         .await
         .map_err(|_| Failure::failed("Failed to validate the proposed changes."))?;
-        let reply = effects?.apply(&request, scope, dispatcher, cancel).await?;
+        let effects = effects?;
+        let iterate = request.mode == Mode::Iterate && effects.run.is_some();
+        let reply = effects.apply(&request, scope, dispatcher, cancel).await?;
+        if iterate {
+            return service
+                .continue_iteration(request.message, scope, dispatcher, cancel)
+                .await;
+        }
         request.finish(scope, &reply).await
     }
 

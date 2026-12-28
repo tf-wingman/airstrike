@@ -58,6 +58,10 @@ impl Registry {
         self.turns.lock().unwrap().get(&id).cloned()
     }
 
+    pub(super) fn stopping(&self) -> bool {
+        self.tasks.is_closed()
+    }
+
     fn close(&self) {
         let turns = self.turns.lock().unwrap();
         self.tasks.close();
@@ -103,6 +107,9 @@ impl Agents {
             .get(turn.id)
             .ok_or_else(|| Error::Conflict("No active local provider for this turn.".into()))?;
         cancel.cancel();
+        if turn.content.split_whitespace().next() == Some("/iterate") {
+            scope.interrupt_iteration(turn.id).await?;
+        }
         Ok(())
     }
 
