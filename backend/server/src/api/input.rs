@@ -84,6 +84,16 @@ fn decode<T: Fields + DeserializeOwned>(value: Value) -> Result<Input<T>> {
             return Err(Error::Invalid(format!("Expected an object for '{field}'")).into());
         }
     }
+    // Serde also accepts positional arrays for structs. A preview and its
+    // subsequent launch must both use the named row count and slice number.
+    if object
+        .get("scope")
+        .unwrap_or(&value)
+        .get("slice")
+        .is_some_and(|v| !v.is_null() && !v.is_object())
+    {
+        return Err(Error::Invalid("Expected an object for 'slice'".into()).into());
+    }
     serde_json::from_value(value)
         .map(Input)
         .map_err(|_| Error::Invalid("Check the request fields and their types".into()).into())
@@ -141,6 +151,22 @@ mod tests {
             invalid,
             Err(Failure(StatusCode::UNSUPPORTED_MEDIA_TYPE, _, _))
         ));
+    }
+
+    #[test]
+    fn preview_and_start_require_named_slice_fields() {
+        for (slice, accepted) in [
+            (json!([1, 2]), false),
+            (json!(null), true),
+            (json!({"number":1, "rows":2}), true),
+        ] {
+            let scope = json!({"slice":slice});
+            assert_eq!(decode::<LaunchScope>(scope.clone()).is_ok(), accepted);
+            assert_eq!(
+                decode::<StartRun>(json!({"scope":scope,"digest":"x"})).is_ok(),
+                accepted
+            );
+        }
     }
 
     #[test]
