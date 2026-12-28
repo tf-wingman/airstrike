@@ -154,6 +154,9 @@ impl Session {
             if ui.button("Programs").clicked() {
                 self.navigate(Page::Programs);
             }
+            if ui.button("Incidents").clicked() {
+                self.navigate(Page::Incidents);
+            }
             if ui.button("Runs & jobs").clicked() {
                 self.navigate(Page::Runs);
             }
@@ -164,6 +167,19 @@ impl Session {
         ui.monospace(&current.target.source);
         if let Some(reason) = self.denial(false) {
             ui.weak(reason);
+        }
+        let incidents = self.work.incidents.items.clone();
+        for issue in incidents
+            .iter()
+            .filter(|item| !incidents::closed(item))
+            .take(4)
+        {
+            if ui
+                .link(format!("{}   •   {}", issue.status, issue.title))
+                .clicked()
+            {
+                self.incident(issue.id);
+            }
         }
         section(ui, "Latest activity");
         if self.work.runs.is_empty() {

@@ -21,6 +21,7 @@ use uuid::Uuid;
 mod cases;
 mod chat;
 mod evidence;
+mod incidents;
 mod inventory;
 mod matrix;
 mod plan;
@@ -63,6 +64,7 @@ struct Workspace {
     launch: plan::Launch,
     execution: runs::Execution,
     inventory: inventory::Inventory,
+    incidents: incidents::Incidents,
     matrix: matrix::Matrix,
     review: results::Review,
     chat: chat::Chat,
@@ -356,6 +358,9 @@ impl Session {
                         .is_none_or(|prior| prior.target.revision != detail.target.revision);
                     app.work.detail = Some(Arc::new(detail));
                     app.work.runs = Arc::new(runs);
+                    if !app.net.busy(Slot::Incidents) {
+                        app.load_incidents();
+                    }
                     if app.work.page == Page::Chat && !app.net.busy(Slot::Messages) {
                         app.refresh_messages();
                     }
@@ -580,6 +585,7 @@ impl Session {
                                         Page::Agents => self.agents(ui, &current),
                                         Page::Programs => self.programs(ui, &current),
                                         Page::Chat => self.chat(ui, &current),
+                                        Page::Incidents => self.incidents(ui, &current),
                                         Page::Matrix => self.matrix(ui, &current),
                                         Page::Hosts => self.hosts(ui, &current),
                                         Page::Plan => self.launch_page(ui, &current),
