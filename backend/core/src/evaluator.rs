@@ -43,7 +43,8 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
     };
     let trials = history::trials(job);
     let mut patterns = compare::Patterns::default();
-    !case.steps.is_empty()
+    let active = crate::planner::active_steps(assignment, case);
+    !active.is_empty()
         && (1..=assignment.trials.max(1)).all(|ordinal| {
             let Some(Ok(trial)) = trials.get(&ordinal) else {
                 return false;
@@ -52,7 +53,8 @@ pub fn job_passed(run: &Run, job: &Job) -> bool {
                 return false;
             };
             attempt.status == State::Finished
-                && case.steps.iter().all(|step| {
+                && active.iter().all(|&index| {
+                    let step = &case.steps[index];
                     history::receipt(attempt, &step.key).is_ok_and(|obs| {
                         obs.is_some_and(|obs| ready(plan, assignment, step, obs, &mut patterns))
                     })
@@ -126,10 +128,25 @@ mod prerequisites {
         run.plan.assignments.push(Assignment {
             trials: 2,
             min_pass: 1,
+            checks: vec![PlannedCheck::default()],
+            ..Default::default()
+        });
+        run.plan.definition.behaviors.push(Behavior {
+            check: Matcher {
+                value: "0".into(),
+                ..Default::default()
+            },
             ..Default::default()
         });
         run.plan.definition.cases.push(TestCase {
-            steps: vec![Step::default()],
+            steps: vec![
+                Step {
+                    key: "skipped".into(),
+                    behaviors: vec!["omitted".into()],
+                    ..Default::default()
+                },
+                Step::default(),
+            ],
             ..Default::default()
         });
         let mut job = Job {

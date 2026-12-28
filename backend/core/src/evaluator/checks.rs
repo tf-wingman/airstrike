@@ -2,12 +2,7 @@ use super::{compare, history, outcome};
 use airstrike_model::*;
 use std::collections::BTreeMap;
 
-fn pending(
-    job: &Job,
-    attempt: Option<&Attempt>,
-    case: Option<&TestCase>,
-    step: &str,
-) -> CheckResult {
+fn pending(job: &Job, attempt: Option<&Attempt>, position: usize) -> CheckResult {
     let status = attempt.map_or(job.status, |a| a.status);
     if status == State::Error {
         let earlier = attempt.and_then(|a| {
@@ -32,15 +27,7 @@ fn pending(
     }
     let active = attempt.is_some_and(|a| {
         matches!(a.status, State::Running | State::Stopping | State::Aborting)
-            && case.is_some_and(|case| {
-                let setup =
-                    usize::from(!case.build.is_empty()) + usize::from(!case.fixture.is_empty());
-                a.observations
-                    .len()
-                    .checked_sub(setup)
-                    .and_then(|index| case.steps.get(index))
-                    .is_some_and(|next| next.key == step)
-            })
+            && a.observations.len() == position
     });
     let (verdict, explanation) = if active {
         (Verdict::Running, "Awaiting observation")
@@ -98,11 +85,17 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
     let mut results = Vec::new();
     let mut patterns = compare::Patterns::default();
     for assignment in &run.plan.assignments {
-        let case = cases.get(assignment.case.as_str()).copied();
-        let steps: BTreeMap<_, _> = case
+        let case = cases
+            .get(assignment.case.as_str())
+            .ok_or("Unknown case in accepted plan")?;
+        let setup = usize::from(!case.build.is_empty()) + usize::from(!case.fixture.is_empty());
+        let steps: BTreeMap<_, _> = crate::planner::active_steps(assignment, case)
             .into_iter()
-            .flat_map(|case| case.steps.iter())
-            .map(|step| (step.key.as_str(), step))
+            .enumerate()
+            .map(|(position, index)| {
+                let step = &case.steps[index];
+                (step.key.as_str(), (step, position + setup))
+            })
             .collect();
         let job = jobs.get(assignment.key.as_str()).copied().flatten();
         let trials = job.map(history::trials).unwrap_or_default();
@@ -122,7 +115,7 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                     (Err(reason), _, _, _) => error(reason),
                     (_, None, _, _) => error("Missing behavior in the plan"),
                     (_, _, _, None) => error("Missing step in the plan"),
-                    (Ok(Some(obs)), Some(behavior), _, Some(step)) => outcome::observed(
+                    (Ok(Some(obs)), Some(behavior), _, Some((step, _))) => outcome::observed(
                         definition,
                         &assignment.config,
                         step,
@@ -130,8 +123,8 @@ pub fn checks(run: &Run) -> Result<Vec<CheckResult>, String> {
                         obs,
                         &mut patterns,
                     ),
-                    (Ok(None), _, Some(job), _) => {
-                        pending(job, attempt.ok().flatten(), case, &check.step)
+                    (Ok(None), _, Some(job), Some((_, position))) => {
+                        pending(job, attempt.ok().flatten(), *position)
                     }
                     (_, _, None, _) => error("Missing or conflicting jobs"),
                 };
@@ -175,11 +168,11 @@ mod tests {
             }],
             ..Default::default()
         };
-        let later = pending(&job, Some(&attempt), None, "read");
+        let later = pending(&job, Some(&attempt), 1);
         assert_eq!(later.verdict, Verdict::Blocked);
         assert!(later.reason.contains("open"));
         assert!(later.reason.contains("Worker disconnected"));
-        assert_eq!(pending(&job, None, None, "open").verdict, Verdict::Blocked);
+        assert_eq!(pending(&job, None, 0).verdict, Verdict::Blocked);
     }
 
     #[test]
@@ -213,6 +206,14 @@ mod tests {
             steps: steps.into(),
             ..Default::default()
         });
+        run.plan.definition.cases[0].steps.insert(
+            0,
+            Step {
+                key: "outside-selection".into(),
+                behaviors: vec!["other".into()],
+                ..Default::default()
+            },
+        );
         let mut job = Job {
             status: State::Running,
             ..Default::default()
