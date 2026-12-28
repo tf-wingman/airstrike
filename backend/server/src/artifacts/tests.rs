@@ -110,7 +110,11 @@ async fn redelivery_after_restart_reuses_verified_bytes_for_the_same_step() -> a
         media_type: "image/png".into(),
         data: vec![1, 2, 3],
     };
-    let first = objects.put_step(&scope, &work, file.clone()).await?;
+    let (first, simultaneous) = tokio::try_join!(
+        objects.put_step(&scope, &work, file.clone()),
+        objects.put_step(&scope, &work, file.clone())
+    )?;
+    assert_eq!(first, simultaneous);
     let reopened = ArtifactStore::new(root.path().join("objects"))?;
     assert_eq!(reopened.put_step(&scope, &work, file.clone()).await?, first);
     file.data[0] = 9;

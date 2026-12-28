@@ -28,7 +28,6 @@ impl ArtifactStore {
         let result = scope
             .record_step_artifact(run, job, attempt, &producer, &key, &artifact)
             .await;
-        drop(upload);
         match result {
             Ok(()) => Ok(artifact),
             Err(error @ Error::Conflict(_)) => {
@@ -38,7 +37,16 @@ impl ArtifactStore {
                     return Err(error.into());
                 };
                 let store = self.clone();
-                spawn_blocking(move || store.replay(target, run, receipt, artifact)).await?
+                spawn_blocking(move || {
+                    let staged = artifact.id;
+                    let original = store.replay(target, run, receipt, artifact)?;
+                    #[cfg(unix)]
+                    if staged != original.id {
+                        store.discard_duplicate(target, run, staged, &upload)?;
+                    }
+                    Ok(original)
+                })
+                .await?
             }
             Err(error) => Err(error.into()),
         }

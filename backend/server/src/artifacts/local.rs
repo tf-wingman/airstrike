@@ -142,6 +142,27 @@ impl ArtifactStore {
         Ok(result)
     }
 
+    /// A simultaneous delivery published the same bytes under another UUID.
+    /// Discard only our own still-locked, unpublished staging file.
+    pub(super) fn discard_duplicate(
+        &self,
+        target: Uuid,
+        run: Uuid,
+        id: Uuid,
+        upload: &File,
+    ) -> Result<()> {
+        let name = key(target, run, id);
+        let current = self.open(&name)?.metadata()?;
+        let ours = upload.metadata()?;
+        ensure!(
+            current.dev() == ours.dev() && current.ino() == ours.ino(),
+            "Staged attachment identity changed"
+        );
+        rustix::fs::unlinkat(&*self.directory, name.as_str(), AtFlags::empty())?;
+        self.directory.sync_all()?;
+        Ok(())
+    }
+
     pub(super) fn load(
         &self,
         target: Uuid,
@@ -255,6 +276,28 @@ mod tests {
         fs::remove_file(&path)?;
         fs::create_dir(&path)?;
         assert!(read().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn staging_cleanup_requires_the_original_file_handle() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = ArtifactStore::new(temp.path().join("objects"))?;
+        let (target, run) = (Uuid::now_v7(), Uuid::now_v7());
+        let (name, artifact, upload) = store.stage(target, run, attachment())?;
+        let (_, other, other_upload) = store.stage(target, run, attachment())?;
+        assert!(
+            store
+                .discard_duplicate(target, run, artifact.id, &other_upload)
+                .is_err()
+        );
+        store.discard_duplicate(target, run, other.id, &other_upload)?;
+        drop(upload);
+        assert_eq!(
+            store.load(target, run, artifact.id, &name, &artifact)?,
+            attachment().data
+        );
+        assert_eq!(store.candidates(target)?, [(run, artifact.id)]);
         Ok(())
     }
 }
