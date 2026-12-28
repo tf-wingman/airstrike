@@ -9,10 +9,10 @@ use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-struct Simulator(TempDir);
+pub(super) struct Simulator(TempDir);
 
 impl Simulator {
-    fn new() -> anyhow::Result<Self> {
+    pub(super) fn new() -> anyhow::Result<Self> {
         let dir = tempfile::tempdir()?;
         let binary = dir.path().join("fake-codex");
         fs::write(&binary, include_str!("integration/codex.sh"))?;
@@ -20,7 +20,7 @@ impl Simulator {
         Ok(Self(dir))
     }
 
-    fn service(&self, target: Uuid) -> Agents {
+    pub(super) fn service(&self, target: Uuid) -> Agents {
         let connection = Connection::Codex {
             binary: self.0.path().join("fake-codex"),
             state_dir: self.0.path().join("state"),
@@ -31,12 +31,12 @@ impl Simulator {
         )
     }
 
-    fn answer(&self, text: &str) -> anyhow::Result<()> {
+    pub(super) fn answer(&self, text: &str) -> anyhow::Result<()> {
         fs::write(self.0.path().join("answer"), serde_json::to_vec(text)?)?;
         Ok(())
     }
 
-    fn calls(&self, method: &str) -> anyhow::Result<Vec<Value>> {
+    pub(super) fn calls(&self, method: &str) -> anyhow::Result<Vec<Value>> {
         let mut calls = Vec::new();
         for line in fs::read_to_string(self.0.path().join("calls"))?.lines() {
             let request: Value = serde_json::from_str(line)?;
