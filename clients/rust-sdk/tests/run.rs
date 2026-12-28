@@ -77,3 +77,73 @@ async fn reviewed_scope_and_digest_are_kept_and_control_can_return_a_successor()
     assert_eq!(requests[1].body, serde_json::to_string(&start).unwrap());
     assert_eq!(requests[4].body, serde_json::to_string(&retry).unwrap());
 }
+
+#[tokio::test]
+async fn inspection_preserves_event_and_log_cursors_and_report_format() {
+    use airstrike_sdk::{EventQuery, LogQuery, ReportFormat};
+
+    let (target, run, job, attempt) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let (url, requests) = server([
+        ok(r#"{"next":87000000000000001,"more":true}"#),
+        ok("{}"),
+        ok("{}"),
+        ok("text"),
+        ok("<p>html</p>"),
+        ok("{}"),
+    ])
+    .await;
+    let client = Client::new(&url, "test").unwrap();
+    let page = client
+        .logs(target, run, &LogQuery::default())
+        .await
+        .unwrap();
+    assert!(page.more);
+    let query = LogQuery {
+        job_id: Some(job),
+        attempt_id: Some(attempt),
+        after: page.next,
+        limit: 11,
+    };
+    client.logs(target, run, &query).await.unwrap();
+    client
+        .events(
+            target,
+            &EventQuery {
+                after: 9,
+                wait_ms: 2500,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    for (format, expected) in [
+        (ReportFormat::Text, "text"),
+        (ReportFormat::Html, "<p>html</p>"),
+        (ReportFormat::Json, "{}"),
+    ] {
+        assert_eq!(client.report(target, run, format).await.unwrap(), expected);
+    }
+
+    let requests = requests.await.unwrap();
+    let base = format!("/api/v1/targets/{target}");
+    for (i, path) in [
+        format!("runs/{run}/logs?after=0&limit=100"),
+        format!(
+            "runs/{run}/logs?job_id={job}&attempt_id={attempt}&after=87000000000000001&limit=11"
+        ),
+        "events?after=9&limit=100&wait_ms=2500".into(),
+        format!("runs/{run}/report?format=text"),
+        format!("runs/{run}/report?format=html"),
+        format!("runs/{run}/report?format=json"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(requests[i].line, format!("GET {base}/{path} HTTP/1.1"));
+    }
+}
