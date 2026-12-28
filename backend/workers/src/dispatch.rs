@@ -39,6 +39,13 @@ impl Worker {
         self.profile.binding(key)
     }
 
+    /// Check fully assembled dynamic inputs against the destination Host's
+    /// text policy. A redaction marker is never usable as an input value.
+    pub fn safe_inputs(&self, inputs: &[&str]) -> bool {
+        Evidence::new(self.profile.redact.iter(), None)
+            .is_ok_and(|policy| inputs.iter().all(|input| policy.safe_input(input)))
+    }
+
     pub async fn probe(&self) -> Result<Probe> {
         let profile = self.profile();
         if let Some(config) = &profile.ssh {
@@ -500,6 +507,21 @@ mod tests {
             let mut profile = profile();
             profile.identity = identity.into();
             assert!(Worker::new(profile, dir.path().into()).is_err());
+        }
+    }
+
+    #[test]
+    fn dynamic_input_is_checked_after_assembly() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(profile(), dir.path().into()).unwrap();
+        assert!(worker.safe_inputs(&["Ready", "two lines\nare fine"]));
+        for value in [
+            "hidden",
+            "[ReDaCtEd]",
+            "Authorization: Bearer value",
+            r#"{"api_key":"value"}"#,
+        ] {
+            assert!(!worker.safe_inputs(&["Ready", value]));
         }
     }
 

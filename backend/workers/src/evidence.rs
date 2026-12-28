@@ -119,6 +119,10 @@ impl LiveStream<'_> {
 }
 
 impl Evidence {
+    pub(crate) fn safe_input(&self, input: &str) -> bool {
+        !input.to_ascii_lowercase().contains(MASK) && self.text(input) == input
+    }
+
     pub(crate) fn live(&self, stream: &'static str) -> LiveStream<'_> {
         LiveStream {
             evidence: self,
