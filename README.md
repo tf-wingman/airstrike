@@ -1,6 +1,7 @@
 <h1 align="center"><img src="assets/airstrike-banner.svg" width="100%" alt="AirStrike — Agentic Testing Framework · Project Wingman / Agent Fleet"></h1>
 
 <p align="center">
+  <a href="docs/start.md"><img src="assets/buttons/get-started.svg" width="142" alt="Get started"></a>
   <a href="media/film/README.md#airstrike--concept-film"><img src="assets/buttons/watch-film.svg" width="142" alt="Watch the 36-second AirStrike film"></a>
   <a href="examples/README.md"><img src="assets/buttons/run-demo.svg" width="142" alt="Run demo"></a>
   <a href="docs/definitions.md"><img src="assets/buttons/field-guide.svg" width="142" alt="Field guide"></a>
