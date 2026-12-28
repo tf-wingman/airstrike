@@ -135,3 +135,47 @@ literally, use `"\\{{role}}"` in JSON. AirStrike expands the fields below.
 - Browser operation `value` for `fill`, `text` and `url`.
 
 Command keys, shell source, browser selectors and file paths remain literal.
+
+## Actions, behaviors and checks
+
+Each item in `dimensions` supplies an ordered array of distinct `values`.
+The matrix combines one value from each dimension. Without dimensions,
+there is one default configuration. Use `exclusions` with a `when` filter
+and a `reason`. Mark impossible combinations `invalid: true`. Otherwise the
+excluded combinations stay visible as valid work deliberately left out.
+
+An `actions` entry names an operation. Its `precondition` documents the
+required state. Express executable dependencies in `requires`. A `behaviors`
+entry links to one `action` and describes a single observable promise.
+Actions, behaviors and cases record `origin` (`manual`, `inferred` or
+`approved`) and a `source` such as a file and line or a user decision.
+
+Set `expectation` to `allow` (default) or `refuse` and give an explicit
+`check`. For a required refusal, use a comparator that matches the expected
+response, such as HTTP status `"403"`. A timeout cannot prove refusal.
+Use `not_applicable` for a meaningless check and `unspecified` for an open
+question. An unmatched behavior `when` is inapplicable. A declared promise
+without an implementing case remains a coverage gap.
+
+| Check `field` | Evidence |
+| --- | --- |
+| `exit_code`, `http_status`, `duration_ms` | Process exit code, HTTP response status or recorded elapsed milliseconds |
+| `stdout`, `stderr`, `body` | Captured text. HTTP response bodies are available as stdout. |
+| `json` | Parsed data at `pointer`, e.g. `/items/0/name`. An empty pointer selects the root. Escape `~` as `~0` and `/` as `~1` within a key. |
+| `status` | Observation state. Only `completed` can satisfy a check. |
+| `grade` | A recorded Judge decision, including the explanation and evidence references |
+
+Supply `value` as a string, even for numbers. `comparison` can be `equals`
+(default), `not_equals`, `contains`, `not_contains`, `matches` (Rust regex),
+`less_or_equal` or `greater_or_equal` (finite numbers). JSON strings compare
+as text. Other JSON values compare as compact JSON with sorted object keys.
+Use `exists` without a value to check presence. JSON null counts as present.
+A missing field fails an existence check and otherwise yields an evidence error.
+
+A case's `trials` defaults to one. Set `min_pass` to the required number of
+passing trials. Zero or omitted requires all trials, as does `critical: true`
+on an individual behavior. Each assignment must reach its threshold. All
+checks for the same promise must pass together within a trial. For two
+required passes in three trials, a pass, a failure and a missing observation
+leave the decision unresolved. A second failure settles it. Replay uses
+recorded evidence and never requests another sample.
