@@ -8,6 +8,21 @@ pub const MAX_STEP_OUTPUT_BYTES: usize = 8 * 1024;
 /// Aggregate bound on all earlier outputs captured for one operation.
 pub const MAX_STEP_INPUT_BYTES: usize = 32 * 1024;
 
+/// Preview dimensions while retaining deferred output markers. Runtime
+/// dispatch uses `expand_step` on the original frozen step and its receipts.
+pub fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
+    let inputs = routes::Routes::task(task)?.inputs;
+    if inputs.is_empty() {
+        return super::parameters::expand(task, config);
+    }
+    let mut bindings = config.clone();
+    for source in inputs {
+        let key = format!("step:{source}.stdout");
+        bindings.insert(key.clone(), format!("{{{{{key}}}}}"));
+    }
+    super::parameters::expand(task, &bindings)
+}
+
 /// Expand dimensions and required observation bytes together, exactly once.
 /// The executor must supply only verified outputs of this same attempt.
 pub fn expand_step(step: &Step, config: &Labels, outputs: &Labels) -> Result<Step, String> {
@@ -109,6 +124,10 @@ mod binding {
             body: json!({"value":"{{role}} {{step:ask.stdout}}"}).to_string(),
         });
         let config = Labels::from([("role".into(), "viewer".into())]);
+        let Task::Http { body, .. } = expand(&step.task, &config).unwrap() else {
+            panic!()
+        };
+        assert_eq!(body, r#"{"value":"viewer {{step:ask.stdout}}"}"#);
         assert!(expand_step(&step, &config, &Labels::new()).is_err());
         let raw = r#"{{role}}","extra":"{{step:ask.stdout}}"#;
         let inputs = Labels::from([("ask".into(), raw.into())]);

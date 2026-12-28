@@ -6,7 +6,7 @@ const MAX_TEXT_BYTES: usize = 64 * 1024;
 
 /// Expand data fields only. Operators control command names, script execution,
 /// browser actions and file paths independently of configuration values.
-pub fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
+pub(super) fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
     let mut task = task.clone();
     match &mut task {
         Task::Echo { text, .. } | Task::Agent { goal: text, .. } => {

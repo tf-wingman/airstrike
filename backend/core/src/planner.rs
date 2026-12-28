@@ -21,7 +21,7 @@ mod subset;
 use airstrike_model::{Definition, Disposition, LaunchScope, Plan, TargetDetail};
 use configurations::Configurations;
 pub use flow::{
-    MAX_STEP_INPUT_BYTES, MAX_STEP_OUTPUT_BYTES, expand_step, step_inputs, validate_outputs,
+    MAX_STEP_INPUT_BYTES, MAX_STEP_OUTPUT_BYTES, expand, expand_step, step_inputs, validate_outputs,
 };
 use hosts::Inventory;
 pub use identity::plan_digest;
@@ -31,7 +31,7 @@ pub use limits::{
 };
 use obligations::Matrix;
 use pairwise::pairwise;
-pub use parameters::{expand, expand_text};
+pub use parameters::expand_text;
 use policy::CoverageSelection;
 use scope::{Selection, resolve_scope};
 pub use steps::active_steps;
@@ -40,7 +40,7 @@ pub use subset::subset;
 /// Pin the compilation rules, evidence evaluator and immutable Programs.
 pub fn compiler() -> String {
     format!(
-        "airstrike-planner/v3+{}@{}",
+        "airstrike-planner/v4+{}@{}",
         crate::evaluator::VERSION,
         crate::programs::catalog_digest()
     )

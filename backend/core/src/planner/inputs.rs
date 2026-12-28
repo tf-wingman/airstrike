@@ -42,7 +42,12 @@ fn parameterized(task: &Task) -> bool {
     match task {
         Task::Echo { text, .. } => text.contains("{{"),
         Task::Agent { goal, .. } => goal.contains("{{"),
-        Task::Http { url, body, .. } => url.contains("{{") || body.contains("{{"),
+        Task::Http { url, body, .. } => {
+            url.contains("{{")
+                || body.contains("{{")
+                || body.contains("\\u007b")
+                || body.contains("\\u007B")
+        }
         Task::Browser { url, steps, .. } => {
             url.contains("{{")
                 || steps.iter().any(|step| {
