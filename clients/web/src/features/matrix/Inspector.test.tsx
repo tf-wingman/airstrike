@@ -6,7 +6,13 @@ import { preparedRun } from './__tests__/run'
 import { attachResults } from './projection'
 import { Inspector } from './Inspector'
 
-const workspace = { canWrite: true, navigate: vi.fn(), ask: vi.fn() }
+const workspace = {
+  canWrite: true,
+  navigate: vi.fn(),
+  ask: vi.fn(),
+  target: { id: 'target' },
+  api: { logs: vi.fn() },
+}
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 
 afterEach(() => {
@@ -36,9 +42,54 @@ it('links frozen evidence to its case and job without sending anything to chat',
   expect(screen.queryByRole('button', { name: 'Edit behavior' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Private resource' }))
   expect(workspace.navigate).toHaveBeenCalledWith('cases', 'private', 'record')
-  await user.click(screen.getByRole('button', { name: 'View logs' }))
+  expect(screen.queryByRole('button', { name: 'Step logs' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Open job' }))
   expect(workspace.navigate).toHaveBeenCalledWith('runs', 'record', 'job')
   expect(workspace.ask).not.toHaveBeenCalled()
+})
+
+it('loads only the selected attempt on demand and filters the log to this step', async () => {
+  const user = userEvent.setup()
+  const run = preparedRun()
+  const { plan, assessment } = run
+  assessment.checks[0].attempt_id = 'attempt-2'
+  const entry = {
+    observed_at: run.created_at,
+    level: 'info',
+    source: 'executor',
+    run_id: run.id,
+    job_id: 'job',
+    attempt_id: 'attempt-2',
+  }
+  workspace.api.logs.mockResolvedValue({
+    entries: [
+      { ...entry, sequence: 1, step_key: '_fixture', message: 'Preparation' },
+      { ...entry, sequence: 2, step_key: 'step-1', message: 'Access denied' },
+    ],
+    next: 2,
+    more: false,
+  })
+  render(
+    <Inspector
+      run={run}
+      plan={plan}
+      selection={{ behavior: 'denied' }}
+      facts={attachResults(plan.obligations, assessment.cells)}
+      close={vi.fn()}
+      edit={vi.fn()}
+    />,
+  )
+  expect(workspace.api.logs).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Step logs' }))
+  expect(await screen.findByText('Access denied')).toBeTruthy()
+  expect(screen.queryByText('Preparation')).toBeNull()
+  expect(workspace.api.logs).toHaveBeenCalledWith(
+    'record',
+    expect.objectContaining({ job_id: 'job', attempt_id: 'attempt-2' }),
+    expect.any(AbortSignal),
+  )
+  await user.click(screen.getByRole('button', { name: 'Hide step logs' }))
+  expect(screen.queryByText('Access denied')).toBeNull()
 })
 
 it('starts a case for the exact missing obligation without selecting other configurations', async () => {

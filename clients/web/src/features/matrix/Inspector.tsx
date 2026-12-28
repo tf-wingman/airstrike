@@ -4,6 +4,7 @@ import { MessageSquare, Pencil, Plus, ScrollText } from 'lucide-react'
 import type { Assignment, CheckResult, Job, Plan, PlannedCheck, Run } from '../../generated'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { RunLogs } from '../execution/evidence'
 import { displayOutput } from '../execution/output'
 import { count } from '../resources/shared'
 import { newBehavior, requiresCheck } from './declarations'
@@ -50,6 +51,7 @@ function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; ca
   const { navigate } = useWorkspace()
   const { assignment, check, job, results } = data
   const [limit, setLimit] = useState(10)
+  const [logs, setLogs] = useState<string | null>(null)
   const trialNumbers = new Map(job?.trials.map((trial) => [trial.id, trial.ordinal]))
   return (
     <div className="matrix-record">
@@ -62,8 +64,8 @@ function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; ca
         </button>
         {job && <Status status={job.status} />}
         {job && run && (
-          <Button small icon={ScrollText} onClick={() => navigate('runs', run.id, job.id)}>
-            View logs
+          <Button small onClick={() => navigate('runs', run.id, job.id)}>
+            Open job
           </Button>
         )}
       </div>
@@ -83,6 +85,16 @@ function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; ca
               <span>Trial {trialNumbers.get(result.trial_id) ?? shortId(result.trial_id)}</span>
             )}
             {result.provisional && <span className="muted">Provisional</span>}
+            {job && run && result.attempt_id && (
+              <Button
+                small
+                icon={ScrollText}
+                aria-expanded={logs === result.attempt_id}
+                onClick={() => setLogs(logs === result.attempt_id ? null : result.attempt_id)}
+              >
+                {logs === result.attempt_id ? 'Hide step logs' : 'Step logs'}
+              </Button>
+            )}
           </div>
           {result.reason && <p>{displayOutput(result.reason)}</p>}
           <dl className="inventory-facts">
@@ -98,6 +110,9 @@ function EvidenceRecord({ data, run, caseName }: { data: Evidence; run?: Run; ca
               </code>
             </dd>
           </dl>
+          {job && run && logs && logs === result.attempt_id && (
+            <RunLogs run={run} job={job} attemptId={logs} step={result.step} />
+          )}
         </div>
       ))}
       {results.length > limit && (
