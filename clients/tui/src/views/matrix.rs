@@ -1,6 +1,6 @@
 use super::*;
 use airstrike_sdk::{Light, MatrixCell, matrix_cells, preview_cells, verdict_light};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 fn legend(page: &mut Sheet) {
     page.legend = vec![
@@ -122,7 +122,10 @@ impl Context<'_> {
             }
             let key = cell_id(&cell);
             let mut row = Row::new(&key, &cell.action, cell.row_label())
-                .badge(cell.light.into(), cell.status_label())
+                .badge(
+                    cell.light.into(),
+                    run::judgment(cell.status_label(), cell.provisional),
+                )
                 .detail(cell_detail(&cell, frozen))
                 .open("Checks", Cmd::Go(Page::Cell(source, key)))
                 .button(self.operator(Button::new(
@@ -181,6 +184,9 @@ impl Context<'_> {
             let id = digest(config);
             let mut row = Row::new(&id, labels(config), "")
                 .open("Actions", Cmd::Go(Page::Configuration(source, id.clone())));
+            if cells.values().any(|c| c.provisional) {
+                row = row.badge(Tone::Accent, "Provisional AI");
+            }
             let mut text = vec![labels(config), String::new()];
             for (i, key) in actions.iter().enumerate() {
                 let cell = cells.get(key);
@@ -194,7 +200,7 @@ impl Context<'_> {
                     i + 1,
                     symbol.symbol(),
                     key,
-                    status,
+                    run::judgment(status, cell.is_some_and(|c| c.provisional)),
                     if symbol == Light::Red && active {
                         " · ▶ Running"
                     } else {
@@ -223,7 +229,7 @@ impl Context<'_> {
         page.title = format!("{} · {}", cell.action, cell.row_label());
         page.subtitle = format!(
             "{} · {} · r{}",
-            cell.status_label(),
+            run::judgment(cell.status_label(), cell.provisional),
             quantity(cell.obligations.len(), "obligation"),
             plan.revision
         );
@@ -255,6 +261,30 @@ impl Context<'_> {
             }
         }
         let obligations = cell.obligations.iter().collect::<BTreeSet<_>>();
+        let mut provisional = HashSet::new();
+        let mut by_assignment: HashMap<&str, Vec<&CheckResult>> = HashMap::new();
+        if let Some(run) = run {
+            let mut planned = HashMap::new();
+            for assignment in &plan.assignments {
+                for check in &assignment.checks {
+                    if obligations.contains(&check.obligation) {
+                        planned.insert((&assignment.key, &check.key), &check.obligation);
+                    }
+                }
+            }
+            for check in &run.assessment.checks {
+                let Some(&obligation) = planned.get(&(&check.assignment_key, &check.key)) else {
+                    continue;
+                };
+                if check.provisional {
+                    provisional.insert(obligation);
+                }
+                by_assignment
+                    .entry(&check.assignment_key)
+                    .or_default()
+                    .push(check);
+            }
+        }
         for obligation in plan
             .obligations
             .iter()
@@ -273,7 +303,10 @@ impl Context<'_> {
                 let light = verdict_light(result.verdict);
                 (
                     light.into(),
-                    format!("{} {}", light.symbol(), result.verdict),
+                    run::judgment(
+                        format!("{} {}", light.symbol(), result.verdict),
+                        provisional.contains(&obligation.key),
+                    ),
                 )
             } else {
                 (Tone::Muted, format!("– {}", obligation.disposition))
@@ -322,38 +355,35 @@ impl Context<'_> {
             page.push(row);
         }
         if let Some(run) = run {
-            for job in run.jobs.iter().filter(|j| cell.jobs.contains(&j.id)) {
-                let case = plan
-                    .assignments
+            let jobs = cell.jobs.iter().collect::<HashSet<_>>();
+            let cases = plan
+                .assignments
+                .iter()
+                .map(|a| (&a.key, a.case.as_str()))
+                .collect::<HashMap<_, _>>();
+            for job in run.jobs.iter().filter(|j| jobs.contains(&j.id)) {
+                let case = cases
+                    .get(&job.assignment_key)
+                    .copied()
+                    .unwrap_or(&job.assignment_key);
+                let results = by_assignment
+                    .get(job.assignment_key.as_str())
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let checks = results
                     .iter()
-                    .find(|a| a.key == job.assignment_key)
-                    .map_or("", |a| a.case.as_str());
-                let checks = run
-                    .assessment
-                    .checks
-                    .iter()
-                    .filter(|check| {
-                        check.assignment_key == job.assignment_key
-                            && cell.behaviors.contains(&check.behavior)
-                    })
-                    .map(|check| {
-                        format!(
-                            "{} · {} · {}\nExpected  {}\nObserved  {}\n{}",
-                            check.step,
-                            check.behavior,
-                            check.verdict,
-                            check.expected,
-                            check.actual,
-                            check.reason
-                        )
-                    })
+                    .map(|check| run::check_text(check))
                     .collect::<Vec<_>>()
                     .join("\n\n");
                 page.push(
                     Row::new(
                         job.id,
                         format!("Job · {case}"),
-                        format!("{} · {}", job.host, job.status),
+                        optional(&job.host, "Unplaced"),
+                    )
+                    .badge(
+                        run::state_tone(job.status),
+                        run::judgment(job.status, results.iter().any(|c| c.provisional)),
                     )
                     .detail(format!("{}\n\n{}\n\n{checks}", job.id, job.reason))
                     .open("Attempts", Cmd::Go(Page::Job(run.id, job.id))),
@@ -542,6 +572,30 @@ mod tests {
             behavior: "read".into(),
             ..Obligation::default()
         });
+        run.plan.assignments.push(Assignment {
+            key: "assignment".into(),
+            case: "sample".into(),
+            checks: vec![PlannedCheck {
+                key: "check".into(),
+                obligation: "one".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        run.jobs.push(Job {
+            assignment_key: "assignment".into(),
+            ..Default::default()
+        });
+        for (key, actual) in [("check", "recorded"), ("unrelated", "elsewhere")] {
+            run.assessment.checks.push(CheckResult {
+                key: key.into(),
+                assignment_key: "assignment".into(),
+                behavior: "read".into(),
+                actual: actual.into(),
+                provisional: true,
+                ..Default::default()
+            });
+        }
         run.assessment.cells.push(Cell {
             obligation: "one".into(),
             verdict: Verdict::Fail,
@@ -558,9 +612,15 @@ mod tests {
         let page = ctx.matrix(source, None);
         assert_eq!(page.legend.len(), 6);
         assert_eq!(page.rows[0].lights, [(Light::Red, true)]);
+        assert!(page.rows[0].status.contains("Provisional AI"));
         assert!(page.rows[0].detail.contains("1 failed"));
         assert_eq!(ctx.grid(source).rows[0].lights, [(Light::Red, true)]);
-        assert!(ctx.cell(source, &page.rows[0].id).actions.is_empty());
+        assert!(ctx.grid(source).rows[0].detail.contains("Provisional AI"));
+        let cell = ctx.cell(source, &page.rows[0].id);
+        assert!(cell.actions.is_empty());
+        assert!(cell.rows[0].status.contains("Provisional AI"));
+        assert!(cell.rows[1].detail.contains("recorded"));
+        assert!(!cell.rows[1].detail.contains("elsewhere"));
     }
 
     #[test]
