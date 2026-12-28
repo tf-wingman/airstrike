@@ -1,0 +1,54 @@
+.settings-difference {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.settings-difference > .toolbar {
+  margin-bottom: 12px;
+  justify-content: space-between;
+}
+.settings-change {
+  border-top: 1px solid var(--line);
+}
+.settings-change summary {
+  padding: 10px 6px;
+}
+.settings-change summary:hover {
+  background: var(--surface);
+}
+.settings-change summary > span {
+  display: inline-block;
+  margin-inline: 6px;
+  min-width: 76px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.settings-change summary > span[data-kind='Added'] {
+  color: var(--success);
+}
+.settings-change summary > span[data-kind='Removed'] {
+  color: var(--danger);
+}
+.settings-change summary code {
+  margin-inline-start: 6px;
+}
+.settings-compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.settings-compare > div {
+  flex: 1 1 286px;
+  min-width: 0;
+}
+.settings-compare span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.settings-compare pre {
+  margin-top: 4px;
+  background: var(--surface);
+  padding: 12px;
+  border-radius: var(--radius);
+}

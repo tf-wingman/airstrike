@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { WorkspaceContext } from '../../workspace'
+import { fixture } from './fixture'
+import { Review, formatJson } from './Review'
+import { changesBetween, parseDefinition } from './definition'
+
+afterEach(cleanup)
+
+function proposal() {
+  const workspace = fixture({ access: 'operator' })
+  const base = workspace.snapshot
+  const proposed = parseDefinition('{"agents":[]}', base.definition)
+  const props = {
+    base,
+    proposed,
+    changes: changesBetween(base.definition, proposed),
+    reason: 'Reviewed',
+    back: vi.fn(),
+    close: vi.fn(),
+  }
+  return { workspace, props }
+}
+
+it('keeps directional controls visible in JSON and round-trips their stored value', () => {
+  const source = { name: 'entry\u202e' }
+  expect(formatJson(source)).toContain('\\u202e')
+  expect(JSON.parse(formatJson(source))).toEqual(source)
+})
+
+it('lets operators inspect changes before saving against the starting revision', async () => {
+  const user = userEvent.setup()
+  const { workspace, props } = proposal()
+  render(
+    <WorkspaceContext.Provider value={workspace}>
+      <Review {...props} />
+    </WorkspaceContext.Provider>,
+  )
+  await user.click(screen.getByText('Removed'))
+  expect((await screen.findByText(/"role": "coordinator"/)).textContent).toContain('"key": "lead"')
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  expect(workspace.saveDefinition).toHaveBeenCalledWith(props.proposed, 'Reviewed', 3)
+  expect(props.close).toHaveBeenCalledOnce()
+})
+
+it('requires an owner for inventory and prevents saving a stale proposal', async () => {
+  const user = userEvent.setup()
+  const { workspace, props } = proposal()
+  props.proposed = parseDefinition('{"hosts":[{"key":"test"}]}', props.base.definition)
+  props.changes = changesBetween(props.base.definition, props.proposed)
+  const { rerender } = render(
+    <WorkspaceContext.Provider value={workspace}>
+      <Review {...props} />
+    </WorkspaceContext.Provider>,
+  )
+  expect(screen.getByText(/Only owners can change/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  const revised = fixture({ revision: 4 })
+  rerender(
+    <WorkspaceContext.Provider value={revised}>
+      <Review {...props} />
+    </WorkspaceContext.Provider>,
+  )
+  expect(screen.getByText(/The Target changed/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Save revision' }))
+  expect(revised.saveDefinition).not.toHaveBeenCalled()
+})
