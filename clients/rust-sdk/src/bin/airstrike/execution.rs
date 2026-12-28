@@ -188,14 +188,16 @@ impl Execution {
                 check,
             } => {
                 let result = read_run(client, target, run, wait || check).await?;
-                emit(&result)?;
+                // An early downstream exit (e.g. head) must not mask a
+                // failed CI gate when writing the full assessment.
+                let printed = emit(&result);
                 if check
                     && (result.status != State::Finished
                         || result.assessment.verdict != Verdict::Pass)
                 {
                     return Err(Unsuccessful.into());
                 }
-                Ok(())
+                printed
             }
             Self::Control {
                 target,

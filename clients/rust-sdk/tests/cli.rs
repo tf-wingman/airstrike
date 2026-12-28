@@ -386,3 +386,22 @@ async fn access_removal_is_explicit_and_typos_are_rejected() {
     assert!(removed.status.success());
     assert_eq!(requests.await.unwrap()[0].body, r#"{"access":null}"#);
 }
+
+#[tokio::test]
+async fn a_closed_output_pipe_cannot_mask_a_failed_ci_gate() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let (url, _) = server([
+        ok("[]"),
+        ok(r#"{"status":"finished","assessment":{"verdict":"fail"}}"#),
+    ])
+    .await;
+    let mut process = cli(&url)
+        .args(["run", &target, &run, "--check"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(process.stdout.take());
+    let output = process.wait_with_output().await.unwrap();
+    assert_eq!(output.status.code(), Some(5));
+}
