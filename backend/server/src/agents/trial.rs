@@ -7,6 +7,7 @@ use uuid::Uuid;
 mod deadline;
 mod driver;
 mod grading;
+mod judge;
 
 /// Bind a request to the accepted case. The only transformation allowed
 /// between planning and dispatch is the planner's parameter expansion.
