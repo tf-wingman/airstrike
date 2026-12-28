@@ -218,6 +218,38 @@ export function comparisonFor(runs: RunSummary[]) {
   )
 }
 
+function UnmappedBehaviors() {
+  const {
+    snapshot: { definition },
+    target,
+  } = useWorkspace()
+  // A passing campaign can omit behaviors entirely. This is a reference check
+  // on the working revision. The planner resolves applicability in the matrix.
+  const unmapped = useMemo(() => {
+    const referenced = new Set<string>()
+    for (const test of definition.cases) {
+      if (test.disabled) continue
+      for (const step of test.steps) for (const behavior of step.behaviors) referenced.add(behavior)
+    }
+    return definition.behaviors.filter(({ key }) => !referenced.has(key))
+  }, [definition])
+  if (!unmapped.length) return null
+  const first = unmapped[0]
+  return (
+    <a className="overview-issue" href={pathFor(target.id, 'matrix', undefined, first.key)}>
+      <Status status="warning" label="No active case" />
+      <span>
+        {first.name || first.key}
+        <span className="muted small-text">
+          Working matrix · {unmapped.length} {unmapped.length === 1 ? 'behavior' : 'behaviors'}{' '}
+          without an enabled case
+        </span>
+      </span>
+      <ChevronRight size={15} aria-hidden />
+    </a>
+  )
+}
+
 function Attention({ run }: { run: Run }) {
   const { api, target, runs, eventTick } = useWorkspace()
   const [incidents, setIncidents] = useState<Incident[]>()
@@ -329,6 +361,7 @@ function Attention({ run }: { run: Run }) {
           Review all {attention.length} observations
         </a>
       )}
+      <UnmappedBehaviors />
     </section>
   )
 }
