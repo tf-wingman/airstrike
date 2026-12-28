@@ -4,7 +4,7 @@ use crate::{Command, Error, Result, Scope, Tx};
 use airstrike_model::{Access, Job, Run, RunSummary, Target};
 use serde_json::json;
 use sqlx::types::Json;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 impl Scope {
@@ -182,16 +182,9 @@ impl Scope {
                 "Invalid initial run identity or revision.".into(),
             ));
         }
-        let mut assignments: HashSet<_> = plan.assignments.iter().map(|a| a.key.as_str()).collect();
-        if assignments.len() != plan.assignments.len()
-            || run.jobs.len() != assignments.len()
-            || run
-                .jobs
-                .iter()
-                .any(|job| !assignments.remove(job.assignment_key.as_str()))
-        {
+        if !matches_plan(run) {
             return Err(Error::Invalid(
-                "Expected one job per accepted assignment.".into(),
+                "Jobs and trials must match the accepted assignments.".into(),
             ));
         }
         if plan.revision != target.revision
@@ -329,6 +322,32 @@ fn set_quarantines(run: &mut Run, released: &HashSet<Uuid>, quarantined: bool) {
     }
 }
 
+// Launch fixes the sample count. Retries append attempts to an existing trial.
+fn matches_plan(run: &Run) -> bool {
+    let mut planned: HashMap<_, _> = run
+        .plan
+        .assignments
+        .iter()
+        .map(|a| (a.key.as_str(), a.trials))
+        .collect();
+    !planned.is_empty()
+        && planned.len() == run.plan.assignments.len()
+        && run.jobs.len() == planned.len()
+        && run.jobs.iter().all(|job| {
+            let Some(count) = planned.remove(job.assignment_key.as_str()) else {
+                return false;
+            };
+            count > 0
+                && !job.id.is_nil()
+                && job.trials.len() == count as usize
+                && job
+                    .trials
+                    .iter()
+                    .zip(1..=count)
+                    .all(|(trial, ordinal)| !trial.id.is_nil() && trial.ordinal == ordinal)
+        })
+}
+
 fn check_change(before: &Run, run: &mut Run) -> Result<()> {
     if before.status.terminal() {
         return Err(Error::Conflict(
@@ -367,7 +386,7 @@ fn preserves_history(old: &Job, new: &Job) -> bool {
     old.id == new.id
         && old.assignment_key == new.assignment_key
         && (!old.quarantined || new.quarantined)
-        && old.trials.len() <= new.trials.len()
+        && old.trials.len() == new.trials.len()
         && old.trials.iter().zip(&new.trials).all(|(old, new)| {
             old.id == new.id
                 && old.ordinal == new.ordinal

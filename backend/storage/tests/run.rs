@@ -122,6 +122,24 @@ async fn launches_are_atomic_replayable_and_target_scoped() -> anyhow::Result<()
     ));
     assert!(second_scope.runs().await?.is_empty());
 
+    let mut missing = second.clone();
+    missing.jobs[0].trials.clear();
+    assert!(matches!(
+        scope.create_run(&start, target.revision, &missing).await,
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        scope
+            .update_run(first.id, None, |run| {
+                let mut extra = second.jobs[0].trials[0].clone();
+                extra.ordinal = 2;
+                run.jobs[0].trials.push(extra);
+                Ok(None)
+            })
+            .await,
+        Err(Error::Invalid(_))
+    ));
+
     // The attempt projection fails after the plan and run are written.
     // Nothing should leak from the transaction, including its command key.
     let mut bad = second.clone();
