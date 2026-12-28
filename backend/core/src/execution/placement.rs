@@ -1,0 +1,318 @@
+use airstrike_model::{Definition, Job, Plan, Run, TestCase};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Placement {
+    Ready { host: String, build_host: String },
+    Wait,
+    Blocked(String),
+}
+
+// Prefer any viable candidate, then temporary congestion, then a hard blocker.
+// For a single candidate the most restrictive requirement decides.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Availability {
+    Ready,
+    Busy,
+    Quarantined,
+    Missing,
+}
+
+#[derive(Default)]
+struct Pool {
+    used: u64,
+    exclusive: bool,
+    quarantined: bool,
+}
+
+impl Pool {
+    fn add(&mut self, amount: u32, exclusive: bool, quarantined: bool) {
+        self.used += u64::from(amount);
+        self.exclusive |= exclusive;
+        self.quarantined |= quarantined;
+    }
+
+    fn check(&self, amount: u32, capacity: u32, exclusive: bool) -> Availability {
+        if amount == 0 || amount > capacity {
+            Availability::Missing
+        } else if self.quarantined {
+            Availability::Quarantined
+        } else if self.exclusive
+            || (exclusive && self.used > 0)
+            || self.used + u64::from(amount) > u64::from(capacity)
+        {
+            Availability::Busy
+        } else {
+            Availability::Ready
+        }
+    }
+}
+
+fn pool<'a>(def: &Definition, host: &'a str, key: &'a str) -> (&'a str, &'a str) {
+    // Inventory resources are Target-wide, including those visible on several hosts.
+    if def.resources.iter().any(|r| r.key == key) {
+        ("", key)
+    } else {
+        (host, key)
+    }
+}
+
+fn case_for<'a>(plan: &'a Plan, job: &Job) -> Result<&'a TestCase, String> {
+    let assignment = plan
+        .assignments
+        .iter()
+        .find(|a| a.key == job.assignment_key)
+        .ok_or("Missing assignment for reservation")?;
+    plan.definition
+        .cases
+        .iter()
+        .find(|c| c.key == assignment.case)
+        .ok_or_else(|| "Missing case for reservation".into())
+}
+
+#[derive(Default)]
+struct Reservations<'a> {
+    slots: HashMap<&'a str, Pool>,
+    claims: HashMap<(&'a str, &'a str), Pool>,
+}
+
+impl<'a> Reservations<'a> {
+    fn for_job(run: &'a Run, job: &Job, others: &'a [Run]) -> Result<Self, String> {
+        let mut result = Self::default();
+        for other in std::iter::once(run).chain(others.iter().filter(|other| other.id != run.id)) {
+            if other.target_id != run.target_id {
+                return Err("Expected reservations from one Target".into());
+            }
+            for occupied in &other.jobs {
+                if other.id == run.id && occupied.id == job.id {
+                    continue;
+                }
+                let reserved = occupied.trials.iter().any(|trial| {
+                    trial
+                        .attempts
+                        .last()
+                        .is_some_and(|attempt| !attempt.status.terminal())
+                });
+                if !occupied.quarantined && !reserved && !super::work::active(occupied.status) {
+                    continue;
+                }
+                let owner = case_for(&other.plan, occupied)?;
+                let mut reserve = |host| {
+                    result.slots.entry(host).or_default().add(
+                        1,
+                        owner.exclusive,
+                        occupied.quarantined,
+                    )
+                };
+                reserve(&occupied.host);
+                if !occupied.build_host.is_empty() && occupied.build_host != occupied.host {
+                    reserve(&occupied.build_host);
+                }
+                for (key, count) in &owner.claims {
+                    let id = pool(&other.plan.definition, &occupied.host, key);
+                    result.claims.entry(id).or_default().add(
+                        *count,
+                        owner.exclusive,
+                        occupied.quarantined,
+                    );
+                }
+            }
+        }
+
+        Ok(result)
+    }
+
+    fn choose(
+        &self,
+        def: &Definition,
+        case: &TestCase,
+        keys: &[String],
+        pinned: &str,
+        build: bool,
+    ) -> (Availability, String) {
+        let mut best = (Availability::Missing, String::new());
+        for key in keys {
+            if !pinned.is_empty() && key != pinned {
+                continue;
+            }
+            let Some(host) = def.hosts.iter().find(|h| &h.key == key) else {
+                continue;
+            };
+            if host.disabled
+                || host.binding.is_empty()
+                || !(if build { host.build } else { host.test })
+            {
+                continue;
+            }
+            let mut state = self
+                .slots
+                .get(key.as_str())
+                .unwrap_or(&Pool::default())
+                .check(1, host.parallelism.max(1), case.exclusive);
+            if !build {
+                for (claim, count) in &case.claims {
+                    let capacity = match def.resources.iter().find(|r| &r.key == claim) {
+                        Some(r)
+                            if r.disabled || (!r.hosts.is_empty() && !r.hosts.contains(key)) =>
+                        {
+                            0
+                        }
+                        Some(r) => r.capacity,
+                        None => host.capacity.get(claim).copied().unwrap_or_default(),
+                    };
+                    let id = pool(def, key, claim);
+                    state = state.max(self.claims.get(&id).unwrap_or(&Pool::default()).check(
+                        *count,
+                        capacity,
+                        case.exclusive,
+                    ));
+                }
+            }
+            if state < best.0 {
+                best = (state, key.clone());
+                if state == Availability::Ready {
+                    break;
+                }
+            }
+        }
+        best
+    }
+}
+
+/// Calculate one complete placement from a single Target snapshot. The caller
+/// serializes admission under its scheduler lease and reserves both roles at once.
+pub fn placement(run: &Run, job: &Job, others: &[Run]) -> Result<Placement, String> {
+    let assignment = run
+        .plan
+        .assignments
+        .iter()
+        .find(|a| a.key == job.assignment_key)
+        .ok_or("Missing assignment for placement")?;
+    let case = case_for(&run.plan, job)?;
+    let def = &run.plan.definition;
+
+    if !assignment.blocked.is_empty() {
+        return Ok(Placement::Blocked(assignment.blocked.clone()));
+    }
+    if job.quarantined {
+        return Ok(Placement::Blocked("The assignment is quarantined".into()));
+    }
+    let usage = Reservations::for_job(run, job, others)?;
+    let (test, host) = usage.choose(def, case, &assignment.hosts, &job.host, false);
+    let (build, build_host) = if case.build.is_empty() {
+        (Availability::Ready, String::new())
+    } else {
+        usage.choose(def, case, &assignment.build_hosts, &job.build_host, true)
+    };
+    Ok(match test.max(build) {
+        Availability::Ready => Placement::Ready { host, build_host },
+        Availability::Busy => Placement::Wait,
+        Availability::Missing => {
+            Placement::Blocked("No eligible placement for the required resources".into())
+        }
+        Availability::Quarantined => {
+            Placement::Blocked("Required resources are quarantined pending verification".into())
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_model::{Assignment, Host, Resource, State};
+    use uuid::Uuid;
+
+    fn sample() -> Run {
+        let mut run = Run {
+            id: Uuid::now_v7(),
+            ..Default::default()
+        };
+        run.plan.definition.hosts = ["left", "right"]
+            .into_iter()
+            .map(|name| Host {
+                key: name.into(),
+                binding: name.into(),
+                test: true,
+                parallelism: 2,
+                capacity: [("ram".into(), 6)].into(),
+                ..Default::default()
+            })
+            .collect();
+        run.plan.definition.cases.push(TestCase {
+            claims: [("ram".into(), 4)].into(),
+            ..Default::default()
+        });
+        run.plan.assignments.push(Assignment {
+            hosts: vec!["left".into(), "right".into()],
+            ..Default::default()
+        });
+        run.jobs.push(Job {
+            id: Uuid::now_v7(),
+            ..Default::default()
+        });
+        run
+    }
+
+    #[test]
+    fn count_host_capacity_separately_and_shared_volumes_once() {
+        let mut run = sample();
+        let mut other = sample();
+        other.jobs[0].status = State::Running;
+        other.jobs[0].host = "left".into();
+        let probe = |run: &Run, other: &Run| {
+            placement(run, &run.jobs[0], std::slice::from_ref(other)).unwrap()
+        };
+        assert_eq!(
+            probe(&run, &other),
+            Placement::Ready {
+                host: "right".into(),
+                build_host: String::new()
+            }
+        );
+        for r in [&mut run, &mut other] {
+            r.plan.definition.resources.push(Resource {
+                key: "volume".into(),
+                capacity: 1,
+                ..Default::default()
+            });
+            r.plan.definition.cases[0].claims.insert("volume".into(), 1);
+        }
+        assert_eq!(probe(&run, &other), Placement::Wait);
+        other.jobs[0].status = State::Error;
+        other.jobs[0].quarantined = true;
+        assert!(matches!(probe(&run, &other), Placement::Blocked(_)));
+        other.jobs[0].quarantined = false;
+        assert!(matches!(probe(&run, &other), Placement::Ready { .. }));
+    }
+
+    #[test]
+    fn pinned_builder_and_primary_reservations_cannot_bypass_exclusivity() {
+        let mut run = sample();
+        run.plan.definition.cases[0].build = "compile".into();
+        run.plan.definition.hosts[0].build = true;
+        run.plan.assignments[0].build_hosts = vec!["left".into()];
+        let mut other = sample();
+        other.jobs[0].status = State::Running;
+        other.jobs[0].host = "left".into();
+        other.plan.definition.cases[0].exclusive = true;
+        assert_eq!(
+            placement(&run, &run.jobs[0], &[other.clone()]).unwrap(),
+            Placement::Wait
+        );
+        other.plan.definition.cases[0].exclusive = false;
+        assert_eq!(
+            placement(&run, &run.jobs[0], &[other.clone()]).unwrap(),
+            Placement::Ready {
+                host: "right".into(),
+                build_host: "left".into()
+            }
+        );
+        run.jobs[0].host = "left".into();
+        assert_eq!(
+            placement(&run, &run.jobs[0], &[other.clone()]).unwrap(),
+            Placement::Wait
+        );
+        other.target_id = Uuid::now_v7();
+        assert!(placement(&run, &run.jobs[0], &[other]).is_err());
+    }
+}
