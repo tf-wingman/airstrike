@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HostsPage } from './hosts'
+import { newHost, newResource } from './records'
+
+const hosts = [
+  { ...newHost(), name: 'Test VM', key: 'reader', binding: 'linux', capacity: { cores: 4 } },
+  { ...newHost(), name: 'Builder', key: 'builder', build: true, test: false },
+]
+const volume = {
+  ...newResource(),
+  name: 'Volume',
+  key: 'scratch',
+  unit: 'GiB',
+  capacity: 64,
+  kind: 'disk',
+  hosts: ['reader', 'builder'],
+}
+const definition = {
+  hosts,
+  resources: [volume],
+  cases: [{ key: 'open', name: 'Open document', claims: { scratch: 12, cores: 2 }, hosts: [] }],
+}
+const summary = {
+  id: 'build',
+  revision: 4,
+  created_at: '',
+  status: 'running',
+  hosts: ['reader', 'builder'],
+  scope: { host: '' },
+  finished_jobs: 0,
+  job_count: 1,
+}
+const latestRun = {
+  ...summary,
+  plan: { definition, assignments: [{ key: 'read-1', case: 'open' }] },
+  jobs: [
+    {
+      id: 'job-1',
+      status: 'running',
+      assignment_key: 'read-1',
+      host: 'reader',
+      build_host: 'builder',
+      trials: [],
+    },
+  ],
+}
+const state = {
+  snapshot: { definition },
+  route: { id: '', sub: '' },
+  runs: [] as (typeof summary)[],
+  latestRun: null as typeof latestRun | null,
+  api: { probe: vi.fn(), incidents: vi.fn() },
+  bindings: [
+    {
+      name: 'Linux runner',
+      key: 'linux',
+      enabled: true,
+      commands: ['compile'],
+      origins: [],
+      browser: true,
+      sandbox: true,
+    },
+  ],
+  navigate: vi.fn(),
+  launch: vi.fn(),
+  saveDefinition: vi.fn(),
+  revision: 7,
+  canWrite: true,
+  isOwner: true,
+}
+vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
+beforeEach(() => {
+  vi.clearAllMocks()
+  state.route = { id: '', sub: '' }
+  state.runs = []
+  state.latestRun = null
+  state.api.incidents.mockResolvedValue([])
+  state.isOwner = true
+})
+afterEach(cleanup)
+
+it('exposes the same shared resource through the tree, list and matrix', async () => {
+  const user = userEvent.setup()
+  render(<HostsPage />)
+  await user.click(screen.getByRole('button', { name: 'Expand Test VM resources' }))
+  await user.click(screen.getByRole('button', { name: 'Volume' }))
+  expect(state.navigate).toHaveBeenCalledWith('hosts', '~resource', 'scratch')
+  await user.click(screen.getByRole('button', { name: 'Resources' }))
+  expect(screen.getAllByText('64 GiB')).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'Matrix' }))
+  expect(screen.getAllByRole('button', { name: /Volume on .+, attached/ })).toHaveLength(2)
+  await user.click(screen.getByRole('button', { name: 'Test VM cores 4' }))
+  expect(state.navigate).toHaveBeenLastCalledWith('hosts', 'reader')
+})
+
+it('only probes on demand and permits operators to pin a test host', async () => {
+  const user = userEvent.setup()
+  state.route.id = 'reader'
+  state.isOwner = false
+  state.api.probe.mockResolvedValueOnce({
+    available: true,
+    host: 'reader',
+    message: 'Profile verified',
+    platform: 'linux',
+    architecture: 'arm64',
+    observed_at: '2026-01-01T00:00:00Z',
+  })
+  render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  expect(state.api.probe).not.toHaveBeenCalled()
+  expect(drawer.getByText('compile')).toBeTruthy()
+  expect((drawer.getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true)
+  await user.click(drawer.getByRole('button', { name: 'Probe host' }))
+  expect(state.api.probe).toHaveBeenCalledExactlyOnceWith({ host: 'reader' })
+  expect(await drawer.findByText('Profile verified')).toBeTruthy()
+  await user.click(drawer.getByRole('button', { name: 'Start run' }))
+  expect(state.launch).toHaveBeenCalledWith({ host_id: 'reader' })
+})
+
+it('shows current job usage and links to the specific job, including the builder', async () => {
+  const user = userEvent.setup()
+  state.route.id = 'builder'
+  state.runs = [summary]
+  state.latestRun = latestRun
+  render(<HostsPage />)
+  const drawer = within(screen.getByRole('dialog'))
+  await user.click(await drawer.findByRole('button', { name: /Open document/ }))
+  expect(state.navigate).toHaveBeenCalledWith('runs', 'build', 'job-1')
+  expect(drawer.getByText('12 reserved · 52 free')).toBeTruthy()
+  expect((drawer.getByRole('button', { name: 'Start run' }) as HTMLButtonElement).disabled).toBe(
+    true,
+  )
+  await user.click(drawer.getByRole('button', { name: 'Remove' }))
+  expect(screen.getByText(/Finish current work/)).toBeTruthy()
+  expect(screen.getByText(/Update these references/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Remove host' }))
+  expect(state.saveDefinition).not.toHaveBeenCalled()
+})
+
+it('confirms removal of an unreferenced host against the displayed revision', async () => {
+  const user = userEvent.setup()
+  state.route.id = 'builder'
+  const original = state.snapshot
+  state.snapshot = { definition: { ...definition, resources: [] } }
+  try {
+    render(<HostsPage />)
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await user.click(screen.getByRole('button', { name: 'Remove host' }))
+    expect(state.saveDefinition).toHaveBeenCalledWith(
+      { ...definition, hosts: [hosts[0]], resources: [] },
+      'Remove host builder',
+      7,
+    )
+  } finally {
+    state.snapshot = original
+  }
+})

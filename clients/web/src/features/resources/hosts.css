@@ -1,0 +1,125 @@
+.inventory-switch {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius);
+  padding: 3px;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.inventory-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 520;
+  border-radius: 5px;
+  padding: 4px 10px;
+}
+
+.inventory-switch button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.inventory-switch button[aria-pressed='true'] {
+  color: var(--accent-ink);
+  background: var(--elevated);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.inventory-view .inventory-server {
+  margin-inline: 6px 7px;
+}
+
+.inventory-toggle svg {
+  transition: transform 130ms ease-out;
+}
+
+.inventory-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.inventory-view .inventory-child {
+  background: var(--surface);
+}
+
+.inventory-child th > .row {
+  padding-left: 34px;
+}
+
+.inventory-matrix :is(td, th):nth-child(n + 4) {
+  min-width: 90px;
+  text-align: center;
+}
+
+.inventory-matrix :is(td, th):nth-child(n + 4) .inventory-link {
+  max-width: 145px;
+  text-align: center;
+  white-space: normal;
+}
+
+.inventory-matrix tbody th {
+  background: var(--bg);
+}
+
+.inventory-matrix tr > :first-child {
+  position: sticky;
+  left: 0;
+  border-right: 1px solid var(--line);
+}
+
+.inventory-cell {
+  width: 100%;
+  min-height: 31px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 4px;
+}
+
+.inventory-cell svg {
+  color: var(--accent-ink);
+}
+
+.inventory-cell:hover,
+.inventory-cell:focus-visible {
+  background: var(--accent-soft);
+}
+
+.inventory-key {
+  margin-top: 10px;
+}
+
+.inventory-view > .notice {
+  margin-block: 12px;
+}
+
+.inventory-view .table-wrap td {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 580px) {
+  .inventory-switch {
+    width: 100%;
+  }
+  .inventory-switch button {
+    flex: 1;
+    padding-inline: 4px;
+    min-height: 36px;
+  }
+  .inventory-matrix th .inventory-name {
+    min-width: 106px;
+    max-width: 122px;
+  }
+}
+
+@media (max-width: 360px) {
+  .inventory-switch svg {
+    display: none;
+  }
+}
