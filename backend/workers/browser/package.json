@@ -10,5 +10,11 @@
   },
   "scripts": {
     "test": "node --test"
+  },
+  "bin": {
+    "airstrike-browser": "./bin/airstrike-browser.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
   }
 }

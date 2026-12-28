@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("../bin/airstrike-browser.mjs", import.meta.url));
+const server = createServer(mockPage);
+let forbiddenHits = 0;
+const other = createServer((_, res) => {
+  forbiddenHits++;
+  res.end("Not part of the test");
+});
+let origin, denied;
+const secret = "private_input_123";
+
+function mockPage(request, response) {
+  const { pathname } = new URL(request.url, origin);
+  if (pathname === "/redirect") return response.writeHead(302, { location: "/" }).end();
+  if (pathname === "/outside") return response.writeHead(302, { location: denied }).end();
+  if (pathname === "/broken") return response.writeHead(503).end("Unavailable");
+  if (pathname === "/drop") return request.socket.destroy();
+  if (pathname === "/download") {
+    return response.writeHead(200, {
+      "content-disposition": "attachment; filename=demo.txt",
+    }).end("Download");
+  }
+  response.setHeader("content-type", "text/html");
+  response.end(`<!DOCTYPE html>
+    <h1>Reports</h1>
+    <label>Title<input id="title" placeholder="Title"></label>
+    <button onclick="location.hash='saved'; result.textContent='Saved '+titleField.value">Save</button>
+    <p id="result" data-testid="result"></p>
+    <input type="file" id="upload" onchange="details.textContent=this.files[0].type">
+    <div id="details"></div>
+    <a href="/download">Download</a>
+    <img alt="sample" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">
+    <script>
+      const titleField=document.querySelector('#title');
+      if (location.pathname==='/external') {
+        Promise.all([fetch('/outside').catch(()=>{}),fetch('${denied}').catch(()=>{})])
+          .then(()=>result.textContent='Finished');
+      }
+      if (location.pathname==='/private') {
+        result.textContent=localStorage.getItem('test')||'new';
+        localStorage.setItem('test','visited');
+      }
+    </script>`);
+}
+
+async function listen(server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return "http://127.0.0.1:" + server.address().port;
+}
+
+before(async () => {
+  origin = await listen(server);
+  denied = await listen(other);
+});
+after(() => {
+  server.close();
+  other.close();
+});
+
+async function directory(t) {
+  const dir = await mkdtemp(join(tmpdir(), "airstrike-browser-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+async function run(input, extraEnv = {}) {
+  const child = spawn(process.execPath, [cli], {
+    env: {
+      PATH: process.env.PATH,
+      AIRSTRIKE_BROWSER_ORIGINS: JSON.stringify([origin]),
+      AIRSTRIKE_CHROMIUM: process.env.AIRSTRIKE_CHROMIUM || "/usr/bin/chromium",
+      ...extraEnv,
+    },
+    timeout: 30000,
+  });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", data => { stdout += data; });
+  child.stderr.on("data", data => { stderr += data; });
+  child.stdin.end(typeof input === "string" ? input : JSON.stringify({ url: origin, ...input }));
+  const [code] = await once(child, "close");
+  assert.equal(stderr, "");
+  assert.equal(stdout.includes(secret), false);
+  assert.equal(stdout.split("\n").length, 2);
+  const report = JSON.parse(stdout);
+  assert.equal(code, { pass: 0, fail: 1, error: 2, blocked: 3 }[report.status]);
+  return report;
+}
+
+test("exercise forms, assert state and capture private evidence", async t => {
+  const uploads = await directory(t);
+  const evidence = await directory(t);
+  await writeFile(join(uploads, "input.txt"), secret);
+  const steps = [
+    { op: "visible", selector: { text: "Reports" } },
+    { op: "fill", selector: { label: "Title" }, value: secret },
+    { op: "press", selector: { placeholder: "Title" }, key: "End" },
+    { op: "click", selector: { role: "button", name: "Save" }, id: "save" },
+    { op: "url", value: "#saved" },
+    { op: "text", selector: { test_id: "result" }, value: "Saved " + secret },
+    { op: "hidden", selector: ".error" },
+    { op: "upload", selector: "#upload", file: "input.txt" },
+    { op: "text", selector: "#details", value: "text/plain" },
+    { op: "goto", url: "/redirect" },
+    { op: "media", selector: "img", nth: 0 },
+  ];
+  const report = await run({ steps, screenshot: true }, {
+    AIRSTRIKE_UPLOAD_DIR: uploads,
+    AIRSTRIKE_EVIDENCE_DIR: evidence,
+    DEBUG: "pw:api",
+  });
+  assert.equal(report.status, "pass", JSON.stringify(report));
+  assert.equal(report.steps.length, steps.length + 1);
+  assert.equal(report.steps[0].http_status, 200);
+  assert.equal(report.steps[4].id, "save");
+  assert.equal(report.steps.at(-1).index, steps.length);
+  assert.equal(report.screenshot, "browser.png");
+  const file = join(evidence, report.screenshot);
+  const bytes = await readFile(file);
+  assert.equal(bytes.toString("ascii", 1, 4), "PNG");
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
+test("keep successful receipts when a later assertion fails, without leaking content", async () => {
+  const result = await run({ steps: [
+    { op: "text", selector: "h1", value: "Reports" },
+    { op: "text", selector: "h1", value: secret, timeout_ms: 100 },
+    { op: "click", selector: "button" },
+  ] });
+  assert.equal(result.code, "condition_timeout");
+  assert.deepEqual(result.steps.map(step => step.status), ["pass", "pass", "fail"]);
+});
+
+test("separate HTTP errors, network errors and missing browser tooling", async () => {
+  const rejected = await run({ url: origin + "/broken" });
+  assert.equal(rejected.status, "fail");
+  assert.equal(rejected.steps[0].http_status, 503);
+  const dropped = await run({ url: origin + "/drop" });
+  assert.equal(dropped.status, "error");
+  assert.equal(dropped.code, "network_error");
+  const absent = await run({}, { AIRSTRIKE_CHROMIUM: "/nonexistent/chromium" });
+  assert.equal(absent.code, "browser_unavailable");
+});
+
+test("reject downloads", async () => {
+  const trigger = await run({ steps: [{ op: "click", selector: "a" }] });
+  assert.equal(trigger.code, "download_denied");
+});
+
+test("deny cross-origin navigation and asset redirects before they reach a second server", async () => {
+  const unauthorized = await run({ url: denied });
+  assert.equal(unauthorized.status, "blocked");
+  const redirected = await run({ url: origin + "/outside" });
+  assert.equal(redirected.code, "origin_denied");
+  const embedded = await run({
+    url: origin + "/external",
+    steps: [{ op: "text", selector: "#result", value: "Finished" }],
+  });
+  assert.equal(embedded.status, "pass", JSON.stringify(embedded));
+  assert.ok(embedded.blocked_requests >= 2);
+  assert.equal(forbiddenHits, 0);
+});
+
+test("do not read staged symlinks or overwrite evidence", async t => {
+  const folder = await directory(t);
+  await writeFile(join(folder, "browser.png"), secret);
+  await symlink("browser.png", join(folder, "other.png"));
+  const blocked = await run({
+    steps: [{ op: "upload", selector: "#upload", file: "other.png" }],
+  }, { AIRSTRIKE_UPLOAD_DIR: folder });
+  assert.equal(blocked.code, "upload_denied");
+  const failed = await run({ screenshot: true }, { AIRSTRIKE_EVIDENCE_DIR: folder });
+  assert.equal(failed.code, "screenshot_error");
+  assert.equal(await readFile(join(folder, "browser.png"), "utf8"), secret);
+});
+
+test("isolate browser storage between cases", async () => {
+  const request = {
+    url: origin + "/private",
+    steps: [{ op: "text", selector: "#result", value: "new", timeout_ms: 500 }],
+  };
+  assert.equal((await run(request)).status, "pass");
+  assert.equal((await run(request)).status, "pass");
+});
+
+test("sanitize malformed and oversized input errors", async () => {
+  assert.equal((await run(secret)).code, "invalid_json");
+  assert.equal((await run(secret.repeat(100000))).code, "input_too_large");
+});

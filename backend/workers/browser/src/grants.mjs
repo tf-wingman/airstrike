@@ -1,0 +1,124 @@
+import { constants, promises as fs } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { allowedUrl, BrowserIssue } from "./protocol.mjs";
+
+// Deny outbound requests by default at the Chromium network layer, including
+// redirects which may not trigger a second Playwright route. A private listener
+// discards non-allowlisted traffic without forwarding it anywhere.
+export async function networkGuard(origins) {
+  const sink = createServer(socket => socket.destroy());
+  await new Promise((resolve, reject) => {
+    sink.once("error", reject);
+    sink.listen(0, "127.0.0.1", resolve);
+  });
+  const rules = [...origins].map(origin => {
+    const { protocol, hostname, port } = new URL(origin);
+    return protocol + "//" + hostname + ":" + (port || (protocol === "http:" ? 80 : 443));
+  });
+  return {
+    args: [
+      "--proxy-server=http://127.0.0.1:" + sink.address().port,
+      "--proxy-bypass-list=<-loopback>;" + rules.join(";"),
+      "--disable-quic",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    ],
+    close: () => sink.close(),
+  };
+}
+
+export async function watchPage(context, page, origins) {
+  const guard = { issue: undefined, blocked: 0 };
+  const block = code => { guard.issue ??= new BrowserIssue("blocked", code); };
+  const permitted = url => {
+    try {
+      allowedUrl(url, origins);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const mainDocument = request =>
+    request.isNavigationRequest() && request.frame() === page.mainFrame();
+
+  // A subresource outside the grant is denied and counted. A forbidden
+  // navigation, download or popup ends the test with a distinct reason.
+  context.on("request", request => {
+    if (!permitted(request.url())) {
+      guard.blocked++;
+      if (request.isNavigationRequest()) block("origin_denied");
+    }
+  });
+  await context.route("**/*", route =>
+    permitted(route.request().url()) ? route.continue() : route.abort("blockedbyclient"));
+  context.on("page", popup => {
+    block("popup_denied");
+    popup.close().catch(() => {});
+  });
+  page.on("download", download => {
+    block("download_denied");
+    download.cancel().catch(() => {});
+  });
+  page.on("framenavigated", frame => {
+    if (frame === page.mainFrame() && !permitted(frame.url()) &&
+        !frame.url().startsWith("chrome-error:")) block("origin_denied");
+  });
+  page.on("response", response => {
+    if (!mainDocument(response.request())) return;
+    if (/^attachment\b/i.test(response.headers()["content-disposition"] ?? "")) {
+      block("download_denied");
+    } else if (response.status() >= 400) {
+      guard.issue ??= new BrowserIssue("fail", "http_status", response.status());
+    }
+  });
+  page.on("requestfailed", request => {
+    if (mainDocument(request) && request.failure()?.errorText !== "net::ERR_ABORTED") {
+      guard.issue ??= new BrowserIssue("error", "network_error");
+    }
+  });
+  return guard;
+}
+
+const contentTypes = new Map(Object.entries({
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+  webp: "image/webp", avif: "image/avif", svg: "image/svg+xml",
+  mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", wav: "audio/wav",
+  txt: "text/plain", json: "application/json", csv: "text/csv", pdf: "application/pdf",
+}));
+
+export async function stagedFile(directory, name) {
+  let file;
+  try {
+    if (!constants.O_NOFOLLOW || !(await fs.lstat(directory)).isDirectory()) throw new Error();
+    // Input validation already rejects paths. Open once and read the verified
+    // descriptor so a changed symlink cannot affect Playwright's later upload.
+    file = await fs.open(join(directory, name),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw new Error();
+    const buffer = Buffer.alloc(stat.size);
+    const { bytesRead } = await file.read(buffer, 0, stat.size, 0);
+    if (bytesRead !== stat.size) throw new Error();
+    const mimeType = contentTypes.get(name.split(".").pop().toLowerCase()) ?? "application/octet-stream";
+    return { name, mimeType, buffer };
+  } catch {
+    throw new BrowserIssue("blocked", "upload_denied");
+  } finally {
+    await file?.close();
+  }
+}
+
+export async function screenshot(page, directory, timeout) {
+  const name = "browser.png";
+  try {
+    if (!(await fs.lstat(directory)).isDirectory()) throw new Error();
+    const bytes = await page.screenshot({
+      type: "png", animations: "disabled", timeout,
+      mask: [page.locator('input[type="password"]')],
+    });
+    await fs.writeFile(join(directory, name), bytes, { mode: 0o600, flag: "wx" });
+    return name;
+  } catch {
+    throw new BrowserIssue("error", "screenshot_error");
+  }
+}
