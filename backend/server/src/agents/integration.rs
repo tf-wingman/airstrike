@@ -1,5 +1,7 @@
 //! Exercise Agent conversations with a local protocol simulator and isolated storage.
 
+mod postgres;
+
 use super::{Agents, defaults};
 use airstrike_model::{AgentRole, Provider};
 use airstrike_providers::Connection;
