@@ -347,6 +347,11 @@ impl Session {
     }
 
     fn set_detail(&mut self, detail: TargetDetail) {
+        let revision_changed = self
+            .work
+            .detail
+            .as_ref()
+            .is_none_or(|prior| prior.target.revision != detail.target.revision);
         if detail.target.access != Access::Owner
             && self
                 .work
@@ -358,6 +363,12 @@ impl Session {
             self.work.settings = settings::Settings::default();
         }
         self.work.detail = Some(Arc::new(detail));
+        if revision_changed {
+            self.load_bindings();
+            if self.work.page == Page::Matrix && self.work.matrix.is_working() {
+                self.working_matrix();
+            }
+        }
     }
 
     fn refresh(&mut self) {
@@ -371,11 +382,6 @@ impl Session {
                         return;
                     }
                     app.stale = false;
-                    let changed = app
-                        .work
-                        .detail
-                        .as_ref()
-                        .is_none_or(|prior| prior.target.revision != detail.target.revision);
                     app.set_detail(detail);
                     app.work.runs = Arc::new(runs);
                     if app.work.page == Page::Settings {
@@ -389,9 +395,6 @@ impl Session {
                     }
                     if app.work.execution.selected.is_some() && !app.net.busy(Slot::Run) {
                         app.load_run();
-                    }
-                    if changed {
-                        app.load_bindings();
                     }
                 },
             );
@@ -482,7 +485,6 @@ impl Session {
                         app.notice = Some(format!("Saved revision {}.", updated.target.revision));
                         app.set_detail(updated);
                         app.refresh();
-                        app.load_bindings();
                     },
                 );
             }

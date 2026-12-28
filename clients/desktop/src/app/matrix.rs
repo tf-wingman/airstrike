@@ -19,6 +19,12 @@ pub(super) struct Matrix {
     recorded: Option<(Uuid, i32, Arc<Vec<MatrixCell>>)>,
 }
 
+impl Matrix {
+    pub(super) fn is_working(&self) -> bool {
+        !self.frozen && !self.rules
+    }
+}
+
 struct Pivot<'a> {
     rows: Vec<String>,
     columns: Vec<String>,
@@ -106,10 +112,7 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             title(ui, Page::Matrix.title());
             if ui
-                .selectable_label(
-                    !self.work.matrix.frozen && !self.work.matrix.rules,
-                    "Working",
-                )
+                .selectable_label(self.work.matrix.is_working(), "Working")
                 .clicked()
             {
                 self.work.matrix.rules = false;
@@ -523,6 +526,18 @@ fn cell_button(ui: &mut Ui, theme: Theme, cell: &MatrixCell, chosen: bool) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incoming_revisions_refresh_only_the_working_grid() {
+        let mut matrix = Matrix::default();
+        assert!(matrix.is_working());
+        matrix.frozen = true;
+        assert!(!matrix.is_working());
+        matrix.rules = true;
+        assert!(!matrix.is_working());
+        matrix.frozen = false;
+        assert!(!matrix.is_working());
+    }
 
     #[test]
     fn the_status_light_itself_opens_the_matrix_cell() {
