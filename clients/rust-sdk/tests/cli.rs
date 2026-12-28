@@ -319,3 +319,24 @@ async fn reports_are_verbatim_when_piped_and_evidence_requires_a_new_output_path
             .contains("/report?format=json")
     );
 }
+
+#[tokio::test]
+async fn chat_submission_is_explicit_and_returns_only_the_acknowledgment() {
+    let target = Uuid::new_v4().to_string();
+    let (url, requests) = server([ok(r#"{"status":"queued"}"#)]).await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "/review Summarize this Target").unwrap();
+    let output = cli(&url)
+        .args(["message", &target])
+        .arg(file.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let message: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(message["status"], "queued");
+    let submitted: serde_json::Value =
+        serde_json::from_str(&requests.await.unwrap()[0].body).unwrap();
+    assert_eq!(submitted["agent"], "coordinator");
+    assert_eq!(submitted["content"], "/review Summarize this Target");
+}

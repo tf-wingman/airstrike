@@ -10,6 +10,7 @@ use std::{
 };
 use uuid::Uuid;
 
+mod agents;
 mod execution;
 mod streams;
 
@@ -82,6 +83,8 @@ enum Action {
     Execution(execution::Execution),
     #[command(flatten)]
     Streams(streams::Streams),
+    #[command(flatten)]
+    Agents(agents::Agents),
 }
 
 impl Action {
@@ -89,6 +92,7 @@ impl Action {
         match self {
             Self::Execution(action) => action.execute(client).await,
             Self::Streams(action) => action.execute(client).await,
+            Self::Agents(action) => action.execute(client).await,
             Self::Me => emit(&client.me().await?),
             Self::Catalog => emit(&client.catalog().await?),
             Self::Targets => emit(&client.targets().await?),
