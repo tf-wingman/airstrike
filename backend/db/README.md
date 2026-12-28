@@ -135,10 +135,19 @@ revision. A missing array, changed length or delta as large as the full
 snapshot forces a checkpoint. Recovery reads at most 15 deltas and one
 checkpoint. A gap inside the required sequence raises an error.
 
-Keep every revision when backing up or moving a run. On a restored database,
-use a verified member session scoped to one Target. The query below reads
-every historical snapshot, checks revision counts and compares the last
-snapshot with the current run. Expect no rows. Repeat for each Target.
+Keep every revision when backing up or moving a run. For a complete logical
+backup, run `pg_dump` and `pg_restore` under an administrator authorized to
+read and restore all Targets. The two application logins are subject to row
+policies. Leave `--enable-row-security` off so insufficient access raises
+an error. Provision both logins on the destination before restoring the
+schema, data and grants into an empty database. See
+https://www.postgresql.org/docs/18/app-pgdump.html and
+https://www.postgresql.org/docs/18/app-pgrestore.html
+
+On the restored database, use a verified member session scoped to one Target.
+The query below reads every historical snapshot, checks revision counts and
+compares the last snapshot with the current run. Expect no rows. Repeat for
+each Target.
 
 ```sql
 SELECT r.id AS incomplete_history
