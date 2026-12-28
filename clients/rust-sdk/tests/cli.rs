@@ -183,3 +183,43 @@ async fn check_emits_frozen_results_and_fails_closed_for_ci() {
         assert_eq!(json["assessment"]["verdict"], verdict);
     }
 }
+
+#[tokio::test]
+async fn keep_agents_preserves_the_selected_revision_and_allows_new_keys() {
+    let target = Uuid::new_v4().to_string();
+    let (url, requests) = server([
+        ok(r#"{"agents":[{"key":"coordinator","model":"pinned"}]}"#),
+        ok("{}"),
+    ])
+    .await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        file.path(),
+        br#"{"agents":[{"key":"coordinator","model":"overwritten"},{"key":"explore"}]}"#,
+    )
+    .unwrap();
+    let output = cli(&url)
+        .args(["import", &target])
+        .arg(file.path())
+        .args([
+            "--revision",
+            "3",
+            "--reason",
+            "Load example",
+            "--keep-agents",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let requests = requests.await.unwrap();
+    assert_eq!(
+        requests[0].line,
+        format!("GET /api/v1/targets/{target}/revisions/3 HTTP/1.1")
+    );
+    let saved: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
+    let agents = saved["definition"]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 2);
+    assert_eq!(agents[0]["model"], "pinned");
+    assert_eq!(agents[1]["key"], "explore");
+}

@@ -67,6 +67,9 @@ enum Action {
         revision: i32,
         #[arg(long)]
         reason: String,
+        /// Preserve Agents from the base revision and append any new Agent keys.
+        #[arg(long)]
+        keep_agents: bool,
     },
     /// List saved revision metadata for a Target.
     Revisions { target: Uuid },
@@ -113,10 +116,24 @@ impl Action {
                 file,
                 revision,
                 reason,
+                keep_agents,
             } => {
+                let mut definition: Definition = input_json(&file)?;
+                if keep_agents {
+                    // Use the immutable base so a replay can reconstruct this
+                    // request even if the original save already advanced head.
+                    let mut agents = client.revision(target, revision).await?.agents;
+                    let existing: std::collections::HashSet<_> =
+                        agents.iter().map(|agent| agent.key.as_str()).collect();
+                    definition
+                        .agents
+                        .retain(|agent| !existing.contains(agent.key.as_str()));
+                    agents.append(&mut definition.agents);
+                    definition.agents = agents;
+                }
                 let body = SaveDefinition {
                     revision,
-                    definition: input_json(&file)?,
+                    definition,
                     reason,
                 };
                 emit(&client.save_definition(target, &body).await?)
