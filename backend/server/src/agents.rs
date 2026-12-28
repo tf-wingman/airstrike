@@ -9,6 +9,8 @@ pub use airstrike_workers::sanitize_text as sanitize;
 use uuid::Uuid;
 
 mod author;
+#[cfg(all(test, unix))]
+mod integration;
 mod isolated;
 mod mode;
 mod trial;
