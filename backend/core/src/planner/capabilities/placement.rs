@@ -130,3 +130,54 @@ fn browser_and_http_require_the_full_set_of_declared_origins() {
     bindings[1].origins[1] = "https://app.example.org".into();
     assert!(blocked(&detail, &bindings).is_empty());
 }
+
+#[test]
+fn only_active_steps_and_their_prerequisites_demand_commands_or_sandbox() {
+    let (mut detail, mut bindings) = project();
+    let def = &mut detail.definition;
+    for key in ["inspected", "checked"] {
+        let mut behavior = def.behaviors[0].clone();
+        behavior.key = key.into();
+        def.behaviors.push(behavior);
+    }
+    def.cases[0].steps.insert(
+        0,
+        serde_json::from_value(json!({
+            "key":"inspect","action":"open","behaviors":["inspected"],
+            "task":{"kind":"command","command":"inspect"}
+        }))
+        .unwrap(),
+    );
+    def.cases[0].steps.push(
+        serde_json::from_value(json!({
+            "key":"check","action":"open","behaviors":["checked"],
+            "task":{"kind":"script","script":"true"}
+        }))
+        .unwrap(),
+    );
+    let mut scope = LaunchScope {
+        host: "browser".into(),
+        behaviors: vec!["visible".into()],
+        ..Default::default()
+    };
+    let narrow = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    assert_eq!(narrow.assignments[0].hosts, ["browser"]);
+    detail.definition.cases[0].steps[1]
+        .requires
+        .push("inspect".into());
+    let dependent = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    assert!(
+        dependent.assignments[0]
+            .blocked
+            .contains("test command 'inspect'")
+    );
+    bindings[1].commands.push("inspect".into());
+    let supported = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    assert_eq!(supported.assignments[0].hosts, ["browser"]);
+    scope.behaviors.clear();
+    let full = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    assert!(full.assignments[0].blocked.contains("script sandbox"));
+    bindings[1].sandbox = true;
+    let allowed = compile_with_bindings(&detail, &scope, &bindings).unwrap();
+    assert_eq!(allowed.assignments[0].hosts, ["browser"]);
+}
