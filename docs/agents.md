@@ -68,9 +68,11 @@ Approval is a direct user operation and makes no model call. It protects
 the entry from later Agent edits. It grants no execution privileges.
 
 Agent additions are working records that you can exercise before approval.
-When correcting an action, behavior or case in the editor, set **Origin**
-to **Manual** or **Approved** to protect the correction. Leaving **Inferred**
-selected allows the Coordinator to keep refining it.
+If you directly edit an **Inferred** or **Approved** entry without changing
+its origin, AirStrike marks the correction **Manual**. This protects your
+work and clears any approval of the old wording. Unchanged entries keep
+their origin. You can explicitly choose a different origin in editors
+that offer the setting.
 
 Use the Target editor to change manual or approved items or restore removed
 keys. A later scan cannot reinsert a removed key. A run request can add
@@ -98,11 +100,9 @@ it disabled.` Review the saved revision before sending the approval. A
 Program correction preserves its parent, kind and inactive state. Remove
 dependencies in the same edit or the request will fail validation.
 
-Approval leaves Host bindings, capacity and activation unchanged. For these
-five collections, directly changing an inferred or approved record in the
-editor while keeping its previous origin marks the correction **Manual**.
-Older records without an origin have the same protection. Discovery and
-run requests cannot overwrite these drafts.
+Approval leaves Host bindings, capacity and activation unchanged. Older
+records without an origin have the same protection as manual entries.
+Discovery and run requests cannot overwrite these drafts.
 
 ## Allow one unattended follow-up
 
