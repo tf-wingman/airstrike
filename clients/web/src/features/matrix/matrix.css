@@ -1,0 +1,39 @@
+.matrix-tabs {
+  display: flex;
+  gap: 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.matrix-tabs > button {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 0 11px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+  font-weight: 540;
+}
+.matrix-tabs > button:hover {
+  color: var(--ink);
+}
+.matrix-tabs > button[aria-pressed='true'] {
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.matrix-tabs > button:focus-visible {
+  outline-offset: -2px;
+}
+.matrix-view td {
+  max-width: 32rem;
+  overflow-wrap: anywhere;
+}
+.toolbar > select.matrix-source {
+  max-width: min(100%, 260px);
+}
+@media (max-width: 640px) {
+  .matrix-tabs {
+    gap: 16px;
+  }
+}
