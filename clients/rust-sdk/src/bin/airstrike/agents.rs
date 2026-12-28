@@ -22,9 +22,10 @@ pub enum Agents {
     /// restrict actions. Use /approve action KEY, /approve behavior KEY or
     /// /approve case KEY with the Coordinator to approve a definition.
     ///
-    /// /run authorizes one launch. /iterate [goal] lets the Coordinator run a
-    /// scope, wait for final evidence, then optionally add deterministic checks
-    /// and repeat the same steps once. Only use fixtures safe to repeat.
+    /// /run authorizes one launch. /iterate accepts an optional goal. The
+    /// Coordinator runs a scope and waits for final evidence. It can then add
+    /// deterministic checks and repeat the same steps once. Only use fixtures
+    /// safe to repeat.
     /// Interrupt stops iteration. Control accepted jobs separately. Request
     /// a summary explicitly with /review.
     Message {
