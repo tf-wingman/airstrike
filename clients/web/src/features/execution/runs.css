@@ -1,0 +1,53 @@
+.execution-link {
+  display: grid;
+  gap: 2px;
+  color: var(--ink);
+  font-weight: 590;
+  min-width: 152px;
+  max-width: 310px;
+  overflow-wrap: anywhere;
+}
+
+.execution-link:hover,
+.execution-link:focus-visible {
+  color: var(--accent-ink);
+}
+
+.execution-link .small-text {
+  font-weight: 430;
+}
+
+.execution-results-link {
+  display: block;
+  color: var(--ink);
+}
+
+.execution-total {
+  margin-inline-start: auto;
+}
+
+.execution-revision {
+  display: block;
+  max-width: 14ch;
+}
+
+.execution-table td {
+  overflow-wrap: anywhere;
+}
+
+.execution-table :is(td:last-child, time, .status) {
+  white-space: nowrap;
+}
+
+.execution-table .execution-counts {
+  min-width: 136px;
+}
+
+.execution-table .execution-reason {
+  max-width: 260px;
+  min-width: 130px;
+}
+
+.execution-table tbody tr:focus-within {
+  background: var(--hover);
+}
