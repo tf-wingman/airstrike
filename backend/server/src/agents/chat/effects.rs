@@ -291,6 +291,67 @@ mod tests {
     }
 
     #[test]
+    fn coordinator_cell_edits_change_only_the_next_preview_for_an_owner() {
+        let mut detail = TargetDetail::default();
+        detail.target.id = Uuid::now_v7();
+        detail.target.revision = 5;
+        detail.definition =
+            serde_json::from_str(include_str!("../../../../../examples/document-checks.json"))
+                .unwrap();
+        detail.definition.agents = crate::agents::defaults();
+        detail.definition.matrices = serde_json::from_value(serde_json::json!([{
+            "key":"editing","dimensions":["role"],"columns":["action:save"],"origin":"manual",
+            "variants":[
+                {"config":{"role":"editor"},"cells":{"action:save":"required"}},
+                {"config":{"role":"viewer"},"cells":{"action:save":"required"}}
+            ]
+        }]))
+        .unwrap();
+        let service = Agents::new(Default::default(), Default::default());
+        let stage = |access| {
+            let mut current = detail.clone();
+            current.target.access = access;
+            let turn = Pending::new(
+                Uuid::now_v7(),
+                current,
+                SendMessage {
+                    agent: "coordinator".into(),
+                    content: "/edit In Editing, untick Save for viewers.".into(),
+                },
+            )
+            .unwrap();
+            let reply = r#"{"answer":"Remove one requirement.","cell_edits":[{
+                "matrix":"editing","column":"action:save","config":{"role":"viewer"},
+                "from":"required","intent":"off"
+            }]}"#;
+            let proposal = turn.decode(reply).unwrap();
+            turn.stage(
+                &service,
+                Completion {
+                    reply: turn.reply(proposal.answer, "model".into(), "high".into()),
+                    changes: proposal.changes,
+                    launch: proposal.launch,
+                },
+            )
+        };
+        assert!(matches!(stage(Access::Operator), Err(Error::Forbidden)));
+        let staged = stage(Access::Owner).unwrap();
+        assert!(staged.run.is_none());
+        let (change, minimum) = staged.save.unwrap();
+        assert_eq!(minimum, Access::Owner);
+        assert_eq!(change.revision, detail.target.revision);
+        let scope = LaunchScope::default();
+        let old = planner::compile(&detail, &scope).unwrap();
+        assert_eq!(old.assignments.len(), 2);
+        detail.definition = change.definition;
+        detail.target.revision += 1;
+        let next = planner::compile(&detail, &scope).unwrap();
+        assert_eq!(next.assignments.len(), 1);
+        assert_eq!(next.assignments[0].case, "editor-save");
+        assert_eq!(old.definition.cases, next.definition.cases);
+    }
+
+    #[test]
     fn a_lost_database_reply_cannot_be_reported_as_a_safe_retry() {
         use airstrike_model::MessageStatus;
         let failure = settle(Error::Internal(anyhow::anyhow!("private error")));
