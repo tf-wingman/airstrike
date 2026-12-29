@@ -4,7 +4,7 @@ use super::*;
 use crate::state::Matrix;
 use crate::views::quantity;
 use airstrike_model::{Access, CellIntent, SaveDefinition, SpecMatrix, TargetDetail, digest};
-use airstrike_sdk::{column_label, set_requirements};
+use airstrike_sdk::{column_label, intent_label, set_requirements};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -13,6 +13,12 @@ const ROW: &str = "Selected row";
 const COLUMN: &str = "Entire column";
 const FILTER_COL: &str = "Column in matching rows";
 const FILTER_ALL: &str = "All cells in matching rows";
+const INTENTS: [Option<CellIntent>; 4] = [
+    Some(CellIntent::Required),
+    Some(CellIntent::Off),
+    Some(CellIntent::NotApplicable),
+    None,
+];
 
 struct Selection<'a> {
     matrix: &'a SpecMatrix,
@@ -102,6 +108,62 @@ impl App {
             definition: detail.definition.clone(),
             reason: String::new(),
         })
+    }
+
+    pub(super) fn intent_dialog(&mut self) -> Result<()> {
+        let Selection {
+            matrix,
+            row,
+            column,
+        } = self.selection()?;
+        let revision = self.detail()?.target.revision;
+        let column = &matrix.columns[column];
+        let variant = &matrix.variants[row];
+        self.edit(
+            Purpose::SetIntent(revision),
+            Form::new(
+                format!("Cell state · {column} · r{revision}"),
+                json!(intent_label(variant.cells.get(column).copied())),
+                vec![
+                    Entry::new("", "State", Kind::choices(&INTENTS.map(intent_label)))
+                        .help(crate::views::labels(&variant.config)),
+                ],
+            ),
+        );
+        Ok(())
+    }
+
+    pub(super) fn set_intent(&self, revision: i32, label: &str) -> Result<Change> {
+        let mut body = self.working_copy()?;
+        ensure!(
+            revision == body.revision,
+            "Revision changed. Reopen the cell."
+        );
+        let Selection {
+            matrix,
+            row,
+            column,
+        } = self.selection()?;
+        let intent = INTENTS
+            .into_iter()
+            .find(|&intent| intent_label(intent) == label)
+            .context("Choose a cell state.")?;
+        let column = &matrix.columns[column];
+        let draft = in_matrix(&mut body, &matrix.key)?;
+        let cells = &mut draft.variants[row].cells;
+        ensure!(cells.get(column).copied() != intent, "No changes.");
+        if let Some(intent) = intent {
+            cells.insert(column.clone(), intent);
+        } else {
+            cells.remove(column);
+        }
+        draft.origin = Some(airstrike_model::Origin::Manual);
+        body.reason = format!(
+            "Set {column} to {label} in {} · variant {}",
+            matrix.key,
+            row + 1
+        );
+        Ok(Change::Definition(Box::new(body)))
     }
 
     pub(super) fn bulk_dialog(&mut self) -> Result<()> {

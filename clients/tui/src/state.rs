@@ -161,6 +161,7 @@ pub enum Command {
     Step(String, Option<String>),
     RemoveStep(String, String),
     Tick,
+    SetIntent,
     BulkTick,
     Design(MatrixDraft),
     RetireMatrix(String),

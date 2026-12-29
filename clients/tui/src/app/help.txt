@@ -28,6 +28,7 @@ A, B, X and Z open shared actions, behaviors, dimensions and exclusions.
 Enter opens a table. ↑ ↓ select a variant and ← → a requirement.
 Use / to filter by dimension values. g lists the other tables.
 x ticks or unticks a working requirement. b opens bulk edits.
+v sets a cell state, including undecided and inapplicable.
 Review row, column or filtered changes with F2. y confirms.
 M shows the latest execution, w returns to the working table.
 Enter opens the selected checks and cases. l shows the job log.

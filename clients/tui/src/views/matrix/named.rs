@@ -350,6 +350,9 @@ impl Context<'_> {
                 };
                 row = row.open("Rule", Cmd::Go(Page::Detail(section, id.into())));
             }
+            if source == Matrix::Working {
+                row = row.button(self.operator(Button::new('v', "Cell state", Cmd::SetIntent)));
+            }
             row = row.button(self.matrix_draft('C', "Ask Coordinator", prompt));
             page.push(row);
         }

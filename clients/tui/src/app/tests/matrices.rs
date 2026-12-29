@@ -525,3 +525,20 @@ fn manual_variant_entry_obeys_subsets_and_shared_invalid_combinations() {
     assert_eq!(m.variants[0].config["os"], "BSD");
     assert_eq!(m.variants[0].config["role"], "Editor");
 }
+
+#[test]
+fn explicit_cell_state_edit_can_reopen_an_inapplicable_cell_as_undecided() {
+    let mut app = open(Access::Operator);
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Down);
+    press(&mut app, 'v');
+    assert!(render(&mut app, 92, 20).contains("Not applicable"));
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    let body = definition_write(app.work.queue.outgoing.back().unwrap());
+    let mut expected = example();
+    let m = &mut expected.matrices[0];
+    m.origin = Some(airstrike_model::Origin::Manual);
+    m.variants[1].cells.remove("behavior:bytes");
+    assert_eq!(body.definition, expected);
+}

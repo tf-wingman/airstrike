@@ -79,6 +79,7 @@ impl App {
             Command::Go(Page::Calibration(id)) => self.compare_judgments(id),
             Command::Go(page) => self.work.open(page),
             Command::Tick => self.tick_requirement()?,
+            Command::SetIntent => self.intent_dialog()?,
             Command::BulkTick => self.bulk_dialog()?,
             Command::Design(mode) => self.design_matrix(mode)?,
             Command::RetireMatrix(key) => self.retire_matrix(key)?,
@@ -471,6 +472,7 @@ impl App {
             }
             Purpose::Draft(draft) => Change::Definition(Box::new(draft.save(value)?)),
             Purpose::BulkTick(revision) => return self.confirm_bulk(*revision, value),
+            Purpose::SetIntent(revision) => self.set_intent(*revision, text()?)?,
             Purpose::Design(revision, mode) => return self.confirm_design(*revision, mode, value),
             Purpose::RetireMatrix(revision, key) => {
                 return self.confirm_retirement(*revision, key, value["disable"] == true);

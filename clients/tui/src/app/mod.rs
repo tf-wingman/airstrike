@@ -32,6 +32,7 @@ enum Purpose {
     UpdateTarget,
     Draft(Box<Draft>),
     BulkTick(i32),
+    SetIntent(i32),
     Design(i32, crate::state::MatrixDraft),
     RetireMatrix(i32, String),
     Case(Arc<Draft>),
