@@ -1,5 +1,5 @@
 Navigate
-1 Overview     2 Action matrix    3 Cases      4 Campaigns
+1 Overview     2 Spec Matrices    3 Cases      4 Campaigns
 5 Runs & jobs  6 Hosts            7 Chat       8 Agents
 9 Programs     0 Incidents        t Targets
 
@@ -10,7 +10,7 @@ Page Up / Down      Move one page
 Home / End          First or last row
 Enter               Open selected item
 i                   Toggle full-screen inspection
-← →                 Scroll the inspector
+← →                 Choose a table column or scroll the inspector
 Space               Actions and unavailable reasons
 /                   Filter by all words, including details
 Esc                 Leave inspection, clear filter, go back
@@ -19,6 +19,12 @@ R                   Reconcile an uncertain request
 !                   Read the last notification
 T or Ctrl+T         Cycle and remember the theme
 q                   Quit. Accepted work continues
+
+Spec Matrices
+Enter opens a table. ↑ ↓ select a variant and ← → a requirement.
+Use / to filter by dimension values. g lists the other tables.
+M shows the latest execution, w returns to the working table.
+Enter opens the selected checks and cases. l shows the job log.
 
 Edit
 a Add    e Edit    E Edit JSON    y Duplicate    D Remove

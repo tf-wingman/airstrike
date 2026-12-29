@@ -34,7 +34,7 @@ impl Workspace {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
-            Self::Matrix => "Action matrix",
+            Self::Matrix => "Spec Matrices",
             Self::Cases => "Cases",
             Self::Campaigns => "Campaigns",
             Self::Runs => "Runs & jobs",

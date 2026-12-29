@@ -219,6 +219,11 @@ impl<C> Sheet<C> {
         }
         let query = query.to_lowercase();
         self.rows.retain(|row| {
+            // A matrix selection must stay stable when moving horizontally.
+            if self.table.is_some() {
+                let text = row.title.to_lowercase();
+                return query.split_whitespace().all(|token| text.contains(token));
+            }
             let text = format!(
                 "{} {} {} {} {}",
                 row.title, row.note, row.status, row.id, row.detail

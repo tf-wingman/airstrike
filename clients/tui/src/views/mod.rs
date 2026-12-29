@@ -386,6 +386,14 @@ impl Context<'_> {
                     def.hosts.len() - unavailable,
                     quantity(def.resources.len(), "resource")
                 ),
+                Workspace::Matrix if !def.matrices.is_empty() => format!(
+                    "{} · {}",
+                    quantity(def.matrices.len(), "table"),
+                    quantity(
+                        def.matrices.iter().map(|m| m.variants.len()).sum(),
+                        "variant"
+                    )
+                ),
                 Workspace::Matrix => format!(
                     "{} · {}",
                     quantity(def.actions.len(), "action"),

@@ -300,6 +300,20 @@ impl App {
             return Ok(());
         }
         match key.code {
+            KeyCode::Left | KeyCode::Right
+                if !self.work.route.position.fullscreen && self.work.sheet.table.is_some() =>
+            {
+                let step = if key.code == KeyCode::Left { -1 } else { 1 };
+                self.work.route.position.column = self
+                    .work
+                    .sheet
+                    .table
+                    .as_ref()
+                    .and_then(|table| table.column(step))
+                    .map(str::to_owned);
+                self.work.route.position.detail_scroll = 0;
+                self.work.rebuild();
+            }
             KeyCode::Char('q') => self.request_quit(),
             KeyCode::Char('T') => self.cycle_theme(),
             KeyCode::Char('t') => self.work.switch(None)?,

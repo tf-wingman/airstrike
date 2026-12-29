@@ -32,6 +32,8 @@ pub enum Page {
     Detail(Section, String),
     Bindings,
     Matrix(Matrix),
+    Spec(Matrix, String),
+    SpecCell(Matrix, String, String, String),
     Grid(Matrix),
     Configuration(Matrix, String),
     Cell(Matrix, String),
@@ -69,9 +71,12 @@ impl Page {
 
     pub fn workspace(&self) -> Workspace {
         match self {
-            Self::Matrix(_) | Self::Grid(_) | Self::Configuration(..) | Self::Cell(_, _) => {
-                Workspace::Matrix
-            }
+            Self::Matrix(_)
+            | Self::Spec(..)
+            | Self::SpecCell(..)
+            | Self::Grid(_)
+            | Self::Configuration(..)
+            | Self::Cell(_, _) => Workspace::Matrix,
             Self::Collection(section) | Self::Detail(section, _) => match section {
                 Section::Hosts | Section::Resources => Workspace::Hosts,
                 Section::Cases => Workspace::Cases,
@@ -108,6 +113,8 @@ impl Page {
             | Self::Calibration(run)
             | Self::Replay(run)
             | Self::Matrix(Matrix::Frozen(run))
+            | Self::Spec(Matrix::Frozen(run), _)
+            | Self::SpecCell(Matrix::Frozen(run), ..)
             | Self::Grid(Matrix::Frozen(run))
             | Self::Configuration(Matrix::Frozen(run), _)
             | Self::Cell(Matrix::Frozen(run), _) => Some(*run),

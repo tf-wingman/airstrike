@@ -94,8 +94,16 @@ impl Workbench {
 
     pub fn open(&mut self, page: Page) {
         if self.route.page != page {
-            self.history
-                .push(std::mem::replace(&mut self.route, Route::new(page)));
+            let mut next = Route::new(page);
+            if let (Page::Spec(_, a), Page::Spec(_, b)) = (&self.route.page, &next.page)
+                && a == b
+            {
+                // Stable identities keep working and historical selections aligned.
+                next.position.filter = self.route.position.filter.clone();
+                next.position.cursor = self.route.position.cursor.clone();
+                next.position.column = self.route.position.column.clone();
+            }
+            self.history.push(std::mem::replace(&mut self.route, next));
             if self.history.len() > 48 {
                 self.history.remove(0);
             }
@@ -171,6 +179,12 @@ impl Workbench {
                 Page::Detail(section, key) => ctx.detail(*section, key),
                 Page::Bindings => ctx.bindings(),
                 Page::Matrix(source) => ctx.matrix(*source, None),
+                Page::Spec(source, key) => {
+                    ctx.spec(*source, key, self.route.position.column.as_deref())
+                }
+                Page::SpecCell(source, key, row, column) => {
+                    ctx.spec_cell(*source, key, row, column)
+                }
                 Page::Grid(source) => ctx.grid(*source),
                 Page::Configuration(source, key) => ctx.matrix(*source, Some(key)),
                 Page::Cell(source, key) => ctx.cell(*source, key),
@@ -197,6 +211,11 @@ impl Workbench {
             )
         };
         self.sheet.filter(&self.route.position.filter);
+        if let Some(table) = &self.sheet.table
+            && self.route.position.column.is_none()
+        {
+            self.route.position.column = table.column(0).map(str::to_owned);
+        }
         let following = self.store.logs.as_ref().is_some_and(|feed| feed.follow);
         if matches!(self.route.page, Page::Logs(_)) && following {
             self.route
@@ -325,6 +344,8 @@ impl Workbench {
             Page::Chat(agent) => self.queue.read(Fetch::Messages(agent.clone())),
             Page::Grid(Matrix::Working)
             | Page::Matrix(Matrix::Working)
+            | Page::Spec(Matrix::Working, _)
+            | Page::SpecCell(Matrix::Working, ..)
             | Page::Configuration(Matrix::Working, _)
             | Page::Cell(Matrix::Working, _)
                 if force || self.store.working.is_none() =>

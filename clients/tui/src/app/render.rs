@@ -65,6 +65,7 @@ impl App {
                     let main = if self.work.store.detail.is_some()
                         && area.width >= 112
                         && area.height >= 20
+                        && self.work.sheet.table.is_none()
                     {
                         let [sidebar, main] =
                             Layout::horizontal([Constraint::Length(22), Constraint::Min(1)])
@@ -260,6 +261,11 @@ impl App {
             (
                 Tone::Warn,
                 "Selection changed. Use the arrow keys to choose another row.",
+            )
+        } else if self.work.sheet.table.is_some() {
+            (
+                Tone::Muted,
+                "↑ ↓ variant   ← → column   / filter   i inspect   Esc back   m matrices",
             )
         } else if self.work.store.detail.is_some() {
             (

@@ -2,6 +2,8 @@ use super::*;
 use airstrike_sdk::{Light, MatrixCell, matrix_cells, preview_cells, verdict_light};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+mod named;
+
 fn legend(page: &mut Sheet) {
     page.legend = vec![
         (Tone::Good, "✓ Pass  "),
@@ -68,7 +70,7 @@ impl Context<'_> {
             Matrix::Frozen(run) => format!("Run {}", short(run)),
         };
         let mut page = Sheet::new(
-            format!("Action matrix · {label}"),
+            format!("Spec Matrices · {label}"),
             "",
             "No mappings available. Open Actions with A and Behaviors with B.",
         );
@@ -97,6 +99,12 @@ impl Context<'_> {
 
     pub fn matrix(&self, source: Matrix, configuration: Option<&str>) -> Sheet {
         let mut page = self.matrix_header(source);
+        if configuration.is_none()
+            && let Some(def) = self.spec_definition(source)
+            && !def.matrices.is_empty()
+        {
+            return self.spec_list(page, source, def);
+        }
         page.action('g', "Grid", Cmd::Go(Page::Grid(source)));
         let Some((plan, cells)) = self.matrix_rows(source) else {
             return page;
@@ -217,19 +225,29 @@ impl Context<'_> {
     }
 
     pub fn cell(&self, source: Matrix, key: &str) -> Sheet {
-        let mut page = Sheet::new(
+        let page = Sheet::new(
             "Selected obligations",
             "",
             "The selected cell is absent from this revision.",
         );
-        legend(&mut page);
         let Some((plan, cells)) = self.matrix_rows(source) else {
             return page;
         };
         let Some(cell) = cells.iter().find(|c| cell_id(c) == key) else {
             return page;
         };
-        page.title = format!("{} · {}", cell.action, cell.row_label());
+        self.checks(source, plan, cell, &cell.action)
+    }
+
+    fn checks(&self, source: Matrix, plan: &Plan, cell: &MatrixCell, label: &str) -> Sheet {
+        let mut page = Sheet::new(
+            format!("{} · {}", label, cell.row_label()),
+            "",
+            "The selected cell has no matching checks.",
+        );
+        if matches!(source, Matrix::Frozen(_)) {
+            legend(&mut page);
+        }
         if let Some(slice) = scope::label(plan) {
             page.title.push_str(&format!(" · {slice}"));
         }
@@ -392,7 +410,12 @@ impl Context<'_> {
                         run::judgment(job.status, results.iter().any(|c| c.provisional)),
                     )
                     .detail(format!("{}\n\n{}\n\n{checks}", job.id, job.reason))
-                    .open("Attempts", Cmd::Go(Page::Job(run.id, job.id))),
+                    .open("Attempts", Cmd::Go(Page::Job(run.id, job.id)))
+                    .action(
+                        'l',
+                        "Job logs",
+                        run::logs(run.id, Some(job.id), None),
+                    ),
                 );
             }
         }

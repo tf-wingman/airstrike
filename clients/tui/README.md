@@ -21,7 +21,7 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 
 1. Choose a Target with ↑ or ↓, then Enter. An administrator can press `a` on the picker to register one. Target owners can edit metadata with `e` on Overview, manage membership with `w` and restore archived Targets.
 2. Press `h` for Hosts, then `b` for trusted connection profiles. Select a profile and press `a` to register a dedicated Host. Owners can declare unbound Hosts for planning. Execution needs an enabled profile on the server. Select a Host and press `v` to request verification. Enter shows associated resources and run history. On the inventory, `x` opens the flat resource list.
-3. Press `m` for the action matrix. Use `A` for actions, `B` for behaviors, `X` for dimensions and `Z` for exclusions. Add an action and a behavior, then open the behavior's detail and press `a` to prefill a case with its action and behavior keys. Review the task, matcher and required Host grants before launching.
+3. Press `m` for Spec Matrices. Use `A` for actions, `B` for behaviors, `X` for dimensions and `Z` for exclusions. Add an action and a behavior, then open the behavior's detail and press `a` to prefill a case with its action and behavior keys. Review the task, matcher and required Host grants before launching.
 4. Press `1` then `s` to preview the Target. To preview one Campaign, Host, case or behavior, select it in the corresponding list and press `s`. Use `S` for a narrower scope, such as a Campaign pinned to a Host. Inspect omissions, placements and blockers. On the preview press `s` again, then `y`, to start exactly that plan.
 5. Open a run, then a job and an attempt to see the steps, expected values, observations and evidence. Press `M` on a run to open its live matrix. Reports and results stay in their workspaces until requested.
 
@@ -30,7 +30,7 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 | Keys | Effect |
 | --- | --- |
 | `Space`, `?`, `!` | Open contextual actions with disabled reasons, keyboard help or the last notification |
-| `1` to `5` | Overview, action matrix, cases, campaigns and runs |
+| `1` to `5` | Overview, Spec Matrices, cases, campaigns and runs |
 | `6` to `0` | Inventory, chat, Agents, deterministic Programs and incidents |
 | `m`, `h`, `c`, `t` | Open the matrix, Hosts, Coordinator chat or Target picker |
 | Tab, Shift+Tab | Next or previous workspace, or move between editor fields |
@@ -64,7 +64,11 @@ Workspace `5` loads the 50 newest runs and every unfinished run, including stopp
 
 Press `G` on the run list to open a known run UUID in this Target, even before loading that part of the history. Press `P` on a linked rerun to see its parent. A run lists linked successors from loaded history. Use `n` on that run to include older pages.
 
-The working matrix uses a server preview. Press `M` to switch to the latest run or select an older run in workspace `5` and press `M`. Press `g` to toggle between a list of cells and a grid grouped by configuration. In a wide grid the inspector lists every action column. Enter drills down through the configuration to a cell, its obligations, contributing cases and jobs. The displayed denominator is the plan's obligations. The filter count is only a count of matching rows.
+Each named Spec Matrix defines the requirements for one capability. Cases implement those requirements. Press `m`, choose a table and press Enter. Use ↑ ↓ for variants and ← → for actions or behaviors. The pinned columns show the dimensions of each row. Use `/` to filter by dimension name or value and `i` to read details, including names clipped to fit the terminal. Press `g` for the matrix list.
+
+The Specification view shows the working revision. Press `M` for the latest Execution or choose a run in workspace `5` and press `M`. Results use the table frozen with the run. Enter opens the exact obligations, contributing cases and jobs for the selected cell. Press `l` on a single-job cell or on one of its jobs to open logs. Press `w` in Execution to switch back to the working table.
+
+Targets without named tables retain the grouped preview. Press `g` to switch between its list of cells and a grid grouped by configuration. The filter count is only a count of matching rows.
 
 | Symbol | Meaning |
 | --- | --- |
