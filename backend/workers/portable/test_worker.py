@@ -182,6 +182,36 @@ class WorkerTest(unittest.TestCase):
         self.fixture("import sys; sys.stderr.buffer.write(b'\\xff')")
         self.assertEqual(self.result(self.request())["state"], "uncertain")
 
+    def test_descendant_cannot_keep_output_open_after_command_exit(self):
+        self.fixture(
+            "import os, time\n"
+            "if not os.fork():\n"
+            "    time.sleep(3)\n"
+            "    print('descendant still running')\n"
+            "else:\n"
+            "    print('finished')\n"
+        )
+        result = self.result(self.request())
+        self.assertEqual(result["state"], "completed")
+        self.assertEqual(result["stdout"], "finished\n")
+
+    def test_unicode_log_frames_remain_bounded(self):
+        self.fixture("print('🌐' * 15000)")
+        frames = self.run_worker(self.request())
+        result = frames.pop()["outcome"]
+        self.assertEqual(result["state"], "completed")
+        chunks = [r["log"]["text"] for r in frames if r["log"]["stream"] == "stdout"]
+        self.assertTrue(all(len(s.encode()) <= 4096 for s in chunks))
+        self.assertEqual("".join(chunks), "🌐" * 15000 + "\n")
+
+    def test_nonprivate_journal_rejects_before_effect(self):
+        marker = self.root / "called"
+        self.fixture(f"open({str(marker)!r}, 'w').close()")
+        self.data.mkdir()
+        self.data.chmod(0o755)
+        self.assertEqual(self.result(self.request())["state"], "uncertain")
+        self.assertFalse(marker.exists())
+
     def test_disconnect_does_not_skip_operator_cleanup(self):
         signal_file = self.root / "cancel"
         self.fixture(
