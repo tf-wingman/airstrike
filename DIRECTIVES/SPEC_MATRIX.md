@@ -33,30 +33,8 @@ and needs a decision. Reject ambiguous matches, invalid values, contradictory
 exceptions and unreachable requirements before acceptance. File order and
 model confidence cannot settle a conflict.
 
-## Worked example from the Lurker reader
-
-The [case study](../SPECS/LURKER.md) describes an OpenBSD reader for an
-existing VeraCrypt/ext4 image. The following is a small human view.
-
-| Initial state | Action | Expected behavior | Required evidence |
-| --- | --- | --- | --- |
-| Empty destination | Create | Refuse unsupported creation | Intended reason and absence of a newly published object |
-| Verified existing image | Open | Allow a read-only session | Identity of the image and native access mode |
-| Open session | Read | Return known data | Observed bytes match the independent fixture |
-| Open session | Write | Refuse and preserve data | Attempt reached the write, correct refusal and unchanged data |
-| Open session | Close | Release this session | Native session identity is gone |
-
-Use two cases. The first has a fresh destination. The second starts from a
-verified image supplied by the Executor. A correct creation refusal produces
-no image. Making the second case depend on the first would prevent testing the
-very use the product supports.
-
-Within the second case, order read before write. Both need the session created
-by open. A failed byte comparison need not block close. A failed open blocks
-session actions. A wrong credential that prevents opening supplies no evidence
-for refusal of a write. A successful forbidden write fails even if cleanup
-restores the original image. Executor cleanup must still run after a failed
-product close.
+The [OpenBSD reader example](LURKER.md#openbsd-reader) shows how five
+requirements on one variant lead to two cases with different starting states.
 
 ## Maintain cases at scenario granularity
 

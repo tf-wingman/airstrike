@@ -12,6 +12,9 @@ Airstrike behavior. The reference is the default eleven-host plan at Lurker
 suite revision `0b3c406927ca23f94590b350661724b5bb8cdb8b`. Counts describe
 that plan. The examples omit private inventory, credentials and host logs.
 
+See the [Lurker directives](../DIRECTIVES/LURKER.md) for the proposed
+Vault Lifecycle and Vault Key Management Spec Matrices.
+
 ## A human inventory of the suite
 
 Think of one core journey, three ways to challenge it and two other product
