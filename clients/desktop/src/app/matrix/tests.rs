@@ -101,7 +101,7 @@ fn viewers_can_inspect_but_cannot_tick_and_stale_edits_require_review() {
     let ctx = Context::default();
     let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Viewer);
     let text = screen(&ctx, &mut app, &current);
-    assert!(!text.iter().any(|s| s == "Tick matches"));
+    assert!(!text.iter().any(|s| s == "Tick all"));
     click(&ctx, "Open document", |ui| app.matrix(ui, &current));
     assert!(!app.work.matrix.board.pending());
     current.target.access = Access::Owner;
@@ -146,11 +146,64 @@ fn frozen_light_opens_only_its_own_checks_and_log_links() {
     app.work.matrix.frozen = true;
     let text = screen(&ctx, &mut app, &current);
     assert!(text.iter().any(|s| s.contains("Frozen r6")));
-    assert!(!text.iter().any(|s| s == "Tick matches"));
+    assert!(!text.iter().any(|s| s == "Tick all"));
     click(&ctx, Light::Green.symbol(), |ui| app.matrix(ui, &current));
     let text = screen(&ctx, &mut app, &current).join("\n");
     for expected in ["Case   basic", "Log context", "mapped-value"] {
         assert!(text.contains(expected), "{expected} absent in {text}");
     }
     assert!(!text.contains("other-value"));
+}
+
+#[test]
+fn wide_host_table_fits_the_default_window_and_pages_at_minimum_size() {
+    let ctx = Context::default();
+    let mut appearance = Appearance::read(None, &ctx);
+    appearance.apply(&ctx);
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Operator);
+    let m = &mut current.definition.matrices[0];
+    m.description = "Across all hosts".into();
+    m.dimensions
+        .extend(["host".into(), "mode".into(), "role".into()]);
+    m.columns
+        .extend((1..=6).map(|n| format!("action:step-{n}")));
+    let mut row = m.variants[0].clone();
+    m.variants = (1..=11)
+        .map(|n| {
+            row.config.insert("host".into(), format!("host-{n}"));
+            row.clone()
+        })
+        .collect();
+    app.work.matrix.plan = Some(Arc::new(Plan {
+        target_id: current.target.id,
+        revision: 7,
+        definition: current.definition.clone(),
+        ..Default::default()
+    }));
+    app.work.detail = Some(Arc::new(current));
+    for (size, paged) in [
+        (egui::vec2(850., 580.), true),
+        (egui::vec2(1220., 826.), false),
+    ] {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut frame = ctx.run_ui(input, |ui| {
+            app.render(ui, &mut appearance, "http://127.0.0.1:0");
+        });
+        frame.textures_delta.clear();
+        let text = frame
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(text.contains(&"host-1"));
+        assert_eq!(text.contains(&"host-11"), !paged);
+        assert_eq!(text.contains(&"step-6"), !paged);
+        assert_eq!(text.contains(&"Tick page"), paged);
+    }
 }

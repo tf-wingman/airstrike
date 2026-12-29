@@ -191,6 +191,9 @@ impl Session {
         let mut edit_table = false;
         let mut ask = false;
         ui.horizontal_wrapped(|ui| {
+            if !frozen {
+                ui.set_min_height(32.);
+            }
             ui.strong(quantity(m.variants.len(), "variant"));
             ui.weak(quantity(ticks, "requirement"));
             if unknown > 0 {

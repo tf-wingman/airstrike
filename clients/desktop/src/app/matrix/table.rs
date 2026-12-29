@@ -6,6 +6,9 @@ use egui::{
     Align2, Color32, FontId, Rect, Role, Sense, Stroke, StrokeKind, WidgetInfo, pos2, vec2,
 };
 
+const HEADER: f32 = 46.;
+const ROW: f32 = 32.;
+
 #[derive(Default)]
 pub(super) struct Page {
     rows: usize,
@@ -86,7 +89,7 @@ fn label(ui: &Ui, rect: Rect, text: &str, color: Color32, heading: bool) {
         rect.width() - 8.,
     );
     job.wrap.max_rows = if heading { 2 } else { 1 };
-    job.wrap.break_anywhere = true;
+    job.wrap.break_anywhere = false;
     let galley = ui.painter().layout_job(job);
     let mut position = rect.center() - galley.size() * 0.5;
     if !heading {
@@ -232,6 +235,7 @@ impl Table<'_> {
             return None;
         }
         let mut event = None;
+        let width = ui.available_width().max(275.);
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(
@@ -249,7 +253,7 @@ impl Table<'_> {
             }
             if !self.execution {
                 ui.weak("? Undecided   ·   — Inapplicable");
-                if !self.update.is_empty() {
+                if width >= 650. && !self.update.is_empty() {
                     ui.weak(self.update);
                 }
             }
@@ -259,30 +263,43 @@ impl Table<'_> {
             ui.weak("No matching variants.");
             return None;
         }
-        let width = ui.available_width().max(275.);
-        let dim_size = ((width * 0.58 / 80.) as usize).max(1);
+        let dim_size = ((width * 0.68 / 74.) as usize).max(1);
         let dim_count = m.dimensions.len().clamp(1, dim_size);
         let row_toggle = if self.editable() { 28. } else { 0. };
-        let dim_width = ((width * 0.52 - row_toggle) / dim_count as f32).clamp(68., 124.);
+        let dim_width = ((width * 0.46 - row_toggle) / dim_count as f32).clamp(74., 124.);
         let fixed = row_toggle + dim_width * dim_count as f32;
-        let col_size = (((width - fixed) / 64.) as usize).clamp(1, PAGE_COLUMNS);
-        let row_size = (((ui.ctx().content_rect().bottom() - ui.cursor().top() - 154.) / 34.)
-            as usize)
-            .clamp(3, PAGE_ROWS);
-        ui.horizontal_wrapped(|ui| {
-            pages(ui, "Rows", &mut page.rows, rows.len(), row_size);
-            pages(ui, "Columns", &mut page.columns, m.columns.len(), col_size);
-            pages(
-                ui,
-                "Dimensions",
-                &mut page.dimensions,
-                m.dimensions.len(),
-                dim_size,
-            );
-            if row_size >= rows.len() {
-                ui.weak(format!("{} visible", rows.len()));
-            }
-        });
+        let col_size = (((width - fixed) / 62.) as usize).clamp(1, PAGE_COLUMNS);
+        // Work in content coordinates so scrolling cannot change which
+        // variants belong to a page or to an edit made on that page.
+        let controls = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+        let room = ui.clip_rect().height()
+            - (ui.cursor().top() - ui.min_rect().top())
+            - HEADER
+            - if self.editable() { controls } else { 0. };
+        let fit = |height: f32| ((height / ROW) as usize).clamp(2, PAGE_ROWS);
+        let paged = rows.len() > fit(room)
+            || m.columns.len() > col_size
+            || m.dimensions.len() > dim_size
+            || !filter.is_empty();
+        let row_size = fit(if paged { room - controls } else { room });
+        if paged {
+            ui.horizontal_wrapped(|ui| {
+                pages(ui, "Rows", &mut page.rows, rows.len(), row_size);
+                pages(ui, "Columns", &mut page.columns, m.columns.len(), col_size);
+                pages(
+                    ui,
+                    "Dimensions",
+                    &mut page.dimensions,
+                    m.dimensions.len(),
+                    dim_size,
+                );
+                if row_size >= rows.len() && !filter.is_empty() {
+                    ui.weak(format!("{} visible", rows.len()));
+                }
+            });
+        } else {
+            *page = Page::default();
+        }
         let visible = &rows[(page.rows * row_size)..((page.rows + 1) * row_size).min(rows.len())];
         let dimensions: Vec<_> = m
             .dimensions
@@ -293,11 +310,13 @@ impl Table<'_> {
         let columns: Vec<_> = (page.columns * col_size
             ..((page.columns + 1) * col_size).min(m.columns.len()))
             .collect();
+        let dim_width = (fixed - row_toggle) / dimensions.len().max(1) as f32;
         let col_width = (width - fixed) / columns.len() as f32;
         let all_cols = || (0..m.columns.len()).collect::<Vec<_>>();
         if self.editable() {
             ui.horizontal_wrapped(|ui| {
-                for (name, selection) in [("page", visible), ("matches", rows.as_slice())] {
+                let scope = if filter.is_empty() { "all" } else { "matches" };
+                for (name, selection) in [("page", visible), (scope, rows.as_slice())] {
                     if name == "page" && rows.len() == visible.len() {
                         continue;
                     }
@@ -318,10 +337,10 @@ impl Table<'_> {
             });
         }
         let p = self.palette;
-        let height = 46. + visible.len() as f32 * 34.;
+        let height = HEADER + visible.len() as f32 * ROW;
         let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let id = ui.make_persistent_id(("spec-cells", &m.key, self.execution));
-        let header = Rect::from_min_size(area.min, vec2(width, 46.));
+        let header = Rect::from_min_size(area.min, vec2(width, HEADER));
         ui.painter().rect_filled(header, 3, rgb(p.surface));
         let dimension_rect = |r: Rect, i: usize| {
             Rect::from_min_size(
@@ -343,7 +362,10 @@ impl Table<'_> {
                     .find(|v| v.key == **k)
                     .map_or(k.as_str(), |d| d.name.as_str())
             });
-            label(ui, dimension_rect(header, i), text, rgb(p.muted), true);
+            let rect = dimension_rect(header, i);
+            label(ui, rect, text, rgb(p.muted), true);
+            ui.interact(rect, id.with(("header", i)), Sense::hover())
+                .on_hover_text(text);
         }
         let labels = columns
             .iter()
@@ -364,8 +386,10 @@ impl Table<'_> {
         }
         for (ri, &r) in visible.iter().enumerate() {
             let row = &m.variants[r];
-            let rect =
-                Rect::from_min_size(area.min + vec2(0., 46. + ri as f32 * 34.), vec2(width, 34.));
+            let rect = Rect::from_min_size(
+                area.min + vec2(0., HEADER + ri as f32 * ROW),
+                vec2(width, ROW),
+            );
             if ui.rect_contains_pointer(rect) {
                 ui.painter().rect_filled(rect, 0, rgb(p.hover));
             }
@@ -465,6 +489,9 @@ impl Table<'_> {
         }
         ui.painter()
             .rect_stroke(area, 3, Stroke::new(1., rgb(p.border)), StrokeKind::Inside);
+        if !self.execution && width < 650. && !self.update.is_empty() {
+            ui.weak(self.update);
+        }
         event
     }
 
