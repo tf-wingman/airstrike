@@ -7,11 +7,13 @@ that destination. Scripted testing does not require a provider.
 
 ## Before connecting a Target
 
-- Provision a dedicated account or credential, provider state and empty work
-  directory for each Target, outside all source checkouts and Git. Run the
+- Prefer a dedicated account or credential per Target. The operator can
+  explicitly [reuse a Codex login](#reuse-an-existing-codex-login-on-unix)
+  for trusted projects. Give every Target its own private provider state
+  and empty work directory outside all source checkouts and Git. Run the
   provider as an unprivileged user with access only to the intended state.
   Use an isolated service or container to constrain filesystem and network
-  access. Avoid personal login homes, inherited plugins and shared tool servers.
+  access. Avoid inherited plugins and shared tool servers.
 - On the backend, register a single operator-controlled connection for the
   Target UUID and provider. Keep credentials in server-side secret storage.
   Never accept a binary, state path, server URL or native thread ID from chat,
@@ -52,7 +54,47 @@ catalog before assigning a model.
 
 ## Codex app-server
 
-Tested with Codex 0.180.0 on Linux. The server derives the provider state
+Tested with Codex 0.180.0 on Linux. Choose one login method per Target.
+In both modes the adapter starts each app-server with a cleared environment
+and exchanges JSON over stdio. It disables shell execution, browser access,
+search, plugins and common tool features. It requests a read-only sandbox
+with no network access for tools and refuses provider approval requests.
+
+### Reuse an existing Codex login on Unix
+
+If the service runs under an account already signed in to Codex, add the
+following fields to the authorized Target's `[[targets]]` entry. Use your
+actual paths. This example assumes `codex login status` succeeds for the
+service user with that file-backed login.
+
+```toml
+codex_binary = "/usr/bin/codex"
+codex_login_home = "/home/operator/.codex"
+```
+
+The login directory must be absolute, free of symlinks, owned by the service
+user and private (normally `0700`). Keep it outside AirStrike's data directory,
+web assets and Target source roots. Its `auth.json` must be a private regular
+file (normally `0600`). AirStrike checks file metadata. Codex handles the
+credentials and refreshes them through its usual locks.
+
+The Target has a separate working directory, configuration and history under
+`<data_dir>/providers/<target_uuid>/codex-login/<grant_digest>`. The adapter
+links only `auth.json`, `auth.lock` and `auth.json.lock` to their exact
+operator-authorized locations. It rejects substitutions. User instructions,
+tools, plugins, sessions and model preferences stay in the original home.
+
+The Target uses the operator account's model access and allowance. Grant
+this only to Targets trusted to use that account. To withdraw the grant,
+remove `codex_login_home` and restart the server. This switches to dedicated
+state. Remove `codex_binary` too to disconnect Codex. Existing history and
+links stay in the inactive grant directory. Avoid dereferencing symlinks
+when backing up provider state. Never run a login or logout command from
+the linked directory.
+
+### Use a dedicated Codex login
+
+Omit `codex_login_home`. The server derives the provider state
 directory from `<data_dir>/providers/<target_uuid>/codex`. Use the absolute
 `data_dir` from the server configuration. The default is
 `~/.local/state/airstrike` under the service user's home.
@@ -85,11 +127,15 @@ file-backed credentials, leave this connection disabled.
 The adapter requires private directories on Unix, normally mode `0700`.
 It uses the isolated `home/.codex` for credentials and history and requires
 `work` to remain empty. It rejects a local Codex configuration, hooks file,
-instruction files or a symlink in place of the credential file. It starts
-each app-server with a cleared environment and uses JSON messages over
-stdio. Shell execution, browser access, search, plugins and common tool
-features are disabled. The adapter requests a read-only sandbox with no
-network access for tools and refuses provider approval requests.
+instruction files or a symlink in place of the credential file or its locks.
+
+### Verify the connection
+
+Run `airstrike-server --config /path/to/server.toml check`, restart the
+service and run `airstrike models TARGET_UUID` with your AirStrike login.
+“The operator has not connected this provider” means the Target lacks a
+provider grant in the running server. A sign-in message means the provider
+was configured but cannot authenticate. Model discovery submits no prompt.
 
 Codex authentication and protocol references are available at
 https://learn.chatgpt.com/docs/auth and https://learn.chatgpt.com/docs/app-server

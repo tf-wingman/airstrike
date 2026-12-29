@@ -21,7 +21,11 @@ is marked unavailable. A replacement is a linked new instance with an
 explicitly selected, sanitized handoff.
 
 Separate provider processes or equivalently isolated environments, state
-directories, credentials, tools, workspaces and event routing by Target.
+directories, tools, workspaces and event routing by Target. Default to
+dedicated credentials. An operator can explicitly grant a trusted Target
+access to an [existing Codex login](../backend/providers/README.md#reuse-an-existing-codex-login-on-unix).
+Keep that grant on the server and bind it to the Target's identity. Only
+Codex handles the credential and its refresh locks.
 Do not import personal thread history, ambient tool servers or repository
 configuration into a trusted role. If a provider cannot enforce a restriction,
 constrain its environment outside the provider or disable the affected role.
