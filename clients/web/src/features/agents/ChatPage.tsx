@@ -26,6 +26,7 @@ import {
   draftFor,
   modeFor,
   requestEffect,
+  starterFor,
   withContext,
   type Mode,
 } from './chatModes'
@@ -106,7 +107,7 @@ function Thread({ agent }: { agent: Agent }) {
     if (approval && isOwner && agent.role === 'coordinator')
       return '/approve ' + approval[1] + ' ' + approval[2] + ' @' + approval[3]
     const discover = modes.find((m) => m.command === '/discover')
-    return route.sub === '~discover' && discover ? draftFor(discover, discover.example) : ''
+    return route.sub === '~discover' && discover ? starterFor(discover, agent.role) : ''
   })
   function setDraft(value: string) {
     updateDraft(value)
@@ -167,7 +168,7 @@ function Thread({ agent }: { agent: Agent }) {
   }, [following, latest?.id, latest?.updated_at, latest?.content, messages.length])
 
   function insertExample(example: Mode) {
-    setDraft(draftFor(example, example.example))
+    setDraft(starterFor(example, agent.role))
     setError('')
     input.current?.focus()
   }
@@ -274,7 +275,7 @@ function Thread({ agent }: { agent: Agent }) {
                     disabled={!canWrite || !!request}
                     onClick={() => insertExample(example)}
                   >
-                    <span>{draftFor(example, example.example)}</span>
+                    <span>{starterFor(example, agent.role)}</span>
                     <ArrowUpRight size={16} aria-hidden />
                   </button>
                 ))}

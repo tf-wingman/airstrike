@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { availableModes, bodyOf, modeFor, requestEffect, withContext } from './chatModes'
+import {
+  availableModes,
+  bodyOf,
+  modeFor,
+  requestEffect,
+  starterFor,
+  withContext,
+} from './chatModes'
 
 it('recognizes privileged requests only as an exact leading command', () => {
   for (const prompt of ['Explain /edit', '/runner', 'Review changes\n/run', '“/run”']) {
@@ -49,7 +56,16 @@ it('only grants iteration to an explicit Coordinator request', () => {
 
 it('explains the actual editing boundary for a role and the owner restriction on inventory', () => {
   const mode = modeFor('/edit update')
+  expect(requestEffect(mode, 'coordinator', true)).toContain('tick or untick')
+  expect(requestEffect(mode, 'coordinator', false)).not.toContain('tick or untick')
   expect(requestEffect(mode, 'program_author', true)).toContain('Program clones')
   expect(requestEffect(mode, 'case_author', false)).toContain('inferred cases')
   expect(requestEffect(mode, 'discovery', false)).toContain('owner')
+})
+
+it('stages only work appropriate to the selected author', () => {
+  const edit = modeFor('/edit')
+  expect(starterFor(edit, 'specification')).toMatch(/^\/edit .*Spec Matrix/)
+  expect(starterFor(edit, 'program_author')).toMatch(/^\/edit Clone .*report template/)
+  expect(starterFor(edit, 'case_author')).toMatch(/^\/edit .*cases/)
 })

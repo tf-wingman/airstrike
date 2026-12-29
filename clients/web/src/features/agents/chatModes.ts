@@ -79,6 +79,22 @@ export function draftFor(mode: Mode, body: string) {
   return modeFor(body).command ? '“' + body + '”' : body
 }
 
+export function starterFor(mode: Mode, role: AgentRole) {
+  if (mode.command === '/edit') {
+    if (role === 'specification')
+      return draftFor(
+        mode,
+        'Define a Spec Matrix for the main workflow with dimensions, actions and expected behaviors. Preserve existing coverage.',
+      )
+    if (role === 'program_author')
+      return draftFor(
+        mode,
+        'Clone the default report template and include {{verdict}} in the title. Keep the clone inactive.',
+      )
+  }
+  return draftFor(mode, mode.example)
+}
+
 export function bodyOf(draft: string) {
   const request = draft.trim().split(referenceMarker, 1)[0]
   const command = modeFor(draft).command
@@ -145,7 +161,10 @@ export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
   if (mode.command === '/edit') {
     switch (role) {
       case 'coordinator':
-        return 'Can add Spec Matrices, campaigns and Program clones or revise and remove inferred actions, behaviors and cases.'
+        return (
+          'Can add Spec Matrices, campaigns and Program clones or revise and remove inferred actions, behaviors and cases.' +
+          (owner ? ' Can tick or untick applicable cells in unapproved matrices.' : '')
+        )
       case 'discovery':
         return owner
           ? 'Can add resource requirements and matrix entries.'
