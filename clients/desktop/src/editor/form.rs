@@ -246,6 +246,16 @@ impl Editor {
                 common(ui, &mut item.key, &mut item.name);
                 strings(ui, "Values", &mut item.values);
             }
+            Kind::Matrix => {
+                let item = &mut d.matrices[i];
+                common(ui, &mut item.key, &mut item.name);
+                field(ui, "Purpose", &mut item.description);
+                if data.current.definition.matrices.is_empty() && !d.cases.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color,
+                        "The first matrix limits future runs to ticked requirements. Existing cases stay in this Target.");
+                }
+                self.matrix_fields(ui);
+            }
             Kind::Exclusion => {
                 let item = &mut d.exclusions[i];
                 ui.add_enabled_ui(editable, |ui| field(ui, "Key", &mut item.key));
@@ -445,6 +455,7 @@ mod tests {
             Kind::Action,
             Kind::Behavior,
             Kind::Dimension,
+            Kind::Matrix,
             Kind::Exclusion,
             Kind::Case,
             Kind::Campaign,

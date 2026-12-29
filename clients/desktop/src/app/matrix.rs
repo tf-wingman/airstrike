@@ -163,6 +163,9 @@ impl Session {
             {
                 self.work.matrix.rules = true;
             }
+            if self.work.matrix.is_working() {
+                self.add_button(ui, current, Kind::Matrix);
+            }
         });
         ui.separator();
         if self.work.matrix.rules {
@@ -476,6 +479,7 @@ impl Session {
         ui.weak("Rules apply to future plans. Existing runs retain the expectations they used.");
         ui.horizontal_wrapped(|ui| {
             for kind in [
+                Kind::Matrix,
                 Kind::Action,
                 Kind::Behavior,
                 Kind::Dimension,
@@ -484,6 +488,19 @@ impl Session {
                 self.add_button(ui, current, kind);
             }
         });
+        if !d.matrices.is_empty() {
+            section(ui, "Spec Matrices");
+            for m in &d.matrices {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(&m.name);
+                    ui.monospace(&m.key);
+                    self.entry_origin(ui, m.origin, Kind::Matrix, &m.key, true);
+                    self.edit_button(ui, current, Kind::Matrix, &m.key);
+                    self.duplicate_button(ui, current, Kind::Matrix, &m.key);
+                    ui.weak(quantity(m.variants.len(), "variant"));
+                });
+            }
+        }
         section(ui, "Actions and expected behaviors");
         for a in &d.actions {
             ui.horizontal_wrapped(|ui| {

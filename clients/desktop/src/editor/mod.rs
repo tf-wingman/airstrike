@@ -8,6 +8,7 @@ use serde_json::Value;
 pub enum Kind {
     Host,
     Resource,
+    Matrix,
     Dimension,
     Exclusion,
     Action,
@@ -24,6 +25,7 @@ impl Kind {
         match self {
             Self::Host => "Host",
             Self::Resource => "resource",
+            Self::Matrix => "matrix",
             Self::Dimension => "dimension",
             Self::Exclusion => "exclusion",
             Self::Action => "action",
@@ -40,6 +42,7 @@ impl Kind {
         match self {
             Self::Host => "hosts",
             Self::Resource => "resources",
+            Self::Matrix => "matrices",
             Self::Dimension => "dimensions",
             Self::Exclusion => "exclusions",
             Self::Action => "actions",
@@ -61,6 +64,10 @@ impl Kind {
             }),
             Self::Resource => definition.resources.push(Resource {
                 capacity: 1,
+                ..Default::default()
+            }),
+            Self::Matrix => definition.matrices.push(SpecMatrix {
+                origin: Some(Origin::Manual),
                 ..Default::default()
             }),
             Self::Action => definition.actions.push(Action::default()),
@@ -218,6 +225,7 @@ impl Editor {
             Kind::Host => saved.hosts.get(self.index)?.origin,
             Kind::Resource => saved.resources.get(self.index)?.origin,
             Kind::Dimension => saved.dimensions.get(self.index)?.origin,
+            Kind::Matrix => saved.matrices.get(self.index)?.origin,
             Kind::Campaign => saved.campaigns.get(self.index)?.origin,
             Kind::Program => saved.programs.get(self.index)?.origin,
             Kind::Action => Some(saved.actions.get(self.index)?.origin),
@@ -269,6 +277,12 @@ impl Editor {
             .context("Missing collection")?;
         if self.removing {
             ensure!(self.key.is_some(), "Choose an existing item to remove");
+            ensure!(
+                self.kind != Kind::Matrix
+                    || records.len() > 1
+                    || self.draft.cases.iter().all(|c| c.disabled),
+                "Disable active cases before removing the final matrix. Otherwise all applicable combinations would be eligible to run."
+            );
             records.remove(self.index);
         } else {
             if let Some(raw) = self.json.as_deref() {
@@ -292,7 +306,17 @@ impl Editor {
                 "The key {key} is already in use"
             );
         }
-        Ok(serde_json::from_value(value)?)
+        let definition: Definition = serde_json::from_value(value)?;
+        if self.kind == Kind::Matrix && !self.removing {
+            let matrix = &definition.matrices[self.index];
+            ensure!(!matrix.name.trim().is_empty(), "Provide a matrix name");
+            let changes = matrix::incompatible(matrix);
+            ensure!(
+                changes == (0, 0),
+                "Review and remove incompatible variants and cell decisions in Fields before saving."
+            );
+        }
+        Ok(definition)
     }
 
     pub fn prepare(&self) -> Result<SaveDefinition> {
@@ -391,6 +415,7 @@ mod tests {
             Kind::Host,
             Kind::Resource,
             Kind::Dimension,
+            Kind::Matrix,
             Kind::Program,
         ] {
             let mut data = serde_json::json!({});
@@ -453,4 +478,5 @@ mod tests {
 
 mod case;
 mod form;
+mod matrix;
 pub use form::{EditorAction, FormData, SaveState};
