@@ -1,0 +1,299 @@
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Archive } from 'lucide-react'
+import type { MatrixVariant, SpecMatrix } from '../../generated'
+import { Button, Dialog, Field, Notice, errorMessage, humanize } from '../../ui'
+import { useWorkspace } from '../../workspace'
+import { count } from '../resources/shared'
+import { keyPattern, suggestKey, updateEntries } from './declarations'
+import { generateVariants, type Fill, type VariantPreview } from './generation'
+import {
+  MatrixEditorColumns,
+  selectedCatalog,
+  type ColumnKind,
+  type Draft,
+} from './MatrixEditorColumns'
+import { MatrixEditorPreview } from './MatrixEditorPreview'
+
+const empty: SpecMatrix = {
+  key: '',
+  name: '',
+  description: '',
+  dimensions: [],
+  values: {},
+  columns: [],
+  variants: [],
+}
+
+export function MatrixEditor({
+  matrix,
+  onClose,
+  onSaved,
+}: {
+  matrix?: SpecMatrix
+  onClose: () => void
+  onSaved: (key: string) => void
+}) {
+  const { snapshot, revision, canWrite, stale, saveDefinition } = useWorkspace()
+  const [base] = useState(() => ({ definition: snapshot.definition, revision, matrix }))
+  const original = base.matrix
+  const [draft, setDraft] = useState<Draft>({ matrix: original ?? empty, catalog: base.definition })
+  const [name, setName] = useState(original?.name ?? '')
+  const [key, setKey] = useState(original?.key)
+  const [description, setDescription] = useState(original?.description ?? '')
+  const [adding, setAdding] = useState<ColumnKind>()
+  const [auto, setAuto] = useState(!original)
+  const [rows, setRows] = useState<MatrixVariant['config'][]>(
+    () => original?.variants.map((v) => v.config) ?? [],
+  )
+  const [fill, setFill] = useState<Fill>('undecided')
+  const [retiring, setRetiring] = useState(false)
+  const [disableCases, setDisableCases] = useState(false)
+  const [confirmed, setConfirmed] = useState<VariantPreview>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const formId = useId()
+  const editor = useRef<HTMLFieldSetElement>(null)
+  const matrices = base.definition.matrices ?? []
+  const activeCases = base.definition.cases.filter((item) => !item.disabled)
+  const lastWithCases = matrices.length === 1 && !!activeCases.length
+  const unavailable = stale
+    ? 'Reconnect to edit this matrix.'
+    : !canWrite
+      ? 'Editing requires operator access on an active target.'
+      : revision !== base.revision
+        ? 'This target changed. Reopen the latest revision before saving.'
+        : ''
+
+  const result = useMemo(() => {
+    try {
+      return {
+        preview: generateVariants(draft.matrix, draft.catalog, original, auto ? null : rows, fill),
+      }
+    } catch (err) {
+      return { failure: errorMessage(err) }
+    }
+  }, [draft, original, auto, rows, fill])
+  const preview = result.preview
+  const lossy = preview && !!(preview.removed || preview.removedDecisions || preview.conflicts)
+  const blocked =
+    unavailable ||
+    (retiring
+      ? lastWithCases && !disableCases
+      : !!adding || !preview || (lossy && confirmed !== preview))
+
+  useEffect(() => {
+    if (error || unavailable)
+      editor.current?.lastElementChild?.scrollIntoView?.({ block: 'nearest' })
+  }, [error, unavailable])
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (busy || blocked) return
+    setError('')
+    setBusy(true)
+    try {
+      if (retiring && original) {
+        const next = { ...base.definition, matrices: updateEntries(matrices, original.key, null) }
+        if (lastWithCases) next.cases = next.cases.map((item) => ({ ...item, disabled: true }))
+        await saveDefinition(
+          next,
+          'Retire matrix ' + original.key + (lastWithCases ? ' and disable remaining cases' : ''),
+          base.revision,
+        )
+        if (editor.current?.isConnected) onSaved('')
+      } else if (preview) {
+        if (!name.trim()) throw new Error('Enter a matrix name.')
+        const item: SpecMatrix = {
+          ...draft.matrix,
+          name: name.trim(),
+          key: key ?? suggestKey(name),
+          description,
+          variants: preview.variants,
+          origin: 'manual',
+        }
+        const next = selectedCatalog(base.definition, draft)
+        next.matrices = updateEntries(matrices, original?.key, item)
+        await saveDefinition(
+          next,
+          (original ? 'Edit' : 'Create') + ' matrix ' + item.key,
+          base.revision,
+        )
+        if (editor.current?.isConnected) onSaved(item.key)
+      }
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      wide={!retiring}
+      title={retiring ? 'Retire matrix' : original ? 'Edit matrix' : 'Create matrix'}
+      description={`Revision ${base.revision} · Changes apply to future plans.`}
+      busy={busy}
+      onClose={onClose}
+      footer={
+        <>
+          {original && !retiring && (
+            <Button
+              className="matrix-retire"
+              variant="quiet"
+              icon={Archive}
+              disabled={busy || !!unavailable}
+              onClick={() => {
+                setError('')
+                setRetiring(true)
+              }}
+            >
+              Retire
+            </Button>
+          )}
+          <Button
+            disabled={busy}
+            onClick={() => {
+              if (!retiring) return onClose()
+              setError('')
+              setRetiring(false)
+              setDisableCases(false)
+            }}
+          >
+            {retiring ? 'Back' : 'Cancel'}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={!!blocked}
+            busy={busy}
+            variant={retiring ? 'danger' : 'primary'}
+          >
+            {retiring ? 'Retire matrix' : original ? 'Save changes' : 'Create matrix'}
+          </Button>
+        </>
+      }
+    >
+      <fieldset ref={editor} disabled={busy || !!unavailable} className="matrix-editor stack">
+        {retiring && original ? (
+          <form className="stack" id={formId} onSubmit={save}>
+            <p>
+              Remove <strong>{original.name || original.key}</strong> and its{' '}
+              {count(original.variants.length, 'variant')} from this target? Earlier revisions and
+              results remain available.
+            </p>
+            {lastWithCases && (
+              <>
+                <Notice tone="warning">
+                  This is the last matrix. Without it, enabled cases would run across the target's
+                  shared dimensions.
+                </Notice>
+                <label className="matrix-confirm">
+                  <input
+                    type="checkbox"
+                    checked={disableCases}
+                    onChange={(e) => setDisableCases(e.target.checked)}
+                  />
+                  Disable {count(activeCases.length, 'enabled case')} when retiring this matrix
+                </label>
+              </>
+            )}
+          </form>
+        ) : (
+          <>
+            <form id={formId} onSubmit={save} className="matrix-form-pair matrix-identity">
+              <Field label="Matrix name">
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Document editing"
+                />
+              </Field>
+              <Field label="Matrix key">
+                <input
+                  className="mono"
+                  readOnly={!!original}
+                  maxLength={64}
+                  required
+                  pattern={keyPattern}
+                  value={key ?? suggestKey(name)}
+                  onChange={(e) => setKey(e.target.value)}
+                  placeholder="document-editing"
+                />
+              </Field>
+              <Field label="Purpose">
+                <input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="What does this matrix cover?"
+                />
+              </Field>
+            </form>
+            {original?.origin && original.origin !== 'manual' && (
+              <Notice>
+                {humanize(original.origin)} matrix. Saving these changes sets the origin to Manual.
+              </Notice>
+            )}
+            {!matrices.length && !!activeCases.length && (
+              <Notice tone="warning">
+                Once the first matrix is saved, future plans use only ticked requirements. Review
+                coverage for {count(activeCases.length, 'enabled case')}.
+              </Notice>
+            )}
+            <MatrixEditorColumns
+              draft={draft}
+              onChange={setDraft}
+              adding={adding}
+              setAdding={setAdding}
+            />
+            <section className="matrix-preview stack" aria-label="Variants">
+              <div className="toolbar">
+                <div className="row matrix-generation" role="group" aria-label="Variant source">
+                  <Button small aria-pressed={auto} onClick={() => setAuto(true)}>
+                    Generate variants
+                  </Button>
+                  <Button small aria-pressed={!auto} onClick={() => setAuto(false)}>
+                    Pick rows
+                  </Button>
+                </div>
+                <label className="row small-text">
+                  New cells
+                  <select value={fill} onChange={(e) => setFill(e.target.value as Fill)}>
+                    <option value="undecided">Undecided</option>
+                    <option value="required">Ticked</option>
+                    <option value="off">Unticked</option>
+                  </select>
+                </label>
+              </div>
+              {preview ? (
+                <MatrixEditorPreview
+                  draft={draft}
+                  preview={preview}
+                  manual={!auto}
+                  choose={(rows) => {
+                    setRows(rows)
+                    setAuto(false)
+                  }}
+                />
+              ) : (
+                <Notice tone="danger">{result.failure}</Notice>
+              )}
+              {lossy && (
+                <label className="matrix-confirm">
+                  <input
+                    type="checkbox"
+                    checked={confirmed === preview}
+                    onChange={(e) => setConfirmed(e.target.checked ? preview : undefined)}
+                  />
+                  Apply the changes to existing rows and decisions
+                </label>
+              )}
+            </section>
+          </>
+        )}
+        {unavailable && !busy && <Notice tone="warning">{unavailable}</Notice>}
+        {error && <Notice tone="danger">{error}</Notice>}
+      </fieldset>
+    </Dialog>
+  )
+}

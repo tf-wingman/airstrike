@@ -1,7 +1,30 @@
+.matrix-editor {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.matrix-identity > :last-child {
+  grid-column: 1 / -1;
+}
+.matrix-retire {
+  margin-inline-end: auto;
+}
+.matrix-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
 .matrix-form-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.matrix-identity {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 .matrix-column-list {
   padding-block: 16px;
@@ -67,6 +90,80 @@
 .matrix-add-column > .row {
   justify-content: flex-end;
   flex-wrap: wrap;
+}
+.matrix-preview {
+  gap: 9px;
+}
+.matrix-preview > .toolbar {
+  justify-content: space-between;
+}
+.matrix-preview select {
+  width: auto;
+}
+.matrix-generation {
+  gap: 0;
+}
+.matrix-generation .btn {
+  border-radius: 0;
+  box-shadow: none;
+}
+.matrix-generation .btn:first-child {
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
+}
+.matrix-generation .btn:last-child {
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+  margin-inline-start: -1px;
+}
+.matrix-generation .btn[aria-pressed='true'] {
+  position: relative;
+  z-index: 1;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.matrix-manual-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.matrix-manual-row .field {
+  flex: 1 1 128px;
+}
+.matrix-manual-row .field-error {
+  flex-basis: 100%;
+}
+.matrix-preview-counts {
+  min-height: 29px;
+  font-size: 13px;
+}
+.matrix-preview-counts .inventory-pager {
+  margin-left: auto;
+}
+.table-wrap.matrix-preview-table :is(td, th) {
+  padding: 6px 10px;
+  white-space: normal;
+  min-width: 100px;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+.table-wrap.matrix-preview-table tr > :last-child {
+  width: 44px;
+  min-width: 44px;
+  padding: 3px;
+  text-align: center;
+}
+.matrix-preview-decision {
+  text-align: center;
+  border-inline-start: 1px solid var(--line);
+}
+.matrix-preview-mark {
+  display: inline-flex;
+  vertical-align: middle;
+  font-size: 15px;
+  color: var(--muted);
 }
 @media (max-width: 720px) {
   .matrix-column-list {

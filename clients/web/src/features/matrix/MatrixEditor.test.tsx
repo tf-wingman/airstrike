@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Definition, SpecMatrix } from '../../generated'
+import { preparedRun } from './__tests__/run'
+import { MatrixEditor } from './MatrixEditor'
+
+const matrix: SpecMatrix = {
+  key: 'reads',
+  name: 'File reads',
+  description: 'Permissions',
+  origin: 'inferred',
+  dimensions: ['os', 'role'],
+  values: {},
+  columns: ['action:read'],
+  variants: [
+    { config: { os: 'A', role: 'Editor' }, cells: { 'action:read': 'required' } },
+    { config: { os: 'A', role: 'Viewer' }, cells: { 'action:read': 'off' } },
+  ],
+}
+function definition(): Definition {
+  return {
+    ...preparedRun().plan.definition,
+    matrices: [matrix],
+    dimensions: [
+      { key: 'os', name: 'OS', values: ['A', 'B', 'C', 'D'] },
+      { key: 'role', name: 'Role', values: ['Editor', 'Viewer'] },
+    ],
+    exclusions: [
+      {
+        key: 'old',
+        when: { os: ['D'], role: ['Viewer'] },
+        invalid: true,
+        reason: 'Unsupported viewer',
+      },
+    ],
+  }
+}
+const workspace = {
+  revision: 5,
+  canWrite: true,
+  stale: false,
+  snapshot: { definition: definition() },
+  saveDefinition: vi.fn(),
+}
+vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
+beforeEach(() => {
+  workspace.revision = 5
+  workspace.stale = false
+  workspace.canWrite = true
+  workspace.snapshot.definition = definition()
+  workspace.saveDefinition.mockReset()
+})
+afterEach(cleanup)
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+const preview = () => within(screen.getByRole('table', { name: 'Variant preview' }))
+const saved = () => workspace.saveDefinition.mock.calls[0][0] as Definition
+function editor(create = false) {
+  const onSaved = vi.fn()
+  const onClose = vi.fn()
+  const panel = (
+    <MatrixEditor matrix={create ? undefined : matrix} onClose={onClose} onSaved={onSaved} />
+  )
+  const view = render(panel)
+  const user = userEvent.setup()
+  const click = (label: string) => user.click(button(label))
+  const choose = (label: string, option: string) =>
+    user.selectOptions(screen.getByLabelText(label), option)
+  return { user, view, click, choose, onSaved, onClose }
+}
+
+it('creates visible variants, shared declarations and the matrix in one revision', async () => {
+  delete workspace.snapshot.definition.matrices
+  const { user, click, choose, onSaved } = editor(true)
+  expect(screen.getByText(/first matrix is saved/)).toBeTruthy()
+  await user.type(screen.getByLabelText('Matrix name'), 'Opening files')
+  await click('Add dimension')
+  await choose('Choose dimension', '+')
+  await user.type(screen.getByLabelText('Dimension name'), 'Format')
+  await user.type(screen.getByLabelText('Values'), 'Text, Image')
+  expect(button('Create matrix').disabled).toBe(true)
+  await click('Add to matrix')
+  await click('Add action')
+  await choose('Choose action', 'read')
+  await click('Add to matrix')
+  expect(preview().getAllByText('Undecided')).toHaveLength(2)
+  await choose('New cells', 'required')
+  expect(preview().getAllByText('Ticked')).toHaveLength(2)
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await click('Create matrix')
+  expect(workspace.saveDefinition).toHaveBeenCalledExactlyOnceWith(
+    {
+      ...workspace.snapshot.definition,
+      dimensions: [
+        ...workspace.snapshot.definition.dimensions,
+        { name: 'Format', key: 'format', values: ['Text', 'Image'] },
+      ],
+      matrices: [
+        {
+          name: 'Opening files',
+          key: 'opening-files',
+          origin: 'manual',
+          description: '',
+          columns: ['action:read'],
+          dimensions: ['format'],
+          values: {},
+          variants: ['Text', 'Image'].map((format) => ({
+            config: { format },
+            cells: { 'action:read': 'required' },
+          })),
+        },
+      ],
+    },
+    'Create matrix opening-files',
+    5,
+  )
+  expect(onSaved).toHaveBeenCalledWith('opening-files')
+})
+
+it('retains the exact sparse selection when editing metadata and adding manual rows', async () => {
+  const { user, click, choose, onSaved } = editor()
+  expect(screen.getByText(/Inferred matrix/)).toBeTruthy()
+  expect(screen.getByText('2 variants')).toBeTruthy()
+  await click('Add variant')
+  expect(screen.getByRole('alert').textContent).toContain('already in the table')
+  await choose('OS', 'D')
+  await choose('Role', 'Viewer')
+  await click('Add variant')
+  expect(screen.getByRole('alert').textContent).toContain('Unsupported viewer')
+  await choose('Role', 'Editor')
+  await click('Add variant')
+  await user.type(screen.getByLabelText('Matrix name'), ' policy')
+  await click('Save changes')
+  expect(saved().matrices).toEqual([
+    {
+      ...matrix,
+      name: 'File reads policy',
+      origin: 'manual',
+      variants: [...matrix.variants, { config: { os: 'D', role: 'Editor' }, cells: {} }],
+    },
+  ])
+  expect(onSaved).toHaveBeenCalledWith('reads')
+})
+
+it('previews constraints and additions and persists the reviewed page-independent selection', async () => {
+  const { click, choose } = editor()
+  await click('Generate variants')
+  expect(screen.getByText('7 variants')).toBeTruthy()
+  expect(screen.getByText('1 omitted as invalid')).toBeTruthy()
+  expect(preview().getAllByRole('row')).toHaveLength(6)
+  await choose('New cells', 'required')
+  expect(preview().getAllByText('Ticked')).toHaveLength(4)
+  expect(preview().getByText('Unticked')).toBeTruthy()
+  await click('Next variants')
+  await click('Remove variant 7')
+  expect(screen.getByText('6 variants')).toBeTruthy()
+  await click('Save changes')
+  const variants = saved().matrices![0].variants
+  expect(variants).toHaveLength(6)
+  expect(variants.slice(0, 2)).toEqual(matrix.variants)
+  expect(variants.some((v) => v.config.os === 'D')).toBe(false)
+})
+
+it('shows merge conflicts and requires acknowledgement for the specific change', async () => {
+  const { user, click } = editor()
+  await click('Remove Role')
+  expect(screen.getByText(/Conflicting decisions/)).toBeTruthy()
+  expect(preview().getByText('Undecided')).toBeTruthy()
+  expect(button('Save changes').disabled).toBe(true)
+  await user.click(screen.getByLabelText(/Apply the changes/))
+  expect(button('Save changes').disabled).toBe(false)
+  await click('Generate variants')
+  expect(button('Save changes').disabled).toBe(true)
+  await user.click(screen.getByLabelText(/Apply the changes/))
+  await click('Save changes')
+  expect(saved().matrices![0].variants).toHaveLength(4)
+})
+
+it('does not re-enable implicit execution on retirement or discard declarations on cancel', async () => {
+  const { click, user, onSaved } = editor()
+  await click('Retire')
+  expect(button('Retire matrix').disabled).toBe(true)
+  await user.click(screen.getByLabelText(/Disable 1 enabled case/))
+  await click('Back')
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await click('Retire')
+  expect(button('Retire matrix').disabled).toBe(true)
+  await user.click(screen.getByLabelText(/Disable 1 enabled case/))
+  await click('Retire matrix')
+  expect(saved().matrices).toEqual([])
+  expect(saved().cases[0].disabled).toBe(true)
+  expect(onSaved).toHaveBeenCalledWith('')
+})
+
+it('keeps unrelated cases and matrices intact when retiring one of several matrices', async () => {
+  const other = { ...matrix, key: 'other' }
+  workspace.snapshot.definition.matrices!.push(other)
+  const { click } = editor()
+  await click('Retire')
+  expect(screen.queryByLabelText(/Disable 1 enabled case/)).toBeNull()
+  await click('Retire matrix')
+  expect(saved()).toEqual({ ...workspace.snapshot.definition, matrices: [other] })
+})
+
+it('keeps a conflicting draft open and prevents stale writes', async () => {
+  const { click, view, onSaved } = editor()
+  workspace.saveDefinition.mockRejectedValueOnce(new Error('Conflicting change'))
+  await click('Save changes')
+  expect(screen.getByRole('alert').textContent).toContain('Conflicting change')
+  workspace.revision++
+  view.rerender(<MatrixEditor matrix={matrix} onSaved={onSaved} onClose={vi.fn()} />)
+  expect(screen.getByText(/This target changed/)).toBeTruthy()
+  expect(button('Save changes').disabled).toBe(true)
+  expect(button('Retire').disabled).toBe(true)
+  expect(onSaved).not.toHaveBeenCalled()
+})
