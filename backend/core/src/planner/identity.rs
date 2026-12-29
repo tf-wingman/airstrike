@@ -31,11 +31,19 @@ pub(super) fn normalize(def: &mut Definition) {
     }
     sort_by_key!(
         actions, behaviors, cases, dimensions, exclusions, campaigns, agents, programs, hosts,
-        resources
+        resources, matrices
     );
 
     // Dimension values have an authored boundary order. Step occurrence order
     // is executable. Only unordered memberships within these records are sorted.
+    for matrix in &mut def.matrices {
+        matrix.dimensions.sort_unstable();
+        matrix.columns.sort_unstable();
+        normalize_filters(&mut matrix.values);
+        matrix
+            .variants
+            .sort_unstable_by(|a, b| a.config.cmp(&b.config));
+    }
     for exclusion in &mut def.exclusions {
         normalize_filters(&mut exclusion.when);
     }

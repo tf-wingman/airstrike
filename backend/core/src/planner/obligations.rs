@@ -47,10 +47,28 @@ impl<'a> Column<'a> {
 
 impl Matrix {
     pub fn declarations(def: &Definition, selection: &Selection) -> Result<Self, String> {
+        if !def.matrices.is_empty() {
+            return Self::named(def, selection, false);
+        }
         Self::from_dimensions(def, selection, &def.dimensions)
     }
 
-    pub(super) fn from_dimensions(
+    pub fn narrow(def: &Definition, selection: &Selection) -> Result<Self, String> {
+        if !def.matrices.is_empty() {
+            return Self::named(def, selection, true);
+        }
+        let mut dimensions = def.dimensions.clone();
+        for d in &mut dimensions {
+            if let Some(values) = selection.when.get(&d.key) {
+                d.values.clone_from(values);
+            }
+        }
+        let mut slice = Self::from_dimensions(def, selection, &dimensions)?;
+        slice.narrowed = true;
+        Ok(slice)
+    }
+
+    fn from_dimensions(
         def: &Definition,
         selection: &Selection,
         dimensions: &[airstrike_model::Dimension],

@@ -90,11 +90,29 @@ impl Matrix {
                     "Additional checks for step dependencies ({inherited})"
                 ));
             }
-            if job.checks.is_empty() && test.steps.iter().any(|step| !step.behaviors.is_empty()) {
+            if job.checks.is_empty()
+                && (!def.matrices.is_empty()
+                    || test.steps.iter().any(|step| !step.behaviors.is_empty()))
+            {
                 return Err(format!(
                     "No applicable prerequisite check for case '{}'",
                     test.key
                 ));
+            }
+            if !def.matrices.is_empty() {
+                // Step closure can add an operation that the case author
+                // marked as a prerequisite. It still needs a required cell.
+                for index in super::active_steps(&job, test) {
+                    let step = &test.steps[index];
+                    if !step.behaviors.is_empty()
+                        && !job.checks.iter().any(|check| check.step == step.key)
+                    {
+                        return Err(format!(
+                            "Prerequisite step '{}' in case '{}' needs a ticked, applicable behavior for this variant",
+                            step.key, test.key
+                        ));
+                    }
+                }
             }
             super::steps::note_omissions(&mut job, test);
             // Placement must see the actual runnable steps, including required

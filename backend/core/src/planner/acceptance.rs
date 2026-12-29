@@ -40,6 +40,7 @@ fn count(plan: &Plan, status: Disposition) -> usize {
         .count()
 }
 
+mod named;
 mod slices;
 
 #[test]

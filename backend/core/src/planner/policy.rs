@@ -82,7 +82,9 @@ impl Matrix {
                     && !cases.iter().any(matches_case)
                 {
                     omit(cell, "Outside the selected cases or Host");
-                } else if (policy == Coverage::Boundary && !boundary(def, cell))
+                } else if (policy == Coverage::Boundary
+                    && def.matrices.is_empty()
+                    && !boundary(def, cell))
                     || (!matched
                         && (matches!(policy, Coverage::Regression | Coverage::Change)
                             || (policy == Coverage::Risk && !behavior.critical)))

@@ -11,6 +11,7 @@ mod hosts;
 mod identity;
 mod inputs;
 mod limits;
+mod named;
 mod obligations;
 mod pairwise;
 mod parameters;
@@ -90,11 +91,15 @@ fn compile_using(
     let inventory = Inventory::new(&def, &scope.host, grants);
     let matrix = Matrix::declarations(&def, &selection)?;
     let can_narrow = !matrix.narrowed
-        && def.dimensions.iter().any(|d| {
-            selection
-                .when
-                .get(&d.key)
-                .is_some_and(|v| v.len() < d.values.len())
+        && (if def.matrices.is_empty() {
+            def.dimensions.iter().any(|d| {
+                selection
+                    .when
+                    .get(&d.key)
+                    .is_some_and(|v| v.len() < d.values.len())
+            })
+        } else {
+            !selection.when.is_empty()
         });
     let mut plan = materialize(detail, &def, &scope, &selection, &inventory, matrix)?;
     if plan.truncated && can_narrow {
@@ -102,14 +107,7 @@ fn compile_using(
         // budget even when row counts fit. Retry only the exact requested
         // configurations, retaining the original boundary and placement rules.
         drop(plan);
-        let mut dimensions = def.dimensions.clone();
-        for d in &mut dimensions {
-            if let Some(values) = selection.when.get(&d.key) {
-                d.values.clone_from(values);
-            }
-        }
-        let mut slice = Matrix::from_dimensions(&def, &selection, &dimensions)?;
-        slice.narrowed = true;
+        let slice = Matrix::narrow(&def, &selection)?;
         plan = materialize(detail, &def, &scope, &selection, &inventory, slice)?;
     }
     if plan.truncated {
