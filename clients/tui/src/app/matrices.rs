@@ -21,7 +21,7 @@ struct Selection<'a> {
 }
 
 impl App {
-    fn editable_definition(&self) -> Result<&TargetDetail> {
+    pub(super) fn editable_definition(&self) -> Result<&TargetDetail> {
         let detail = self.detail()?;
         ensure!(
             detail.target.access != Access::Viewer,
@@ -95,7 +95,7 @@ impl App {
             .map_err(anyhow::Error::msg)
     }
 
-    fn working_copy(&self) -> Result<SaveDefinition> {
+    pub(super) fn working_copy(&self) -> Result<SaveDefinition> {
         let detail = self.editable_definition()?;
         Ok(SaveDefinition {
             revision: detail.target.revision,

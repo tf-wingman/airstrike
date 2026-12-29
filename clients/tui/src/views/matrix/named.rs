@@ -2,6 +2,7 @@
 //! own snapshot, even when the matrix has since been renamed or retired.
 use super::*;
 use crate::sheet::{Mark, Table, TableRow};
+use crate::state::MatrixDraft;
 use airstrike_sdk::{SpecGrid, column_label, intent_label, intent_symbol};
 
 fn totals(matrix: &SpecMatrix) -> String {
@@ -41,6 +42,21 @@ fn result_mark(cell: Option<&MatrixCell>) -> Mark {
 }
 
 impl Context<'_> {
+    fn design_tools(&self, key: &str) -> [Button; 2] {
+        [
+            self.operator(Button::new(
+                'e',
+                "Edit matrix",
+                Cmd::Design(MatrixDraft::Edit(key.into())),
+            )),
+            self.operator(Button::new(
+                'G',
+                "Generate variants",
+                Cmd::Design(MatrixDraft::Generate(key.into())),
+            )),
+        ]
+    }
+
     pub(super) fn spec_definition(&self, source: Matrix) -> Option<&Definition> {
         match source {
             Matrix::Working => Some(&self.detail.definition),
@@ -61,7 +77,7 @@ impl Context<'_> {
                 .iter()
                 .map(|c| column_label(def, c))
                 .collect::<Vec<_>>();
-            let row = Row::new(
+            let mut row = Row::new(
                 &matrix.key,
                 optional(&matrix.name, &matrix.key),
                 totals(matrix),
@@ -77,6 +93,9 @@ impl Context<'_> {
                 "Open table",
                 Cmd::Go(Page::Spec(source, matrix.key.clone())),
             );
+            if source == Matrix::Working {
+                row.actions.extend(self.design_tools(&matrix.key));
+            }
             page.push(row);
         }
         page
@@ -122,6 +141,9 @@ impl Context<'_> {
                 format!("Matrix {key} is absent from this revision. Press g to list its matrices.");
             return page;
         };
+        if source == Matrix::Working {
+            page.actions.splice(1..1, self.design_tools(key));
+        }
         let working = self.detail.target.revision;
         let revision = plan.map_or(working, |p| p.revision);
         let mode = match source {
@@ -145,7 +167,12 @@ impl Context<'_> {
             totals(matrix)
         );
         if matrix.columns.is_empty() || matrix.variants.is_empty() {
-            page.empty = "No cells yet. Choose columns and generate variants.".into();
+            page.empty = if source == Matrix::Working {
+                "No cells yet. Press e to choose columns and G to generate variants."
+            } else {
+                "No cells yet in this revision."
+            }
+            .into();
             return page;
         }
         if frozen {

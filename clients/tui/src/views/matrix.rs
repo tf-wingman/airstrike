@@ -99,6 +99,17 @@ impl Context<'_> {
 
     pub fn matrix(&self, source: Matrix, configuration: Option<&str>) -> Sheet {
         let mut page = self.matrix_header(source);
+        if source == Matrix::Working && configuration.is_none() {
+            page.empty = "Press a to create a Spec Matrix. A, B and X manage shared actions, behaviors and dimensions.".into();
+            page.actions.insert(
+                0,
+                self.operator(Button::new(
+                    'a',
+                    "Add matrix",
+                    Cmd::Design(crate::state::MatrixDraft::New),
+                )),
+            );
+        }
         if configuration.is_none()
             && let Some(def) = self.spec_definition(source)
             && !def.matrices.is_empty()

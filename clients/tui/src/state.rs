@@ -139,6 +139,13 @@ impl Route {
     }
 }
 
+#[derive(Clone)]
+pub enum MatrixDraft {
+    New,
+    Edit(String),
+    Generate(String),
+}
+
 /// Operations that appear in the active row or page's action list.
 #[derive(Clone)]
 pub enum Command {
@@ -154,6 +161,7 @@ pub enum Command {
     RemoveStep(String, String),
     Tick,
     BulkTick,
+    Design(MatrixDraft),
     Remove(Section, String),
     Duplicate(Section, String),
     Definition(Option<i32>),

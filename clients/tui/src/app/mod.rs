@@ -2,6 +2,7 @@
 //! active page. Remote writes change the workspace only after acknowledgment.
 
 mod commands;
+mod design;
 mod matrices;
 mod render;
 mod review;
@@ -31,6 +32,7 @@ enum Purpose {
     UpdateTarget,
     Draft(Box<Draft>),
     BulkTick(i32),
+    Design(i32, crate::state::MatrixDraft),
     Case(Arc<Draft>),
     ChooseTask(Arc<StepDraft>),
     Step(Arc<StepDraft>),

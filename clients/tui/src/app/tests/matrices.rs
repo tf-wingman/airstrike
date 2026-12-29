@@ -245,3 +245,125 @@ fn a_refresh_cannot_change_the_requested_bulk_scope() {
     assert!(!app.work.queue.busy());
     assert!(render(&mut app, 90, 22).contains("Revision changed"));
 }
+
+fn replace(app: &mut App, text: &str) {
+    app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    app.paste(text);
+}
+
+#[test]
+fn first_matrix_previews_its_scope_and_uses_only_chosen_dimension_values() {
+    let mut app = ready(Access::Operator);
+    let mut def = example();
+    def.matrices.clear();
+    app.work.store.detail.as_mut().unwrap().definition = def.clone();
+    press(&mut app, 'm');
+    press(&mut app, 'a');
+    for value in [
+        "save-flow",
+        "Save flow",
+        "Check the response",
+        "os, role",
+        "action:save",
+    ] {
+        app.paste(value);
+        key(&mut app, KeyCode::Tab);
+    }
+    replace(&mut app, r#"{"role":["Viewer"]}"#);
+    key(&mut app, KeyCode::F(2));
+    let review = render(&mut app, 110, 25);
+    assert!(
+        review.contains("first matrix limits") && review.contains("+2"),
+        "{review}"
+    );
+    assert!(!app.work.queue.busy());
+    press(&mut app, 'y');
+    let saved = definition_write(app.work.queue.outgoing.back().unwrap());
+    let m = &saved.definition.matrices[0];
+    assert_eq!(m.key, "save-flow");
+    assert_eq!(m.columns, ["action:save"]);
+    assert_eq!(m.dimensions, ["os", "role"]);
+    assert_eq!(m.variants.len(), 2);
+    assert!(
+        m.variants
+            .iter()
+            .all(|v| v.cells.is_empty() && v.config["role"] == "Viewer")
+    );
+    assert_eq!(saved.definition.cases, def.cases);
+}
+
+#[test]
+fn generation_ticks_only_new_variants_without_replacing_decisions_or_cases() {
+    use airstrike_model::{CellIntent, Origin};
+    let mut app = open(Access::Operator);
+    press(&mut app, 'G');
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    let review = render(&mut app, 100, 25);
+    assert!(
+        review.contains("Required  2 → 6") && review.contains("Decisions removed  0"),
+        "{review}"
+    );
+    press(&mut app, 'y');
+    let saved = &definition_write(app.work.queue.outgoing.back().unwrap()).definition;
+    let m = &saved.matrices[0];
+    assert_eq!(m.origin, Some(Origin::Manual));
+    assert_eq!(m.variants.len(), 4);
+    assert_eq!(m.variants[..2], example().matrices[0].variants);
+    assert!(m.variants[2..].iter().all(|v| {
+        v.cells.len() == 2
+            && v.cells
+                .values()
+                .all(|&intent| intent == CellIntent::Required)
+    }));
+    assert_eq!(saved.matrices[1], example().matrices[1]);
+    assert_eq!(saved.cases, example().cases);
+}
+
+#[test]
+fn layout_edits_preserve_identity_and_preview_dropped_decisions() {
+    let mut app = open(Access::Operator);
+    press(&mut app, 'g');
+    press(&mut app, 'e');
+    replace(&mut app, "Changed name");
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Tab);
+    replace(&mut app, "role, os");
+    key(&mut app, KeyCode::Tab);
+    replace(&mut app, "behavior:bytes");
+    key(&mut app, KeyCode::F(2));
+    let review = render(&mut app, 100, 25);
+    assert!(review.contains("Decisions removed  2"), "{review}");
+    press(&mut app, 'y');
+    let saved = &definition_write(app.work.queue.outgoing.back().unwrap()).definition;
+    let mut expected = example();
+    let m = &mut expected.matrices[0];
+    m.name = "Changed name".into();
+    m.origin = Some(airstrike_model::Origin::Manual);
+    m.dimensions.reverse();
+    m.columns.remove(0);
+    for v in &mut m.variants {
+        v.cells.remove("behavior:response");
+    }
+    assert_eq!(saved, &expected);
+}
+
+#[test]
+fn frozen_read_only_and_stale_drafts_cannot_generate_or_edit_matrices() {
+    let mut app = open(Access::Viewer);
+    for key in ['G', 'e', 'g', 'a'] {
+        press(&mut app, key);
+        assert!(app.dialog.is_none());
+    }
+    let mut app = open(Access::Owner);
+    past_run(&mut app);
+    press(&mut app, 'M');
+    press(&mut app, 'G');
+    assert!(app.dialog.is_none());
+    press(&mut app, 'w');
+    press(&mut app, 'G');
+    app.work.store.detail.as_mut().unwrap().target.revision += 1;
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 20).contains("Revision changed"));
+    assert!(!app.work.queue.busy());
+}

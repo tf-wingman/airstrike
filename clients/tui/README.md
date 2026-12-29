@@ -66,6 +66,10 @@ Press `G` on the run list to open a known run UUID in this Target, even before l
 
 Each named Spec Matrix defines the requirements for one capability. Cases implement those requirements. Press `m`, choose a table and press Enter. Use ↑ ↓ for variants and ← → for actions or behaviors. The pinned columns show the dimensions of each row. Use `/` to filter by dimension name or value and `i` to read details, including names clipped to fit the terminal. Press `g` for the matrix list.
 
+Press `a` in the list to create a matrix or `e` to rename it and edit its layout. Enter dimension keys in the order you want them displayed. Add columns such as `action:save` or `behavior:persists`. Choose either a whole action or individual behaviors belonging to it. The value subsets field defaults to all dimension values. A subset such as `{"role":["Viewer"]}` narrows just this table.
+
+Press `G` to generate missing variants. Choose whether new rows start undecided, ticked or unticked. Reordering columns preserves existing decisions. Removing columns or changing dimensions can drop decisions without matching rows and columns. Review the counts with F2 before confirming. Creating the first matrix limits future plans to ticked requirements. Cases remain separate and reusable.
+
 In the working table, `x` saves a tick or untick at the displayed revision. Press `b` for an entire row or column. After filtering, you can also edit a single column or all cells in matching rows. The entire-column option includes hidden rows. Press F2 to review counts and `y` to confirm. Inapplicable cells are skipped.
 
 The Specification view shows the working revision. Press `M` for the latest Execution or choose a run in workspace `5` and press `M`. Results use the table frozen with the run. Enter opens the exact obligations, contributing cases and jobs for the selected cell. Press `l` on a single-job cell or on one of its jobs to open logs. Press `w` in Execution to switch back to the working table.
