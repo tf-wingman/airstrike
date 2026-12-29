@@ -4,6 +4,7 @@ export const sections = {
   hosts: 'Hosts',
   resources: 'Resources',
   dimensions: 'Dimensions',
+  matrices: 'Spec Matrices',
   exclusions: 'Exclusions',
   actions: 'Actions',
   behaviors: 'Behaviors',
@@ -62,8 +63,8 @@ export function changesBetween(current: Definition, proposed: Definition): Chang
   const changes: Change[] = []
   for (const section of sectionKeys) {
     if (current[section] === proposed[section]) continue
-    const previous = new Map(current[section].map((entry) => [entry.key, entry] as const))
-    const next = new Map(proposed[section].map((entry) => [entry.key, entry] as const))
+    const previous = new Map((current[section] ?? []).map((entry) => [entry.key, entry] as const))
+    const next = new Map((proposed[section] ?? []).map((entry) => [entry.key, entry] as const))
     for (const [key, before] of previous) {
       const after = next.get(key)
       if (!after) changes.push({ section, key, kind: 'Removed', before })

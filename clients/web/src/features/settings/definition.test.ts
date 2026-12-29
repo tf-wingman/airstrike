@@ -28,6 +28,27 @@ it('preserves omitted collections and explicitly reviews removals in supplied ar
   ])
 })
 
+it('reviews named matrix imports against revisions that predate matrices', () => {
+  const matrix = {
+    key: 'editing',
+    name: 'Editing',
+    description: '',
+    dimensions: ['os'],
+    values: {},
+    columns: ['action:save'],
+    variants: [{ config: { os: 'Linux' }, cells: { 'action:save': 'required' } }],
+  }
+  const updated = parseDefinition(JSON.stringify({ matrices: [matrix] }), original)
+  expect(changesBetween(original, updated)).toEqual([
+    { section: 'matrices', kind: 'Added', key: 'editing', after: matrix },
+  ])
+  expect(parseDefinition('{"cases":[]}', updated).matrices).toBe(updated.matrices)
+  expect(changesBetween(updated, parseDefinition('{"matrices":[]}', updated))).toEqual([
+    { section: 'matrices', kind: 'Removed', key: 'editing', before: matrix },
+  ])
+  expect(changesBetween(original, { ...original, matrices: [] })).toEqual([])
+})
+
 it('identifies changed values and record order separately from object field order', () => {
   const updated = parseDefinition(
     JSON.stringify({

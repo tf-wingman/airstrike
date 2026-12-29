@@ -31,7 +31,7 @@ macro_rules! declaration {
                 #[ts(optional)]
                 pub $origin: Option<Origin>,
             )?
-            $(pub $field: $ty),*
+            $($(#[$field_attr])* pub $field: $ty),*
         }
 
         impl<'de> Deserialize<'de> for $name {
@@ -64,6 +64,11 @@ choice!(Origin {
     Manual,
     Inferred,
     Approved
+});
+choice!(CellIntent {
+    Off,
+    Required,
+    NotApplicable
 });
 choice!(Expectation {
     Allow,
@@ -160,6 +165,10 @@ declaration!(Definition {
     resources: Vec<Resource>,
     #[serde(deserialize_with = "decode::list::<_, _, DIMENSIONS>")]
     dimensions: Vec<Dimension>,
+    // Keep pre-matrix definitions byte-compatible in frozen plan digests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "decode::list::<_, _, MATRICES>")]
+    matrices: Vec<SpecMatrix>,
     #[serde(deserialize_with = "decode::list::<_, _, EXCLUSIONS>")]
     exclusions: Vec<Exclusion>,
     #[serde(deserialize_with = "decode::list::<_, _, ACTIONS>")]
@@ -216,6 +225,26 @@ declaration!(attributed Dimension {
     name: String,
     #[serde(deserialize_with = "decode::list::<_, _, DIMENSION_VALUES>")]
     values: Vec<String>
+});
+declaration!(attributed SpecMatrix {
+    key: String,
+    name: String,
+    description: String,
+    #[serde(deserialize_with = "decode::list::<_, _, DIMENSIONS>")]
+    dimensions: Vec<String>,
+    #[serde(deserialize_with = "decode::filters")]
+    values: Filters,
+    #[serde(deserialize_with = "decode::list::<_, _, MATRIX_COLUMNS>")]
+    columns: Vec<String>,
+    #[serde(deserialize_with = "decode::list::<_, _, MATRIX_VARIANTS>")]
+    variants: Vec<MatrixVariant>
+});
+declaration!(MatrixVariant {
+    #[serde(deserialize_with = "decode::map::<_, _, DIMENSIONS>")]
+    config: Labels,
+    // Missing cells are undecided. An explicit Off is a durable decision.
+    #[serde(deserialize_with = "decode::map::<_, _, MATRIX_COLUMNS>")]
+    cells: BTreeMap<String, CellIntent>
 });
 declaration!(Exclusion {
     key: String,

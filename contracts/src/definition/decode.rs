@@ -2,7 +2,7 @@ use serde::de::{
     Deserialize, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor,
     value::MapAccessDeserializer,
 };
-use std::{fmt, marker::PhantomData};
+use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
 use super::{
     Filters,
@@ -70,40 +70,52 @@ where
     input.deserialize_seq(Limited::<T, MAX>(PhantomData))
 }
 
+/// Limit each object before a repeated key can overwrite a prior decision.
+pub(super) fn map<'de, D, T, const MAX: usize>(input: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Limited<T, const N: usize>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, const N: usize> Visitor<'de> for Limited<T, N> {
+        type Value = BTreeMap<String, T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "an object of at most {N} entries")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if entries.len() >= N {
+                    return Err(A::Error::invalid_length(entries.len() + 1, &self));
+                }
+                if entries.contains_key(&key) {
+                    return Err(A::Error::custom("repeated object key"));
+                }
+                entries.insert(key, map.next_value()?);
+            }
+            Ok(entries)
+        }
+    }
+    input.deserialize_map(Limited::<T, MAX>(PhantomData))
+}
+
 /// Each filter selects a subset of one declared dimension.
 pub(super) fn filters<'de, D: Deserializer<'de>>(input: D) -> Result<Filters, D::Error> {
     #[derive(serde::Deserialize)]
     #[serde(transparent)]
     struct Selected(#[serde(deserialize_with = "list::<_, _, DIMENSION_VALUES>")] Vec<String>);
 
-    struct Conditions;
-    impl<'de> Visitor<'de> for Conditions {
-        type Value = Filters;
-
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "an object of at most {DIMENSIONS} dimension filters")
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Filters, A::Error> {
-            let mut filters = Filters::new();
-            while let Some(key) = map.next_key::<String>()? {
-                if filters.len() >= DIMENSIONS {
-                    return Err(A::Error::invalid_length(filters.len() + 1, &self));
-                }
-                if filters.contains_key(&key) {
-                    return Err(A::Error::custom("repeated filter dimension"));
-                }
-                filters.insert(key, map.next_value::<Selected>()?.0);
-            }
-            Ok(filters)
-        }
-    }
-    input.deserialize_map(Conditions)
+    Ok(map::<_, Selected, DIMENSIONS>(input)?
+        .into_iter()
+        .map(|(key, values)| (key, values.0))
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{Definition, SaveDefinition, Step, Task};
+    use crate::{Definition, MatrixVariant, SaveDefinition, SpecMatrix, Step, Task, digest};
     use serde_json::{from_str, from_value, json};
 
     #[test]
@@ -151,10 +163,76 @@ mod tests {
     }
 
     #[test]
+    fn empty_matrices_preserve_historical_wire_shape_and_digests() {
+        let old = json!({
+            "hosts": [], "resources": [], "dimensions": [], "exclusions": [],
+            "actions": [], "behaviors": [], "cases": [], "campaigns": [],
+            "agents": [], "programs": []
+        });
+        let legacy = from_value::<Definition>(old.clone()).unwrap();
+        let explicit = from_value::<Definition>(json!({"matrices":[]})).unwrap();
+        assert_eq!(legacy, explicit);
+        assert_eq!(json!(explicit), old);
+        assert_eq!(digest(&legacy), digest(&old));
+    }
+
+    #[test]
+    fn named_matrix_roundtrip_keeps_undecided_and_off_distinct() {
+        let table = json!({
+            "key": "editor", "name": "Editing", "description": "Check access",
+            "origin": "inferred",
+            "dimensions": ["role", "os"],
+            "values": {"os":["Linux"]},
+            "columns": ["action:save","behavior:retained","action:restore","action:archive"],
+            "variants": [{
+                "config": {"os":"Linux","role":"viewer"},
+                "cells": {"action:save":"required","behavior:retained":"off","action:restore":"not_applicable"}
+            }]
+        });
+        let mut definition = from_value::<Definition>(json!({"matrices":[table]})).unwrap();
+        assert_eq!(json!(definition)["matrices"][0], table);
+        let original = digest(&definition);
+        definition.matrices[0].variants[0]
+            .cells
+            .remove("behavior:retained");
+        assert_ne!(digest(&definition), original);
+    }
+
+    #[test]
+    fn reject_ambiguous_or_oversized_variant_maps() {
+        for invalid in [
+            r#"{"config":{"os":"Linux","os":"BSD"}}"#,
+            r#"{"cells":{"action:save":"off","action:save":"required"}}"#,
+            r#"{"cells":{"action:save":"checked"}}"#,
+            r#"{"cells":{"action:save":null}}"#,
+            r#"{"cells":[]}"#,
+            r#"{"cell":{}}"#,
+            "[]",
+        ] {
+            assert!(from_str::<MatrixVariant>(invalid).is_err(), "{invalid}");
+        }
+        let mut config = json!({});
+        for i in 0..65 {
+            config[i.to_string()] = json!("value");
+        }
+        assert!(from_value::<MatrixVariant>(json!({"config":config})).is_err());
+        let mut cells = json!({});
+        for i in 0..16385 {
+            cells[i.to_string()] = json!("required");
+        }
+        assert!(from_value::<MatrixVariant>(json!({"cells":cells})).is_err());
+        let values = json!({"values":{"os":vec!["a";1025]}});
+        assert!(from_value::<SpecMatrix>(values).is_err());
+    }
+
+    #[test]
     fn nested_arrays_cannot_outgrow_their_domains() {
         for (group, field, max) in [
             ("resources", "hosts", 1024),
             ("dimensions", "values", 1024),
+            ("matrices", "dimensions", 64),
+            ("matrices", "columns", 16384),
+            ("matrices", "variants", 16384),
             ("cases", "hosts", 1024),
             ("cases", "requires", 4096),
             ("cases", "steps", 1024),
@@ -201,6 +279,7 @@ mod tests {
             ("hosts", 1024),
             ("resources", 4096),
             ("dimensions", 64),
+            ("matrices", 4096),
             ("exclusions", 4096),
             ("actions", 16384),
             ("behaviors", 16384),
@@ -224,6 +303,7 @@ mod tests {
             "hosts",
             "resources",
             "dimensions",
+            "matrices",
             "exclusions",
             "actions",
             "behaviors",
