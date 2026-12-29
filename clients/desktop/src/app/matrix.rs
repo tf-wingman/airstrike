@@ -2,6 +2,10 @@ use super::{widgets::*, *};
 use airstrike_sdk::{Light, MatrixCell, matrix_cells, preview_cells};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod draft;
+mod named;
+mod table;
+
 const PAGE_ROWS: usize = 40;
 const PAGE_COLUMNS: usize = 12;
 
@@ -17,6 +21,7 @@ pub(super) struct Matrix {
     plan: Option<Arc<Plan>>,
     working: Arc<Vec<MatrixCell>>,
     recorded: Option<(Uuid, i32, Arc<Vec<MatrixCell>>)>,
+    board: named::Board,
 }
 
 impl Matrix {
@@ -120,7 +125,11 @@ impl Session {
             Slot::Matrix,
             move |api| async move {
                 let plan = api.preview(target, &LaunchScope::default()).await?;
-                let cells = preview_cells(&plan);
+                let cells = if plan.definition.matrices.is_empty() {
+                    preview_cells(&plan)
+                } else {
+                    vec![]
+                };
                 Ok((plan, cells))
             },
             |app, (plan, cells)| {
@@ -158,12 +167,16 @@ impl Session {
                 self.frozen_matrix();
             }
             if ui
-                .selectable_label(self.work.matrix.rules, "Edit rules")
+                .add_enabled(
+                    !self.work.matrix.board.pending(),
+                    Button::selectable(self.work.matrix.rules, "Edit rules"),
+                )
+                .on_disabled_hover_text("Save or discard pending ticks in Specification first.")
                 .clicked()
             {
                 self.work.matrix.rules = true;
             }
-            if self.work.matrix.is_working() {
+            if self.work.matrix.is_working() && !self.work.matrix.board.pending() {
                 self.add_button(ui, current, Kind::Matrix);
             }
         });
@@ -193,6 +206,13 @@ impl Session {
         } else {
             None
         };
+        let definition = run
+            .as_ref()
+            .map_or(&current.definition, |r| &r.plan.definition);
+        if !definition.matrices.is_empty() || (run.is_none() && self.work.matrix.board.pending()) {
+            self.named_matrix(ui, current, run.as_deref());
+            return;
+        }
         let cells = if let Some(run) = &run {
             let saved = &mut self.work.matrix.recorded;
             if saved
@@ -379,7 +399,7 @@ impl Session {
                     )
                 )));
             }
-            if run.is_none() {
+            if run.is_none() && !self.work.matrix.board.pending() {
                 self.edit_button(ui, current, Kind::Action, &cell.action);
                 if action(ui, "+ Behavior for this cell", self.denial(false)) {
                     let mut editor = Editor::create(current, Kind::Behavior);
@@ -422,7 +442,7 @@ impl Session {
                     behavior.check.comparison,
                     behavior.check.value
                 ));
-                if run.is_none() {
+                if run.is_none() && !self.work.matrix.board.pending() {
                     self.edit_button(ui, current, Kind::Behavior, &behavior.key);
                     if missing.contains(&behavior.key) {
                         if action(ui, "+ Test case", self.denial(false)) {
@@ -466,7 +486,7 @@ impl Session {
                     self.open_run(run.id, Some(job.id));
                 }
                 for result in run.assessment.checks.iter().filter(|c| {
-                    c.assignment_key == job.assignment_key && cell.behaviors.contains(&c.behavior)
+                    c.assignment_key == job.assignment_key && cell.checks.contains(&c.key)
                 }) {
                     self.check(ui, run, job, result);
                 }

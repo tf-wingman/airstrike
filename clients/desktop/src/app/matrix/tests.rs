@@ -1,0 +1,156 @@
+use super::*;
+use crate::app::testing::{click, exchange};
+use serde_json::json;
+use tokio::net::TcpListener;
+
+fn fixture(ctx: &Context, url: &str, access: Access) -> (Session, TargetDetail) {
+    ctx.global_style_mut(|style| style.animation_time = 0.);
+    let mut app = Session::new(
+        Network::new(ctx, Client::new(url, "test-only-token").unwrap()),
+        Theme::MaterialLight,
+    );
+    let current: TargetDetail = serde_json::from_value(json!({
+        "target":{"id":Uuid::new_v4(),"revision":7,"access":access},
+        "definition":{
+            "dimensions":[
+                {"key":"format","name":"Format","values":["pdf","csv"]},
+                {"key":"os","name":"Platform","values":["linux","windows"]}
+            ],
+            "actions":[{"key":"open","name":"Open document"}],
+            "behaviors":[{"key":"public","name":"Share link","action":"publish"}],
+            "cases":[{"key":"basic"}],
+            "matrices":[
+                {"key":"basic","name":"Lifecycle","dimensions":["os","format"],
+                 "columns":["action:open","behavior:public"],
+                 "variants":[
+                    {"config":{"format":"csv","os":"linux"},"cells":{"action:open":"required","behavior:public":"not_applicable"}},
+                    {"config":{"format":"pdf","os":"windows"},"cells":{"action:open":"off"}},
+                    {"config":{"format":"pdf","os":"linux"},"cells":{"action:open":"off"}}
+                 ]},
+                {"key":"other","name":"Sharing"}
+            ]
+        }
+    })).unwrap();
+    app.selected = Some(current.target.id);
+    app.work.page = Page::Matrix;
+    app.work.detail = Some(Arc::new(current.clone()));
+    (app, current)
+}
+
+fn screen(ctx: &Context, app: &mut Session, current: &TargetDetail) -> Vec<String> {
+    let mut output = ctx.run_ui(Default::default(), |ui| app.matrix(ui, current));
+    output.textures_delta.clear();
+    output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn filtered_ticks_submit_only_the_reviewed_matrix_revision() {
+    let ctx = Context::default();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (mut app, current) = fixture(&ctx, &url, Access::Operator);
+    let text = screen(&ctx, &mut app, &current);
+    for name in [
+        "Lifecycle",
+        "Platform",
+        "Format",
+        "Open document",
+        "Share link",
+    ] {
+        assert!(text.iter().any(|s| s == name), "{name} absent in {text:?}");
+    }
+    app.work.matrix.board.filter = "PDF Linux".into();
+    click(&ctx, "Tick matches", |ui| app.matrix(ui, &current));
+    assert!(app.net.write_key().is_none());
+    let board = &app.work.matrix.board;
+    assert_eq!(board.update, "2 changed · 0 skipped");
+    let mut expected = current.clone();
+    let m = &mut expected.definition.matrices[0];
+    m.origin = Some(Origin::Manual);
+    for col in &m.columns {
+        m.variants[2]
+            .cells
+            .insert(col.clone(), CellIntent::Required);
+    }
+    let submitted = board.draft.as_ref().unwrap().save(&current).unwrap();
+    assert_eq!(submitted.definition, expected.definition);
+    assert_eq!(submitted.revision, 7);
+    expected.target.revision = 8;
+    click(&ctx, "Save 2 changes", |ui| app.matrix(ui, &current));
+    exchange(
+        &mut app,
+        &listener,
+        &format!("PUT /api/v1/targets/{}/definition", current.target.id),
+        Some(json!(submitted)),
+        &expected,
+    )
+    .await;
+    assert!(!app.work.matrix.board.pending());
+    assert_eq!(app.work.detail.as_deref(), Some(&expected));
+}
+
+#[test]
+fn viewers_can_inspect_but_cannot_tick_and_stale_edits_require_review() {
+    let ctx = Context::default();
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Viewer);
+    let text = screen(&ctx, &mut app, &current);
+    assert!(!text.iter().any(|s| s == "Tick matches"));
+    click(&ctx, "Open document", |ui| app.matrix(ui, &current));
+    assert!(!app.work.matrix.board.pending());
+    current.target.access = Access::Owner;
+    app.work.detail = Some(Arc::new(current.clone()));
+    click(&ctx, "Open document", |ui| app.matrix(ui, &current));
+    assert_eq!(app.work.matrix.board.update, "2 changed · 0 skipped");
+    current.target.revision += 1;
+    current.definition.matrices.clear();
+    app.work.detail = Some(Arc::new(current.clone()));
+    let text = screen(&ctx, &mut app, &current);
+    assert!(text.iter().any(|s| s.contains("out of date")));
+    assert!(!text.iter().any(|s| s == "Save 2 changes"));
+    click(&ctx, "Discard", |ui| app.matrix(ui, &current));
+    assert!(!app.work.matrix.board.pending());
+}
+
+#[test]
+fn frozen_light_opens_only_its_own_checks_and_log_links() {
+    let ctx = Context::default();
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Operator);
+    let run: Run = serde_json::from_value(json!({
+        "id":Uuid::new_v4(),"target_id":current.target.id,"revision":4,
+        "plan":{
+            "revision":6, "target_id":current.target.id, "definition":current.definition,
+            "obligations":[{"key":"doc","action":"open","behavior":"readable",
+                "config":{"format":"csv","os":"linux"},"disposition":"selected"}],
+            "assignments":[{"key":"a","case":"basic","checks":[{"key":"read","obligation":"doc"}]}]
+        },
+        "assessment":{
+            "cells":[{"obligation":"doc","verdict":"pass"}],
+            "checks":[
+                {"key":"read","behavior":"readable","assignment_key":"a","step":"matched","actual":"mapped-value","verdict":"pass"},
+                {"key":"other","behavior":"readable","assignment_key":"a","step":"unrelated","actual":"other-value","verdict":"fail"}
+            ]
+        },
+        "jobs":[{"id":Uuid::new_v4(),"assignment_key":"a","host":"runner"}]
+    })).unwrap();
+    current.definition.matrices.clear();
+    app.work.detail = Some(Arc::new(current.clone()));
+    app.work.execution.selected = Some(run.id);
+    app.work.execution.run = Some(Arc::new(run));
+    app.work.matrix.frozen = true;
+    let text = screen(&ctx, &mut app, &current);
+    assert!(text.iter().any(|s| s.contains("Frozen r6")));
+    assert!(!text.iter().any(|s| s == "Tick matches"));
+    click(&ctx, Light::Green.symbol(), |ui| app.matrix(ui, &current));
+    let text = screen(&ctx, &mut app, &current).join("\n");
+    for expected in ["Case   basic", "Log context", "mapped-value"] {
+        assert!(text.contains(expected), "{expected} absent in {text}");
+    }
+    assert!(!text.contains("other-value"));
+}
