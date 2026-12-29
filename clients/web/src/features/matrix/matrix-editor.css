@@ -1,0 +1,81 @@
+.matrix-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.matrix-column-list {
+  padding-block: 16px;
+  border-block: 1px solid var(--line);
+  align-items: start;
+  gap: 28px;
+}
+.matrix-column-list > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.matrix-column-list h3 {
+  margin-bottom: 5px;
+}
+.matrix-column-list .toolbar {
+  margin-top: 10px;
+}
+.matrix-column-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  padding-block: 3px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.matrix-column-line > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.matrix-column-line > span,
+.matrix-values summary {
+  padding-block: 5px;
+}
+.matrix-column-line .small-text {
+  margin-inline-start: 4px;
+}
+.matrix-values summary:hover {
+  color: var(--accent-ink);
+}
+.matrix-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 0 8px;
+}
+.matrix-options label {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  padding-block: 4px;
+  cursor: pointer;
+}
+.matrix-add-column {
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  gap: 10px;
+  font-size: 13px;
+}
+.matrix-add-column > .row {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .matrix-column-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}
+@media (max-width: 480px) {
+  .matrix-form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

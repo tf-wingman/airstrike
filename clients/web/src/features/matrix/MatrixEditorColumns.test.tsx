@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { useState } from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it } from 'vitest'
+import { preparedRun } from './__tests__/run'
+import {
+  MatrixEditorColumns,
+  selectedCatalog,
+  type ColumnKind,
+  type Draft,
+} from './MatrixEditorColumns'
+
+afterEach(cleanup)
+
+function open() {
+  const catalog = preparedRun().plan.definition
+  let result: Draft
+  function Builder() {
+    const [adding, setAdding] = useState<ColumnKind>()
+    const [draft, setDraft] = useState<Draft>({
+      catalog,
+      matrix: {
+        key: 'draft',
+        name: 'Draft',
+        description: '',
+        dimensions: [],
+        columns: [],
+        values: {},
+        variants: [],
+      },
+    })
+    result = draft
+    return (
+      <MatrixEditorColumns
+        draft={draft}
+        onChange={setDraft}
+        adding={adding}
+        setAdding={setAdding}
+      />
+    )
+  }
+  render(<Builder />)
+  const user = userEvent.setup()
+  const click = (name: string) => user.click(screen.getByRole('button', { name }))
+  const choose = (name: string, value: string) =>
+    user.selectOptions(screen.getByLabelText(name), value)
+  const type = (name: string, value: string) => user.type(screen.getByLabelText(name), value)
+  return {
+    click,
+    choose,
+    type,
+    user,
+    current: () => result.matrix,
+    selected: () => selectedCatalog(catalog, result),
+  }
+}
+
+it('orders reusable and inline dimensions and limits their values locally', async () => {
+  const { click, choose, type, user, current, selected } = open()
+  await click('Add dimension')
+  await choose('Choose dimension', 'mode')
+  await click('Add to matrix')
+  await click('Add dimension')
+  await type('Dimension name', 'OS')
+  await type('Values', 'Linux, BSD, Linux')
+  await click('Add to matrix')
+  expect(screen.getByRole('alert').textContent).toContain('distinct values')
+  await user.clear(screen.getByLabelText('Values'))
+  await type('Values', 'Linux, BSD{Enter}macOS')
+  await click('Add to matrix')
+  await click('Move OS up')
+  expect(current().dimensions).toEqual(['os', 'mode'])
+  await user.click(screen.getByText('OS'))
+  await user.click(screen.getByLabelText('BSD'))
+  expect(current().values).toEqual({ os: ['Linux', 'macOS'] })
+  expect(selected().dimensions[1].values).toEqual(['Linux', 'BSD', 'macOS'])
+  await click('Remove OS')
+  expect(current().values).toEqual({})
+  expect(selected().dimensions).toEqual(preparedRun().plan.definition.dimensions)
+})
+
+it('keeps grouped actions separate from individual behaviors and only saves referenced additions', async () => {
+  const { click, choose, type, current, selected } = open()
+  await click('Add action')
+  await choose('Choose action', 'read')
+  await click('Add to matrix')
+  await click('Add behavior')
+  expect(screen.getByText(/All actions are grouped/)).toBeTruthy()
+  await click('Cancel behavior')
+  await click('Remove Read')
+  await click('Add behavior')
+  await choose('Choose behavior', 'denied')
+  await click('Add to matrix')
+  await click('Add action')
+  expect(screen.queryByLabelText('Choose action')).toBeNull()
+  await type('Action name', 'Print')
+  await click('Add to matrix')
+  await click('Move Print up')
+  expect(current().columns).toEqual(['action:print', 'behavior:denied'])
+  await click('Remove Print')
+  expect(selected().actions).toHaveLength(1)
+  await click('Add behavior')
+  await type('Behavior name', 'Private output')
+  await choose('Parent action', 'print')
+  await click('Add to matrix')
+  expect(current().columns).toEqual(['behavior:denied', 'behavior:private-output'])
+  expect(selected().actions[1].key).toBe('print')
+  expect(selected().behaviors[1]).toMatchObject({ action: 'print', expectation: 'unspecified' })
+})
