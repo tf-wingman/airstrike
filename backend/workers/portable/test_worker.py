@@ -1,6 +1,7 @@
 """Exercise the forced command through stdin/stdout without an SSH account."""
 
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,72 @@ class WorkerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
         self.assertNotIn(b"private-value", result.stderr)
+
+    def request(self):
+        return {
+            "kind": "invoke",
+            "identity": self.profile["identity"],
+            "invocation": {
+                "target_id": self.target,
+                "attempt_id": str(uuid.uuid4()),
+                "step_id": "case",
+                "task": {"kind": "command", "command": "check"},
+                "timeout_ms": 5000,
+            },
+        }
+
+    def result(self, request):
+        frame = self.run_worker(request)[-1]
+        self.assertEqual(frame["kind"], "outcome")
+        return frame["outcome"]
+
+    def test_target_and_host_must_match(self):
+        wrong = self.request()
+        wrong["identity"] = "another-host"
+        self.assertEqual(self.result(wrong)["state"], "blocked")
+        wrong = self.request()
+        wrong["invocation"]["target_id"] = str(uuid.uuid4())
+        self.assertEqual(self.result(wrong)["state"], "blocked")
+        wrong["kind"] = "receipt"
+        self.assertEqual(self.result(wrong)["state"], "uncertain")
+        self.assertFalse(self.data.exists())
+
+    def test_durable_receipts_and_conflicts(self):
+        module = runpy.run_path(str(WORKER))
+        request = self.request()
+        item = request["invocation"]
+        journal = module["Journal"](self.data, request["identity"], item)
+        request["kind"] = "receipt"
+        self.assertEqual(self.result(request)["state"], "uncertain")
+        self.assertFalse(journal.intent.exists())
+        original = module["outcome"]("completed")
+        original.update(exit_code=0, stdout="sample\n")
+        self.assertEqual(journal.deliver(lambda: original), original)
+        self.assertEqual(self.result(request), original)
+        self.assertEqual(journal.deliver(self.fail), original)
+        item["timeout_ms"] += 1
+        self.assertEqual(self.result(request)["state"], "uncertain")
+        changed = module["Journal"](self.data, request["identity"], item)
+        self.assertEqual(changed.deliver(self.fail)["state"], "blocked")
+        item["timeout_ms"] -= 1
+        receipt = json.loads(journal.receipt.read_bytes())
+        receipt["outcome"]["exit_code"] = 1
+        journal.receipt.write_text(json.dumps(receipt))
+        self.assertEqual(self.result(request)["state"], "uncertain")
+        journal.intent.unlink()
+        self.assertEqual(self.result(request)["state"], "uncertain")
+        self.assertFalse(journal.intent.exists())
+
+    def test_interrupted_invocation_cannot_be_repeated(self):
+        module = runpy.run_path(str(WORKER))
+        request = self.request()
+        journal = module["Journal"](self.data, request["identity"], request["invocation"])
+        with self.assertRaises(AssertionError):
+            journal.deliver(self.fail)
+        self.assertEqual(journal.deliver(self.fail)["state"], "uncertain")
+        request["kind"] = "receipt"
+        self.assertEqual(self.result(request)["state"], "uncertain")
+        self.assertFalse(journal.receipt.exists())
 
     def test_probe(self):
         self.profile["commands"]["missing"] = {

@@ -2,12 +2,14 @@
 """Single-request SSH endpoint for trusted, operator-owned commands on POSIX."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import signal
 import stat
 import sys
+import tempfile
 from pathlib import Path
 from uuid import UUID
 
@@ -123,8 +125,10 @@ def read_request():
     require(type(timeout) is int and 0 <= timeout <= DAY_MS)
     item["timeout_ms"] = timeout or 30_000
     require(item.pop("inputs", []) == [])
-    fields(item["task"], ["kind", "command"])
-    require(item["task"]["kind"] == "command" and KEY.fullmatch(item["task"]["command"]))
+    require(isinstance(item["task"], dict) and isinstance(item["task"].get("kind"), str))
+    if item["task"]["kind"] == "command":
+        fields(item["task"], ["kind", "command"])
+        require(KEY.fullmatch(item["task"]["command"]))
     return request
 
 
@@ -150,11 +154,125 @@ def probe(profile):
     }
 
 
+def outcome(state, message=""):
+    return {
+        "state": state,
+        "exit_code": None,
+        "stdout": "",
+        "stderr": "",
+        "http_status": None,
+        "data": None,
+        "message": message,
+        "duration_ms": 0,
+        "files": [],
+    }
+
+
+def digest(item):
+    return hashlib.sha256(encode(item)).hexdigest()
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def publish(path, payload):
+    # Link a complete durable record to a never-replaced final name.
+    with tempfile.NamedTemporaryFile(dir=path.parent) as temp:
+        temp.write(payload)
+        temp.flush()
+        os.fsync(temp.fileno())
+        try:
+            os.link(temp.name, path)
+        except FileExistsError:
+            return False
+    sync_dir(path.parent)
+    return True
+
+
+class Journal:
+    """Same Host, delivery identity, payload and checksum format as the Rust worker."""
+
+    def __init__(self, root, host, item):
+        directory = root / "receipts" / digest(host)
+        for path in [root, directory.parent, directory]:
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = path.lstat()
+            require(stat.S_ISDIR(info.st_mode))
+            require(info.st_uid == os.geteuid() and not info.st_mode & 0o077)
+            sync_dir(path.parent)
+        key = digest([item["target_id"], item["attempt_id"], item["step_id"]])
+        self.intent = directory / (key + ".intent")
+        self.receipt = directory / (key + ".receipt")
+        self.payload = digest(item)
+
+    def previous(self, lookup):
+        try:
+            claimed = read_private(self.intent, 64).decode("ascii")
+        except FileNotFoundError:
+            # Reject an orphaned or dangling receipt even if its target is missing.
+            try:
+                self.receipt.lstat()
+            except FileNotFoundError:
+                return None
+            raise ValueError("Orphaned receipt") from None
+        require(re.fullmatch("[a-f0-9]{64}", claimed))
+        if claimed != self.payload:
+            if lookup:
+                return outcome("uncertain", "No matching receipt")
+            return outcome("blocked", "Step ID already claimed by a different payload")
+        try:
+            saved = decode(read_private(self.receipt, 2 * MAX_REQUEST))
+        except FileNotFoundError:
+            return outcome("uncertain", "Dispatch recorded without a final receipt")
+        fields(saved, ["payload", "checksum", "outcome"])
+        result = saved["outcome"]
+        fields(result, outcome("completed").keys())
+        require(saved["payload"] == self.payload and saved["checksum"] == digest(result))
+        return result
+
+    def deliver(self, execute):
+        prior = self.previous(False)
+        if prior:
+            return prior
+        if not publish(self.intent, self.payload.encode()):
+            return self.previous(False) or outcome("uncertain", "Concurrent delivery")
+        result = execute()
+        receipt = {"payload": self.payload, "checksum": digest(result), "outcome": result}
+        require(publish(self.receipt, encode(receipt)))
+        return result
+
+
+def respond(config, request):
+    profile = config["profile"]
+    item = request["invocation"]
+    lookup = request["kind"] == "receipt"
+    if request["identity"] != profile["identity"] or item["target_id"] != config["target_id"]:
+        return outcome("uncertain" if lookup else "blocked", "Worker identity or Target mismatch")
+    if item["task"]["kind"] != "command":
+        return outcome(
+            "uncertain" if lookup else "blocked", "Only registered commands are supported"
+        )
+    try:
+        journal = Journal(Path(config["data_dir"]), profile["identity"], item)
+        if lookup:
+            return journal.previous(True) or outcome("uncertain", "No verified worker receipt")
+        return outcome("blocked", "Command unavailable")
+    except (OSError, ValueError, TypeError, RecursionError):
+        return outcome("uncertain", "Could not verify the worker journal")
+
+
 def serve(path):
     config = load(path)
     request = read_request()
-    require(request["kind"] == "probe")
-    return {"kind": "probe", "probe": probe(config["profile"])}
+    capabilities = probe(config["profile"])
+    if request["kind"] == "probe":
+        return {"kind": "probe", "probe": capabilities}
+    return {"kind": "outcome", "outcome": respond(config, request)}
 
 
 if __name__ == "__main__":
