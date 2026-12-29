@@ -192,7 +192,7 @@ impl Session {
                 }
                 let signal = airstrike_sdk::light(&run.counts, run.status == State::Running);
                 light(ui, self.theme, signal, signal.label());
-                ui.label(counts(&run.counts));
+                count_label(ui, &run.counts);
                 ui.weak(format!(
                     "{} / {}",
                     run.finished_jobs,
@@ -201,7 +201,9 @@ impl Session {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.weak(run.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
-                ui.label(&run.source_revision);
+                if !run.source_revision.is_empty() {
+                    ui.label(&run.source_revision);
+                }
                 if !run.scope.campaign.is_empty() {
                     ui.weak(format!("Campaign    {}", run.scope.campaign));
                 }
@@ -499,6 +501,35 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_result_counts_keep_the_job_total_clear_of_the_run_link() {
+        let ctx = Context::default();
+        let api = Client::new("http://127.0.0.1:0", "test-only-token").unwrap();
+        let mut session = Session::new(Network::new(&ctx, api), Theme::MaterialLight);
+        let run = RunSummary {
+            id: Uuid::new_v4(),
+            status: State::Finished,
+            ..Default::default()
+        };
+        let mut frame = ctx.run_ui(Default::default(), |ui| {
+            session.run_list(ui, &[&run]);
+        });
+        frame.textures_delta.clear();
+        let bounds = |label: &str| {
+            frame
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.galley.mesh_bounds.translate(t.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(!bounds(&short(run.id)).intersects(bounds("0 / 0 jobs")));
+    }
 
     #[tokio::test]
     async fn a_known_uuid_can_be_opened_outside_all_loaded_pages() {

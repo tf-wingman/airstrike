@@ -393,7 +393,7 @@ impl Session {
         section(ui, format!("{}   /   {}", cell.action, cell.row_label()));
         ui.horizontal_wrapped(|ui| {
             light(ui, self.theme, cell.light, &status_text(cell));
-            ui.label(counts(&cell.counts));
+            count_label(ui, &cell.counts);
             if ui.button("Ask Coordinator").clicked() {
                 self.ask_coordinator(Some(format!(
                     "Action {} at {} • {}",

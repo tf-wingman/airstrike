@@ -105,6 +105,14 @@ pub(super) fn counts(c: &Counts) -> String {
     .join("   ·   ")
 }
 
+pub(super) fn count_label(ui: &mut Ui, c: &Counts) {
+    // An empty label in a wrapped row moves the next widget over the first.
+    let text = counts(c);
+    if !text.is_empty() {
+        ui.label(text);
+    }
+}
+
 pub(super) fn assessment_summary(ui: &mut Ui, theme: Theme, assessment: &Assessment) {
     light(
         ui,
@@ -112,7 +120,7 @@ pub(super) fn assessment_summary(ui: &mut Ui, theme: Theme, assessment: &Assessm
         airstrike_sdk::verdict_light(assessment.verdict),
         &assessment.verdict.to_string().replace('_', " "),
     );
-    ui.label(counts(&assessment.counts));
+    count_label(ui, &assessment.counts);
     let provisional = assessment.checks.iter().filter(|c| c.provisional).count();
     if provisional != 0 {
         ui.colored_label(
