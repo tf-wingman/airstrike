@@ -81,6 +81,7 @@ impl App {
             Command::Tick => self.tick_requirement()?,
             Command::BulkTick => self.bulk_dialog()?,
             Command::Design(mode) => self.design_matrix(mode)?,
+            Command::RetireMatrix(key) => self.retire_matrix(key)?,
             Command::Review(subject) => self.open_review(subject)?,
             Command::Target(id) => self.work.switch(Some(id)).map_err(anyhow::Error::msg)?,
             Command::NewTarget => self.edit(Purpose::NewTarget, draft::target_form(None)),
@@ -471,6 +472,9 @@ impl App {
             Purpose::Draft(draft) => Change::Definition(Box::new(draft.save(value)?)),
             Purpose::BulkTick(revision) => return self.confirm_bulk(*revision, value),
             Purpose::Design(revision, mode) => return self.confirm_design(*revision, mode, value),
+            Purpose::RetireMatrix(revision, key) => {
+                return self.confirm_retirement(*revision, key, value["disable"] == true);
+            }
             Purpose::Case(draft) => {
                 let step = StepDraft::first(draft.clone(), serde_json::from_value(value)?);
                 let form = step.select();

@@ -367,3 +367,46 @@ fn frozen_read_only_and_stale_drafts_cannot_generate_or_edit_matrices() {
     assert!(render(&mut app, 100, 20).contains("Revision changed"));
     assert!(!app.work.queue.busy());
 }
+
+#[test]
+fn retiring_a_table_leaves_its_siblings_and_cases_unchanged() {
+    let mut app = open(Access::Operator);
+    press(&mut app, 'g');
+    press(&mut app, 'D');
+    assert!(!app.work.queue.busy());
+    assert!(render(&mut app, 92, 20).contains("Cases keep their current settings"));
+    press(&mut app, 'y');
+    let mut expected = example();
+    expected.matrices.remove(0);
+    assert_eq!(
+        definition_write(app.work.queue.outgoing.back().unwrap()).definition,
+        expected
+    );
+}
+
+#[test]
+fn final_matrix_retirement_requires_explicit_case_deactivation_in_the_same_revision() {
+    let mut app = open(Access::Operator);
+    app.work
+        .store
+        .detail
+        .as_mut()
+        .unwrap()
+        .definition
+        .matrices
+        .pop();
+    press(&mut app, 'g');
+    press(&mut app, 'D');
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 95, 20).contains("Choose to disable"));
+    assert!(!app.work.queue.busy() && app.overlay.is_none());
+    press(&mut app, ' ');
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 95, 20).contains("Also disable 1 case"));
+    press(&mut app, 'y');
+    let write = definition_write(app.work.queue.outgoing.back().unwrap());
+    assert_eq!(write.revision, 7);
+    assert!(write.definition.matrices.is_empty());
+    assert_eq!(write.definition.cases.len(), 1);
+    assert!(write.definition.cases[0].disabled);
+}

@@ -33,6 +33,7 @@ enum Purpose {
     Draft(Box<Draft>),
     BulkTick(i32),
     Design(i32, crate::state::MatrixDraft),
+    RetireMatrix(i32, String),
     Case(Arc<Draft>),
     ChooseTask(Arc<StepDraft>),
     Step(Arc<StepDraft>),

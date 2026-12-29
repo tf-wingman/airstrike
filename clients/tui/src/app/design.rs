@@ -173,6 +173,85 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn retire_matrix(&mut self, key: String) -> Result<()> {
+        self.working_matrix_page()?;
+        let detail = self.editable_definition()?;
+        let revision = detail.target.revision;
+        let active = detail
+            .definition
+            .cases
+            .iter()
+            .filter(|c| !c.disabled)
+            .count();
+        if detail.definition.matrices.len() > 1 || active == 0 {
+            return self.confirm_retirement(revision, &key, false);
+        }
+        self.edit(
+            Purpose::RetireMatrix(revision, key.clone()),
+            Form::new(
+                format!("Retire final matrix · {key} · r{revision}"),
+                json!({"disable":false}),
+                vec![Entry::new("disable", "Disable active cases", Kind::Toggle).help(format!(
+                    "Removing the final matrix would permit {} to run across all shared dimensions.",
+                    quantity(active, "case")
+                ))],
+            ).submit_label("Review"),
+        );
+        Ok(())
+    }
+
+    pub(super) fn confirm_retirement(
+        &mut self,
+        revision: i32,
+        key: &str,
+        disable: bool,
+    ) -> Result<()> {
+        self.working_matrix_page()?;
+        let mut body = self.working_copy()?;
+        ensure!(
+            body.revision == revision,
+            "Revision changed. Reopen the matrix."
+        );
+        let def = &mut body.definition;
+        let i = def
+            .matrices
+            .iter()
+            .position(|m| m.key == key)
+            .context("Matrix no longer available")?;
+        let matrix = def.matrices.remove(i);
+        let mut impact = "Cases keep their current settings.".to_owned();
+        body.reason = format!("Retire Spec Matrix {key}");
+        if def.matrices.is_empty() {
+            let mut count = 0;
+            for case in def.cases.iter_mut().filter(|c| !c.disabled) {
+                ensure!(
+                    disable,
+                    "Choose to disable active cases or cancel retirement."
+                );
+                case.disabled = true;
+                case.origin = Origin::Manual;
+                count += 1;
+            }
+            if count > 0 {
+                impact = format!(
+                    "Also disable {} to prevent implicit coverage.",
+                    quantity(count, "case")
+                );
+                body.reason.push_str(" and disable active cases");
+            }
+        }
+        self.confirm(
+            format!("Retire matrix · {key} · r{revision}"),
+            format!(
+                "{impact}\n\nRemove {} and {} from the working definition.\nExisting runs and prior revisions remain available.",
+                quantity(matrix.variants.len(), "variant"),
+                quantity(ticks(&matrix), "tick")
+            ),
+            Change::Definition(Box::new(body)),
+        );
+        Ok(())
+    }
+
     pub(super) fn confirm_design(
         &mut self,
         revision: i32,

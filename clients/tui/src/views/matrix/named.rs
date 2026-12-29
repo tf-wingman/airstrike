@@ -95,6 +95,11 @@ impl Context<'_> {
             );
             if source == Matrix::Working {
                 row.actions.extend(self.design_tools(&matrix.key));
+                row = row.button(self.operator(Button::new(
+                    'D',
+                    "Retire matrix",
+                    Cmd::RetireMatrix(matrix.key.clone()),
+                )));
             }
             page.push(row);
         }

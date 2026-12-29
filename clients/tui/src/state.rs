@@ -162,6 +162,7 @@ pub enum Command {
     Tick,
     BulkTick,
     Design(MatrixDraft),
+    RetireMatrix(String),
     Remove(Section, String),
     Duplicate(Section, String),
     Definition(Option<i32>),
