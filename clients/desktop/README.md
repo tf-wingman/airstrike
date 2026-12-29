@@ -100,6 +100,9 @@ session. Ctrl+Q or Command+Q closes the window.
    case. Use the **Review** button to step through gaps. **+ Test case**
    prefills the configuration and behavior. Choose a task and supply a
    unique case key before saving.
+5. **Ask about cell** opens Coordinator chat with the matrix, column,
+   variant, tick state and revision attached. A frozen cell also includes
+   its run ID. Enter a question or an explicit `/edit` request before sending.
 
 Once a Target has named matrices, only ticked requirements contribute
 work. A shared requirement stays in scope while any table requires it.

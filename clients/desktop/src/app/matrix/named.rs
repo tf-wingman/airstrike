@@ -304,6 +304,21 @@ impl Session {
                 .show(ui.ctx(), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(intent_label(intent));
+                        if action(
+                            ui,
+                            "Ask about cell",
+                            (pending && !frozen).then_some("Save or discard pending ticks first."),
+                        ) && let Some((config, column)) = &self.work.matrix.board.selected {
+                            let reference = serde_json::json!({
+                                "matrix": key,
+                                "column": column,
+                                "config": config,
+                                "intent": intent,
+                                "revision": run.map_or(current.target.revision, |r| r.plan.revision),
+                                "run": run.map(|r| r.id)
+                            });
+                            self.ask_coordinator(Some(format!("Spec Matrix cell {reference}")));
+                        }
                         if gaps.len() > 1
                             && let Ok(index) = gaps.binary_search(&(r, c))
                         {

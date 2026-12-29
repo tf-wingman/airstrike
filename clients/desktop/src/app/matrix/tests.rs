@@ -190,6 +190,50 @@ fn gaps_lead_to_the_specific_missing_rule_or_case() {
     assert_eq!(case.steps[0].behaviors, ["public"]);
 }
 
+#[tokio::test]
+async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
+    let ctx = Context::default();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (mut app, mut current) = fixture(&ctx, &url, Access::Operator);
+    current.definition.agents = serde_json::from_value(json!([
+        {"key":"guide","name":"Guide","role":"coordinator"}
+    ]))
+    .unwrap();
+    app.work.detail = Some(Arc::new(current.clone()));
+    let board = &mut app.work.matrix.board;
+    board.choose("basic".into());
+    let config = current.definition.matrices[0].variants[1].config.clone();
+    board.selected = Some((config, "behavior:public".into()));
+    screen(&ctx, &mut app, &current);
+    click(&ctx, "Ask about cell", |ui| app.matrix(ui, &current));
+    assert_eq!(app.work.page, Page::Chat);
+    assert_eq!(app.work.chat.agent, "guide");
+    assert!(app.net.write_key().is_none());
+    let mut frame = ctx.run_ui(Default::default(), |ui| app.chat(ui, &current));
+    frame.textures_delta.clear();
+    let reference = frame
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Attached") => {
+                Some(t.galley.text())
+            }
+            _ => None,
+        })
+        .unwrap();
+    for value in [
+        "basic",
+        "behavior:public",
+        "windows",
+        "pdf",
+        r#""intent":null"#,
+        r#""revision":7"#,
+    ] {
+        assert!(reference.contains(value), "{reference}");
+    }
+}
+
 #[test]
 fn wide_host_table_fits_the_default_window_and_pages_at_minimum_size() {
     let ctx = Context::default();
