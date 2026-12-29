@@ -1,0 +1,357 @@
+import { useMemo, useState } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
+import type { Definition, Labels, SpecMatrix } from '../../generated'
+import { Button, Empty, Search, Status } from '../../ui'
+import { count } from '../resources/shared'
+import { Pager } from './Grid'
+import { type Fact, type Selection, configLabel } from './projection'
+import { Box, BulkTick, SpecCell, type SetArea } from './SpecCell'
+import { lights, sheetColumns, sheetResults, tally, type Light } from './sheet'
+import './spec-grid.css'
+
+const pageSize = 32
+const columnSize = 16
+
+export function SpecGrid({
+  definition,
+  matrix,
+  base,
+  facts,
+  frozen,
+  disabled,
+  inspect,
+  change,
+}: {
+  definition: Definition
+  matrix: SpecMatrix
+  base: SpecMatrix
+  facts: Fact[]
+  frozen: boolean
+  disabled: boolean
+  inspect: (s: Selection) => void
+  change: SetArea
+}) {
+  const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState<Labels>({})
+  const [expanded, setExpanded] = useState(false)
+  const [light, setLight] = useState<Light>()
+  const [page, setPage] = useState(0)
+  const [horizontal, setHorizontal] = useState(0)
+  const columns = useMemo(() => sheetColumns(definition, matrix), [definition, matrix])
+  const results = useMemo(
+    () => sheetResults(definition, matrix, facts, frozen),
+    [definition, matrix, facts, frozen],
+  )
+  const hosts = useMemo(
+    () => new Map(definition.hosts.map((h) => [h.key, h.name || h.key])),
+    [definition.hosts],
+  )
+  const dims = matrix.dimensions
+  const axes = useMemo(
+    () =>
+      dims.map((key) => ({
+        key,
+        label: definition.dimensions.find((item) => item.key === key)?.name || key,
+        values: [...new Set(matrix.variants.map((v) => v.config[key]))],
+      })),
+    [definition, matrix, dims],
+  )
+  const primary = axes.length ? axes : [{ key: '', label: 'Variant', values: [] }]
+  const display = (key: string, value: string) =>
+    !key ? 'Base' : key === 'host' ? (hosts.get(value) ?? value) : value
+  const matches = useMemo(() => {
+    const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const selected = Object.entries(filters)
+    return matrix.variants.flatMap(({ config }, i) => {
+      if (!selected.every(([key, value]) => config[key] === value)) return []
+      if (tokens.length) {
+        const text = [...dims.map((key) => config[key]), hosts.get(config.host)]
+          .join(' ')
+          .toLowerCase()
+        if (!tokens.every((token) => text.includes(token))) return []
+      }
+      return [i]
+    })
+  }, [matrix, dims, filters, query, hosts])
+  const stats = useMemo(() => {
+    const totals = { pass: 0, fail: 0, partial: 0, not_run: 0, running: 0, gap: 0 }
+    for (const i of matches) {
+      for (const cell of results.get(i)?.values() ?? []) {
+        if (cell.light) totals[cell.light]++
+        if (cell.gap) totals.gap++
+      }
+    }
+    return totals
+  }, [results, matches])
+  const rows = light
+    ? matches.filter((i) =>
+        [...(results.get(i)?.values() ?? [])].some((cell) => cell.light === light),
+      )
+    : matches
+  const rowPage = Math.min(page, Math.max(Math.ceil(rows.length / pageSize) - 1, 0))
+  const colPage = Math.min(horizontal, Math.max(Math.ceil(columns.length / columnSize) - 1, 0))
+  const visible = rows.slice(rowPage * pageSize, (rowPage + 1) * pageSize)
+  const shown = columns.slice(colPage * columnSize, (colPage + 1) * columnSize)
+  const filtered = { rows, columns: matrix.columns }
+  const bounds = tally(matrix, filtered)
+  const filterCount = Object.keys(filters).length
+  const editable = !frozen && !disabled
+  const paged = rows.length > pageSize || columns.length > columnSize
+  const reset = () => {
+    setFilters({})
+    setQuery('')
+    setLight(undefined)
+    setPage(0)
+  }
+  return (
+    <section className="spec-grid" aria-label={matrix.name + ' grid'}>
+      <div className="spec-grid-bar">
+        <div className="toolbar">
+          <Search
+            label="Filter variants"
+            placeholder="Filter variants…"
+            value={query}
+            onChange={(text) => {
+              setQuery(text)
+              setPage(0)
+            }}
+          />
+          {!!axes.length && (
+            <Button
+              aria-pressed={expanded}
+              aria-expanded={expanded}
+              icon={SlidersHorizontal}
+              onClick={() => setExpanded(!expanded)}
+            >
+              Filters{filterCount ? ' (' + filterCount + ')' : ''}
+            </Button>
+          )}
+          {(filterCount > 0 || light) && (
+            <Button variant="quiet" small onClick={reset}>
+              Clear
+            </Button>
+          )}
+        </div>
+        {frozen ? (
+          <div className="spec-key" role="group" aria-label="Execution lights">
+            {(Object.keys(lights) as Light[]).map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-label={lights[key] + ' ' + stats[key].toLocaleString()}
+                aria-pressed={light === key}
+                disabled={!stats[key] && light !== key}
+                title={'Filter rows with ' + lights[key].toLowerCase() + ' cells'}
+                onClick={() => {
+                  setLight(light === key ? undefined : key)
+                  setPage(0)
+                }}
+              >
+                <Status status={key} label={lights[key]} />
+                <strong>{stats[key].toLocaleString()}</strong>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="spec-key" role="group" aria-label="Coverage decisions">
+            <span>
+              <Box value="required" />
+              Required <strong>{bounds.required.toLocaleString()}</strong>
+            </span>
+            <span>
+              <Box value="off" />
+              Off <strong>{bounds.off.toLocaleString()}</strong>
+            </span>
+            <span>
+              <Box />
+              Undecided <strong>{bounds.undecided.toLocaleString()}</strong>
+            </span>
+            <span>
+              <Box value="not_applicable" />
+              N/A <strong>{bounds.skipped.toLocaleString()}</strong>
+            </span>
+            {stats.gap > 0 && <span className="spec-missing">{count(stats.gap, 'gap')}</span>}
+          </div>
+        )}
+      </div>
+      {expanded && (
+        <div className="spec-filter">
+          {axes.map(({ key, label, values }) => (
+            <label key={key}>
+              {label}
+              <select
+                value={Object.hasOwn(filters, key) ? filters[key] : ''}
+                onChange={(e) => {
+                  const next = { ...filters, [key]: e.target.value }
+                  if (!e.target.value) delete next[key]
+                  setFilters(next)
+                  setPage(0)
+                }}
+              >
+                <option value="">All</option>
+                {values.map((v) => (
+                  <option key={v} value={v}>
+                    {display(key, v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
+      {rows.length === 0 || !columns.length ? (
+        <Empty
+          title={matrix.variants.length && columns.length ? 'No matching variants' : 'No cells yet'}
+          description={
+            matrix.variants.length && columns.length
+              ? 'Adjust or clear the filters.'
+              : 'Edit the matrix to add columns and generate variants.'
+          }
+          action={
+            !!(query || light || filterCount) && <Button onClick={reset}>Clear filters</Button>
+          }
+        />
+      ) : (
+        <>
+          {paged && (
+            <div className="spec-paging">
+              {editable && (
+                <span>
+                  <BulkTick
+                    matrix={matrix}
+                    label="All matching variants across pages"
+                    area={filtered}
+                    change={change}
+                    disabled={disabled}
+                  />
+                  All {count(rows.length, 'matching variant')} · {bounds.skipped} skipped
+                </span>
+              )}
+              <Pager
+                page={rowPage}
+                total={rows.length}
+                size={pageSize}
+                unit="variants"
+                onChange={setPage}
+              />
+              <Pager
+                page={colPage}
+                total={columns.length}
+                size={columnSize}
+                unit="columns"
+                onChange={setHorizontal}
+              />
+            </div>
+          )}
+          <div className="spec-scroll">
+            <table aria-label={matrix.name + (frozen ? ' execution' : ' specification')}>
+              <thead>
+                <tr>
+                  {primary.map(({ key, label }, i) => (
+                    <th scope="col" key={key} className="spec-axis">
+                      <div>
+                        {editable && i === 0 && (
+                          <BulkTick
+                            matrix={matrix}
+                            label={paged ? 'This page only' : 'All matching variants'}
+                            area={{ rows: visible, columns: shown.map((c) => c.column) }}
+                            change={change}
+                            disabled={disabled}
+                          />
+                        )}
+                        <span>{label}</span>
+                      </div>
+                    </th>
+                  ))}
+                  {shown.map(({ column, name, selection }) => (
+                    <th scope="col" className="spec-heading" key={column}>
+                      <div>
+                        <button
+                          type="button"
+                          title={'Inspect ' + name}
+                          onClick={() => inspect(selection)}
+                        >
+                          {name}
+                        </button>
+                        {editable && (
+                          <BulkTick
+                            matrix={matrix}
+                            label={name + ' for all ' + count(rows.length, 'matching variant')}
+                            area={{ rows, columns: [column] }}
+                            change={change}
+                            disabled={disabled}
+                          />
+                        )}
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((index, j) => {
+                  const { config, cells } = matrix.variants[index]
+                  const description = configLabel(config)
+                  return (
+                    <tr key={index}>
+                      {primary.map(({ key }, i) => {
+                        const As = i === 0 ? 'th' : 'td'
+                        return (
+                          <As
+                            key={key}
+                            scope={i === 0 ? 'row' : undefined}
+                            className="spec-axis"
+                            title={config[key]}
+                          >
+                            <div>
+                              {editable && i === 0 && (
+                                <BulkTick
+                                  matrix={matrix}
+                                  label={'All columns for ' + description}
+                                  area={{ rows: [index], columns: matrix.columns }}
+                                  change={change}
+                                  disabled={disabled}
+                                />
+                              )}
+                              <span>{display(key, config[key])}</span>
+                            </div>
+                          </As>
+                        )
+                      })}
+                      {shown.map(({ name, column, selection }, k) => (
+                        <SpecCell
+                          key={column}
+                          label={name + ' · ' + description}
+                          result={results.get(index)?.get(column)}
+                          intent={cells[column]}
+                          changed={base.variants[index].cells[column] !== cells[column]}
+                          frozen={frozen}
+                          disabled={disabled}
+                          focusable={j === 0 && k === 0}
+                          change={(value) => change({ rows: [index], columns: [column] }, value)}
+                          inspect={() => inspect({ ...selection, configuration: config })}
+                        />
+                      ))}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="spec-foot">
+            <span>
+              {rows.length !== matrix.variants.length ? rows.length + ' of ' : ''}
+              {count(matrix.variants.length, 'variant')} · {count(matrix.columns.length, 'column')}
+            </span>
+            <span>
+              {frozen
+                ? 'Select a light for checks and logs. A dash has no verdict.'
+                : editable
+                  ? 'Space toggles a cell. Enter opens the details. Bulk changes skip N/A.'
+                  : 'Select a cell to inspect its rules and cases.'}
+            </span>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}

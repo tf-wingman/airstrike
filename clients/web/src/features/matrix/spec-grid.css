@@ -1,0 +1,254 @@
+.spec-grid {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.spec-grid-bar,
+.spec-key,
+.spec-key > span,
+.spec-key > button,
+.spec-foot,
+.spec-paging,
+.spec-paging > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spec-grid-bar,
+.spec-foot {
+  justify-content: space-between;
+}
+.spec-grid-bar .search-field {
+  width: clamp(160px, 17vw, 245px);
+  max-width: 100%;
+}
+.spec-grid-bar .btn[aria-pressed='true'],
+.spec-key button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.spec-key,
+.spec-foot,
+.spec-paging {
+  color: var(--muted);
+  font-size: 12px;
+}
+.spec-key > button,
+.spec-key > span {
+  gap: 6px;
+  padding: 5px;
+  border-radius: 5px;
+  flex-wrap: nowrap;
+}
+.spec-key > button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.spec-key > button:enabled:hover {
+  background: var(--hover);
+}
+.spec-key strong {
+  font-weight: 620;
+  color: var(--ink);
+}
+.spec-key .spec-box {
+  width: 15px;
+  height: 15px;
+}
+.spec-missing {
+  color: var(--warning);
+}
+.spec-filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 10px;
+  background: var(--surface);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.spec-filter label {
+  font-weight: 550;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+}
+.spec-filter select {
+  color: var(--ink);
+  font-weight: 440;
+  margin-top: 5px;
+}
+.spec-paging {
+  justify-content: flex-end;
+  gap: 20px;
+}
+.spec-paging > span {
+  margin-right: auto;
+}
+.spec-scroll {
+  max-height: max(360px, calc(100dvh - 316px));
+  position: relative;
+  isolation: isolate;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  scroll-padding-block-start: 85px;
+  scroll-padding-inline-start: 150px;
+}
+.spec-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  text-align: left;
+  font-size: 12px;
+}
+.spec-scroll tr {
+  --row-color: var(--bg);
+}
+.spec-scroll tbody tr:nth-child(even) {
+  --row-color: color-mix(in srgb, var(--surface) 56%, var(--bg));
+}
+.spec-scroll tbody tr:is(:hover, :focus-within) {
+  --row-color: color-mix(in srgb, var(--accent-soft) 58%, var(--bg));
+}
+.spec-scroll tr {
+  background: var(--row-color);
+}
+.spec-scroll th,
+.spec-scroll td {
+  vertical-align: middle;
+  border-bottom: 1px solid var(--line);
+}
+.spec-scroll tbody tr:last-child > * {
+  border-bottom: none;
+}
+.spec-scroll th {
+  font-weight: 610;
+}
+.spec-scroll thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.spec-scroll thead th {
+  background: var(--surface);
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding-block: 8px;
+  line-height: 1.3;
+}
+.spec-scroll tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.spec-scroll tbody th {
+  color: var(--ink);
+  background: var(--row-color);
+}
+.spec-axis {
+  padding: 3px 10px;
+  color: var(--muted);
+}
+.spec-axis > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.spec-axis > div > span {
+  max-width: 140px;
+  overflow-wrap: anywhere;
+  width: max-content;
+}
+.spec-axis:first-child {
+  padding-left: 14px;
+  border-right: 1px solid var(--line);
+}
+.spec-scroll thead .spec-axis > div > span {
+  max-width: 85px;
+}
+.spec-scroll th.spec-heading {
+  background: color-mix(in srgb, var(--accent-soft) 23%, var(--surface));
+  color: var(--ink);
+  padding-inline: 3px;
+  text-align: center;
+  vertical-align: bottom;
+}
+.spec-heading,
+.spec-cell {
+  border-left: 1px solid var(--line);
+}
+.spec-axis + .spec-heading,
+.spec-axis + .spec-cell {
+  border-left: 1px solid var(--border);
+}
+.spec-heading > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.spec-heading button:first-child {
+  min-height: 32px;
+  max-width: 110px;
+  width: min-content;
+  min-width: min(100%, 52px);
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.spec-heading button:first-child:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+@media (max-width: 1350px) {
+  .spec-axis {
+    padding-inline: 7px;
+  }
+  .spec-axis:first-child {
+    padding-left: 9px;
+  }
+  .spec-axis > div > span {
+    max-width: 90px;
+  }
+}
+@media (max-width: 720px) {
+  .spec-key {
+    gap: 3px;
+  }
+  .spec-grid {
+    gap: 9px;
+  }
+  .spec-key > button,
+  .spec-key > span {
+    gap: 5px;
+    padding: 3px;
+  }
+  .spec-scroll {
+    max-height: 68dvh;
+  }
+  .spec-cell .spec-primary {
+    min-width: 66px;
+  }
+  .spec-info {
+    width: 23px;
+  }
+  .spec-scroll tr > :first-child {
+    box-shadow: 2px 0 4px rgb(0 0 0 / 4%);
+  }
+  .spec-grid-bar .toolbar {
+    width: 100%;
+  }
+  .spec-grid-bar .search-field {
+    flex: 1;
+    min-width: 128px;
+  }
+  .spec-paging {
+    gap: 6px;
+  }
+}
