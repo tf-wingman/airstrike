@@ -145,8 +145,10 @@ it('retains the exact sparse selection when editing metadata and adding manual r
 
 it('previews constraints and additions and persists the reviewed page-independent selection', async () => {
   const { click, choose } = editor()
+  expect(screen.queryByText(/Review compatibility/)).toBeNull()
   await click('Generate variants')
   expect(screen.getByText('7 variants')).toBeTruthy()
+  expect(screen.getByText(/Review compatibility for 5 new variants/)).toBeTruthy()
   expect(screen.getByText('1 omitted as invalid')).toBeTruthy()
   expect(preview().getAllByRole('row')).toHaveLength(6)
   await choose('New cells', 'required')
@@ -160,6 +162,37 @@ it('previews constraints and additions and persists the reviewed page-independen
   expect(variants).toHaveLength(6)
   expect(variants.slice(0, 2)).toEqual(matrix.variants)
   expect(variants.some((v) => v.config.os === 'D')).toBe(false)
+})
+
+it('recovers from oversized dimension splits without losing saved decisions', async () => {
+  const extra = ['Platform', 'Version']
+  for (const name of extra) {
+    workspace.snapshot.definition.dimensions.push({
+      key: name.toLowerCase(),
+      name,
+      values: Array.from({ length: 100 }, (_, i) => String(i)),
+    })
+  }
+  const { click, choose, user } = editor()
+  for (const name of extra) {
+    await click('Add dimension')
+    await choose('Choose dimension', name.toLowerCase())
+    await click('Add to matrix')
+  }
+  expect(screen.getByText(/exceeds 16,384/)).toBeTruthy()
+  expect(button('Save changes').disabled).toBe(true)
+  await click('Pick rows from scratch')
+  await click('Add variant')
+  expect(preview().getByText('Ticked')).toBeTruthy()
+  expect(button('Save changes').disabled).toBe(true)
+  await user.click(screen.getByLabelText(/Apply the changes/))
+  await click('Save changes')
+  expect(saved().matrices![0].variants).toEqual([
+    {
+      config: { os: 'A', role: 'Editor', platform: '0', version: '0' },
+      cells: { 'action:read': 'required' },
+    },
+  ])
 })
 
 it('shows merge conflicts and requires acknowledgement for the specific change', async () => {

@@ -272,6 +272,12 @@ export function MatrixEditor({
                   </select>
                 </label>
               </div>
+              {original && auto && preview && preview.added > 0 && (
+                <Notice tone="warning">
+                  Review compatibility for {count(preview.added, 'new variant')}. Generation skips
+                  only combinations marked invalid.
+                </Notice>
+              )}
               {preview ? (
                 <MatrixEditorPreview
                   draft={draft}
@@ -283,7 +289,16 @@ export function MatrixEditor({
                   }}
                 />
               ) : (
-                <Notice tone="danger">{result.failure}</Notice>
+                <>
+                  <Notice tone="danger">{result.failure}</Notice>
+                  {!auto && rows.length > 0 && (
+                    <div>
+                      <Button small onClick={() => setRows([])}>
+                        Pick rows from scratch
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
               {lossy && (
                 <label className="matrix-confirm">
