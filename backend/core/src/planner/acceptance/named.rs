@@ -241,3 +241,60 @@ fn a_shared_boundary_uses_only_the_dimensions_and_subsets_requesting_that_cell()
     let inside = compile(&detail, &boundary).unwrap();
     assert!(inside.assignments.is_empty());
 }
+
+#[test]
+fn a_large_unrelated_table_cannot_prevent_a_focused_campaign() {
+    use airstrike_model::{Action, Campaign, SpecMatrix};
+    let mut detail = editing();
+    let def = &mut detail.definition;
+    def.campaigns.push(Campaign {
+        key: "smoke".into(),
+        cases: vec!["roundtrip".into()],
+        ..Default::default()
+    });
+    // This single row exceeds the serialized preview budget when expanded.
+    let mut variant = MatrixVariant::default();
+    for n in 0..48 {
+        let key = format!("z{n}");
+        let value = "x".repeat(1024);
+        variant.config.insert(key.clone(), value.clone());
+        def.dimensions.push(Dimension {
+            key,
+            values: vec![value],
+            ..Default::default()
+        });
+    }
+    def.actions.push(Action {
+        key: "export".into(),
+        ..Default::default()
+    });
+    for n in 0..220 {
+        let mut rule = def.behaviors[0].clone();
+        rule.key = format!("export-{n}");
+        rule.action = "export".into();
+        rule.when.clear();
+        def.behaviors.push(rule);
+    }
+    variant
+        .cells
+        .insert("action:export".into(), CellIntent::Required);
+    def.matrices.push(SpecMatrix {
+        key: "export".into(),
+        dimensions: variant.config.keys().cloned().collect(),
+        columns: vec!["action:export".into()],
+        variants: vec![variant],
+        ..Default::default()
+    });
+    let broad = compile(&detail, &Default::default()).unwrap();
+    assert!(broad.truncated && broad.assignments.is_empty());
+    assert!(!broad.obligations.iter().any(|o| o.action == "export"));
+    let scope = LaunchScope {
+        campaign: "smoke".into(),
+        ..Default::default()
+    };
+    let smoke = compile(&detail, &scope).unwrap();
+    assert!(!smoke.truncated);
+    assert_eq!(smoke.assignments.len(), 2);
+    assert_eq!(count(&smoke, Disposition::Selected), 3);
+    assert!(!smoke.warnings.is_empty());
+}

@@ -8,7 +8,7 @@ use super::{
     obligations::{Column, matches},
 };
 use airstrike_model::{
-    Behavior, CellIntent, Coverage, Definition, Disposition, Expectation, Labels,
+    Behavior, CellIntent, Coverage, Definition, Disposition, Expectation, Filters, Labels,
 };
 use std::collections::BTreeMap;
 
@@ -137,6 +137,37 @@ impl<'a> Catalog<'a> {
     }
 }
 
+/// If the complete set of tables exceeded the preview budget, retain every
+/// row with a candidate in scope. Keep each included row intact so a case
+/// can still require checks outside the direct Campaign selection.
+fn candidate_rows<'a>(
+    def: &'a Definition,
+    selection: &'a Selection,
+) -> impl Fn(&Labels, &[(&Column, bool)]) -> bool {
+    let mut cases = BTreeMap::<&str, Vec<&Filters>>::new();
+    if selection.cases_restricted {
+        for case in &def.cases {
+            if !case.disabled && selection.cases.contains(case.key.as_str()) {
+                for name in case.steps.iter().flat_map(|step| &step.behaviors) {
+                    cases.entry(name).or_default().push(&case.when);
+                }
+            }
+        }
+    }
+    move |config, columns| {
+        columns
+            .iter()
+            .filter_map(|(column, _)| column.behavior)
+            .any(|b| {
+                selection.behaviors.contains(b.key.as_str())
+                    && (!selection.cases_restricted
+                        || cases.get(b.key.as_str()).is_some_and(|filters| {
+                            filters.iter().any(|filter| matches(filter, config))
+                        }))
+            })
+    }
+}
+
 impl Matrix {
     pub(super) fn named(
         def: &Definition,
@@ -162,8 +193,16 @@ impl Matrix {
         let catalog = Catalog::new(def);
         let mut budget = Budget::new();
         budget.account(def)?;
+        let candidate =
+            (narrow && selection.filters_columns(def)).then(|| candidate_rows(def, selection));
         for row in rows {
             let columns = catalog.resolve(row);
+            if candidate
+                .as_ref()
+                .is_some_and(|keep| !keep(row.config, &columns))
+            {
+                continue;
+            }
             let start = result.obligations.len();
             if !result.append_row(
                 def,

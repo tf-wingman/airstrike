@@ -15,6 +15,21 @@ pub struct Selection<'a> {
 }
 
 impl Selection<'_> {
+    pub fn filters_columns(&self, def: &Definition) -> bool {
+        self.cases_restricted || self.behaviors.len() < def.behaviors.len()
+    }
+
+    pub fn can_narrow(&self, def: &Definition) -> bool {
+        if !def.matrices.is_empty() {
+            return !self.when.is_empty() || self.filters_columns(def);
+        }
+        def.dimensions.iter().any(|d| {
+            self.when
+                .get(&d.key)
+                .is_some_and(|v| v.len() < d.values.len())
+        })
+    }
+
     /// Explicit selectors require the dimension to be present. A Host pin
     /// limits placement for every job, but can only narrow rows on axes
     /// that the matrix actually declares.

@@ -90,17 +90,7 @@ fn compile_using(
     let selection = resolve_scope(&def, &scope)?;
     let inventory = Inventory::new(&def, &scope.host, grants);
     let matrix = Matrix::declarations(&def, &selection)?;
-    let can_narrow = !matrix.narrowed
-        && (if def.matrices.is_empty() {
-            def.dimensions.iter().any(|d| {
-                selection
-                    .when
-                    .get(&d.key)
-                    .is_some_and(|v| v.len() < d.values.len())
-            })
-        } else {
-            !selection.when.is_empty()
-        });
+    let can_narrow = !matrix.narrowed && selection.can_narrow(&def);
     let mut plan = materialize(detail, &def, &scope, &selection, &inventory, matrix)?;
     if plan.truncated && can_narrow {
         // Wide labels or numerous checks can exhaust the serialized size
