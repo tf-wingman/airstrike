@@ -412,6 +412,18 @@ def supervise(child, channel, spec, captures, deadline):
         pipes.register(fd, select.POLLIN)
     result = outcome("completed")
     stopped = False
+    discard_output = False
+
+    def cancel(reason):
+        nonlocal result, deadline
+        # Multiple failures must never restart the cleanup grace period.
+        if result["state"] != "completed":
+            return
+        result = outcome("uncertain", reason + ". Verify external effects")
+        if not stopped:
+            signal_group(child, signal.SIGTERM)
+            deadline = time.monotonic() + spec["cancel_grace_ms"] / 1000
+
     try:
         while sources or not stopped:
             channel.update()
@@ -420,15 +432,8 @@ def supervise(child, channel, spec, captures, deadline):
                 signal_group(child, signal.SIGKILL)
                 stopped = True
                 deadline = now + 1
-            if (
-                not stopped
-                and result["state"] == "completed"
-                and (channel.cancelled or now >= deadline)
-            ):
-                reason = "Command interrupted" if channel.cancelled else "Command timed out"
-                result = outcome("uncertain", reason + ". Verify external effects")
-                signal_group(child, signal.SIGTERM)
-                deadline = now + spec["cancel_grace_ms"] / 1000
+            if not stopped and (channel.cancelled or now >= deadline):
+                cancel("Command interrupted" if channel.cancelled else "Command timed out")
             if now >= deadline:
                 if stopped and sources:
                     result = outcome("uncertain", "Descendant still holds output pipes")
@@ -438,10 +443,14 @@ def supervise(child, channel, spec, captures, deadline):
                 if not data:
                     pipes.unregister(fd)
                 stream = sources[fd] if data else sources.pop(fd)
+                if discard_output:
+                    # Drain both pipes so a cleanup handler can write without blocking.
+                    continue
                 try:
                     captures[stream].feed(data)
                 except ValueError:
-                    return outcome("uncertain", "Invalid UTF-8 or output exceeded 64 KiB")
+                    discard_output = True
+                    cancel("Invalid UTF-8 or output exceeded 64 KiB")
     finally:
         if not stopped:
             signal_group(child, signal.SIGKILL)

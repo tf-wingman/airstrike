@@ -212,6 +212,47 @@ class WorkerTest(unittest.TestCase):
         self.fixture("import sys; sys.stderr.buffer.write(b'\\xff')")
         self.assertEqual(self.result(self.request())["state"], "uncertain")
 
+    def test_bad_output_allows_cleanup_and_discards_further_output(self):
+        for fd, data in ((1, "b'\\xff\\n'"), (2, "b'x' * 65537")):
+            with self.subTest(fd=fd):
+                marker = self.root / f"cleanup-{fd}"
+                self.command["cancel_grace_ms"] = 2000
+                self.fixture(
+                    "import os, signal, sys, time\n"
+                    "def clean(*_):\n"
+                    # Both writes exceed a typical pipe buffer. Cleanup must still finish.
+                    "    for pipe in (1, 2):\n"
+                    "        os.write(pipe, b'cleanup-output\\n' * 32768)\n"
+                    f"    open({str(marker)!r}, 'w').write('cleaned')\n"
+                    "    sys.exit(0)\n"
+                    "signal.signal(signal.SIGTERM, clean)\n"
+                    f"os.write({fd}, {data})\n"
+                    "time.sleep(10)"
+                )
+                request = self.request()
+                frames = self.run_worker(request)
+                result = frames.pop()["outcome"]
+                self.assertEqual(result["state"], "uncertain")
+                self.assertIn("Invalid UTF-8", result["message"])
+                self.assertEqual(marker.read_text(), "cleaned")
+                self.assertEqual(frames, [])
+                self.assertEqual((result["stdout"], result["stderr"]), ("", ""))
+                request["kind"] = "receipt"
+                self.assertEqual(self.result(request), result)
+
+    def test_flood_after_bad_output_cannot_extend_grace(self):
+        self.command["cancel_grace_ms"] = 100
+        self.fixture(
+            "import os, signal\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "while True:\n"
+            "    os.write(1, b'\\xff\\n' * 2048)\n"
+        )
+        result = self.result(self.request())
+        self.assertEqual(result["state"], "uncertain")
+        self.assertGreaterEqual(result["duration_ms"], 100)
+        self.assertLess(result["duration_ms"], 4000)
+
     def test_permission_error_needs_proof_the_group_is_gone(self):
         signal_group = runpy.run_path(str(WORKER))["signal_group"]
         for probe in [ProcessLookupError(), PermissionError(), None]:

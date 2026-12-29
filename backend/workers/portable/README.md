@@ -73,9 +73,11 @@ after cleanup. Keep the private data directory across upgrades. Duplicate
 requests recover the recorded outcome. An incomplete or unverifiable claim
 leaves the effect uncertain. Reconcile external resources before retrying.
 
-On a timeout or detected disconnect, the worker requests termination of
-the command's process group, waits up to `cancel_grace_ms` (default 1200,
-maximum 300000), then stops remaining group members. Detached processes and
+On a timeout, detected disconnect, invalid UTF-8 or output overflow, the
+worker requests termination of the command's process group, waits up to
+`cancel_grace_ms` (default 1200, maximum 300000), then stops remaining group
+members. After an output failure it drains both pipes, discards further
+output and marks the outcome uncertain. Detached processes and
 external resources are the fixture's responsibility. A long cleanup can
 outlive the SSH connection. Look up the receipt using the original request.
 
