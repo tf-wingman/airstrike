@@ -30,6 +30,7 @@ x ticks or unticks a working requirement. b opens bulk edits.
 Review row, column or filtered changes with F2. y confirms.
 M shows the latest execution, w returns to the working table.
 Enter opens the selected checks and cases. l shows the job log.
+C drafts a question about a matrix or the selected cell.
 
 Edit
 a Add    e Edit    E Edit JSON    y Duplicate    D Remove
@@ -67,7 +68,7 @@ fixtures safe to run twice. x interrupts the current Agent turn.
 Accepted runs continue until stopped in Runs & jobs.
 /approve behavior KEY endorses one behavior via the Coordinator.
 Actions and cases also support approval. Owners can approve
-inferred unbound Hosts, disabled resources, dimensions, active
+inferred unbound Hosts, disabled resources, dimensions, matrices, active
 Campaign selections and inactive Program clones.
 U in entry detail drafts approval pinned to the displayed revision.
 In chat, append @REVISION to pin a manually typed approval.

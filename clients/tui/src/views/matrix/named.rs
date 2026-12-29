@@ -42,6 +42,25 @@ fn result_mark(cell: Option<&MatrixCell>) -> Mark {
 }
 
 impl Context<'_> {
+    fn matrix_draft(&self, key: char, label: &str, prompt: String) -> Button {
+        let coordinator = self.coordinator();
+        let agent = coordinator.map_or_else(String::new, |a| a.key.clone());
+        self.operator(Button::new(key, label, Cmd::Compose(agent, prompt)))
+            .require(coordinator.is_some(), "Enable a Coordinator first")
+    }
+
+    fn matrix_context(&self, source: Matrix) -> String {
+        let revision = self
+            .store
+            .plan(source)
+            .map_or(self.detail.target.revision, |p| p.revision);
+        match source {
+            Matrix::Working => format!("working r{revision}"),
+            Matrix::Preview => format!("preview r{revision}"),
+            Matrix::Frozen(run) => format!("run {run} at r{revision}"),
+        }
+    }
+
     fn design_tools(&self, key: &str) -> [Button; 2] {
         [
             self.operator(Button::new(
@@ -71,6 +90,7 @@ impl Context<'_> {
             "Open a table to inspect checks, cases and jobs.".into()
         };
         page.legend.clear();
+        let context = self.matrix_context(source);
         for matrix in &def.matrices {
             let columns = matrix
                 .columns
@@ -80,7 +100,7 @@ impl Context<'_> {
             let mut row = Row::new(
                 &matrix.key,
                 optional(&matrix.name, &matrix.key),
-                totals(matrix),
+                inventory::provenance(matrix.origin, totals(matrix)),
             )
             .detail(format!(
                 "{}\n\nDimensions\n{}\n\nColumns\n{}\n\nKey  {}",
@@ -100,7 +120,22 @@ impl Context<'_> {
                     "Retire matrix",
                     Cmd::RetireMatrix(matrix.key.clone()),
                 )));
+                if matrix.origin == Some(Origin::Inferred) {
+                    row = row.button(self.owner(self.matrix_draft(
+                        'U',
+                        "Draft approval",
+                        format!(
+                            "/approve matrix {} @{}",
+                            matrix.key, self.detail.target.revision
+                        ),
+                    )));
+                }
             }
+            row = row.button(self.matrix_draft(
+                'C',
+                "Ask Coordinator",
+                format!("Review Spec Matrix {} in {context}. ", matrix.key),
+            ));
             page.push(row);
         }
         page
@@ -149,6 +184,7 @@ impl Context<'_> {
         if source == Matrix::Working {
             page.actions.splice(1..1, self.design_tools(key));
         }
+        let context = self.matrix_context(source);
         let working = self.detail.target.revision;
         let revision = plan.map_or(working, |p| p.revision);
         let mode = match source {
@@ -273,6 +309,9 @@ impl Context<'_> {
             } else {
                 "Required".into()
             };
+            let prompt = format!(
+                "Review Spec Matrix {key} in {context}. Variant {title}. Requirement {column}. Status {status}. "
+            );
             let mut row = Row::new(&id, title, format!("{} {label} · {status}", marker.symbol));
             row.tone = marker.tone;
             if source == Matrix::Working {
@@ -306,6 +345,7 @@ impl Context<'_> {
                 };
                 row = row.open("Rule", Cmd::Go(Page::Detail(section, id.into())));
             }
+            row = row.button(self.matrix_draft('C', "Ask Coordinator", prompt));
             page.push(row);
         }
         page.table = Some(table);

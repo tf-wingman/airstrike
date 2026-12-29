@@ -38,12 +38,7 @@ fn scope(section: Section, key: &str) -> Option<LaunchScope> {
 
 impl Context<'_> {
     fn approval(&self, section: Section, key: &str, origin: Origin, record: &Value) -> Button {
-        let coordinator = self
-            .detail
-            .definition
-            .agents
-            .iter()
-            .find(|agent| agent.role == AgentRole::Coordinator && !agent.disabled);
+        let coordinator = self.coordinator();
         let request = format!(
             "/approve {} {key} @{}",
             section.label().to_ascii_lowercase(),

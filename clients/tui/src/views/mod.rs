@@ -243,6 +243,14 @@ impl Context<'_> {
             .require(!self.detail.target.archived, "Unarchive the Target first")
     }
 
+    fn coordinator(&self) -> Option<&Agent> {
+        self.detail
+            .definition
+            .agents
+            .iter()
+            .find(|agent| agent.role == AgentRole::Coordinator && !agent.disabled)
+    }
+
     fn owner(&self, button: Button) -> Button {
         button.require(
             self.detail.target.access == Access::Owner,

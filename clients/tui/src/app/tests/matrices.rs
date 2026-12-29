@@ -410,3 +410,60 @@ fn final_matrix_retirement_requires_explicit_case_deactivation_in_the_same_revis
     assert_eq!(write.definition.cases.len(), 1);
     assert!(write.definition.cases[0].disabled);
 }
+
+fn add_coordinator(app: &mut App) {
+    use airstrike_model::{Agent, AgentRole, Origin};
+    let def = &mut app.work.store.detail.as_mut().unwrap().definition;
+    def.matrices[0].origin = Some(Origin::Inferred);
+    def.agents.push(Agent {
+        key: "lead".into(),
+        role: AgentRole::Coordinator,
+        ..Default::default()
+    });
+    app.work.rebuild();
+}
+
+#[test]
+fn cell_questions_pin_the_frozen_run_variant_and_column_without_sending() {
+    let mut app = open(Access::Operator);
+    add_coordinator(&mut app);
+    let (run, _) = past_run(&mut app);
+    key(&mut app, KeyCode::Right);
+    press(&mut app, 'M');
+    press(&mut app, 'C');
+    let dialog = app.dialog.as_mut().unwrap();
+    assert!(matches!(&dialog.purpose, Purpose::Chat(agent) if agent == "lead"));
+    let message = dialog.form.values().unwrap();
+    for term in [
+        "editing",
+        &run.to_string(),
+        "r4",
+        "os=Linux",
+        "role=Viewer",
+        "behavior:bytes",
+        "Fail",
+    ] {
+        assert!(
+            message.as_str().unwrap().contains(term),
+            "{term} in {message}"
+        );
+    }
+    assert!(!app.work.queue.busy());
+}
+
+#[test]
+fn only_an_owner_can_draft_approval_for_an_inferred_matrix() {
+    let mut app = open(Access::Operator);
+    add_coordinator(&mut app);
+    press(&mut app, 'g');
+    press(&mut app, 'U');
+    assert!(app.dialog.is_none() && app.work.notice.1.contains("Owner"));
+    app.work.store.detail.as_mut().unwrap().target.access = Access::Owner;
+    app.work.rebuild();
+    press(&mut app, 'U');
+    assert_eq!(
+        app.dialog.as_mut().unwrap().form.values().unwrap(),
+        "/approve matrix editing @7"
+    );
+    assert!(!app.work.queue.busy());
+}

@@ -72,6 +72,8 @@ Press `G` to generate missing variants. Choose whether new rows start undecided,
 
 Press `D` on a matrix in the list to retire it. Earlier results and revisions stay available. Removing the last matrix restores implicit coverage across shared dimensions. If any cases are active, choose whether to disable them in the same edit or cancel retirement.
 
+Press `C` on a matrix or cell to draft a Coordinator question with its revision and selection. A frozen cell includes the full run ID. Owners can press `U` on an inferred working matrix to draft `/approve matrix KEY @REVISION`. Direct edits mark the matrix as manual.
+
 In the working table, `x` saves a tick or untick at the displayed revision. Press `b` for an entire row or column. After filtering, you can also edit a single column or all cells in matching rows. The entire-column option includes hidden rows. Press F2 to review counts and `y` to confirm. Inapplicable cells are skipped.
 
 The Specification view shows the working revision. Press `M` for the latest Execution or choose a run in workspace `5` and press `M`. Results use the table frozen with the run. Enter opens the exact obligations, contributing cases and jobs for the selected cell. Press `l` on a single-job cell or on one of its jobs to open logs. Press `w` in Execution to switch back to the working table.
