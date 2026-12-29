@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SpecMatrix } from '../../generated'
 import { preparedRun } from './__tests__/run'
 import { MatrixPage } from './MatrixPage'
+import { MatrixDrafts } from './drafts'
 
 const run = preparedRun()
 const matrix: SpecMatrix = {
@@ -50,6 +51,33 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  workspace.target.id = run.target_id
+})
+
+it('restores unsaved ticks after navigation, isolated by Target and cleared on sign-out', async () => {
+  const user = userEvent.setup()
+  workspace.route = { sub: key }
+  const page = () => (
+    <MatrixDrafts>
+      <MatrixPage />
+    </MatrixDrafts>
+  )
+  const view = render(page())
+  await user.click(await screen.findByRole('checkbox', { name: /Denies access · mode=safe/ }))
+  view.rerender(<MatrixDrafts>Test cases</MatrixDrafts>)
+  workspace.route = {}
+  workspace.target.id = 'other'
+  view.rerender(page())
+  expect(screen.getByRole('table', { name: 'Read access execution' })).toBeTruthy()
+  workspace.target.id = run.target_id
+  view.rerender(page())
+  expect(
+    screen.getByRole('checkbox', { name: /Denies access · mode=safe · Unticked/ }),
+  ).toBeTruthy()
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  view.rerender(<div>Signed out</div>)
+  view.rerender(page())
+  expect(screen.getByRole('table', { name: 'Read access execution' })).toBeTruthy()
 })
 
 it('opens the selected matrix at the latest matching run and drills down to its exact frozen cell', async () => {

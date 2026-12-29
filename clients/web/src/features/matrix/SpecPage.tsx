@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowUpRight,
   ChevronDown,
@@ -17,6 +17,7 @@ import { scopeLabel } from '../execution/summary'
 import { count, OriginLabel } from '../resources/shared'
 import { caseMatrixIndex } from './case-link'
 import { updateEntries } from './declarations'
+import type { MatrixDraft } from './drafts'
 import { Inspector } from './Inspector'
 import { attachResults, type Selection } from './projection'
 import { RuleEditor, type RuleEdit } from './RuleEditor'
@@ -63,8 +64,6 @@ export function resolveMatrix(
   return matrices[0]
 }
 
-type Draft = { base: SpecMatrix; next: SpecMatrix; revision: number; definition: Definition }
-
 function Decision({
   selection,
   matrix,
@@ -109,12 +108,16 @@ function Decision({
 
 export function SpecPage({
   matrix: current,
+  draft,
+  setDraft,
   run,
   selection,
   stale,
   editMatrix,
 }: {
   matrix: SpecMatrix
+  draft?: MatrixDraft
+  setDraft: (draft?: MatrixDraft) => void
   run?: Run
   selection?: Selection
   stale: boolean
@@ -122,7 +125,6 @@ export function SpecPage({
 }) {
   const { snapshot, revision, runs, navigate, notice, canWrite, saveDefinition, route } =
     useWorkspace()
-  const [draft, setDraft] = useState<Draft>()
   const [edit, setEdit] = useState<RuleEdit>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -151,16 +153,6 @@ export function SpecPage({
   const inspect = (next: Selection) =>
     navigate('matrix', run?.id, JSON.stringify({ ...next, matrix: matrix.key }))
   const chooseRun = (id: string) => navigate('matrix', id, matrixLink(matrix.key))
-
-  useEffect(() => {
-    if (!draft) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = true
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [draft])
 
   function change(area: Area, intent?: CellIntent, individual = false) {
     if (disabled || run) return

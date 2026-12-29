@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { X } from 'lucide-react'
 import { ApiError } from './api'
+import { MatrixDrafts } from './features/matrix/drafts'
 import { TargetDirectory } from './features/targets/directory'
 import { pages, pathFor, useRoute, type Page, type TargetRoute } from './routes'
 import { Appearance } from './shell/appearance'
@@ -236,7 +237,13 @@ export function App() {
   return (
     <Boundary>
       <Appearance>
-        <SessionGate>{(session) => <Router session={session} />}</SessionGate>
+        <SessionGate>
+          {(session) => (
+            <MatrixDrafts>
+              <Router session={session} />
+            </MatrixDrafts>
+          )}
+        </SessionGate>
       </Appearance>
     </Boundary>
   )

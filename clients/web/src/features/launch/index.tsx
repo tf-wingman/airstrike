@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { LoaderCircle, Play, RefreshCw } from 'lucide-react'
 import type { Coverage, Definition, LaunchScope, Plan } from '../../generated'
 import { Button, Dialog, Field, Notice, errorMessage } from '../../ui'
+import { useMatrixDrafts } from '../matrix/drafts'
 import { useWorkspace, type Selection } from '../../workspace'
 import { sliceLabel } from '../execution/summary'
 import { Selection as Filter } from '../resources/editor'
@@ -166,6 +167,7 @@ export function LaunchDialog({
   onClose: () => void
 }) {
   const { api, snapshot, target, canWrite, refresh, navigate, notice } = useWorkspace()
+  const pending = useMatrixDrafts(target.id).latest
   const [draft, setDraft] = useState(() => initialScope(selection))
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
@@ -280,6 +282,12 @@ export function LaunchDialog({
       }
     >
       <div className="stack">
+        {pending && (
+          <Notice tone="warning">
+            This run uses saved revision {target.revision}. Unsaved Spec Matrix changes are
+            excluded.
+          </Notice>
+        )}
         <fieldset className="launch-scope stack" disabled={busy}>
           <Filters
             draft={draft}

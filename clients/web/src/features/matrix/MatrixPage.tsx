@@ -9,6 +9,7 @@ import { scopeLabel } from '../execution/summary'
 import { count } from '../resources/shared'
 import { blankEntries, newBehavior, sections } from './declarations'
 import { MatrixGrid } from './Grid'
+import { useMatrixDrafts } from './drafts'
 import { Inspector } from './Inspector'
 import { MatrixEditor } from './MatrixEditor'
 import { SpecPage, matrixLink, resolveMatrix } from './SpecPage'
@@ -22,13 +23,15 @@ const tabs = ['matrix', 'actions', 'behaviors', 'dimensions', 'exclusions'] as c
 type Tab = (typeof tabs)[number]
 
 export function MatrixPage() {
-  const { snapshot, route, navigate, latestRun, revision, notice } = useWorkspace()
+  const { snapshot, route, navigate, latestRun, revision, notice, target } = useWorkspace()
+  const drafts = useMatrixDrafts(target.id)
   const history = useRun(route.id)
   const [editor, setEditor] = useState<{ matrix?: SpecMatrix }>()
   const link = useMemo(() => readLink(route.sub), [route.sub])
   // A direct specification link always stays editable. Only the bare landing
   // page can open results automatically, and only for the current revision.
   const latest =
+    !drafts.latest &&
     !route.id &&
     !route.sub &&
     latestRun?.plan.revision === revision &&
@@ -37,10 +40,13 @@ export function MatrixPage() {
       : undefined
   const run = history.run ?? latest
   const definition = run?.plan.definition ?? (!route.id ? snapshot.definition : undefined)
+  const pending =
+    !route.id && (link?.matrix ? drafts.get(link.matrix) : !route.sub ? drafts.latest : undefined)
   const item =
-    definition && link && !link.scope && !link.selection?.view
+    (pending && pending.base) ||
+    (definition && link && !link.scope && !link.selection?.view
       ? resolveMatrix(definition, link.matrix, link.selection, run)
-      : undefined
+      : undefined)
   const rules = route.sub === '@rules'
   const create = () => setEditor({})
   return (
@@ -49,6 +55,8 @@ export function MatrixPage() {
         <SpecPage
           key={JSON.stringify([item.key, run?.id])}
           matrix={item}
+          draft={run ? undefined : drafts.get(item.key)}
+          setDraft={(draft) => drafts.update(item.key, draft)}
           run={run}
           selection={link?.selection}
           stale={history.stale}
