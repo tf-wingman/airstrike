@@ -20,6 +20,7 @@ interface LogViewerProps {
   read: Parameters<typeof useLogFeed>[0]
   live: boolean
   initialStep?: string
+  compact?: boolean
 }
 
 const clock = new Intl.DateTimeFormat(undefined, {
@@ -63,10 +64,10 @@ function saveLogs(entries: LogEntry[]) {
   )
 }
 
-export function LogViewer({ read, live, initialStep }: LogViewerProps) {
+export function LogViewer({ read, live, initialStep, compact }: LogViewerProps) {
   const feed = useLogFeed(read, live)
   const [query, setQuery] = useState('')
-  const [showFilters, setShowFilters] = useState(!!initialStep)
+  const [showFilters, setShowFilters] = useState(!!initialStep && !compact)
   const [filters, setFilters] = useState({ ...noFilters, step_key: initialStep ?? '' })
   const [seek, setSeek] = useState<'previous' | 'next' | null>(initialStep && !live ? 'next' : null)
   const viewport = useRef<HTMLDivElement>(null)
@@ -104,13 +105,19 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
     if (viewport.current) viewport.current.scrollTop = 0
   }, [feed.cursors])
 
+  // A long observation can put even the first line below a drawer's footer.
+  // Reveal the initial output area once, without following later filter edits.
+  useEffect(() => {
+    if (compact) viewport.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [compact])
+
   useEffect(() => {
     if (feed.following && viewport.current)
       viewport.current.scrollTop = viewport.current.scrollHeight
   }, [feed.following, feed.next])
 
   return (
-    <section className="execution-log" aria-label="Logs">
+    <section className="execution-log" aria-label="Logs" data-compact={compact}>
       <div className="toolbar">
         <Search
           value={query}
@@ -237,6 +244,14 @@ export function LogViewer({ read, live, initialStep }: LogViewerProps) {
         <Notice tone="warning">
           Log updates interrupted. {feed.error} {feed.following && 'Reconnecting…'}
         </Notice>
+      )}
+      {compact && !showFilters && filters.step_key && (
+        <div className="muted small-text">
+          Step{' '}
+          <code>
+            <Output text={filters.step_key} />
+          </code>
+        </div>
       )}
       <div
         ref={viewport}

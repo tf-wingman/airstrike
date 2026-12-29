@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CellIntent, SpecMatrix } from '../../generated'
@@ -90,6 +90,23 @@ it('loads only the selected attempt on demand and filters the log to this step',
   await user.click(screen.getByRole('button', { name: 'Step logs' }))
   expect(await screen.findByText('Access denied')).toBeTruthy()
   expect(screen.queryByText('Preparation')).toBeNull()
+  const logs = within(screen.getByRole('region', { name: 'Logs' }))
+  const toggle = logs.getByRole('button', { name: 'Filters (1)' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(logs.queryByLabelText('Source')).toBeNull()
+  expect(logs.getByText('step-1')).toBeTruthy()
+  await user.click(toggle)
+  const step = logs.getByRole('combobox', { name: 'Step' }) as HTMLSelectElement
+  expect(step.value).toBe('step-1')
+  await user.selectOptions(step, '_fixture')
+  await user.click(toggle)
+  expect(logs.getByText('_fixture')).toBeTruthy()
+  expect(logs.getByText('Preparation')).toBeTruthy()
+  expect(logs.queryByText('Access denied')).toBeNull()
+  await user.click(logs.getByRole('button', { name: 'Clear all' }))
+  expect(logs.queryByText('_fixture')).toBeNull()
+  expect(logs.getByText('Access denied')).toBeTruthy()
+  expect(workspace.api.logs).toHaveBeenCalledOnce()
   expect(workspace.api.logs).toHaveBeenCalledWith(
     'record',
     expect.objectContaining({ job_id: 'job', attempt_id: 'attempt-2' }),

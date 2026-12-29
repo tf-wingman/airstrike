@@ -16,6 +16,10 @@
   min-width: 0;
 }
 
+.execution-log[data-compact='true'] .search-field {
+  flex: 1 1 160px;
+}
+
 .execution-output {
   padding: 8px 0;
   font: 12px/1.65 var(--mono);

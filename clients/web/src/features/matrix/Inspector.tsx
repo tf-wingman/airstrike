@@ -178,7 +178,7 @@ function EvidenceRecord({
             </dd>
           </dl>
           {job && run && logs && logs === result.attempt_id && (
-            <RunLogs run={run} job={job} attemptId={logs} step={result.step} />
+            <RunLogs run={run} job={job} attemptId={logs} step={result.step} compact />
           )}
         </div>
       ))}

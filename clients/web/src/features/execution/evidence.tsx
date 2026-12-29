@@ -108,11 +108,13 @@ export function RunLogs({
   job,
   attemptId,
   step,
+  compact,
 }: {
   run: Run
   job?: Job
   attemptId?: string
   step?: string
+  compact?: boolean
 }) {
   const { api, target } = useWorkspace()
   const read = useCallback(
@@ -146,6 +148,7 @@ export function RunLogs({
       read={read}
       live={live}
       initialStep={step}
+      compact={compact}
     />
   )
 }
