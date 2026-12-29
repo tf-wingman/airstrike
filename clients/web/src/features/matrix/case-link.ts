@@ -1,4 +1,12 @@
-import type { Assignment, Run } from '../../generated'
+import type {
+  Assignment,
+  Definition,
+  Filters,
+  Labels,
+  Run,
+  SpecMatrix,
+  TestCase,
+} from '../../generated'
 
 // A case can have several jobs in a single run. Resolve the exact assignment
 // when following a check, while keeping ordinary run links short and valid.
@@ -23,4 +31,94 @@ export function readCaseLink(raw?: string): { run?: string; assignment?: string 
     return null
   }
   return null
+}
+
+export type CaseFilter = {
+  matrix: string
+  action?: string
+  behavior?: string
+  configuration?: Labels
+}
+
+export function readCaseFilter(raw: string): CaseFilter | null {
+  try {
+    const { matrix, action, behavior, configuration } = JSON.parse(raw)
+    if (!matrix || typeof matrix !== 'string') return null
+    for (const key of [action, behavior])
+      if (key !== undefined && (!key || typeof key !== 'string')) return null
+    if (
+      configuration !== undefined &&
+      (!configuration ||
+        typeof configuration !== 'object' ||
+        Array.isArray(configuration) ||
+        !Object.values(configuration).every((value) => typeof value === 'string'))
+    )
+      return null
+    return { matrix, action, behavior, configuration }
+  } catch {
+    return null
+  }
+}
+
+export function matchesFilters(when: Filters, config: Labels) {
+  return Object.entries(when).every(
+    ([key, values]) => Object.hasOwn(config, key) && values.includes(config[key]),
+  )
+}
+
+export function matchesCase(test: TestCase, config: Labels) {
+  return (
+    matchesFilters(test.when, config) &&
+    (!Object.hasOwn(config, 'host') || !test.hosts.length || test.hosts.includes(config.host))
+  )
+}
+
+export type CaseMatrix = {
+  matrix: SpecMatrix
+  // A single matching variant can link straight to the cell. A shared
+  // implementation links to the behavior across all matching variants.
+  checks: Map<string, Labels | undefined>
+}
+
+// This is a definition index. Keep disabled cases and unticked cells linked
+// for inspection even though the planner omits them from execution.
+export function caseMatrixIndex(definition: Definition) {
+  const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
+  const columns = new Map<string, SpecMatrix[]>()
+  for (const matrix of definition.matrices ?? []) {
+    for (const key of matrix.columns) {
+      const entries = columns.get(key) ?? []
+      entries.push(matrix)
+      columns.set(key, entries)
+    }
+  }
+  return (test: TestCase, scope?: CaseFilter): CaseMatrix[] => {
+    const links = new Map<string, CaseMatrix>()
+    const exact = scope?.configuration
+    for (const key of new Set(test.steps.flatMap((step) => step.behaviors))) {
+      const behavior = behaviors.get(key)
+      if (!behavior || (scope?.behavior && scope.behavior !== key)) continue
+      if (scope?.action && scope.action !== behavior.action) continue
+      for (const column of ['action:' + behavior.action, 'behavior:' + key]) {
+        for (const matrix of columns.get(column) ?? []) {
+          if (scope && scope.matrix !== matrix.key) continue
+          if (exact && Object.keys(exact).length !== matrix.dimensions.length) continue
+          for (const { config, cells } of matrix.variants) {
+            if (cells[column] === 'not_applicable') continue
+            if (exact && !matrix.dimensions.every((d) => config[d] === exact[d])) continue
+            if (!matchesCase(test, config) || !matchesFilters(behavior.when, config)) continue
+            const link = links.get(matrix.key) ?? { matrix, checks: new Map() }
+            if (link.checks.has(key)) {
+              link.checks.set(key, undefined)
+              break
+            }
+            link.checks.set(key, config)
+            links.set(matrix.key, link)
+            if (exact) break
+          }
+        }
+      }
+    }
+    return [...links.values()]
+  }
 }
