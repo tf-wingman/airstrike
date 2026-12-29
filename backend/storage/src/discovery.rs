@@ -5,13 +5,18 @@ use crate::{Error, Result, Scope};
 use airstrike_model::{Access, Definition};
 use std::collections::BTreeMap;
 
-// Read the typed keys in a single snapshot, without loading historical
-// definitions or exposing the contents of deleted cases and Programs.
+// Return only keys from one snapshot. Named matrices live in the revision
+// JSON, so project their keys here too. Older revisions omit that array.
 const REMOVED: &str = "
     WITH keys(collection, key, revision) AS (
         SELECT 'hosts', key, revision FROM inventory.host WHERE target_id=$1
         UNION ALL SELECT 'resources', key, revision FROM inventory.resource WHERE target_id=$1
         UNION ALL SELECT 'dimensions', key, revision FROM specification.dimension WHERE target_id=$1
+        UNION ALL
+        SELECT 'matrices', m.key, r.revision
+        FROM specification.revision AS r
+        CROSS JOIN LATERAL jsonb_to_recordset(r.definition -> 'matrices') AS m(key text)
+        WHERE r.target_id = $1
         UNION ALL SELECT 'actions', key, revision FROM specification.action WHERE target_id=$1
         UNION ALL SELECT 'behaviors', key, revision FROM specification.behavior WHERE target_id=$1
         UNION ALL SELECT 'cases', key, revision FROM specification.test_case WHERE target_id=$1
@@ -62,6 +67,7 @@ impl Scope {
         check!(hosts);
         check!(resources);
         check!(dimensions);
+        check!(matrices);
         check!(actions);
         check!(behaviors);
         check!(cases);
