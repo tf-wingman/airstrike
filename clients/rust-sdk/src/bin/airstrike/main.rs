@@ -14,6 +14,7 @@ mod administration;
 mod agents;
 mod calibration;
 mod execution;
+mod matrix;
 mod streams;
 
 #[derive(Parser)]
@@ -83,6 +84,8 @@ enum Action {
     },
     /// List saved revision metadata for a Target.
     Revisions { target: Uuid },
+    /// List named Spec Matrices or inspect a working or frozen table.
+    Matrix(matrix::MatrixArgs),
     /// List Host bindings permitted by the operator.
     Bindings { target: Uuid },
     /// Verify the named Host in its Target.
@@ -107,6 +110,7 @@ impl Action {
         match self {
             Self::Execution(action) => action.execute(client).await,
             Self::Calibration(action) => action.execute(client).await,
+            Self::Matrix(action) => action.execute(client).await,
             Self::Streams(action) => action.execute(client).await,
             Self::Agents(action) => action.execute(client).await,
             Self::Administration(action) => action.execute(client).await,

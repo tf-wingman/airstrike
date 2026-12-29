@@ -15,6 +15,58 @@ fn cli(url: &str) -> Command {
 }
 
 #[tokio::test]
+async fn matrix_reports_working_intent_and_uses_only_run_evidence_for_execution() {
+    let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let table = serde_json::json!({
+        "key":"vault","columns":["action:open","behavior:saved","behavior:closed","action:publish"],
+        "variants":[{"config":{"os":"linux"},"cells":{
+            "action:open":"required","behavior:saved":"off","action:publish":"not_applicable"
+        }}]
+    });
+    let detail = serde_json::json!({
+        "target":{"revision":6},"definition":{"matrices":[table]}
+    })
+    .to_string();
+    let frozen = serde_json::json!({
+        "plan":{"revision":3,"definition":{"matrices":[table]},
+            "obligations":[{"key":"open-fact","action":"open","config":{"os":"linux"}},
+                {"key":"other","action":"save","behavior":"saved","config":{"os":"linux"}}]},
+        "assessment":{"cells":[{"obligation":"open-fact","verdict":"pass"},
+            {"obligation":"other","verdict":"fail"}]}
+    })
+    .to_string();
+    let (url, requests) = server([ok(&detail), ok(&detail), ok(&frozen)]).await;
+    let mut results = Vec::new();
+    for extra in [
+        vec![],
+        vec!["show", "vault"],
+        vec!["show", "vault", "--run", &run],
+    ] {
+        let output = cli(&url)
+            .args(["matrix", &target])
+            .args(extra)
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        results.push(serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap());
+    }
+    for intent in ["required", "off", "not_applicable", "undecided"] {
+        assert_eq!(results[0]["matrices"][0][intent], 1);
+    }
+    assert_eq!(results[1]["revision"], 6);
+    assert_eq!(results[1]["matrix"]["variants"], table["variants"]);
+    assert_eq!(results[2]["revision"], 3);
+    assert_eq!(results[2]["results"].as_array().unwrap().len(), 1);
+    assert_eq!(results[2]["results"][0]["column"], "action:open");
+    assert_eq!(results[2]["results"][0]["cell"]["light"], "green");
+    assert_eq!(
+        requests.await.unwrap()[2].line,
+        format!("GET /api/v1/targets/{target}/runs/{run} HTTP/1.1")
+    );
+}
+
+#[tokio::test]
 async fn calibration_defaults_to_the_frozen_view_and_scopes_history_to_one_trial() {
     let (target, run, trial) = (
         Uuid::new_v4().to_string(),

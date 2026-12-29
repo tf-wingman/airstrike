@@ -58,6 +58,19 @@ keys. File inputs accept `-` for stdin. JSON files must contain one object.
 Every object, including nested labels and filters, must have unique keys
 after JSON escape sequences are decoded.
 
+## Inspect Spec Matrices
+
+Use `airstrike matrix TARGET` to list the named tables in the working
+revision. Each summary counts variants and distinguishes required, unticked,
+inapplicable and undecided cells. A Target with only legacy declarations
+returns an empty list. Use `airstrike matrix TARGET show KEY` for the complete
+table, including the ordered dimensions, columns and per-variant decisions.
+
+Add `--run RUN` to `show` for the frozen matrix and its evidence. Each result
+identifies a column and exact configuration with a status, light, counts and
+links to contributing cases, jobs, checks and obligations. A cell outside
+the plan has no result. Check `truncated` before interpreting coverage.
+
 ## Launch and inspect
 
 With the example imported and `target` set to its UUID, the following

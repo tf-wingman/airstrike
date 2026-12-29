@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 /// A single configuration and Action. Counts are by selected obligation, so
 /// extra trials and duplicate case coverage never inflate the denominator.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct MatrixCell {
     pub config: Labels,
     pub action: String,
@@ -131,6 +131,11 @@ impl SpecGrid {
     /// Use indices from the plan's declared variant and column order.
     pub fn get(&self, row: usize, column: usize) -> Option<&MatrixCell> {
         self.0.get(&(row, column))
+    }
+
+    /// Visit only the cells represented in the plan, in declared order.
+    pub fn iter(&self) -> impl Iterator<Item = ((usize, usize), &MatrixCell)> {
+        self.0.iter().map(|(&location, cell)| (location, cell))
     }
 
     fn build(plan: &Plan, run: Option<&Run>, key: &str) -> Self {

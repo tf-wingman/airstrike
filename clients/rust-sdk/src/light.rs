@@ -5,7 +5,8 @@ use crate::{
 
 /// Render the symbol and label alongside the color. A dash indicates no
 /// selected result. It never counts as a pass or as queued work.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Light {
     Red,
     Green,
