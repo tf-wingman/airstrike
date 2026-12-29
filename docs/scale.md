@@ -109,15 +109,20 @@ Peak resident memory across the entire benchmark process was 46.9 MiB.
 ## Measure a complete run
 
 Use the [Linux prerequisites](start.md#start-from-source) except Node.js and
-npm. Choose a short `TMPDIR` outside Git on the filesystem you want to measure.
+npm. On a running PostgreSQL server, provision an empty `airstrike_benchmark`
+database with the [same roles and grants](../backend/db/README.md) as AirStrike.
+Use `PGHOST`, `PGPORT` and `PGUSER` to select the server and database owner.
+Defaults are `127.0.0.1`, `5432` and `airstrike_owner`. Use a PostgreSQL
+password file if required. Choose a `TMPDIR` outside Git.
 
 ```sh
 scripts/benchmark.sh 256
 ```
 
 The [script](../scripts/benchmark.sh) builds release binaries from the checkout,
-starts a private PostgreSQL cluster and loopback HTTP server, then removes
-both on exit. The argument selects the largest run in the sequence below
+starts a loopback HTTP server and stops it on exit. Benchmark data stays in
+the benchmark database. Use an empty database for each measurement.
+The argument selects the largest run in the sequence below
 and defaults to 128. Each CLI call has a 180-second timeout.
 
 One Target uses a single local Host with eight slots. Each distinct case has
@@ -127,9 +132,7 @@ assessment on replay. Build, setup, import, preview and replay are untimed.
 
 Each server and CLI build ran the sequence once on the same Linux x86-64
 machine with an AMD Ryzen 9 3950X, Rust 1.99.1 and PostgreSQL 18.7. Each
-build used a fresh cluster with default durability settings. The baseline
-used script `3dce5f5`. To reproduce either build, copy the script from
-`ea2cf78` into its `scripts/` directory. It measures both storage formats.
+build used a fresh database with default durability settings.
 
 | Cases | Commit | Run ms | CLI ms | Cases/s | Worker ms | Revisions | History MiB | WAL MiB |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -147,8 +150,8 @@ used script `3dce5f5`. To reproduce either build, copy the script from
   **Worker** sums reported step durations, which can overlap.
 - **History** sums `pg_column_size(snapshot)` across stored revision rows,
   including checkpoints and deltas. It excludes indexes and row overhead.
-  **WAL** measures the private cluster's write-ahead log growth during the CLI
-  interval, including background activity. Neither figure measures disk I/O.
+  **WAL** measures server-wide write-ahead log growth during the CLI interval,
+  including writes to other databases. Neither figure measures disk I/O.
 
 At 256 cases the baseline wrote 514 full snapshots. In `487ffd5` the
 [dispatcher](../backend/server/src/dispatcher/supervisor.rs) grouped admissions

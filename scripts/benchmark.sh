@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure small, verified Echo runs on a disposable PostgreSQL cluster and HTTP server.
+# Measure small, verified Echo runs using an empty airstrike_benchmark database.
 set +x
 set -euo pipefail
 umask 077
@@ -10,11 +10,18 @@ fail() { printf 'AirStrike benchmark. %s\n' "$*" >&2; exit 1; }
 limit=${1:-128}
 [[ $# -le 1 && $limit =~ ^(8|64|128|256)$ ]] ||
     fail 'Usage is scripts/benchmark.sh [8|64|128|256] with the largest requested run size.'
-for tool in cargo jq flock openssl pg_ctl psql initdb timeout; do
+for tool in cargo jq psql timeout; do
     command -v "$tool" >/dev/null || fail "Missing $tool in PATH."
 done
-unset DATABASE_URL AIRSTRIKE_MIGRATION_URL AIRSTRIKE_DBO_PASSWORD PGPASSWORD
-unset AIRSTRIKE_TOKEN AIRSTRIKE_TOKEN_FILE AIRSTRIKE_CONFIG AIRSTRIKE_URL AIRSTRIKE_PG_DIR
+unset DATABASE_URL AIRSTRIKE_MIGRATION_URL PGSERVICE PGSERVICEFILE PGHOSTADDR PGOPTIONS PGPASSWORD
+unset AIRSTRIKE_TOKEN AIRSTRIKE_TOKEN_FILE AIRSTRIKE_CONFIG AIRSTRIKE_URL
+export PGHOST=${PGHOST:-127.0.0.1} PGPORT=${PGPORT:-5432} PGUSER=${PGUSER:-airstrike_owner}
+export PGDATABASE=airstrike_benchmark
+query() { psql -XqwtA -v ON_ERROR_STOP=1 "$@"; }
+[[ $(query -c "SELECT current_database() = 'airstrike_benchmark' AND NOT EXISTS (
+    SELECT FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
+) AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)") == t ]] ||
+    fail 'Provide an empty airstrike_benchmark database.'
 base=$(realpath -e -- "${TMPDIR:-/tmp}")
 parent=$base
 while [[ $parent != / ]]; do
@@ -26,15 +33,12 @@ bin=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.target_dir
 
 work=$(mktemp -d "$base/airstrike-bench.XXXXXXXX")
 export AIRSTRIKE_CONFIG="$work/config/server.toml" AIRSTRIKE_TOKEN_FILE="$work/config/token"
-export AIRSTRIKE_PG_DIR="$work/pg" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 pid=
 cleanup() {
     if [[ -n $pid ]]; then
         kill -TERM "$pid" 2>/dev/null || true
         wait "$pid" || true
-    fi
-    if [[ -e "$AIRSTRIKE_PG_DIR/data/postmaster.pid" ]]; then
-        backend/db/local.sh stop >&2 || fail "Could not stop private PostgreSQL. Retained $work."
     fi
     rm -rf -- "$work"
 }
@@ -43,17 +47,9 @@ trap 'exit 130' INT TERM
 "$bin/airstrike-server" init --data-dir "$work/state" >&2
 sed -i 's/^listen = .*/listen = "127.0.0.1:0"/' "$AIRSTRIKE_CONFIG"
 grep -Fxq 'listen = "127.0.0.1:0"' "$AIRSTRIKE_CONFIG" || fail 'Failed to request a private port.'
-backend/db/local.sh start >&2
-(
-    # shellcheck disable=SC1091
-    source "$AIRSTRIKE_PG_DIR/migration.env"
-    exec "$bin/airstrike-server" migrate
-) >&2
-(
-    # shellcheck disable=SC1091
-    source "$AIRSTRIKE_PG_DIR/runtime.env"
-    exec "$bin/airstrike-server" serve
-) > "$work/server.log" 2>&1 &
+AIRSTRIKE_MIGRATION_URL=postgresql:///airstrike_benchmark "$bin/airstrike-server" migrate >&2
+DATABASE_URL="postgresql:///airstrike_benchmark?user=airstrike_service" \
+    "$bin/airstrike-server" serve > "$work/server.log" 2>&1 &
 pid=$!
 for ((i=0; i<200; i++)); do
     url=$(sed -nE 's|^AirStrike listening on (http://127\.0\.0\.1:[0-9]+)$|\1|p' "$work/server.log")
@@ -64,10 +60,6 @@ done
 [[ -n $url ]] || { cat "$work/server.log" >&2; fail 'HTTP service failed to start.'; }
 export AIRSTRIKE_URL="$url"
 client() { timeout 180 "$bin/airstrike" "$@"; }
-query() {
-    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C psql -XqwtA -v ON_ERROR_STOP=1 \
-        -h "$AIRSTRIKE_PG_DIR/socket" -p 5432 -U "$(id -un)" -d airstrike "$@"
-}
 
 client create 'Echo benchmark' > "$work/target"
 target=$(jq -er .id "$work/target")
