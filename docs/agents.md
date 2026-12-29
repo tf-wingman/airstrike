@@ -58,6 +58,7 @@ Use the actual keys and revision shown in your Target.
 | Request to the Coordinator | Effect |
 | --- | --- |
 | `/discover Find the main API workflows and missing Host requirements. Cite the source lines.` | Save inferred additions to the working definition. Existing rows stay intact. |
+| `/discover Identify the main workflows and build a Spec Matrix for each.` | Populate a new Target. If it already has actions and no matrices, the owner can request the first matrix with `/edit`. |
 | `/review Which of these checks could miss a service that returns 200 while unhealthy?` | Analyze the available evidence without editing or launching. |
 | `/edit Correct ready-flag to require the boolean at /ready. Keep the HTTP check.` | Revise an inferred behavior. The complete definition must still validate. |
 | `/edit Remove the obsolete inferred legacy-health case.` | Remove the specified inference. Fix any references in the same request. |
@@ -84,6 +85,19 @@ preserves existing assertions, prerequisites, step order, applicable
 configurations and pass thresholds. Use `/edit` for a deliberate change to an
 inferred expectation. Always inspect important changes in revision history.
 
+### Tick a requirement in chat
+
+As a Target owner, name the matrix, the row's dimension values and the
+column in a Coordinator request. For example, send
+`/edit In Editing, tick Save for Linux viewers with an active document.`
+
+A tick means the behavior needs testing. Use `untick` to remove that
+requirement from the matrix. The Coordinator can change individual cells
+of manual and inferred matrices. Edit approved matrices or applicability
+rules directly in the Target. If the Agent lacks the exact row in a large
+table, attach the cell or change it directly. Earlier runs keep their
+original requirements.
+
 ### Correct an inventory or planning draft
 
 As a Target owner, you can ask the Coordinator to revise or remove these
@@ -95,6 +109,7 @@ examples use revision 12. Substitute the revision you have reviewed.
 | Host with no binding | `/approve host builder @12` |
 | Disabled Resource | `/approve resource cache @12` |
 | Dimension | `/approve dimension locale @12` |
+| Spec Matrix | `/approve matrix editing @12` |
 | Campaign that has not been retired | `/approve campaign smoke @12` |
 | Inactive Target Program clone | `/approve program parse-ready @12` |
 
