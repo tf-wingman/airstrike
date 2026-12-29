@@ -12,6 +12,21 @@ import './spec-grid.css'
 const pageSize = 32
 const columnSize = 16
 
+// Keep repeated first-axis values distinguishable in the pinned mobile
+// column, even when their siblings are currently filtered out or off-page.
+function qualifiers({ dimensions, variants }: SpecMatrix) {
+  const groups = new Map<string, { first: Labels; varying: Set<string> }>()
+  const [axis, ...rest] = dimensions
+  if (!rest.length) return groups
+  for (const { config } of variants) {
+    const key = config[axis]
+    const group = groups.get(key)
+    if (!group) groups.set(key, { first: config, varying: new Set() })
+    else for (const name of rest) if (config[name] !== group.first[name]) group.varying.add(name)
+  }
+  return groups
+}
+
 export function SpecGrid({
   definition,
   matrix,
@@ -34,6 +49,7 @@ export function SpecGrid({
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Labels>({})
   const [expanded, setExpanded] = useState(false)
+  const [allDimensions, setAllDimensions] = useState(false)
   const [light, setLight] = useState<Light>()
   const [page, setPage] = useState(0)
   const [horizontal, setHorizontal] = useState(0)
@@ -47,6 +63,7 @@ export function SpecGrid({
     [definition.hosts],
   )
   const dims = matrix.dimensions
+  const varying = useMemo(() => qualifiers(matrix), [matrix])
   const axes = useMemo(
     () =>
       dims.map((key) => ({
@@ -105,7 +122,11 @@ export function SpecGrid({
     setPage(0)
   }
   return (
-    <section className="spec-grid" aria-label={matrix.name + ' grid'}>
+    <section
+      className="spec-grid"
+      data-compact={!allDimensions || undefined}
+      aria-label={matrix.name + ' grid'}
+    >
       <div className="spec-grid-bar">
         <div className="toolbar">
           <Search
@@ -235,6 +256,7 @@ export function SpecGrid({
                     disabled={disabled}
                   />
                   All {count(rows.length, 'matching variant')} · {bounds.skipped} skipped
+                  {rows.length > pageSize && <span>Column ticks apply to all matching rows.</span>}
                 </span>
               )}
               <Pager
@@ -269,8 +291,23 @@ export function SpecGrid({
                             disabled={disabled}
                           />
                         )}
-                        <span>{label}</span>
+                        <span>
+                          {label}
+                          {editable && paged && i === 0 && (
+                            <small className="spec-page-only">This page</small>
+                          )}
+                        </span>
                       </div>
+                      {dims.length > 1 && i === 0 && (
+                        <button
+                          type="button"
+                          className="spec-expand"
+                          aria-expanded={allDimensions}
+                          onClick={() => setAllDimensions(!allDimensions)}
+                        >
+                          {allDimensions ? 'Collapse' : dims.length + ' dimensions'}
+                        </button>
+                      )}
                     </th>
                   ))}
                   {shown.map(({ column, name, selection }) => (
@@ -322,7 +359,17 @@ export function SpecGrid({
                                   disabled={disabled}
                                 />
                               )}
-                              <span>{display(key, config[key])}</span>
+                              <span>
+                                {display(key, config[key])}
+                                {i === 0 && (
+                                  <small className="spec-qualifiers">
+                                    {dims
+                                      .filter((d) => varying.get(config[key])?.varying.has(d))
+                                      .map((d) => display(d, config[d]))
+                                      .join(' · ')}
+                                  </small>
+                                )}
+                              </span>
                             </div>
                           </As>
                         )

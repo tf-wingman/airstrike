@@ -109,7 +109,7 @@
   display: grid;
   place-items: center;
   position: absolute;
-  top: 4px;
+  top: calc(50% - 16px);
   left: calc(50% + 3px);
   width: 13px;
   height: 13px;

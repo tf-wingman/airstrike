@@ -67,11 +67,11 @@ it('pins distinct dimensions before the tick columns and targets a page or every
     })
   render(<SpecGrid {...view} frozen={false} />)
   const table = screen.getByRole('table', { name: 'Reader specification' })
-  expect(
-    within(table)
-      .getAllByRole('columnheader')
-      .map((h) => h.textContent),
-  ).toEqual(['zone', 'Mode', 'Denies access'])
+  const headers = within(table).getAllByRole('columnheader')
+  expect(headers).toHaveLength(3)
+  expect(headers[0].textContent).toMatch(/^zone/)
+  expect(within(headers[0]).getByText('This page')).toBeTruthy()
+  expect(headers.slice(1).map((h) => h.textContent)).toEqual(['Mode', 'Denies access'])
   await user.click(screen.getByRole('button', { name: 'Filters' }))
   await user.selectOptions(screen.getByLabelText('Mode'), 'safe')
   await user.click(screen.getByRole('button', { name: 'Next variants' }))
@@ -90,6 +90,30 @@ it('pins distinct dimensions before the tick columns and targets a page or every
     screen.getByRole('checkbox', { name: 'Denies access for all 1 matching variant' }),
   )
   expect(view.change).toHaveBeenLastCalledWith({ rows: [68], columns: matrix.columns }, 'required')
+})
+
+it('keeps repeated row labels distinct in compact mode and lets readers expand every axis', async () => {
+  const entries = ['red', 'blue']
+  const view = props({
+    ...matrix,
+    dimensions: ['mode', 'color', 'shape'],
+    variants: entries.map((color) => ({
+      config: { mode: 'shared', color, shape: 'fixed' },
+      cells: {},
+    })),
+  })
+  render(<SpecGrid {...view} frozen />)
+  const table = screen.getByRole('table')
+  expect(
+    within(table)
+      .getAllByRole('rowheader')
+      .map((h) => h.querySelector('small')?.textContent),
+  ).toEqual(entries)
+  const button = screen.getByRole('button', { name: '3 dimensions' })
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+  await userEvent.click(button)
+  expect(button.getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('columnheader', { name: 'shape' })).toBeTruthy()
 })
 
 it('keeps a dimensionless base variant and viewers can inspect without toggling', async () => {
