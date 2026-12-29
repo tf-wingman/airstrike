@@ -38,6 +38,10 @@ The first matrix takes over coverage from implicit combinations. If the Target a
         if scope.launch {
             text.push_str("Keep existing matrices unchanged. Only propose matrices in this request if the Target has no actions yet.\n");
         }
+        if role == AgentRole::Coordinator && mode == Mode::Edit && access == Access::Owner {
+            text.push_str(r#"When the user asks you to tick or untick cells, use top-level "cell_edits":[{"matrix":"documents","config":{"platform":"linux"},"column":"action:open","from":"required","intent":"off"}]. This is permitted on manual and inferred matrices. Supply each exact existing row and column once, with the current state in "from" (null for undecided) and "intent" of required or off. Skip inapplicable cells. Preserve approvals and all other decisions. Never guess a missing row or prior state. Omit whole-matrix changes and removals when editing cells.
+"#);
+        }
     }
     if scope.cases {
         text.push_str(
@@ -127,6 +131,15 @@ mod tests {
         assert!(discover.contains("\"matrices\"") && discover.contains("undecided"));
         assert!(!discover.contains("\"launch\""));
         assert!(instructions(Coordinator, Run, Access::Owner).contains("\"launch\""));
+        assert!(instructions(Coordinator, Edit, Access::Owner).contains("\"cell_edits\""));
+        for (role, mode, access) in [
+            (Coordinator, Edit, Access::Operator),
+            (Coordinator, Run, Access::Owner),
+            (Coordinator, Discover, Access::Owner),
+            (Specification, Edit, Access::Owner),
+        ] {
+            assert!(!instructions(role, mode, access).contains("\"cell_edits\""));
+        }
         let scoped = instructions(Coordinator, Discover, Access::Operator);
         assert!(scoped.contains("cannot change inventory"));
         assert!(scoped.contains("\"actions\""));

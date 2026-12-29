@@ -1,5 +1,6 @@
 //! Validate and scope proposed changes to a Target's working definition.
 
+mod cells;
 mod merge;
 mod prompt;
 mod refinement;
@@ -28,6 +29,8 @@ struct Proposal {
     changes: Object<Definition>,
     #[serde(default)]
     remove: Object<Removals>,
+    #[serde(default)]
+    cell_edits: Vec<Object<cells::Edit>>,
     launch: Option<Object<LaunchScope>>,
 }
 
@@ -69,8 +72,10 @@ pub(super) fn parse(
         answer,
         changes: Object(mut changes),
         remove: Object(remove),
+        cell_edits,
         launch,
-    }) = serde_json::from_str(reply)
+    }) = airstrike_model::strict_json(reply)
+        .and_then(serde_json::from_value)
         .map_err(|_| "The Agent returned an invalid proposal. No changes were made.")?;
     if answer.trim().is_empty() || answer.contains('\0') {
         return Err("A proposal needs an explanation.".into());
@@ -86,6 +91,14 @@ pub(super) fn parse(
         return Err("Iteration requires an explicit case or Campaign.".into());
     }
     scope.check(&changes)?;
+    if !cell_edits.is_empty() {
+        if role != AgentRole::Coordinator || mode != Mode::Edit {
+            return Err("Tick or untick cells through an explicit Coordinator /edit.".into());
+        }
+        if !changes.matrices.is_empty() || !remove.matrices.is_empty() {
+            return Err("Edit cells separately from changes to the matrix structure.".into());
+        }
+    }
     if !(scope.delete && scope.matrix)
         && (!remove.dimensions.is_empty()
             || !remove.matrices.is_empty()
@@ -114,7 +127,7 @@ pub(super) fn parse(
 
     // Never infer authorship from a key. The save path also requires the
     // caller to remain an owner for corrections to existing planning records.
-    let next = Definition {
+    let mut next = Definition {
         actions: merge(
             &current.actions,
             changes.actions,
@@ -181,6 +194,7 @@ pub(super) fn parse(
         agents: current.agents.clone(),
         exclusions: current.exclusions.clone(),
     };
+    cells::apply(&mut next.matrices, cell_edits)?;
     if !current.matrices.is_empty() && next.matrices.is_empty() && !next.actions.is_empty() {
         return Err(
             "Removing the last matrix would enable implicit coverage. Edit the Target directly."
