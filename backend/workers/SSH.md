@@ -58,7 +58,7 @@ remote Host. For OpenSSH, an example `authorized_keys` entry follows.
 Replace the placeholder with the actual public key material.
 
 ```text
-restrict,command="/usr/local/bin/airstrike-worker serve --config /etc/airstrike/worker.json" ssh-ed25519 PUBLIC_KEY_MATERIAL
+restrict,command="/usr/local/bin/airstrike-worker --config /etc/airstrike/worker.json serve" ssh-ed25519 PUBLIC_KEY_MATERIAL
 ```
 
 Keep account startup scripts silent on stdout. Reserve this account and
@@ -88,6 +88,9 @@ port = 22
 user = "runner"
 identity_file = "/etc/airstrike/keys/fixture-01"
 known_hosts = "/etc/airstrike/pins/fixture-01"
+# Optional absolute paths on the remote Host
+worker_path = "/usr/local/bin/airstrike-worker"
+config_path = "/etc/airstrike/worker.json"
 ```
 
 - Use a DNS name or IP address. The server runs `/usr/bin/ssh` without
@@ -97,9 +100,15 @@ known_hosts = "/etc/airstrike/pins/fixture-01"
   key to the exact host in a dedicated OpenSSH known-hosts file. For a
   nonstandard port use `[worker.example.org]:2222` as the host field.
   AirStrike refuses unknown or changed keys and never updates this file.
-- Both file paths must be absolute and use only ASCII letters, digits,
-  slashes, dots, underscores and hyphens. Protect the key with mode `0600`.
-  Keep the pin file and parent directories under operator control.
+- Keep `identity_file` and `known_hosts` on the server. Protect the key with
+  mode `0600`. Keep the pin file and parent directories under operator control.
+- Set `worker_path` if the remote executable is outside the login account's
+  PATH. Set `config_path` to pass a remote file to `--config`. Omitting both
+  requests `airstrike-worker serve`. An SSH forced command takes precedence,
+  so keep its paths consistent with the binding.
+- Use absolute paths with ASCII letters, digits, slashes, dots, underscores
+  and hyphens. Remote paths must name files without empty, `.` or `..`
+  components. Only the operator can change these settings.
 - Restart the server, select the `fixture-ssh` binding for the Target's
   SSH Host and probe it before scheduling work.
   A successful probe checks the reported identity and configured platform
@@ -125,7 +134,7 @@ outputs are visible as binary run evidence.
 
 ## Delivery and recovery
 
-Each SSH connection runs the fixed command `airstrike-worker serve`. The
+Each SSH connection requests the worker command fixed by the binding. The
 server sends one JSON line on stdin, then closes stdin. The worker checks
 EOF before dispatch. Requests, input files and configuration use named JSON
 objects with unique decoded keys.

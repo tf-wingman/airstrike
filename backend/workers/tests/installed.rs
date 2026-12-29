@@ -25,7 +25,11 @@ echo 'runner:x:17311:' > /etc/group
 mkdir home
 ssh-keygen -q -t ed25519 -N '' -f host
 ssh-keygen -q -t ed25519 -N '' -f client
-printf 'restrict,command="/worker serve --config /state/operator" %s\n' "$(cat client.pub)" > authorized
+cat > check <<'EOF'
+test "$SSH_ORIGINAL_COMMAND" = '/worker --config /state/operator serve' || exit 1
+exec /worker --config /state/operator serve
+EOF
+printf 'restrict,command="/bin/sh /state/check" %s\n' "$(cat client.pub)" > authorized
 cat > server.conf <<EOF
 ListenAddress 127.0.0.1
 LogLevel ERROR
@@ -110,6 +114,8 @@ async fn installed_openssh() {
             user: "runner".into(),
             identity_file: "/state/client".into(),
             known_hosts: "/state/pins".into(),
+            worker_path: Some("/worker".into()),
+            config_path: Some("/state/operator".into()),
         }),
         ..Default::default()
     };

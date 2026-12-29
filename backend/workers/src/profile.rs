@@ -120,6 +120,12 @@ pub struct SshConfig {
     pub user: String,
     pub identity_file: PathBuf,
     pub known_hosts: PathBuf,
+    /// Absolute path on the remote Host. Defaults to airstrike-worker on PATH.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_path: Option<PathBuf>,
+    /// Absolute remote path passed to the worker's --config option.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_path: Option<PathBuf>,
 }
 
 fn default_port() -> u16 {

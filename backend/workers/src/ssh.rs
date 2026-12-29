@@ -74,12 +74,26 @@ impl SshConfig {
             self.identity_file != self.known_hosts,
             "separate SSH key and host pins required"
         );
+        for path in [&self.worker_path, &self.config_path].into_iter().flatten() {
+            ensure!(
+                remote_file_path(path),
+                "invalid remote SSH worker or config path"
+            );
+        }
         check_file(&self.identity_file, true)?;
         check_file(&self.known_hosts, false)
     }
 
     fn command(&self) -> Result<Command> {
         self.validate()?;
+        let worker = self
+            .worker_path
+            .as_deref()
+            .unwrap_or(Path::new("airstrike-worker"));
+        let remote = match &self.config_path {
+            Some(config) => format!("{} --config {} serve", worker.display(), config.display()),
+            None => format!("{} serve", worker.display()),
+        };
         let mut command = Command::new("/usr/bin/ssh");
         command.env_clear().args(["-F", "none", "-T", "-x"]);
         for option in [
@@ -114,9 +128,24 @@ impl SshConfig {
             .arg(&self.user)
             .arg("--")
             .arg(&self.host)
-            .arg("airstrike-worker serve");
+            .arg(remote);
         Ok(command)
     }
+}
+
+// The remote login shell parses OpenSSH's command string. Permit a single
+// absolute POSIX filename per option, with no expansion or traversal syntax.
+fn remote_file_path(path: &Path) -> bool {
+    path.to_str()
+        .and_then(|p| p.strip_prefix('/'))
+        .is_some_and(|p| {
+            p.split('/').all(|part| {
+                !matches!(part, "" | "." | "..")
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            })
+        })
 }
 
 fn check_file(path: &Path, private: bool) -> Result<()> {
@@ -432,6 +461,60 @@ mod tests {
     }
 
     #[test]
+    fn remote_paths_are_optional_and_cannot_change_the_worker_arguments() {
+        let key = NamedTempFile::new().unwrap();
+        let pins = NamedTempFile::new().unwrap();
+        let legacy = serde_json::json!({
+            "host": "worker.example.org", "user": "runner", "port": 22,
+            "identity_file": key.path(), "known_hosts": pins.path(),
+        });
+        let mut config: SshConfig = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&config).unwrap(), legacy);
+        let check_command = |config: &SshConfig, expected: &str| {
+            let command = config.command().unwrap();
+            assert_eq!(command.as_std().get_args().last().unwrap(), expected);
+        };
+        config.config_path = Some("/srv/qa_1/config.json".into());
+        check_command(
+            &config,
+            "airstrike-worker --config /srv/qa_1/config.json serve",
+        );
+        config.worker_path = Some("/srv/qa_1/bin/worker-cli".into());
+        check_command(
+            &config,
+            "/srv/qa_1/bin/worker-cli --config /srv/qa_1/config.json serve",
+        );
+        config.config_path = None;
+        check_command(&config, "/srv/qa_1/bin/worker-cli serve");
+
+        for bad in [
+            "",
+            "bin/worker",
+            "~/worker",
+            "/",
+            "//worker",
+            "/bin/",
+            "/bin//w",
+            "/bin/../w",
+            "/./w",
+            "/bin/w -v",
+            "/bin/w\n",
+            "/bin/w;id",
+            "/bin/$USER",
+            "/bin/\u{fffd}",
+            "/bin/*",
+            "/bin/'w'",
+            "/bin/w\0",
+        ] {
+            config.worker_path = Some(bad.into());
+            assert!(config.command().is_err(), "worker path {bad:?}");
+            config.config_path = config.worker_path.take();
+            assert!(config.command().is_err(), "config path {bad:?}");
+            config.config_path = None;
+        }
+    }
+
+    #[test]
     fn only_the_operator_pin_and_key_are_used_for_a_fixed_command() {
         let key = NamedTempFile::new().unwrap();
         let pins = NamedTempFile::new().unwrap();
@@ -441,6 +524,8 @@ mod tests {
             user: "runner".into(),
             identity_file: key.path().to_owned(),
             known_hosts: pins.path().to_owned(),
+            worker_path: None,
+            config_path: None,
         };
         let command = config.command().unwrap();
         let args: Vec<_> = command
@@ -551,6 +636,8 @@ mod tests {
             user: "runner".into(),
             identity_file: "/invalid/key".into(),
             known_hosts: "/invalid/pins".into(),
+            worker_path: None,
+            config_path: None,
         };
         assert_eq!(
             receipt(&invalid, &identity, &invocation).await.state,
