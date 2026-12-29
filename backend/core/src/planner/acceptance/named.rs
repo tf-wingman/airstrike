@@ -49,6 +49,69 @@ fn union_ticked_actions_and_behaviors_once_and_keep_the_authored_snapshot() {
 }
 
 #[test]
+fn independent_tables_keep_their_axes_placements_and_coverage_gaps() {
+    let mut detail = editing();
+    let export: airstrike_model::Definition = serde_json::from_value(json!({
+        "dimensions":[{"key":"format","values":["pdf","text","html","csv","raw"]}],
+        "actions":[{"key":"export"}],
+        "behaviors":[{"key":"exported","action":"export","check":{"field":"exit_code","value":"0"}}],
+        "matrices":[{"key":"export","dimensions":["format"],"columns":["action:export"],"variants":[
+            {"config":{"format":"pdf"},"cells":{"action:export":"required"}},
+            {"config":{"format":"text"},"cells":{"action:export":"required"}},
+            {"config":{"format":"html"},"cells":{"action:export":"required"}},
+            {"config":{"format":"csv"},"cells":{"action:export":"required"}},
+            {"config":{"format":"raw"},"cells":{"action:export":"off"}}
+        ]}],
+        "exclusions":[
+            {"key":"unsupported","invalid":true,"reason":"Unsupported","when":{"format":["text"]}},
+            {"key":"skip","reason":"Deferred","when":{"format":["html"]}}
+        ],
+        "cases":[
+            {"key":"pdf","when":{"format":["pdf"]},"steps":[{
+                "key":"download","action":"export","behaviors":["exported"],
+                "task":{"kind":"command","command":"pdf"}
+            }]},
+            {"key":"csv","disabled":true,"when":{"format":["csv"]},"steps":[{
+                "key":"download","action":"export","behaviors":["exported"],
+                "task":{"kind":"command","command":"csv"}
+            }]}
+        ]
+    })).unwrap();
+    let def = &mut detail.definition;
+    def.dimensions.extend(export.dimensions);
+    def.actions.extend(export.actions);
+    def.behaviors.extend(export.behaviors);
+    def.matrices.extend(export.matrices);
+    def.exclusions.extend(export.exclusions);
+    def.cases.extend(export.cases);
+    let plan = compile(&detail, &Default::default()).unwrap();
+    assert_eq!(plan.obligations.len(), 7);
+    assert_eq!(count(&plan, Disposition::Selected), 4);
+    assert_eq!(count(&plan, Disposition::Excluded), 1);
+    assert_eq!(count(&plan, Disposition::Invalid), 1);
+    assert_eq!(count(&plan, Disposition::Missing), 1);
+    let mut scope = LaunchScope {
+        host: "mac".into(),
+        ..Default::default()
+    };
+    let pinned = compile(&detail, &scope).unwrap();
+    assert_eq!(pinned.assignments.len(), 1);
+    assert_eq!(pinned.assignments[0].case, "pdf");
+    assert_eq!(pinned.assignments[0].hosts, ["mac"]);
+    assert_eq!(
+        pinned.assignments[0].config,
+        [("format".into(), "pdf".into())].into()
+    );
+    scope.campaign = "viewer".into();
+    assert!(compile(&detail, &scope).unwrap().assignments.is_empty());
+    scope.host = "linux-a".into();
+    let viewer = compile(&detail, &scope).unwrap();
+    assert_eq!(viewer.assignments.len(), 1);
+    assert_eq!(viewer.assignments[0].case, "roundtrip");
+    assert_eq!(viewer.assignments[0].hosts, ["linux-a"]);
+}
+
+#[test]
 fn required_but_undefined_expectations_remain_visible_gaps() {
     let mut detail = documents();
     detail.definition.actions.push(airstrike_model::Action {
