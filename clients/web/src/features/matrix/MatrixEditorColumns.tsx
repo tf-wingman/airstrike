@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
-import type { Definition, Dimension, SpecMatrix } from '../../generated'
+import type { Behavior, Definition, Dimension, SpecMatrix } from '../../generated'
 import { Button, Field, IconButton, Notice } from '../../ui'
 import { count, usePage } from '../resources/shared'
 import { blankEntries, keyPattern, newBehavior, suggestKey } from './declarations'
 import './matrix-editor.css'
 
-export type Draft = { matrix: SpecMatrix; catalog: Definition }
+export type Draft = {
+  matrix: SpecMatrix
+  catalog: Definition
+  expanded?: ReadonlyMap<string, Behavior[]>
+}
 export type ColumnKind = 'dimension' | 'action' | 'behavior'
 
 // Only save inline declarations that survived the draft. A removed action
@@ -112,7 +116,7 @@ function ColumnPicker({
       kind === 'dimension'
         ? { dimensions: [...matrix.dimensions, id] }
         : { columns: [...matrix.columns, kind + ':' + id] }
-    onAdd({ catalog: next, matrix: { ...matrix, ...change } })
+    onAdd({ ...draft, catalog: next, matrix: { ...matrix, ...change } })
   }
 
   return (
@@ -302,8 +306,46 @@ export function MatrixEditorColumns({
   const names = columnNames(catalog)
   const dimensions = new Map(catalog.dimensions.map((d) => [d.key, d]))
   const page = usePage(matrix.columns, 'Columns', 20)
-  function patch(change: Partial<SpecMatrix>) {
-    onChange({ ...draft, matrix: { ...matrix, ...change } })
+  const groups = new Map<string, Behavior[]>()
+  for (const rule of catalog.behaviors) {
+    const key = 'action:' + rule.action
+    const group = groups.get(key) ?? []
+    group.push(rule)
+    groups.set(key, group)
+  }
+  function patch(change: Partial<SpecMatrix>, expanded = draft.expanded) {
+    onChange({ ...draft, matrix: { ...matrix, ...change }, expanded })
+  }
+  function check(key: string, label: string) {
+    const group = groups.get(key)
+    const active = draft.expanded?.has(key)
+    if (!group)
+      return (
+        <span>
+          {label}{' '}
+          <span className="muted small-text">
+            {key.startsWith('action:') ? 'action · no behaviors' : 'behavior'}
+          </span>
+        </span>
+      )
+    return (
+      <div className="matrix-action-label">
+        {label}
+        <Button
+          small
+          variant="quiet"
+          aria-label={active ? 'Keep ' + label + ' grouped' : 'Expand ' + label + ' into behaviors'}
+          onClick={() => {
+            const expanded = new Map(draft.expanded)
+            if (active) expanded.delete(key)
+            else expanded.set(key, group)
+            onChange({ ...draft, expanded })
+          }}
+        >
+          {active ? 'Keep grouped' : 'Expand ' + count(group.length, 'behavior')}
+        </Button>
+      </div>
+    )
   }
   const axis = (key: string) => {
     const dimension = dimensions.get(key)!
@@ -330,7 +372,9 @@ export function MatrixEditorColumns({
       if (offset) copy.splice(index + offset, 0, key)
       const values = { ...matrix.values }
       if (!offset && isAxis) delete values[key]
-      patch({ [section]: copy, values })
+      const expanded = new Map(draft.expanded)
+      if (!offset && !isAxis) expanded.delete(key)
+      patch({ [section]: copy, values }, expanded)
     }
     return (
       <section>
@@ -346,13 +390,7 @@ export function MatrixEditorColumns({
             const label = (isAxis ? dimensions.get(key)?.name : names.get(key)) || key
             return (
               <div key={key} className="matrix-column-line">
-                {isAxis ? (
-                  axis(key)
-                ) : (
-                  <span>
-                    {label} <span className="muted small-text">{key.split(':')[0]}</span>
-                  </span>
-                )}
+                {isAxis ? axis(key) : check(key, label)}
                 <IconButton
                   small
                   label={'Move ' + label + ' up'}

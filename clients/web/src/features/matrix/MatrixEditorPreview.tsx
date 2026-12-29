@@ -92,11 +92,26 @@ export function MatrixEditorPreview({
   const { matrix, catalog } = draft
   const { variants, skipped, conflicts, removedDecisions, added, removed } = preview
   const rows = usePage(variants, 'Variants', 5)
-  const columns = usePage(matrix.columns, 'Checks', 20)
+  const columns = usePage(preview.columns, 'Checks', 20)
   const names = columnNames(catalog)
   const axes = dimensionsFor(matrix, catalog)
   return (
     <>
+      {preview.unresolved.size > 0 ? (
+        <Notice tone="danger">
+          {Array.from(preview.unresolved, ([key, size]) => (
+            <p key={key}>
+              Keep {names.get(key)} grouped. No behavior matches {count(size, 'row')} with a ticked
+              or unticked decision.
+            </p>
+          ))}
+        </Notice>
+      ) : draft.expanded?.size ? (
+        <Notice>
+          Saving replaces expanded actions with individual behavior columns. Matching behaviors
+          inherit each decision. Behaviors added later need their own columns.
+        </Notice>
+      ) : null}
       {manual && (
         <ManualRow
           draft={draft}

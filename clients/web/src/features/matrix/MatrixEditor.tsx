@@ -68,7 +68,14 @@ export function MatrixEditor({
   const result = useMemo(() => {
     try {
       return {
-        preview: generateVariants(draft.matrix, draft.catalog, original, auto ? null : rows, fill),
+        preview: generateVariants(
+          draft.matrix,
+          draft.catalog,
+          original,
+          auto ? null : rows,
+          fill,
+          draft.expanded,
+        ),
       }
     } catch (err) {
       return { failure: errorMessage(err) }
@@ -80,7 +87,7 @@ export function MatrixEditor({
     unavailable ||
     (retiring
       ? lastWithCases && !disableCases
-      : !!adding || !preview || (lossy && confirmed !== preview))
+      : !!adding || !preview || !!preview.unresolved.size || (lossy && confirmed !== preview))
 
   // The native dialog moves focus when it opens, after the input mounts.
   useEffect(() => {
@@ -114,10 +121,11 @@ export function MatrixEditor({
           name: name.trim(),
           key: key ?? suggestKey(name),
           description,
+          columns: preview.columns,
           variants: preview.variants,
           origin: 'manual',
         }
-        const next = selectedCatalog(base.definition, draft)
+        const next = selectedCatalog(base.definition, { ...draft, matrix: item })
         next.matrices = updateEntries(matrices, original?.key, item)
         await saveDefinition(
           next,

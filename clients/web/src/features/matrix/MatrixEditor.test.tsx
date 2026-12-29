@@ -164,6 +164,51 @@ it('previews constraints and additions and persists the reviewed page-independen
   expect(variants.some((v) => v.config.os === 'D')).toBe(false)
 })
 
+it('previews explicit behavior columns and carries decisions only to applicable checks', async () => {
+  const [denied] = workspace.snapshot.definition.behaviors
+  workspace.snapshot.definition.behaviors = [
+    {
+      ...denied,
+      key: 'allowed',
+      name: 'Allows access',
+      when: { role: ['Editor'] },
+      expectation: 'allow',
+    },
+    { ...denied, when: { role: ['Viewer'] } },
+  ]
+  const { click } = editor()
+  await click('Expand Read into behaviors')
+  expect(screen.getByText(/Behaviors added later/)).toBeTruthy()
+  expect(preview().getByText('Allows access')).toBeTruthy()
+  expect(preview().getByText('Denies access')).toBeTruthy()
+  expect(preview().getAllByText('Inapplicable')).toHaveLength(2)
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await click('Keep Read grouped')
+  expect(preview().getByText('Read')).toBeTruthy()
+  await click('Expand Read into behaviors')
+  await click('Save changes')
+  expect(saved().matrices![0]).toMatchObject({
+    columns: ['behavior:allowed', 'behavior:denied'],
+    variants: [
+      { cells: { 'behavior:allowed': 'required', 'behavior:denied': 'not_applicable' } },
+      { cells: { 'behavior:allowed': 'not_applicable', 'behavior:denied': 'off' } },
+    ],
+  })
+})
+
+it('blocks expansion that would hide a required group with no matching behavior', async () => {
+  workspace.snapshot.definition.behaviors[0].when = { role: ['Viewer'] }
+  const { click } = editor()
+  await click('Expand Read into behaviors')
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Keep Read grouped. No behavior matches 1 row',
+  )
+  expect(button('Save changes').disabled).toBe(true)
+  await click('Keep Read grouped')
+  await click('Save changes')
+  expect(saved().matrices![0].variants).toEqual(matrix.variants)
+})
+
 it('recovers from oversized dimension splits without losing saved decisions', async () => {
   const extra = ['Platform', 'Version']
   for (const name of extra) {
