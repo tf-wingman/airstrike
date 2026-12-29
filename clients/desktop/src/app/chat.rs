@@ -34,7 +34,7 @@ impl Composer {
         };
         match kind {
             "action" | "behavior" | "case" => {}
-            "host" | "resource" | "dimension" | "campaign" | "program" => {
+            "host" | "resource" | "dimension" | "matrix" | "campaign" | "program" => {
                 if access != Access::Owner {
                     return Some("Only the Target owner can approve this kind of entry.");
                 }
@@ -410,7 +410,7 @@ impl Session {
                 "Revision {}   •   /approve TYPE KEY   •   action, behavior or case",
                 current.target.revision
             ));
-            ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), dimension, campaign (not retired) or program (inactive copy).");
+            ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), dimension, matrix, campaign (not retired) or program (inactive copy).");
             if let Some(reason) = denial {
                 ui.colored_label(ui.visuals().warn_fg_color, reason);
             }
@@ -523,7 +523,14 @@ mod tests {
     #[test]
     fn new_approvals_require_the_owner_and_the_reviewed_revision() {
         let mut draft = Composer::default();
-        for kind in ["host", "resource", "dimension", "campaign", "program"] {
+        for kind in [
+            "host",
+            "resource",
+            "dimension",
+            "matrix",
+            "campaign",
+            "program",
+        ] {
             draft.text = format!("/approve {kind} smoke");
             assert_eq!(draft.approval_denial(Access::Owner, 6), None);
             assert!(draft.approval_denial(Access::Operator, 6).is_some());

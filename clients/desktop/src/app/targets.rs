@@ -7,6 +7,7 @@ fn inferred_count(d: &Definition) -> usize {
         .map(|v| v.origin)
         .chain(d.resources.iter().map(|v| v.origin))
         .chain(d.dimensions.iter().map(|v| v.origin))
+        .chain(d.matrices.iter().map(|v| v.origin))
         .chain(d.campaigns.iter().map(|v| v.origin))
         .chain(d.programs.iter().map(|v| v.origin))
         .chain(d.actions.iter().map(|v| Some(v.origin)))
@@ -214,7 +215,8 @@ impl Session {
             (
                 Page::Matrix,
                 format!(
-                    "{}    ·    {}    ·    {}",
+                    "{}    ·    {}    ·    {}    ·    {}",
+                    quantity(d.matrices.len(), "table"),
                     quantity(d.actions.len(), "action"),
                     quantity(d.behaviors.len(), "behavior"),
                     quantity(d.dimensions.len(), "dimension")
@@ -257,12 +259,13 @@ impl Session {
 }
 
 #[test]
-fn overview_counts_only_inferred_entries_in_all_eight_collections() {
+fn overview_counts_only_inferred_entries_in_each_collection() {
     let mut definition = serde_json::json!({});
     for name in [
         "hosts",
         "resources",
         "dimensions",
+        "matrices",
         "campaigns",
         "programs",
         "actions",
@@ -275,6 +278,6 @@ fn overview_counts_only_inferred_entries_in_all_eight_collections() {
     }
     assert_eq!(
         inferred_count(&serde_json::from_value(definition).unwrap()),
-        8
+        9
     );
 }
