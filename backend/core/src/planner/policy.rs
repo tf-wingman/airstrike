@@ -4,10 +4,12 @@ use airstrike_model::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The direct request for each (configuration, case), indexed by behavior
-/// column. Dependency expansion happens separately after policy selection.
+/// Use the first obligation's offset as a row identifier throughout planning.
+/// Each behavior indexes just the rows that contain it. A missing entry
+/// cannot acquire a check through a case or step dependency.
 #[derive(Default)]
 pub struct CoverageSelection {
+    pub positions: BTreeMap<String, BTreeMap<usize, usize>>,
     pub cases: BTreeMap<(usize, usize), BTreeSet<usize>>,
     pub prerequisites: BTreeSet<(usize, usize)>,
     pub truncated: bool,
@@ -21,8 +23,21 @@ impl Matrix {
         selection: &Selection,
     ) -> CoverageSelection {
         let mut result = CoverageSelection::default();
-        if self.width == 0 || self.truncated {
+        if self.obligations.is_empty() || self.truncated {
             return result;
+        }
+        let mut start = 0;
+        for (index, cell) in self.obligations.iter().enumerate() {
+            if self.obligations[start].config != cell.config {
+                start = index;
+            }
+            if !cell.behavior.is_empty() {
+                result
+                    .positions
+                    .entry(cell.behavior.clone())
+                    .or_default()
+                    .insert(start, index);
+            }
         }
         let mut implementations = BTreeMap::<_, BTreeSet<_>>::new();
         let mut host_omissions = BTreeSet::new();
@@ -44,7 +59,10 @@ impl Matrix {
 
         let policy = selection.policy;
         let mut requested = 0;
-        for (column, behavior) in def.behaviors.iter().enumerate() {
+        for behavior in &def.behaviors {
+            let Some(positions) = result.positions.get(&behavior.key) else {
+                continue;
+            };
             let cases = implementations.remove(&behavior.key).unwrap_or_default();
             let eligible: Vec<_> = cases
                 .iter()
@@ -52,8 +70,8 @@ impl Matrix {
                 .filter(|&i| by_tag(policy, behavior, &def.cases[i]))
                 .collect();
             let mut rows = Vec::new();
-            for (i, row) in self.obligations.chunks_exact_mut(self.width).enumerate() {
-                let cell = &mut row[column];
+            for (&row, &index) in positions {
+                let cell = &mut self.obligations[index];
                 if cell.disposition != Disposition::Missing {
                     continue;
                 }
@@ -71,19 +89,19 @@ impl Matrix {
                 {
                     omit(cell, "Outside the coverage policy");
                 } else if matched {
-                    rows.push(i);
+                    rows.push((row, index));
                 }
             }
 
             let interactions = (policy == Coverage::Pairwise).then(|| {
                 let configs: Vec<_> = rows
                     .iter()
-                    .map(|&row| &self.obligations[row * self.width + column].config)
+                    .map(|&(_, index)| &self.obligations[index].config)
                     .collect();
                 pairwise(&configs, scope.seed)
             });
-            for (candidate, i) in rows.into_iter().enumerate() {
-                let cell = &mut self.obligations[i * self.width + column];
+            for (candidate, (row, index)) in rows.into_iter().enumerate() {
+                let cell = &mut self.obligations[index];
                 if interactions
                     .as_ref()
                     .is_some_and(|chosen| !chosen.contains(&candidate))
@@ -93,7 +111,7 @@ impl Matrix {
                 }
                 for &case in &eligible {
                     if matches(&def.cases[case].when, &cell.config) {
-                        result.cases.entry((i, case)).or_default().insert(column);
+                        result.cases.entry((row, case)).or_default().insert(index);
                         requested += 1;
                         if requested > MAX_TRIAL_CHECKS || result.cases.len() > MAX_ASSIGNMENTS {
                             return CoverageSelection {

@@ -11,12 +11,11 @@ pub(super) fn matches(filters: &Filters, config: &Labels) -> bool {
         .all(|(dim, values)| config.get(dim).is_some_and(|v| values.contains(v)))
 }
 
-/// Expected coverage before any case or Host is chosen. Each configuration
-/// has one slot per behavior and one gap per action with no declared behavior.
+/// Expected coverage before any case or Host is chosen. All obligations for
+/// the same configuration are adjacent, even when rows differ in length.
 #[derive(Default)]
 pub struct Matrix {
     pub obligations: Vec<Obligation>,
-    pub width: usize,
     pub narrowed: bool,
     pub truncated: bool,
     pub range: Option<ConfigurationRange>,
@@ -65,7 +64,6 @@ impl Matrix {
         };
         let mut result = Self {
             range,
-            width: columns.len(),
             narrowed: rows.narrowed,
             truncated: rows.truncated,
             ..Self::default()
@@ -179,7 +177,6 @@ mod tests {
         let selection = resolve_scope(&def, &Default::default()).unwrap();
         let matrix = Matrix::declarations(&def, &selection).unwrap();
         use Disposition::*;
-        assert_eq!(matrix.width, 2);
         assert_eq!(
             matrix
                 .obligations

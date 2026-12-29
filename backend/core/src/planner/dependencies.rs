@@ -18,7 +18,7 @@ impl CoverageSelection {
             .collect();
         let mut pending: Vec<_> = self.cases.keys().copied().collect();
         while let Some((row, idx)) = pending.pop() {
-            let config = &matrix.obligations[row * matrix.width].config;
+            let config = &matrix.obligations[row].config;
             let test = &def.cases[idx];
             for name in &test.requires {
                 let &parent = cases
@@ -63,7 +63,6 @@ mod tests {
             ..Default::default()
         };
         let matrix = Matrix {
-            width: 1,
             obligations: vec![Obligation::default()],
             ..Matrix::default()
         };

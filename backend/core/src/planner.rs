@@ -89,7 +89,6 @@ fn compile_using(
     let selection = resolve_scope(&def, &scope)?;
     let inventory = Inventory::new(&def, &scope.host, grants);
     let matrix = Matrix::declarations(&def, &selection)?;
-    let width = matrix.width;
     let can_narrow = !matrix.narrowed
         && def.dimensions.iter().any(|d| {
             selection
@@ -116,8 +115,11 @@ fn compile_using(
     if plan.truncated {
         // Return complete rows and a clear reason even for oversized previews.
         while check_limits(&plan).is_err() && !plan.obligations.is_empty() {
-            let rows = plan.obligations.len() / width;
-            plan.obligations.truncate((rows / 2) * width);
+            let mut end = plan.obligations.len() / 2;
+            while end > 0 && plan.obligations[end - 1].config == plan.obligations[end].config {
+                end -= 1;
+            }
+            plan.obligations.truncate(end);
         }
         check_limits(&plan)?;
     } else {

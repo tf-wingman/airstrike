@@ -1,6 +1,5 @@
 use super::{CoverageSelection, Inventory, MAX_TRIAL_CHECKS, Matrix, limits::Budget};
 use airstrike_model::{Assignment, Coverage, Definition, Disposition, PlannedCheck, digest};
-use std::collections::BTreeMap;
 
 impl Matrix {
     /// Bind all matching step occurrences before any observations exist.
@@ -12,12 +11,6 @@ impl Matrix {
         inventory: &Inventory<'_>,
         policy: Coverage,
     ) -> Result<Vec<Assignment>, String> {
-        let columns: BTreeMap<_, _> = def
-            .behaviors
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (&b.key, i))
-            .collect();
         let revisions: Vec<_> = def.cases.iter().map(digest).collect();
         let mut budget = Budget::new();
         let mut checks = 0usize;
@@ -25,8 +18,7 @@ impl Matrix {
 
         for (&(row, case), selected) in &requested.cases {
             let test = &def.cases[case];
-            let start = row * self.width;
-            let config = self.obligations[start].config.clone();
+            let config = self.obligations[row].config.clone();
             let context = digest(&config);
             let key = |name: &str| digest(&("assignment", name, &context));
             let prerequisite = requested.prerequisites.contains(&(row, case));
@@ -50,17 +42,20 @@ impl Matrix {
             if prerequisite {
                 job.reasons.push("Required by another case".into());
             }
+            let position = |name: &str| requested.positions.get(name)?.get(&row);
             let (_, required_steps) = super::steps::closure(test, |step| {
                 step.behaviors
                     .iter()
-                    .any(|key| selected.contains(&columns[key]))
+                    .any(|key| position(key).is_some_and(|index| selected.contains(index)))
             });
             let mut inherited = 0;
             for step in &test.steps {
                 for name in &step.behaviors {
-                    let &column = columns.get(name).ok_or("Unknown behavior in case")?;
-                    let cell = &mut self.obligations[start + column];
-                    let direct = selected.contains(&column) || prerequisite;
+                    let Some(&index) = position(name) else {
+                        continue;
+                    };
+                    let cell = &mut self.obligations[index];
+                    let direct = selected.contains(&index) || prerequisite;
                     if !(direct || required_steps.contains(step.key.as_str()))
                         || !matches!(
                             cell.disposition,
@@ -120,6 +115,58 @@ mod tests {
     use super::super::resolve_scope;
     use super::*;
     use airstrike_model::{Action, Behavior, Step, TestCase};
+
+    #[test]
+    fn sparse_rows_only_bind_their_own_obligations() {
+        let def: Definition = serde_json::from_value(serde_json::json!({
+            "dimensions":[{"key":"mode","values":["read","edit","write"]}],
+            "actions":[{"key":"document"}],
+            "behaviors":[
+                {"key":"saved","action":"document","when":{"mode":["edit","write"]}},
+                {"key":"visible","action":"document","when":{"mode":["read","edit"]}}
+            ],
+            "cases":[{"key":"verify","steps":[{
+                "key":"run","action":"document","behaviors":["saved","visible"],
+                "task":{"kind":"echo","text":"output"}
+            }]}]
+        }))
+        .unwrap();
+        let scope = Default::default();
+        let selection = resolve_scope(&def, &scope).unwrap();
+        let mut matrix = Matrix::declarations(&def, &selection).unwrap();
+        matrix
+            .obligations
+            .retain(|o| o.disposition == Disposition::Missing);
+        let work = matrix.select(&def, &scope, &selection);
+        let jobs = matrix
+            .bind(
+                &def,
+                &work,
+                &Inventory::new(&def, "", Default::default()),
+                selection.policy,
+            )
+            .unwrap();
+        let actual: Vec<_> = jobs
+            .iter()
+            .map(|job| {
+                (
+                    job.config["mode"].as_str(),
+                    job.checks
+                        .iter()
+                        .map(|check| check.behavior.as_str())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                ("read", vec!["visible"]),
+                ("edit", vec!["saved", "visible"]),
+                ("write", vec!["saved"])
+            ]
+        );
+    }
 
     #[test]
     fn repeated_observations_have_distinct_keys_on_one_obligation() {
