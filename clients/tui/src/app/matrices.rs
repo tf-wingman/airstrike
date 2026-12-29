@@ -1,0 +1,210 @@
+//! Resolve edits from the working table's stable identities at its displayed revision.
+//! The caller supplies no hidden row or column numbers and frozen routes cannot edit.
+use super::*;
+use crate::state::Matrix;
+use crate::views::quantity;
+use airstrike_model::{Access, CellIntent, SaveDefinition, SpecMatrix, TargetDetail, digest};
+use airstrike_sdk::{column_label, set_requirements};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::Value;
+use std::collections::HashSet;
+
+const ROW: &str = "Selected row";
+const COLUMN: &str = "Entire column";
+const FILTER_COL: &str = "Column in matching rows";
+const FILTER_ALL: &str = "All cells in matching rows";
+
+struct Selection<'a> {
+    matrix: &'a SpecMatrix,
+    row: usize,
+    column: usize,
+}
+
+impl App {
+    fn editable_definition(&self) -> Result<&TargetDetail> {
+        let detail = self.detail()?;
+        ensure!(
+            detail.target.access != Access::Viewer,
+            "Operator access required"
+        );
+        ensure!(!detail.target.archived, "Unarchive the Target first");
+        Ok(detail)
+    }
+
+    fn selection(&self) -> Result<Selection<'_>> {
+        let Page::Spec(Matrix::Working, key) = &self.work.route.page else {
+            bail!("Choose a working Spec Matrix");
+        };
+        let matrix = self
+            .editable_definition()?
+            .definition
+            .matrices
+            .iter()
+            .find(|m| &m.key == key)
+            .context("Matrix no longer available")?;
+        let position = &self.work.route.position;
+        let selected = self
+            .work
+            .sheet
+            .selected(&position.cursor)
+            .context("Choose a variant")?;
+        let row = matrix
+            .variants
+            .iter()
+            .position(|v| digest(&v.config) == selected.id)
+            .context("Variant no longer available")?;
+        let column = matrix
+            .columns
+            .iter()
+            .position(|k| Some(k) == position.column.as_ref())
+            .context("Choose a requirement column")?;
+        Ok(Selection {
+            matrix,
+            row,
+            column,
+        })
+    }
+
+    pub(super) fn tick_requirement(&mut self) -> Result<()> {
+        let Selection {
+            matrix,
+            row,
+            column,
+        } = self.selection()?;
+        let intent = matrix.variants[row].cells.get(&matrix.columns[column]);
+        let required = intent != Some(&CellIntent::Required);
+        let mut body = self.working_copy()?;
+        let edit = set_requirements(
+            in_matrix(&mut body, &matrix.key)?,
+            &[row],
+            &[column],
+            required,
+        )
+        .map_err(anyhow::Error::msg)?;
+        ensure!(edit.changed == 1, "This requirement is inapplicable");
+        body.reason = format!(
+            "{} {} in {} · variant {}",
+            if required { "Tick" } else { "Untick" },
+            matrix.columns[column],
+            matrix.key,
+            row + 1
+        );
+        self.work
+            .queue
+            .write(Change::Definition(Box::new(body)))
+            .map_err(anyhow::Error::msg)
+    }
+
+    fn working_copy(&self) -> Result<SaveDefinition> {
+        let detail = self.editable_definition()?;
+        Ok(SaveDefinition {
+            revision: detail.target.revision,
+            definition: detail.definition.clone(),
+            reason: String::new(),
+        })
+    }
+
+    pub(super) fn bulk_dialog(&mut self) -> Result<()> {
+        let selection = self.selection()?;
+        let revision = self.detail()?.target.revision;
+        let mut scopes = vec![ROW, COLUMN];
+        if !self.work.route.position.filter.is_empty() {
+            scopes.extend([FILTER_COL, FILTER_ALL]);
+        }
+        let summary = format!(
+            "Matching rows  {} of {} · Entire column includes hidden rows.",
+            self.work.sheet.rows.len(),
+            selection.matrix.variants.len()
+        );
+        self.edit(
+            Purpose::BulkTick(revision),
+            Form::new(
+                format!("Edit requirements · {} · r{revision}", selection.matrix.key),
+                json!({"scope":ROW,"change":"Tick"}),
+                vec![
+                    Entry::new("scope", "Apply to", Kind::choices(&scopes)).help(summary),
+                    Entry::new("change", "Change", Kind::choices(&["Tick", "Untick"]))
+                        .help("Inapplicable cells keep their state."),
+                ],
+            )
+            .submit_label("Review"),
+        );
+        Ok(())
+    }
+
+    pub(super) fn confirm_bulk(&mut self, revision: i32, value: Value) -> Result<()> {
+        ensure!(
+            self.detail()?.target.revision == revision,
+            "Revision changed. Reopen the selection."
+        );
+        let Selection {
+            matrix,
+            row,
+            column,
+        } = self.selection()?;
+        let scope = value["scope"].as_str().context("Choose the rows to edit")?;
+        let required = match value["change"].as_str() {
+            Some("Tick") => true,
+            Some("Untick") => false,
+            _ => bail!("Choose Tick or Untick"),
+        };
+        let rows = match scope {
+            ROW => vec![row],
+            COLUMN => (0..matrix.variants.len()).collect(),
+            FILTER_COL | FILTER_ALL => {
+                let keys: HashSet<_> = self.work.sheet.keys().into_iter().collect();
+                matrix
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, v)| keys.contains(digest(&v.config).as_str()).then_some(i))
+                    .collect()
+            }
+            _ => bail!("Choose a scope"),
+        };
+        let columns = match scope {
+            ROW | FILTER_ALL => (0..matrix.columns.len()).collect::<Vec<_>>(),
+            _ => vec![column],
+        };
+        let mut body = self.working_copy()?;
+        let description = match scope {
+            ROW => crate::views::labels(&matrix.variants[row].config),
+            FILTER_ALL => format!("Filter  {}", self.work.route.position.filter),
+            _ => column_label(&body.definition, &matrix.columns[column]),
+        };
+        let edit = set_requirements(
+            in_matrix(&mut body, &matrix.key)?,
+            &rows,
+            &columns,
+            required,
+        )
+        .map_err(anyhow::Error::msg)?;
+        ensure!(
+            edit.changed > 0,
+            "No changes. Skipped as inapplicable  {}",
+            edit.skipped
+        );
+        let verb = if required { "Tick" } else { "Untick" };
+        let changes = quantity(edit.changed, "cell");
+        body.reason = format!("{verb} {changes} in {} · {scope}", matrix.key);
+        self.confirm(
+            format!("{verb} requirements · {} · r{revision}", matrix.key),
+            format!(
+                "{scope} · {description}\n{} × {}\n\n{changes} will change.\nSkipped as inapplicable  {}\n\nExisting plans keep their requirements.",
+                quantity(rows.len(), "row"),
+                quantity(columns.len(), "column"),
+                edit.skipped
+            ),
+            Change::Definition(Box::new(body)),
+        );
+        Ok(())
+    }
+}
+
+fn in_matrix<'a>(body: &'a mut SaveDefinition, key: &str) -> Result<&'a mut SpecMatrix> {
+    body.definition
+        .matrices
+        .iter_mut()
+        .find(|m| m.key == key)
+        .context("Matrix no longer available")
+}

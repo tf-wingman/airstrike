@@ -38,7 +38,7 @@ fn incident_note(command: IncidentCommand) -> (&'static str, bool) {
 }
 
 impl App {
-    fn detail(&self) -> Result<&TargetDetail> {
+    pub(super) fn detail(&self) -> Result<&TargetDetail> {
         self.work
             .store
             .detail
@@ -78,6 +78,8 @@ impl App {
         match command {
             Command::Go(Page::Calibration(id)) => self.compare_judgments(id),
             Command::Go(page) => self.work.open(page),
+            Command::Tick => self.tick_requirement()?,
+            Command::BulkTick => self.bulk_dialog()?,
             Command::Review(subject) => self.open_review(subject)?,
             Command::Target(id) => self.work.switch(Some(id)).map_err(anyhow::Error::msg)?,
             Command::NewTarget => self.edit(Purpose::NewTarget, draft::target_form(None)),
@@ -466,6 +468,7 @@ impl App {
                 Change::Update(target)
             }
             Purpose::Draft(draft) => Change::Definition(Box::new(draft.save(value)?)),
+            Purpose::BulkTick(revision) => return self.confirm_bulk(*revision, value),
             Purpose::Case(draft) => {
                 let step = StepDraft::first(draft.clone(), serde_json::from_value(value)?);
                 let form = step.select();

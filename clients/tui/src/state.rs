@@ -152,6 +152,8 @@ pub enum Command {
     Edit(Section, String, bool),
     Step(String, Option<String>),
     RemoveStep(String, String),
+    Tick,
+    BulkTick,
     Remove(Section, String),
     Duplicate(Section, String),
     Definition(Option<i32>),

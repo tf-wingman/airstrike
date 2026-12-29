@@ -23,6 +23,8 @@ q                   Quit. Accepted work continues
 Spec Matrices
 Enter opens a table. ↑ ↓ select a variant and ← → a requirement.
 Use / to filter by dimension values. g lists the other tables.
+x ticks or unticks a working requirement. b opens bulk edits.
+Review row, column or filtered changes with F2. y confirms.
 M shows the latest execution, w returns to the working table.
 Enter opens the selected checks and cases. l shows the job log.
 

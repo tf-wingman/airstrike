@@ -66,6 +66,8 @@ Press `G` on the run list to open a known run UUID in this Target, even before l
 
 Each named Spec Matrix defines the requirements for one capability. Cases implement those requirements. Press `m`, choose a table and press Enter. Use ↑ ↓ for variants and ← → for actions or behaviors. The pinned columns show the dimensions of each row. Use `/` to filter by dimension name or value and `i` to read details, including names clipped to fit the terminal. Press `g` for the matrix list.
 
+In the working table, `x` saves a tick or untick at the displayed revision. Press `b` for an entire row or column. After filtering, you can also edit a single column or all cells in matching rows. The entire-column option includes hidden rows. Press F2 to review counts and `y` to confirm. Inapplicable cells are skipped.
+
 The Specification view shows the working revision. Press `M` for the latest Execution or choose a run in workspace `5` and press `M`. Results use the table frozen with the run. Enter opens the exact obligations, contributing cases and jobs for the selected cell. Press `l` on a single-job cell or on one of its jobs to open logs. Press `w` in Execution to switch back to the working table.
 
 Targets without named tables retain the grouped preview. Press `g` to switch between its list of cells and a grid grouped by configuration. The filter count is only a count of matching rows.

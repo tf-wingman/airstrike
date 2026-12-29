@@ -243,6 +243,19 @@ impl Context<'_> {
             };
             let mut row = Row::new(&id, title, format!("{} {label} · {status}", marker.symbol));
             row.tone = marker.tone;
+            if source == Matrix::Working {
+                let toggle = if intent == Some(CellIntent::Required) {
+                    "Untick"
+                } else {
+                    "Tick"
+                };
+                row = row
+                    .button(self.operator(Button::new('x', toggle, Cmd::Tick)).require(
+                        intent != Some(CellIntent::NotApplicable),
+                        "This requirement is inapplicable",
+                    ))
+                    .button(self.operator(Button::new('b', "Bulk edit", Cmd::BulkTick)));
+            }
             if let Some(cell) = cell {
                 row = row.detail(cell_detail(cell, frozen)).open(
                     "Checks",
