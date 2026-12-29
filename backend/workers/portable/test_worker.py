@@ -143,6 +143,34 @@ class WorkerTest(unittest.TestCase):
         request["kind"] = "receipt"
         self.assertNotIn("private-value", self.result(request)["stdout"])
 
+    def test_json_escaped_literals_in_keys_and_values_stay_private(self):
+        values = ['quoted"detail', r"path\detail", "tab\tdetail", "pair🌐detail", r'\u0041"🌐']
+        self.profile["redact"] = ["mask:" + value for value in values]
+        self.command["env"] = {f"ITEM_{i}": "env:" + value for i, value in enumerate(values)}
+        self.fixture(
+            "import json, os, sys\n"
+            f"for i in range({len(values)}):\n"
+            "    value = os.environ[f'ITEM_{i}']\n"
+            "    for text in (value, 'mask:' + value[4:]):\n"
+            "        print(json.dumps({'details': [{'detail': 'prefix:' + text}]}))\n"
+            "        print(json.dumps({text: 'value'}), file=sys.stderr)\n"
+            r"""print(r'{"ok":"ordinary\ttext \ud83c\udf10"}')"""
+            "\n"
+        )
+        request = self.request()
+        frames = self.run_worker(request)
+        result = frames.pop()["outcome"]
+        self.assertEqual(result["state"], "completed")
+        for stream in ("stdout", "stderr"):
+            expected = "[redacted]\n" * (2 * len(values))
+            if stream == "stdout":
+                expected += r'{"ok":"ordinary\ttext \ud83c\udf10"}' + "\n"
+            live = "".join(f["log"]["text"] for f in frames if f["log"]["stream"] == stream)
+            self.assertEqual(live, expected)
+            self.assertEqual(result[stream], expected)
+        request["kind"] = "receipt"
+        self.assertEqual(self.result(request), result)
+
     def test_registered_commands_only(self):
         for task in (
             {"kind": "script", "script": "echo forbidden"},

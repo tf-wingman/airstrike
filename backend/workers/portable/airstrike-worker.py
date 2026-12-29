@@ -323,7 +323,12 @@ SENSITIVE = re.compile(
     re.IGNORECASE,
 )
 MASK = "[redacted]"
-ESCAPED = re.compile(r"\\u([0-9a-fA-F]{4})")
+JSON_ESCAPES = re.compile(r'(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))+')
+
+
+def decode_escapes(match):
+    # Decode a complete run so the JSON decoder can join UTF-16 surrogate pairs.
+    return json.loads('"' + match[0] + '"')
 
 
 class Capture:
@@ -345,7 +350,9 @@ class Capture:
         masked = MASK + ("\n" if clean.endswith("\n") else "")
         if self.withhold:
             return masked
-        decoded = ESCAPED.sub(lambda match: chr(int(match[1], 16)), clean)
+        # Inspect both forms, including JSON keys and strings in prefixed logs.
+        # Safe records retain the exact escape spelling used by the fixture.
+        decoded = JSON_ESCAPES.sub(decode_escapes, clean)
         upper = decoded.upper()
         if self.in_key or ("-----BEGIN " in upper and "PRIVATE KEY-----" in upper):
             self.in_key = not ("-----END " in upper and "PRIVATE KEY-----" in upper)
