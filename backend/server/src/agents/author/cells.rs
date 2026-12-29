@@ -16,6 +16,51 @@ pub(super) struct Edit {
     intent: CellIntent,
 }
 
+/// A proposal may be based on a sampled matrix. A complete replacement can
+/// extend the table, but only an explicit cell edit can change an old decision.
+pub(super) fn preserve(current: &[SpecMatrix], changes: &[SpecMatrix]) -> Result<(), String> {
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let revisions: BTreeMap<_, _> = changes.iter().map(|m| (&m.key, m)).collect();
+    for prior in current {
+        let Some(next) = revisions.get(&prior.key) else {
+            continue;
+        };
+        let columns: BTreeSet<_> = prior.columns.iter().collect();
+        if !columns.is_subset(&next.columns.iter().collect())
+            || prior
+                .dimensions
+                .iter()
+                .any(|d| !next.dimensions.contains(d))
+        {
+            return Err(
+                "Keep every matrix dimension and column. Remove them directly in the Target."
+                    .into(),
+            );
+        }
+        let variants: BTreeMap<_, _> = next
+            .variants
+            .iter()
+            .map(|v| (&v.config, &v.cells))
+            .collect();
+        for row in &prior.variants {
+            let Some(cells) = variants.get(&row.config) else {
+                return Err(
+                    "Keep every matrix variant. Remove rows directly in the Target.".into(),
+                );
+            };
+            // Compare sparse maps on the original columns. This also protects
+            // undecided cells without expanding the rows × columns product.
+            let projected = cells.iter().filter(|(key, _)| columns.contains(*key));
+            if row.cells.iter().ne(projected) {
+                return Err("Keep existing cell decisions. Use Coordinator /edit with cell_edits to tick or untick cells.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn apply(matrices: &mut [SpecMatrix], edits: Vec<Object<Edit>>) -> Result<(), String> {
     if edits.is_empty() {
         return Ok(());
@@ -77,8 +122,8 @@ mod tests {
 
     fn sample() -> Definition {
         serde_json::from_value(json!({
-            "dimensions":[{"key":"role","values":["reader","editor"]}],
-            "actions":[{"key":"read"},{"key":"save"}],
+            "dimensions":[{"key":"role","values":["reader","editor","guest"]}],
+            "actions":[{"key":"read"},{"key":"save"},{"key":"preview"}],
             "matrices":[{
                 "key":"docs","origin":"manual","dimensions":["role"],
                 "columns":["action:read","action:save"],
@@ -88,6 +133,73 @@ mod tests {
                 ]
             }]
         })).unwrap()
+    }
+
+    #[test]
+    fn a_whole_matrix_edit_cannot_remove_keys_or_change_existing_intent() {
+        let mut current = sample();
+        let draft = &mut current.matrices[0];
+        draft.origin = Some(Origin::Inferred);
+        draft.columns.push("action:preview".into());
+        let draft = serde_json::to_value(draft).unwrap();
+        airstrike_core::validation::validate(&current).unwrap();
+        let reject = |revision| {
+            let reply = json!({"answer":"Revise","changes":{"matrices":[revision]}}).to_string();
+            for role in [Coordinator, Specification] {
+                assert!(parse(role, Edit, &reply, &current).is_err());
+            }
+        };
+        let mut fewer = draft.clone();
+        fewer["columns"].as_array_mut().unwrap().pop();
+        reject(fewer);
+        let mut changed = draft.clone();
+        changed["variants"][0]["config"]["role"] = json!("guest");
+        reject(changed);
+        for (index, cells) in [
+            (0, json!({"action:save":"not_applicable"})),
+            (0, json!({"action:read":"required","action:save":"off"})),
+            (1, json!({"action:save":"required"})),
+            (1, json!({"action:save":"off","action:read":"off"})),
+            (1, json!({})),
+        ] {
+            let mut changed = draft.clone();
+            changed["variants"][index]["cells"] = cells;
+            reject(changed);
+        }
+    }
+
+    #[test]
+    fn explicit_matrix_corrections_can_rename_reorder_and_extend_a_draft() {
+        let mut current = sample();
+        current.matrices[0].origin = Some(Origin::Inferred);
+        let mut next = current.matrices[0].clone();
+        next.name = "Documents".into();
+        next.columns.reverse();
+        next.variants.reverse();
+        next.columns.push("action:preview".into());
+        next.variants[0]
+            .cells
+            .insert("action:preview".into(), CellIntent::Required);
+        next.variants.push(
+            serde_json::from_value(json!({
+                "config":{"role":"guest"},"cells":{"action:save":"off"}
+            }))
+            .unwrap(),
+        );
+        let reply = json!({"answer":"Revise","changes":{"matrices":[next]}}).to_string();
+        for (role, mode) in [
+            (Coordinator, Discover),
+            (Discovery, Discover),
+            (Discovery, Edit),
+        ] {
+            assert!(parse(role, mode, &reply, &current).is_err());
+        }
+        let saved = parse(Coordinator, Edit, &reply, &current)
+            .unwrap()
+            .changes
+            .unwrap();
+        airstrike_core::validation::validate(&saved).unwrap();
+        assert_eq!(saved.matrices, [next]);
     }
 
     #[test]

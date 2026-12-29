@@ -232,7 +232,7 @@ mod tests {
             .collect::<Vec<_>>();
         let definition = serde_json::from_value(json!({"matrices":[
             {"key":"large","dimensions":["host","role"],"columns":["action:save"],"variants":rows},
-            {"key":"other","dimensions":["host","role"],"columns":["action:save"],"variants":rows},
+            {"key":"other","origin":"inferred","dimensions":["host","role"],"columns":["action:save"],"variants":rows},
             {"key":"small","columns":["action:save"],"variants":[{"config":{}}]}
         ]}))
         .unwrap();
@@ -246,5 +246,16 @@ mod tests {
         let shown = samples[0]["sampled_variants"].as_array().unwrap();
         assert!(shown.len() < 3200);
         assert_eq!(shown[0], rows[3199]);
+
+        // Replaying the visible sample as a complete revision would silently
+        // delete the remaining variants even with all visible ticks intact.
+        let proposal = json!({"answer":"Rename","changes":{"matrices":[{
+            "key":samples[0]["key"],"name":"Updated",
+            "dimensions":samples[0]["dimensions"],"columns":samples[0]["columns"],
+            "variants":shown
+        }]}})
+        .to_string();
+        let result = author::parse(AgentRole::Coordinator, Mode::Edit, &proposal, &definition);
+        assert!(result.is_err_and(|msg| msg.contains("every matrix variant")));
     }
 }

@@ -121,6 +121,7 @@ pub(super) fn parse(
         return Err("Use /edit to change existing coverage with a Spec Matrix.".into());
     }
     validate_changes(&mut changes, current)?;
+    cells::preserve(&current.matrices, &changes.matrices)?;
     if mode.launches() {
         refinement::preserve_checks(current, &changes)?;
     }

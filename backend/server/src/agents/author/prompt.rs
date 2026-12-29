@@ -102,6 +102,9 @@ fn corrections(scope: &Scope, access: Access) -> String {
         "Replace only inferred entries in these collections ({}). Supply the complete replacement under the original key. Preserve manual and approved records, entries without an origin and all retirement decisions.\n",
         names.join(", ")
     );
+    if scope.delete && scope.matrix && access == Access::Owner {
+        text.push_str("A matrix replacement may update metadata or add rows and columns. Keep every existing dimension, column, variant and cell state, including undecided cells. Ask the user to remove rows or columns directly in the Target.\n");
+    }
     if scope.delete {
         text.push_str("For explicit removals, put eligible collection names and arrays of inferred keys in the top-level \"remove\" object. Keep every remaining reference valid. Never repeat a key within a collection.\n");
     }
