@@ -43,6 +43,8 @@ async fn a_reviewed_slice_can_launch_and_replay_without_scheduling_adjacent_rows
     with_app(async |app| {
         let path = app.target("Large matrix").await?;
         let mut definition = definitions::document_cases();
+        // This test exercises a generated Cartesian space, not a stored row list.
+        definition.as_object_mut().unwrap().remove("matrices");
         let values = (0..1024).map(|n| n.to_string()).collect::<Vec<_>>();
         for key in ["source", "destination"] {
             definition["dimensions"]

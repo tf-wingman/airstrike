@@ -30,7 +30,17 @@ airstrike preview "$target" | jq '.obligations[] | select(.disposition == "missi
 
 Five promises apply across the two roles. Four have checks. The editor's
 revision history has no observer yet, so `attributed` appears as a gap.
-Open **Document checks** in a client to see the matrix.
+Open **Document checks → Spec matrices → Editing** in a client.
+
+| Document role | Save changes | Reopen document | Read revision history |
+| --- | :---: | :---: | :---: |
+| Editor | ☑ | ☑ | ☑ |
+| Viewer | ☑ | ☑ | — |
+
+The viewer's tick under **Save changes** requires a refusal. The editor's
+tick requires a successful save. Select either cell's details to compare
+the rules and follow the link to the case that implements them. A refused
+save creates no new revision, so the last viewer cell is inapplicable.
 
 ## Run the viewer Campaign on one Host
 
@@ -41,7 +51,8 @@ airstrike run "$target" "$first" --check > "$tour/pass.json"
 jq '.assessment | {verdict, counts}' "$tour/pass.json"
 ```
 
-The viewer job takes about four seconds. Both checks should be green.
+The viewer job takes about four seconds. Both checks should be green
+in **Execution**. The editor row stays outside this Campaign.
 The save was refused for the expected reason and reopening returned
 `document v1`. In the client, open the job and inspect the two step logs.
 

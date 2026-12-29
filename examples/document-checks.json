@@ -5,6 +5,24 @@
   "dimensions": [
     { "key": "role", "name": "Document role", "values": ["editor", "viewer"] }
   ],
+  "matrices": [
+    {
+      "key": "editing", "name": "Editing",
+      "description": "Verify the save decision and the document contents after reopening.",
+      "dimensions": ["role"],
+      "columns": ["action:save", "action:reopen", "action:audit"],
+      "variants": [
+        {
+          "config": { "role": "editor" },
+          "cells": { "action:save": "required", "action:reopen": "required", "action:audit": "required" }
+        },
+        {
+          "config": { "role": "viewer" },
+          "cells": { "action:save": "required", "action:reopen": "required", "action:audit": "not_applicable" }
+        }
+      ]
+    }
+  ],
   "actions": [
     { "key": "save", "name": "Save changes" },
     { "key": "reopen", "name": "Reopen document" },

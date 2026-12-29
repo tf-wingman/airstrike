@@ -45,7 +45,13 @@ fn project() -> TargetDetail {
 #[test]
 fn full_preview_keeps_the_missing_audit_check_separate() {
     let target = project();
+    let [matrix] = target.definition.matrices.as_slice() else {
+        panic!("The document tour must open the Editing matrix");
+    };
+    assert_eq!(matrix.key, "editing");
+    assert_eq!(matrix.variants.len(), 2);
     let plan = planner::compile(&target, &LaunchScope::default()).unwrap();
+    assert_eq!(plan.obligations.len(), 5);
     assert_eq!(plan.assignments.len(), 2);
     let gap = plan
         .obligations

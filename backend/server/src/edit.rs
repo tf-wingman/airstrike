@@ -32,13 +32,16 @@ mod tests {
     use super::*;
     use airstrike_model::{Host, Program, SpecMatrix};
 
-    fn documents() -> Definition {
-        serde_json::from_str(include_str!("../../../examples/document-checks.json")).unwrap()
+    fn legacy_documents() -> Definition {
+        let mut def: Definition =
+            serde_json::from_str(include_str!("../../../examples/document-checks.json")).unwrap();
+        def.matrices.clear();
+        def
     }
 
     #[test]
     fn an_import_omitting_the_last_matrix_cannot_activate_cases() {
-        let imported = documents();
+        let imported = legacy_documents();
         let mut current = imported.clone();
         current.matrices.push(SpecMatrix {
             key: "editing".into(),
@@ -56,7 +59,7 @@ mod tests {
 
     #[test]
     fn retiring_a_matrix_can_leave_another_matrix_or_disable_all_cases() {
-        let mut current = documents();
+        let mut current = legacy_documents();
         for key in ["editing", "reading"] {
             current.matrices.push(SpecMatrix {
                 key: key.into(),
