@@ -169,9 +169,13 @@ export function SpecPage({
 
   function change(area: Area, intent?: CellIntent, individual = false) {
     if (disabled || run) return
-    const next = setIntent(matrix, area, intent, individual)
-    setFailure('')
-    setDraft(changes(base, next).changed ? { base, next, revision, definition } : undefined)
+    try {
+      const next = setIntent(matrix, area, intent, individual)
+      setFailure('')
+      setDraft(changes(base, next).changed ? { base, next, revision, definition } : undefined)
+    } catch (error) {
+      setFailure(errorMessage(error))
+    }
   }
   async function save() {
     if (!draft || disabled || run) return

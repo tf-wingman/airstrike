@@ -111,9 +111,13 @@ export function tally(matrix: SpecMatrix, { rows, columns }: Area) {
   let required = 0,
     skipped = 0,
     off = 0
+  // An undecided cell occupies no storage. Count the recorded decisions
+  // when a whole row or sheet is selected, even for a very wide grid.
+  const all = columns === matrix.columns
   for (const i of rows) {
-    for (const col of columns) {
-      const value = matrix.variants[i].cells[col]
+    const cells = matrix.variants[i].cells
+    for (const col of all ? Object.keys(cells) : columns) {
+      const value = cells[col]
       if (value === 'required') required++
       if (value === 'not_applicable') skipped++
       if (value === 'off') off++
@@ -140,6 +144,20 @@ export function setIntent(
   individual = false,
 ): SpecMatrix {
   const selected = new Set(area.rows)
+  // Reject an impossible edit before cloning potentially millions of
+  // entries. This counts only the minimum encoded bytes of the proposed
+  // cells. The server still validates the complete definition at save.
+  if (value) {
+    const perRow = area.columns.reduce(
+      (bytes, column) => bytes + column.length + value.length + 5,
+      0,
+    )
+    if (perRow * selected.size > 4 * 1024 * 1024) {
+      throw new Error(
+        'These decisions alone exceed the 4 MiB definition limit. Narrow the selection with filters.',
+      )
+    }
+  }
   const one = individual && selected.size === 1 && area.columns.length === 1
   const variants = matrix.variants.map((row, i) => {
     if (!selected.has(i)) return row
@@ -160,9 +178,12 @@ export function changes(base: SpecMatrix, next: SpecMatrix) {
     removed = 0
   for (let i = 0; i < base.variants.length; i++) {
     if (base.variants[i] === next.variants[i]) continue
-    for (const column of base.columns) {
-      const before = base.variants[i].cells[column],
-        after = next.variants[i].cells[column]
+    const prior = base.variants[i].cells
+    const edited = next.variants[i].cells
+    const columns = new Set([...Object.keys(prior), ...Object.keys(edited)])
+    for (const column of columns) {
+      const before = prior[column],
+        after = edited[column]
       if (before === after) continue
       changed++
       if (before === 'required') removed++

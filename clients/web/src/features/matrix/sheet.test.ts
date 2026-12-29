@@ -25,6 +25,21 @@ const matrix: SpecMatrix = {
 }
 const area = { rows: [0, 1, 2, 3], columns: [behavior] }
 
+it('counts a sparse grid and refuses a bulk edit larger than the definition budget', () => {
+  const columns = Array.from({ length: 4096 }, (_, i) => 'behavior:item-' + i)
+  const variants = Array.from({ length: 4096 }, (_, i) => ({
+    config: { mode: String(i) },
+    cells: {},
+  }))
+  const large = { ...matrix, columns, variants }
+  const scope = { columns, rows: variants.map((_, i) => i) }
+  expect(tally(large, scope).undecided).toBe(16_777_216)
+  expect(() => setIntent(large, scope, 'required')).toThrow('4 MiB')
+  const single = setIntent(large, { rows: [200], columns: [columns[40]] }, 'required')
+  expect(changes(large, single)).toEqual({ added: 1, removed: 0, changed: 1 })
+  expect(tally(single, scope)).toMatchObject({ required: 1, mixed: true, undecided: 16_777_215 })
+})
+
 it('separates requirements backed by idle implementations from actual missing cases', () => {
   const missing = { ...facts[0], disposition: 'missing' as const, result: undefined }
   const paused = {
