@@ -14,6 +14,7 @@ mod requirements;
 mod run;
 mod target;
 mod theme;
+mod variants;
 
 pub use airstrike_model as model;
 pub use client::{Client, DEFAULT_URL, validate_url};
@@ -28,3 +29,4 @@ pub use matrix::{
 };
 pub use requirements::{MatrixEdit, set_requirements};
 pub use theme::{Palette, Theme};
+pub use variants::generate_variants;
