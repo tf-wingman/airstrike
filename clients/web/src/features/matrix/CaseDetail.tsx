@@ -2,7 +2,17 @@ import { useMemo, useState } from 'react'
 import { ArrowLeft, Copy, MessageSquare, Pencil, Play, ScrollText } from 'lucide-react'
 import type { Definition, Run, RunSummary, TestCase } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
-import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
+import {
+  Button,
+  Empty,
+  Notice,
+  PageHeader,
+  Status,
+  duration,
+  humanize,
+  shortId,
+  timestamp,
+} from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Check, RunLogs } from '../execution/evidence'
 import { Output } from '../execution/output'
@@ -162,6 +172,10 @@ function DefinitionView({
       </h2>
       {test.steps.map((step, i) => {
         const action = actions.get(step.action)
+        const rules = step.behaviors.flatMap((key) => {
+          const item = behaviors.get(key)
+          return item?.description ? [item] : []
+        })
         return (
           <section key={step.key}>
             <div className="toolbar">
@@ -174,7 +188,7 @@ function DefinitionView({
               </span>
             </div>
             <div className="muted">
-              Action {action?.name || step.action} · {step.timeout_ms || 30000} ms ·{' '}
+              Action {action?.name || step.action} · Timeout {duration(step.timeout_ms || 30000)} ·{' '}
               {step.parser || 'Default parser'}
             </div>
             {action?.precondition && <p>{action.precondition}</p>}
@@ -182,7 +196,10 @@ function DefinitionView({
             {step.behaviors.map((key) => {
               const item = behaviors.get(key)
               return (
-                <div className="inventory-line" key={key}>
+                <div
+                  className={item?.description ? 'inventory-line case-check' : 'inventory-line'}
+                  key={key}
+                >
                   {definition.matrices?.length ? (
                     <MatrixLinks links={links} run={run} behavior={key} label={item?.name || key} />
                   ) : (
@@ -193,9 +210,11 @@ function DefinitionView({
                       {item?.name || key}
                     </button>
                   )}
+                  {item?.description && <span>{item.description}</span>}
                   {item && (
                     <span className="muted">
-                      {humanize(item.expectation)} · {expected(item)}
+                      {humanize(item.expectation)}
+                      {!item.description && ' · ' + expected(item)}
                       {item.critical && ' · Critical'}
                     </span>
                   )}
@@ -203,7 +222,13 @@ function DefinitionView({
               )
             })}
             <details>
-              <summary>Task inputs</summary>
+              <summary>{rules.length ? 'Task inputs and check rules' : 'Task inputs'}</summary>
+              {rules.map((item) => (
+                <div key={item.key} className="inventory-line">
+                  <span>{item.name || item.key}</span>
+                  <code>{expected(item)}</code>
+                </div>
+              ))}
               <pre>
                 <Output text={JSON.stringify(step.task, null, 2)} />
               </pre>

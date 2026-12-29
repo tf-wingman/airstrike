@@ -169,6 +169,22 @@ it('returns from an executable step to its exact working requirement', async () 
   )
 })
 
+it('shows the intent of each check and keeps its exact rule with technical inputs', async () => {
+  const user = userEvent.setup()
+  const definition = namedPlan()
+  definition.behaviors[0].description = 'Reject reads by anonymous users.'
+  definition.cases[0].steps[0].timeout_ms = 900000
+  workspace.snapshot.definition = definition
+  workspace.route = { id: 'private' }
+  render(<CasesPage />)
+  expect(screen.getByText(/Timeout 15m 0s/)).toBeTruthy()
+  expect(screen.getByText('Reject reads by anonymous users.').closest('details')).toBeNull()
+  const rules = screen.getByText('Exit code equals "1"').closest('details')
+  expect(rules?.open).toBe(false)
+  await user.click(screen.getByText('Task inputs and check rules'))
+  expect(rules?.open).toBe(true)
+})
+
 it('opens a frozen disabled case on its definition when no job was scheduled', async () => {
   const user = userEvent.setup()
   const definition = namedPlan()
