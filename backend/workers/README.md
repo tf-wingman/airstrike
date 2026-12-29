@@ -63,9 +63,12 @@ check that `exit_code` equals `0` and `stdout` equals `ready`.
 | `browser` | Requires both the browser adapter and `allowed_origins` for the app, assets and APIs. See [browser journeys](browser/README.md). |
 | `agent` | The server's agent driver handles these separately. A deterministic worker refuses them. |
 
-For a remote Host, use a pinned SSH binding and install the
-[Target-bound worker command](SSH.md). Both ends enforce their profiles.
-Retain the remote worker's private state when updating binaries.
+For a remote Host, [pin the SSH Host key and bind the worker](SSH.md).
+The Rust worker handles the deterministic Step kinds above. On Unix with
+Python 3.9 or later, the [portable worker](portable/README.md) can run
+fixed, trusted commands with the worker account's permissions. It has no
+sandbox. Both ends enforce their profiles. Keep the remote worker's
+private journal across upgrades.
 
 ### Commands and scripts
 

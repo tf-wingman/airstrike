@@ -8,6 +8,22 @@ command line or profile.
 
 ## Install the remote worker
 
+Choose the worker for the tasks you plan to run.
+
+- Use the Rust worker below for sandboxed commands, scripts, Echo, HTTP,
+  browser journeys or file transfer between phases.
+- On Unix with Python 3.9 or later, use the [portable command worker](portable/README.md)
+  for fixed, trusted fixtures that provide their own isolation. Follow its
+  installation and probe instructions, then [restrict SSH access](#restrict-ssh-access)
+  using the executable and configuration paths you chose.
+
+When switching workers, finish active work first. Preserve the Target ID,
+Host identity and private journal so a duplicate delivery can recover its
+receipt. Review the profile for the new worker. Only the portable worker
+accepts `cancel_grace_ms` on a command.
+
+### Install the Rust worker
+
 Build the worker for the Host's OS and architecture from the same release as
 the server. Run this command from the AirStrike repository root.
 
@@ -51,6 +67,8 @@ returns one JSON line containing the Host identity and capabilities.
 ```sh
 printf '%s\n' '{"kind":"probe"}' | /usr/local/bin/airstrike-worker serve
 ```
+
+## Restrict SSH access
 
 Provision a dedicated authentication key. Keep its private half on the
 AirStrike server. Restrict its public half to the worker command on the
