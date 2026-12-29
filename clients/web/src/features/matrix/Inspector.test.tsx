@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { CellIntent, SpecMatrix } from '../../generated'
 import { preparedRun } from './__tests__/run'
 import { attachResults } from './projection'
 import { Inspector } from './Inspector'
@@ -208,4 +209,131 @@ it('keeps unassigned disabled case links on the frozen revision', async () => {
   expect(screen.getByText('Pass · Verified refusal')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Suspended check' }))
   expect(workspace.navigate).toHaveBeenCalledWith('cases', 'suspended', run.id)
+})
+
+function namedMatrix(intent?: CellIntent, column = 'behavior:denied'): SpecMatrix {
+  return {
+    key: 'access',
+    name: 'Access control',
+    description: '',
+    dimensions: ['mode'],
+    values: {},
+    columns: [column],
+    variants: [{ config: { mode: 'safe' }, cells: intent ? { [column]: intent } : {} }],
+  }
+}
+
+const cell = { matrix: 'access', behavior: 'denied', configuration: { mode: 'safe' } }
+
+it('explains an unticked cell and links the applicable rules and cases without a plan', async () => {
+  const user = userEvent.setup()
+  const { plan } = preparedRun()
+  plan.definition.matrices = [namedMatrix('off')]
+  plan.assignments = []
+  plan.obligations = []
+  const test = plan.definition.cases[0]
+  plan.definition.cases.push(
+    { ...test, key: 'frozen', name: 'Review later', disabled: true },
+    { ...test, key: 'other', name: 'Other mode', when: { mode: ['fast'] } },
+  )
+  const edit = vi.fn()
+  render(<Inspector plan={plan} selection={cell} facts={[]} close={vi.fn()} edit={edit} />)
+  expect(screen.getByText('Unticked')).toBeTruthy()
+  expect(screen.getByText('Exit code equals "1"')).toBeTruthy()
+  expect(screen.getByText('Enabled')).toBeTruthy()
+  expect(screen.getByText('Disabled')).toBeTruthy()
+  expect(screen.queryByText('Other mode')).toBeNull()
+  expect(screen.queryByText('Mapped')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Review later' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('cases', 'frozen', undefined)
+  await user.click(screen.getByRole('button', { name: 'Edit behavior' }))
+  expect(edit).toHaveBeenCalledWith({ section: 'behaviors', value: plan.definition.behaviors[0] })
+  await user.click(screen.getByRole('button', { name: 'Ask in chat' }))
+  expect(workspace.ask).toHaveBeenCalledWith(
+    expect.stringMatching(/Spec Matrix access.*denied.*mode=safe/),
+  )
+})
+
+it('keeps shared results out of unticked or inapplicable cells, including action groups', () => {
+  const run = preparedRun()
+  const { plan, assessment } = run
+  const facts = attachResults(plan.obligations, assessment.cells)
+  const execute = (intent?: CellIntent) => {
+    plan.definition.matrices = [
+      namedMatrix(intent, 'action:read'),
+      { ...namedMatrix('required'), key: 'elsewhere' },
+    ]
+    return (
+      <Inspector
+        run={run}
+        plan={plan}
+        selection={cell}
+        facts={facts}
+        close={vi.fn()}
+        edit={vi.fn()}
+      />
+    )
+  }
+  const view = render(execute('off'))
+  expect(screen.getByText('Unticked')).toBeTruthy()
+  expect(screen.queryByText('Pass · Verified refusal')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open job' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit behavior' })).toBeNull()
+  view.rerender(execute())
+  expect(screen.getByText('Undecided')).toBeTruthy()
+  view.rerender(execute('not_applicable'))
+  expect(screen.getByText('Not applicable')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Private resource' })).toBeNull()
+  view.rerender(execute('required'))
+  expect(screen.getByText('Pass · Verified refusal')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Open job' })).toBeTruthy()
+})
+
+it('limits a column to its matrix rows and respects staged edits', () => {
+  const { plan } = preparedRun()
+  plan.definition.matrices = [namedMatrix('required')]
+  const fact = plan.obligations[0]
+  const facts = [
+    fact,
+    { ...fact, key: 'other', config: { mode: 'safe', platform: 'extra' } },
+    { ...fact, key: 'absent', config: { mode: 'fast' } },
+  ]
+  const props = {
+    plan,
+    facts,
+    selection: { matrix: 'access', behavior: 'denied' },
+    close: vi.fn(),
+    edit: vi.fn(),
+  }
+  const view = render(<Inspector {...props} />)
+  expect(screen.getByText('1 mapped')).toBeTruthy()
+  expect(screen.queryByText(/extra|fast/)).toBeNull()
+  view.rerender(<Inspector {...props} matrix={namedMatrix('off')} />)
+  expect(screen.getByText(/Unsaved matrix edits/)).toBeTruthy()
+  expect(screen.getByText('Unticked')).toBeTruthy()
+  expect(screen.queryByText('1 mapped')).toBeNull()
+})
+
+it('can define the first applicable behavior for an unticked action', async () => {
+  const user = userEvent.setup()
+  const { plan } = preparedRun()
+  plan.definition.matrices = [namedMatrix('off', 'action:read')]
+  plan.definition.behaviors[0].when = { mode: ['fast'] }
+  const edit = vi.fn()
+  render(
+    <Inspector
+      plan={plan}
+      selection={{ matrix: 'access', action: 'read', configuration: cell.configuration }}
+      facts={[]}
+      close={vi.fn()}
+      edit={edit}
+    />,
+  )
+  expect(screen.queryByText('Denies access')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Add behavior for this configuration' }))
+  expect(edit).toHaveBeenCalledWith({
+    section: 'behaviors',
+    creating: true,
+    value: expect.objectContaining({ action: 'read', when: { mode: ['safe'] } }),
+  })
 })

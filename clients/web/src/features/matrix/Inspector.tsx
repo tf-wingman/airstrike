@@ -3,12 +3,16 @@ import { useMemo, useState } from 'react'
 import { MessageSquare, Pencil, Plus, ScrollText } from 'lucide-react'
 import type {
   Assignment,
+  Behavior,
+  CellIntent,
   CheckResult,
   Job,
+  Labels,
   Matcher,
   Plan,
   PlannedCheck,
   Run,
+  SpecMatrix,
   TestCase,
 } from '../../generated'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
@@ -61,11 +65,7 @@ function CaseReferences({ cases, run }: { cases: TestCase[]; run?: Run }) {
           >
             {test.name || test.key}
           </button>
-          {test.disabled ? (
-            <Status status="disabled" />
-          ) : (
-            <span className="muted">Unscheduled</span>
-          )}
+          {test.disabled ? <Status status="disabled" /> : <span className="muted">Enabled</span>}
         </div>
       ))}
       {cases.length > limit && (
@@ -190,8 +190,91 @@ function EvidenceRecord({
   )
 }
 
+type Detail = {
+  config: Labels
+  behavior: string
+  fact?: Fact
+  intent?: CellIntent
+}
+
+// Several matrices may request the same behavior under the same conditions.
+// An unticked cell stays unticked even when another matrix produced evidence.
+function inspectColumn(
+  matrix: SpecMatrix,
+  selection: Selection,
+  action: string,
+  rules: Behavior[],
+  facts: Fact[],
+  limit: number,
+) {
+  const column =
+    selection.behavior && matrix.columns.includes('behavior:' + selection.behavior)
+      ? 'behavior:' + selection.behavior
+      : 'action:' + action
+  const rows: Detail[] = []
+  const planned: Fact[] = []
+  if (!matrix.columns.includes(column)) return { rows, planned }
+
+  const axes = matrix.dimensions
+  const identity = (config: Labels) =>
+    Object.keys(config).length === axes.length && axes.every((key) => Object.hasOwn(config, key))
+      ? JSON.stringify(axes.map((key) => config[key]))
+      : undefined
+  const exact = selection.configuration && identity(selection.configuration)
+  const byRow = new Map<string, Fact[]>()
+  for (const fact of facts) {
+    const key = identity(fact.config)
+    if (key === undefined) continue
+    const records = byRow.get(key) ?? []
+    records.push(fact)
+    byRow.set(key, records)
+  }
+  const candidates = rules.filter((rule) =>
+    selection.behavior
+      ? rule.key === selection.behavior
+      : rule.action === action && rule.expectation !== 'not_applicable',
+  )
+  for (const { config, cells } of matrix.variants) {
+    const key = identity(config)
+    if (key === undefined || (selection.configuration && exact !== key)) continue
+    const intent = cells[column]
+    const records = intent === 'required' && byRow.get(key)
+    if (records) {
+      for (const fact of records) {
+        planned.push(fact)
+        if (rows.length <= limit) rows.push({ config, behavior: fact.behavior, fact, intent })
+      }
+    } else if (rows.length <= limit) {
+      // Render authored rules directly. These entries are never counted as
+      // obligations and cannot acquire a verdict or a job.
+      const before = rows.length
+      for (const rule of candidates) {
+        if (!selection.behavior && !matchesFilters(rule.when, config)) continue
+        rows.push({ config, behavior: rule.key, intent })
+        if (rows.length > limit) break
+      }
+      if (rows.length === before) rows.push({ config, behavior: '', intent })
+    }
+  }
+  return { rows, planned }
+}
+
+function intentLabel(intent?: CellIntent) {
+  switch (intent) {
+    case 'off':
+      return 'Unticked'
+    case 'required':
+      return 'Required · Outside this plan'
+    case 'not_applicable':
+      return 'Not applicable'
+    default:
+      return 'Undecided'
+  }
+}
+
 export function Inspector({
   selection,
+  matrix: draft,
   plan,
   run,
   facts,
@@ -199,6 +282,7 @@ export function Inspector({
   edit,
 }: {
   selection: Selection | null
+  matrix?: SpecMatrix
   plan: Plan
   run?: Run
   facts: Fact[]
@@ -209,7 +293,6 @@ export function Inspector({
   const [limit, setLimit] = useState(15)
   const { definition } = plan
   const selected = selection ? matchingFacts(facts, selection) : []
-  const summary = summarize(selected, !!run)
   const index = useMemo(() => checkIndex(plan, run), [plan, run])
   const links = useMemo(() => casesByBehavior(definition.cases), [definition.cases])
   const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
@@ -218,10 +301,28 @@ export function Inspector({
   const action = definition.actions.find(
     (item) => item.key === (selection?.action ?? behavior?.action),
   )
+  const unsaved = !run && draft && draft.key === selection?.matrix
+  const matrix = unsaved
+    ? draft
+    : definition.matrices?.find((item) => item.key === selection?.matrix)
+  const { rows, planned } = !selection?.matrix
+    ? {
+        rows: selected.slice(0, limit + 1).map((fact): Detail => ({
+          config: fact.config,
+          behavior: fact.behavior,
+          fact,
+        })),
+        planned: selected,
+      }
+    : matrix && action && (!selection.behavior || behavior?.action === action.key)
+      ? inspectColumn(matrix, selection, action.key, definition.behaviors, selected, limit)
+      : { rows: [], planned: [] }
+  const summary = summarize(planned, !!run)
   const context = selection?.configuration
     ? configLabel(selection.configuration)
     : 'All configurations'
-  const source = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
+  const revision = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
+  const source = matrix ? (matrix.name || matrix.key) + ' · ' + revision : revision
   const editable = !run && canWrite
   return (
     <Drawer
@@ -233,7 +334,7 @@ export function Inspector({
           <Button
             onClick={() =>
               ask(
-                `Matrix selection · ${run ? 'Run ' + run.id : source} · Action ${action?.key ?? 'unknown'} · Behavior ${behavior?.key ?? 'all'} · ${context}`,
+                `${matrix ? 'Spec Matrix ' + matrix.key : 'Matrix selection'} · ${run ? 'Run ' + run.id : revision} · Action ${action?.key ?? 'unknown'} · Behavior ${behavior?.key ?? 'all'} · ${context}`,
               )
             }
             icon={MessageSquare}
@@ -246,18 +347,21 @@ export function Inspector({
       }
     >
       <div className="stack inventory-detail">
-        {!selected.length ? (
+        {!rows.length ? (
           <Empty
             title="No matching obligations"
             description="This selection has no planning records in this revision."
           />
         ) : (
           <>
-            <div className="toolbar">
-              <Light state={summary.state} />
-              {summary.active && summary.state === 'fail' && <Light state="running" />}
-              <span className="muted">{summary.breakdown}</span>
-            </div>
+            {unsaved && <Notice>Unsaved matrix edits. Checks reflect the saved revision.</Notice>}
+            {planned.length > 0 && (
+              <div className="toolbar">
+                <Light state={summary.state} />
+                {summary.active && summary.state === 'fail' && <Light state="running" />}
+                <span className="muted">{summary.breakdown}</span>
+              </div>
+            )}
             {plan.truncated && (
               <Notice tone="warning">Only part of this matrix was planned.</Notice>
             )}
@@ -279,25 +383,37 @@ export function Inspector({
                 {action.precondition && <p className="muted">Requires {action.precondition}</p>}
               </div>
             )}
-            {selected.slice(0, limit).map((fact) => {
-              const rule = behaviors.get(fact.behavior)
-              const state = stateOf(fact, !!run)
-              const records = index.get(fact.key) ?? []
-              const reason = (fact.disposition === 'selected' && fact.result?.reason) || fact.reason
+            {rows.slice(0, limit).map(({ fact, config, behavior, intent }) => {
+              const rule = behaviors.get(behavior)
+              const state = fact && stateOf(fact, !!run)
+              const records = fact ? (index.get(fact.key) ?? []) : []
+              const reason =
+                (fact?.disposition === 'selected' && fact.result?.reason) || fact?.reason
+              const applicable =
+                rule &&
+                requiresCheck(rule) &&
+                matchesFilters(rule.when, config) &&
+                intent !== 'not_applicable'
               return (
-                <section key={fact.key}>
+                <section key={fact?.key ?? JSON.stringify([config, behavior])}>
                   <div className="inventory-line">
-                    <h3>{rule?.name || fact.behavior || 'No behavior declared'}</h3>
-                    <Light
-                      state={state}
-                      label={
-                        state === 'pass' && rule?.expectation === 'refuse'
-                          ? 'Pass · Verified refusal'
-                          : undefined
-                      }
-                    />
+                    <h3>{rule?.name || behavior || 'No behavior declared'}</h3>
+                    {state ? (
+                      <Light
+                        state={state}
+                        label={
+                          state === 'pass' && rule?.expectation === 'refuse'
+                            ? 'Pass · Verified refusal'
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <span className="muted">{intentLabel(intent)}</span>
+                    )}
                   </div>
-                  <code className="muted">{configLabel(fact.config)}</code>
+                  {!(matrix && selection?.configuration) && (
+                    <code className="muted">{configLabel(config)}</code>
+                  )}
                   {rule && (
                     <>
                       {rule.description && <p>{rule.description}</p>}
@@ -337,22 +453,22 @@ export function Inspector({
                       caseName={cases.get(data.assignment.case) || data.assignment.case}
                     />
                   ))}
-                  {rule && requiresCheck(rule) && matchesFilters(rule.when, fact.config) && (
+                  {rule && applicable && (
                     <CaseReferences
                       run={run}
                       cases={(links.get(rule.key) ?? []).filter(
-                        (test) => test.disabled && matchesCase(test, fact.config),
+                        (test) => (!fact || test.disabled) && matchesCase(test, config),
                       )}
                     />
                   )}
-                  {editable && !rule && fact.disposition === 'unspecified' && (
+                  {editable && action && !rule && (!fact || fact.disposition === 'unspecified') && (
                     <Button
                       small
                       icon={Plus}
                       onClick={() => {
-                        const value = newBehavior(fact.action)
+                        const value = newBehavior(action.key)
                         value.when = Object.fromEntries(
-                          Object.entries(fact.config).map(([key, val]) => [key, [val]]),
+                          Object.entries(config).map(([key, val]) => [key, [val]]),
                         )
                         edit({ section: 'behaviors', value, creating: true })
                       }}
@@ -369,7 +485,7 @@ export function Inspector({
                       >
                         Edit behavior
                       </Button>
-                      {requiresCheck(rule) && (
+                      {applicable && (
                         <Button
                           small
                           icon={Plus}
@@ -377,7 +493,7 @@ export function Inspector({
                             navigate(
                               'cases',
                               '~new',
-                              JSON.stringify({ behavior: rule.key, configuration: fact.config }),
+                              JSON.stringify({ behavior: rule.key, configuration: config }),
                             )
                           }
                         >
@@ -389,8 +505,10 @@ export function Inspector({
                 </section>
               )
             })}
-            {selected.length > limit && (
-              <Button onClick={() => setLimit(limit + 15)}>Show more obligations</Button>
+            {rows.length > limit && (
+              <Button onClick={() => setLimit(limit + 15)}>
+                {matrix ? 'Show more details' : 'Show more obligations'}
+              </Button>
             )}
           </>
         )}
