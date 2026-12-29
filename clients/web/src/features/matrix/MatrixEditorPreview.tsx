@@ -105,6 +105,7 @@ export function MatrixEditorPreview({
         />
       )}
       <div className="toolbar matrix-preview-counts">
+        <span className="muted">Preview</span>
         <strong aria-live="polite">{count(variants.length, 'variant')}</strong>
         {(added > 0 || removed > 0) && (
           <span className="muted small-text">

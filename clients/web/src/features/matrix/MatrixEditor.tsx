@@ -53,6 +53,7 @@ export function MatrixEditor({
   const [error, setError] = useState('')
   const formId = useId()
   const editor = useRef<HTMLFieldSetElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
   const matrices = base.definition.matrices ?? []
   const activeCases = base.definition.cases.filter((item) => !item.disabled)
   const lastWithCases = matrices.length === 1 && !!activeCases.length
@@ -80,6 +81,11 @@ export function MatrixEditor({
     (retiring
       ? lastWithCases && !disableCases
       : !!adding || !preview || (lossy && confirmed !== preview))
+
+  // The native dialog moves focus when it opens, after the input mounts.
+  useEffect(() => {
+    nameInput.current?.focus({ preventScroll: true })
+  }, [])
 
   useEffect(() => {
     if (error || unavailable)
@@ -203,6 +209,7 @@ export function MatrixEditor({
             <form id={formId} onSubmit={save} className="matrix-form-pair matrix-identity">
               <Field label="Matrix name">
                 <input
+                  ref={nameInput}
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}

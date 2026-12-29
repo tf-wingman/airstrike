@@ -124,6 +124,7 @@ function ColumnPicker({
           {available.length > 0 && (
             <Field label={'Choose ' + kind}>
               <select
+                autoFocus
                 required
                 value={source}
                 onChange={(e) => {
@@ -145,7 +146,12 @@ function ColumnPicker({
             <>
               <div className="matrix-form-pair">
                 <Field label={kind[0].toUpperCase() + kind.slice(1) + ' name'}>
-                  <input required value={name} onChange={(e) => setName(e.target.value)} />
+                  <input
+                    autoFocus
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
                 </Field>
                 <Field label="Key">
                   <input
