@@ -314,6 +314,34 @@ it('limits a column to its matrix rows and respects staged edits', () => {
   expect(screen.queryByText('1 mapped')).toBeNull()
 })
 
+it('leads with direct cell evidence and keeps the frozen rule available on demand', async () => {
+  const user = userEvent.setup()
+  const run = preparedRun()
+  const { plan, assessment } = run
+  plan.definition.matrices = [namedMatrix('required')]
+  assessment.checks[0].attempt_id = 'attempt'
+  render(
+    <Inspector
+      plan={plan}
+      run={run}
+      selection={cell}
+      facts={attachResults(plan.obligations, assessment.cells)}
+      close={vi.fn()}
+      edit={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('Denies access')).toBeTruthy()
+  expect(screen.queryByText('1 pass')).toBeNull()
+  expect(screen.getByText('Observed')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Step logs' })).toBeTruthy()
+  const summary = screen.getByText('Action and rule details')
+  const details = screen.getByText('Origin').closest('details')
+  expect(details?.open).toBe(false)
+  await user.click(summary)
+  expect(details?.open).toBe(true)
+  expect(screen.getByRole('heading', { name: 'Read' })).toBeTruthy()
+})
+
 it('can define the first applicable behavior for an unticked action', async () => {
   const user = userEvent.setup()
   const { plan } = preparedRun()

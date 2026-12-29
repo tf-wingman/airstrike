@@ -27,3 +27,19 @@
   font-weight: 550;
   margin: 0;
 }
+.inventory-detail section.matrix-evidence {
+  padding-top: 0;
+  border: 0;
+}
+.matrix-rule {
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.matrix-rule summary {
+  color: var(--accent-ink);
+  font-weight: 520;
+}
+.matrix-rule > :not(summary) {
+  margin-top: 12px;
+}

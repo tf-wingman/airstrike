@@ -272,6 +272,35 @@ function intentLabel(intent?: CellIntent) {
   }
 }
 
+function RuleFacts({ rule }: { rule: Behavior }) {
+  return (
+    <dl className="inventory-facts">
+      <dt>Expectation</dt>
+      <dd>
+        {humanize(rule.expectation)}
+        {rule.critical && ' · Critical'}
+      </dd>
+      {requiresCheck(rule) && (
+        <>
+          <dt>Check</dt>
+          <dd>{expected(rule)}</dd>
+        </>
+      )}
+      {rule.check.field === 'grade' && (
+        <>
+          <dt>Rubric</dt>
+          <dd>{rule.check.rubric}</dd>
+        </>
+      )}
+      <dt>Origin</dt>
+      <dd>
+        {humanize(rule.origin)}
+        {rule.source && ' · ' + rule.source}
+      </dd>
+    </dl>
+  )
+}
+
 export function Inspector({
   selection,
   matrix: draft,
@@ -324,6 +353,22 @@ export function Inspector({
   const revision = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
   const source = matrix ? (matrix.name || matrix.key) + ' · ' + revision : revision
   const editable = !run && canWrite
+  const single = !!(matrix && selection?.configuration && rows.length === 1)
+  const focusEvidence = single && run && rows[0].fact?.disposition === 'selected'
+  const actionInfo = action && (
+    <div>
+      <div className="inventory-line">
+        <h3>{action.name}</h3>
+        {editable && (
+          <Button small icon={Pencil} onClick={() => edit({ section: 'actions', value: action })}>
+            Edit action
+          </Button>
+        )}
+      </div>
+      {action.description && <p>{action.description}</p>}
+      {action.precondition && <p className="muted">Requires {action.precondition}</p>}
+    </div>
+  )
   return (
     <Drawer
       title={behavior?.name || action?.name || 'Matrix selection'}
@@ -355,7 +400,7 @@ export function Inspector({
         ) : (
           <>
             {unsaved && <Notice>Unsaved matrix edits. Checks reflect the saved revision.</Notice>}
-            {planned.length > 0 && (
+            {planned.length > 0 && (!single || (summary.active && summary.state === 'fail')) && (
               <div className="toolbar">
                 <Light state={summary.state} />
                 {summary.active && summary.state === 'fail' && <Light state="running" />}
@@ -365,24 +410,7 @@ export function Inspector({
             {plan.truncated && (
               <Notice tone="warning">Only part of this matrix was planned.</Notice>
             )}
-            {action && (
-              <div>
-                <div className="inventory-line">
-                  <h3>{action.name}</h3>
-                  {editable && (
-                    <Button
-                      small
-                      icon={Pencil}
-                      onClick={() => edit({ section: 'actions', value: action })}
-                    >
-                      Edit action
-                    </Button>
-                  )}
-                </div>
-                {action.description && <p>{action.description}</p>}
-                {action.precondition && <p className="muted">Requires {action.precondition}</p>}
-              </div>
-            )}
+            {!focusEvidence && actionInfo}
             {rows.slice(0, limit).map(({ fact, config, behavior, intent }) => {
               const rule = behaviors.get(behavior)
               const state = fact && stateOf(fact, !!run)
@@ -395,9 +423,16 @@ export function Inspector({
                 matchesFilters(rule.when, config) &&
                 intent !== 'not_applicable'
               return (
-                <section key={fact?.key ?? JSON.stringify([config, behavior])}>
+                <section
+                  className={focusEvidence ? 'matrix-evidence' : undefined}
+                  key={fact?.key ?? JSON.stringify([config, behavior])}
+                >
                   <div className="inventory-line">
-                    <h3>{rule?.name || behavior || 'No behavior declared'}</h3>
+                    <h3>
+                      {single && selection?.behavior && rule
+                        ? 'Expected behavior'
+                        : rule?.name || behavior || 'No behavior declared'}
+                    </h3>
                     {state ? (
                       <Light
                         state={state}
@@ -417,30 +452,7 @@ export function Inspector({
                   {rule && (
                     <>
                       {rule.description && <p>{rule.description}</p>}
-                      <dl className="inventory-facts">
-                        <dt>Expectation</dt>
-                        <dd>
-                          {humanize(rule.expectation)}
-                          {rule.critical && ' · Critical'}
-                        </dd>
-                        {requiresCheck(rule) && (
-                          <>
-                            <dt>Check</dt>
-                            <dd>{expected(rule)}</dd>
-                          </>
-                        )}
-                        {rule.check.field === 'grade' && (
-                          <>
-                            <dt>Rubric</dt>
-                            <dd>{rule.check.rubric}</dd>
-                          </>
-                        )}
-                        <dt>Origin</dt>
-                        <dd>
-                          {humanize(rule.origin)}
-                          {rule.source && ' · ' + rule.source}
-                        </dd>
-                      </dl>
+                      {!focusEvidence && <RuleFacts rule={rule} />}
                     </>
                   )}
                   {reason && <p>{displayOutput(reason)}</p>}
@@ -460,6 +472,13 @@ export function Inspector({
                         (test) => (!fact || test.disabled) && matchesCase(test, config),
                       )}
                     />
+                  )}
+                  {focusEvidence && (
+                    <details className="matrix-rule">
+                      <summary>Action and rule details</summary>
+                      {actionInfo}
+                      {rule && <RuleFacts rule={rule} />}
+                    </details>
                   )}
                   {editable && action && !rule && (!fact || fact.disposition === 'unspecified') && (
                     <Button
