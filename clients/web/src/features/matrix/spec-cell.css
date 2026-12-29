@@ -1,0 +1,127 @@
+.spec-box {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1.5px solid var(--subtle);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 680;
+  line-height: 1;
+}
+.spec-box-required,
+.spec-box-mixed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.spec-box-unknown {
+  border-style: dashed;
+}
+.spec-box-not_applicable {
+  border: none;
+  background: transparent;
+}
+.spec-bulk {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 26px;
+  flex: none;
+  border-radius: 4px;
+}
+.spec-bulk:enabled:hover {
+  background: var(--accent-soft);
+}
+.spec-bulk .spec-box {
+  width: 16px;
+  height: 16px;
+}
+.spec-cell {
+  position: relative;
+  padding: 0;
+  text-align: center;
+}
+.spec-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 51px;
+  min-height: 41px;
+}
+.spec-primary .status-light {
+  width: 20px;
+  height: 20px;
+  font-size: 13px;
+  line-height: 1;
+}
+.spec-primary .status-fail .status-light {
+  font-size: 17px;
+}
+.spec-primary .status-running .status-light {
+  font-size: 10px;
+}
+.spec-cell:has(.status-fail) .status-running .status-light {
+  width: 14px;
+  height: 14px;
+  font-size: 7px;
+}
+.spec-cell:hover,
+.spec-cell:focus-within {
+  background: var(--accent-soft);
+}
+.spec-cell button:focus-visible {
+  outline-offset: -2px;
+}
+.spec-cell[data-changed] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.spec-info {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: min(23px, calc(50% - 10px));
+  height: 100%;
+  color: var(--accent-ink);
+}
+@media (hover: hover) {
+  .spec-cell:not(:hover, :focus-within) .spec-info {
+    opacity: 0;
+  }
+}
+.spec-info:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.spec-dash {
+  color: var(--subtle);
+}
+.spec-gap {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 3px);
+  width: 13px;
+  height: 13px;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 750;
+  color: #352500;
+  background: #ffd34e;
+  box-shadow: 0 0 0 1px var(--bg);
+  border-radius: 50%;
+}
+.spec-grid .status-attention .status-light {
+  background: #ffcf35;
+  color: #443100;
+}

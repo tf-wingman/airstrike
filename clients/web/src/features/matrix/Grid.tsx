@@ -59,7 +59,7 @@ function Legend({ frozen }: { frozen: boolean }) {
   )
 }
 
-function Pager({
+export function Pager({
   page,
   total,
   size,
@@ -94,7 +94,7 @@ function Pager({
   )
 }
 
-function move(event: KeyboardEvent<HTMLButtonElement>) {
+export function move(event: KeyboardEvent<HTMLButtonElement>) {
   const button = event.currentTarget
   const table = button.closest('table')
   const td = button.closest('td')

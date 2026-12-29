@@ -1,0 +1,155 @@
+import { Check, Info, Minus } from 'lucide-react'
+import type { CellIntent, SpecMatrix } from '../../generated'
+import { Status } from '../../ui'
+import { move } from './Grid'
+import { lights, tally, type Area, type SheetResult } from './sheet'
+import './spec-cell.css'
+
+export type SetArea = (area: Area, intent: CellIntent) => void
+
+export function Box({ value }: { value?: CellIntent | 'mixed' }) {
+  return (
+    <span aria-hidden className={'spec-box spec-box-' + (value ?? 'unknown')}>
+      {value === 'required' ? (
+        <Check size={14} strokeWidth={3} />
+      ) : value === 'mixed' ? (
+        <Minus size={14} strokeWidth={3} />
+      ) : value === 'not_applicable' ? (
+        '—'
+      ) : !value ? (
+        '?'
+      ) : null}
+    </span>
+  )
+}
+
+export function BulkTick({
+  matrix,
+  area,
+  label,
+  change,
+  disabled,
+}: {
+  matrix: SpecMatrix
+  area: Area
+  label: string
+  change: SetArea
+  disabled: boolean
+}) {
+  const { checked, mixed, skipped, total, required } = tally(matrix, area)
+  const detail =
+    (checked ? 'Untick ' : 'Tick ') +
+    (checked ? required : total - required) +
+    ' · ' +
+    skipped +
+    ' skipped'
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={mixed ? 'mixed' : checked}
+      aria-label={label}
+      disabled={disabled || !total}
+      title={label + ' · ' + detail}
+      className="spec-bulk"
+      onClick={() => change(area, checked ? 'off' : 'required')}
+    >
+      <Box value={mixed ? 'mixed' : checked ? 'required' : 'off'} />
+    </button>
+  )
+}
+
+export function SpecCell({
+  label,
+  result,
+  intent,
+  frozen,
+  changed,
+  focusable,
+  inspect,
+  change,
+  disabled,
+}: {
+  label: string
+  result?: SheetResult
+  intent?: CellIntent
+  frozen: boolean
+  changed: boolean
+  focusable: boolean
+  inspect: () => void
+  change: (intent: CellIntent) => void
+  disabled: boolean
+}) {
+  const light = result?.light
+  const required = intent === 'required'
+  const choice = required
+    ? 'Required'
+    : intent === 'off'
+      ? 'Unticked'
+      : intent === 'not_applicable'
+        ? 'Not applicable'
+        : 'Undecided'
+  const editable = !frozen && !disabled && intent !== 'not_applicable'
+  const description = [
+    label,
+    frozen && required ? (light ? lights[light] : 'Outside this run') : choice,
+    result?.detail,
+    changed ? 'Unsaved change' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <td className="spec-cell" data-changed={changed || undefined}>
+      <button
+        className="spec-primary"
+        type="button"
+        tabIndex={focusable ? 0 : -1}
+        role={editable ? 'checkbox' : undefined}
+        aria-checked={editable ? required : undefined}
+        aria-label={description}
+        title={description}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && editable) {
+            e.preventDefault()
+            inspect()
+            return
+          }
+          move(e)
+        }}
+        onClick={() => (editable ? change(required ? 'off' : 'required') : inspect())}
+      >
+        {frozen ? (
+          light ? (
+            <>
+              <Status status={light} compact label={description} />
+              {light === 'fail' && result?.active && <Status status="running" compact />}
+            </>
+          ) : (
+            <span className="spec-dash" aria-hidden>
+              —
+            </span>
+          )
+        ) : (
+          <Box value={intent} />
+        )}
+        {!frozen && result?.gap && (
+          <span className="spec-gap" aria-hidden>
+            !
+          </span>
+        )}
+      </button>
+      {editable && (
+        <button
+          type="button"
+          className="spec-info"
+          tabIndex={-1}
+          aria-label={'Inspect ' + label}
+          title={'Inspect ' + label + ' (Enter)'}
+          onClick={inspect}
+        >
+          <Info size={13} aria-hidden />
+        </button>
+      )}
+    </td>
+  )
+}
