@@ -53,6 +53,8 @@ pub struct TargetConfig {
     pub auto_investigate: bool,
     pub source_root: Option<PathBuf>,
     pub codex_binary: Option<PathBuf>,
+    /// Explicit Unix file-backed login grant. Never supplied by a Target.
+    pub codex_login_home: Option<PathBuf>,
     pub opencode_endpoint: Option<String>,
     pub opencode_password_file: Option<PathBuf>,
 }
@@ -141,9 +143,14 @@ impl Config {
                     || target.opencode_endpoint.is_some(),
                 "Automatic investigation requires a Target provider"
             );
+            ensure!(
+                target.codex_login_home.is_none() || cfg!(unix) && target.codex_binary.is_some(),
+                "codex_login_home requires a Codex binary on a Unix server"
+            );
             for path in [
                 &target.source_root,
                 &target.codex_binary,
+                &target.codex_login_home,
                 &target.opencode_password_file,
             ]
             .into_iter()
@@ -244,6 +251,7 @@ mod tests {
                 auto_investigate: false,
                 source_root: None,
                 codex_binary: None,
+                codex_login_home: None,
                 opencode_endpoint: Some("http://127.0.0.1:8800".into()),
                 opencode_password_file: None,
             });

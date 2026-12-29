@@ -73,6 +73,12 @@ impl Agents {
             };
             match connection.discover().await {
                 Ok(catalog) => result = public_catalog(provider, catalog),
+                Err(ProviderError::Authentication)
+                    if matches!(connection, Connection::CodexWithLogin { .. }) =>
+                {
+                    result.message =
+                        "Sign in to the local Codex account authorized for this Target.".into();
+                }
                 Err(error) => result.message = error.to_string(),
             }
             result
