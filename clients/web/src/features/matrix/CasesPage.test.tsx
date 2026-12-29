@@ -403,3 +403,19 @@ it('follows the exact frozen assignment across configuration changes and rejects
   view.rerender(<CasesPage />)
   expect(screen.getByText('Invalid case link')).toBeTruthy()
 })
+
+it('puts the execution host first and retains a requested host while waiting for assignment', () => {
+  const { plan } = workspace.latestRun
+  plan.assignments[0].config = { mode: 'safe', host: 'runner' }
+  plan.assignments.push({
+    ...plan.assignments[0],
+    key: 'waiting',
+    config: { mode: 'safe', host: 'runner-2' },
+  })
+  workspace.route = { id: 'private', sub: 'record' }
+  render(<CasesPage />)
+  expect(screen.getByRole('option', { name: 'runner · mode=safe' })).toBeTruthy()
+  expect(
+    screen.getByRole('option', { name: 'Unassigned · host=runner-2 · mode=safe' }),
+  ).toBeTruthy()
+})

@@ -330,17 +330,24 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
       <div className="toolbar">
         <select
           aria-label="Case configuration and host"
+          className="case-assignment"
           value={assignment.key}
           onChange={(e) => {
             const next = assignments.find((item) => item.key === e.target.value)
             if (next) navigate('cases', test.key, caseLink(run, next))
           }}
         >
-          {assignments.map((item) => (
-            <option key={item.key} value={item.key}>
-              {configLabel(item.config)} · {jobs.get(item.key)?.host || 'Unassigned'}
-            </option>
-          ))}
+          {assignments.map((item) => {
+            const host = jobs.get(item.key)?.host
+            const { host: requested, ...dimensions } = item.config
+            return (
+              <option key={item.key} value={item.key}>
+                {host || 'Unassigned'}
+                {requested && requested !== host && ' · host=' + requested}
+                {!!Object.keys(dimensions).length && ' · ' + configLabel(dimensions)}
+              </option>
+            )
+          })}
         </select>
         {job && (
           <>

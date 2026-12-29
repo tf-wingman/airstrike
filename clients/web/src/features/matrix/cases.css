@@ -1,6 +1,9 @@
 .case-detail {
   overflow-wrap: anywhere;
 }
+.case-assignment {
+  flex: 1 1 320px;
+}
 .case-list td,
 .case-detail td {
   max-width: 340px;
