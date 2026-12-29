@@ -6,33 +6,57 @@ connection or external service.
 
 ## Start from source
 
-Use a regular Linux account with Git, stable Rust and Cargo, a C linker,
-Node.js LTS with npm, PostgreSQL 18 or newer, Bash, coreutils, OpenSSL,
-`flock` and `jq`. Put matching `initdb`, `pg_ctl` and `psql` binaries in
-`PATH`. On systems with split PostgreSQL packages the server tools may be
-in `/usr/lib/postgresql/18/bin`.
+Use an existing PostgreSQL 18 or newer server. Follow the
+[database guide](../backend/db/README.md) to provision an empty `airstrike`
+database, its owner and the restricted `airstrike_service` login. The
+examples use TCP on the local PostgreSQL port. AirStrike leaves database
+startup and shutdown to the operator.
+
+Build on Linux with Git, stable Rust, a C linker, Node.js LTS, npm and jq.
 
 ```bash
 git clone https://github.com/tf-wingman/airstrike.git
 cd airstrike
-scripts/local.sh
+npm --prefix clients/web ci --ignore-scripts --no-audit --no-fund
+npm --prefix clients/web run build
+cargo build --locked -p airstrike-server -p airstrike-sdk --bins
+export PATH="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.target_directory')/debug:$PATH"
 ```
 
-Open http://127.0.0.1:8484 and paste the token from the **private file**
-whose path the terminal prints. Treat it as an administrator credential.
-Keep the server running and use a second terminal in the checkout for the
-remaining commands.
+For a new installation, choose a private absolute path outside Git and the
+web directory. The example uses `AIRSTRIKE_HOME` as a shell variable.
+Use the same path in both terminals. Skip `init` for existing installations.
 
-The script builds the React client and the server and CLI with their lockfiles.
-It creates a private PostgreSQL cluster on a Unix socket, applies migrations
-as `dbo`, then serves the API with the restricted `airstrike_service` login.
-It leaves your system PostgreSQL instance alone.
+```bash
+export AIRSTRIKE_HOME="${AIRSTRIKE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/airstrike}"
+export AIRSTRIKE_CONFIG="$AIRSTRIKE_HOME/config/server.toml"
+airstrike-server init --data-dir "$AIRSTRIKE_HOME/state" --web-dir clients/web/dist
+```
 
-**Private state** lives in `${XDG_STATE_HOME:-$HOME/.local/state}/airstrike`.
-To choose another location, export `AIRSTRIKE_HOME` in both terminals before
-starting. Use a short absolute path outside any Git checkout, without symlinks.
-AirStrike creates new directories with mode `0700`. This is also useful when
-your home directory is itself a checkout.
+Add the service connection at the top of `server.toml`, before any tables.
+Use the authentication settings required by your PostgreSQL installation.
+
+```toml
+database_url = "postgresql://airstrike_service@127.0.0.1:5432/airstrike"
+```
+
+Apply the migrations with the database owner's URL. In Bash, the following
+prompt keeps the URL out of shell history and limits its use to migration.
+
+```bash
+airstrike-server check
+(
+  read -rsp 'PostgreSQL owner URL: ' AIRSTRIKE_MIGRATION_URL
+  echo
+  export AIRSTRIKE_MIGRATION_URL
+  airstrike-server migrate
+)
+airstrike-server serve
+```
+
+Open http://127.0.0.1:8484 and paste the token from the private file
+`$AIRSTRIKE_HOME/config/token`. Keep the server running and use a second
+terminal for the viewer Campaign.
 
 ## Run the viewer Campaign
 
@@ -49,8 +73,7 @@ airstrike me
 
 Follow the [two-minute tour](../examples/README.md) to create the Target,
 run the Campaign and introduce an intentional failure. The tour ends by
-releasing its Host. You can also run `scripts/local.sh cli targets` from
-the checkout without changing `PATH`.
+releasing its Host. Use `airstrike targets` to list accessible projects.
 
 1. In the browser, open **Document checks**. In **Action matrix**, compare
    the viewer's save and reopen checks with the missing editor audit check.
@@ -85,25 +108,11 @@ cargo run --locked -p airstrike-desktop
 
 ## Stop, restart and update
 
-Press **Ctrl+C** in the server terminal. The database stays available until
-you stop it. For an optional offline check after the first run, use
-`scripts/local.sh verify`. It starts the existing private database if
-necessary, reconstructs Run history and checks the evidence. The API,
-workers and providers stay offline. To stop the database and restart the
-application later, use these commands.
+Press **Ctrl+C** to stop AirStrike. With `AIRSTRIKE_CONFIG` set to the same
+file, run `airstrike-server verify --history` to check saved evidence offline
+or `airstrike-server serve` to restart. Both use the configured database.
 
-```bash
-scripts/local.sh stop-db
-scripts/local.sh serve
-```
-
-`serve` starts the private database and the existing build. After a source
-update, stop the server and run `scripts/local.sh` again to rebuild and apply
-migrations. `scripts/local.sh setup` performs that preparation without starting
-the HTTP server. [Back up the database, configuration and evidence
-together](backup.md) before upgrading.
-
-For an existing PostgreSQL installation or a separate static web host, follow
-the [database guide](../backend/db/README.md) and
-[server guide](../backend/server/README.md). Keep private configuration,
-tokens, provider accounts and evidence outside the web directory.
+Before upgrading, [back up the database, configuration and evidence
+together](backup.md). Rebuild the binaries and web assets, then repeat the
+migration and startup steps. Keep the existing configuration and token.
+See the [server guide](../backend/server/README.md) for separate static hosting.

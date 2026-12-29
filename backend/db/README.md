@@ -1,76 +1,20 @@
 # PostgreSQL for AirStrike
 
-## Private development database
-
-Run as your regular Linux account with PostgreSQL 18 or newer, Bash,
-OpenSSL, coreutils and flock in PATH. From the repository root run
-
-```bash
-export AIRSTRIKE_PG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/airstrike/postgres"
-backend/db/local.sh start
-backend/db/local.sh status
-```
-
-The default shown above works without exporting a variable. Choose a new,
-short absolute path outside the repository if the socket path would be too
-long. Use the same directory for every command. The script only manages
-installations it created and marked. Each has a private Unix socket, no TCP
-listener, and an `airstrike` database. Its two database logins use SCRAM.
-The local OS account retains peer access for cluster administration.
-
-The first start generates random passwords. To supply your own migration
-password for a new cluster, use a private shell with tracing disabled.
-
-```bash
-read -rs -p 'Local dbo password ' AIRSTRIKE_DBO_PASSWORD
-AIRSTRIKE_DBO_PASSWORD="$AIRSTRIKE_DBO_PASSWORD" backend/db/local.sh start
-unset AIRSTRIKE_DBO_PASSWORD
-```
-
-Keep the directory private. The files `migration.env` and `runtime.env`
-contain credentials and must stay out of Git, logs and client environments.
-Source the migration file in a subshell for the migration command only.
-It exports `AIRSTRIKE_MIGRATION_URL` for the database owner `dbo`. Source
-`runtime.env` in the service shell to set `DATABASE_URL` for the restricted
-`airstrike_service` login. Repeated starts preserve both data and credentials.
-
-After shutting down the application, run `backend/db/local.sh stop`.
-This leaves the data on disk. If initial setup is interrupted, examine
-`postgres.log` in that directory and use a new empty directory to retry.
-
-## Migrations and service credentials
-
-With the development directory exported as above, apply the embedded migrations
-and load the restricted URL in the shell that will start the server.
-
-```bash
-(
-    source "$AIRSTRIKE_PG_DIR/migration.env"
-    cargo run --locked -p airstrike-server -- migrate
-)
-source "$AIRSTRIKE_PG_DIR/runtime.env"
-```
-
-Rerun the migration command after updating the server and before accepting
-requests. SQLx tracks the applied versions and verifies checksums. Keep the
-migration environment separate from the long-running server process. Never
-forward either database login to clients, model providers or test workers.
-
-### Existing PostgreSQL installation
+## Existing PostgreSQL installation
 
 Use a dedicated UTF-8 database on PostgreSQL 18 or later. Have the cluster
 administrator provision an owner and a separate login named
 `airstrike_service` **before running migrations**. Each migration grants
-only the permissions its runtime queries require. With a fresh cluster, an
+only the permissions its runtime queries require. For a new database, an
 administrator can use the following commands in `psql`. Skip role creation
 and password changes for any existing, appropriately restricted accounts.
 
 ```sql
-CREATE ROLE dbo LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE airstrike_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE airstrike_service LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-\password dbo
+\password airstrike_owner
 \password airstrike_service
-CREATE DATABASE airstrike OWNER dbo ENCODING 'UTF8' TEMPLATE template0;
+CREATE DATABASE airstrike OWNER airstrike_owner ENCODING 'UTF8' TEMPLATE template0;
 REVOKE ALL ON DATABASE airstrike FROM PUBLIC;
 GRANT CONNECT ON DATABASE airstrike TO airstrike_service;
 ```
@@ -79,9 +23,21 @@ The roles must have separate credentials. The runtime login must have no
 membership in the database owner role or any role that bypasses row policies.
 Keep access to other databases and administrative roles restricted at the
 cluster level. Configure authenticated local sockets or verified TLS for
-remote connections. Supply the owner URL through `AIRSTRIKE_MIGRATION_URL`
-to the migration command, and the runtime URL through `DATABASE_URL` to
-the service. Keep secrets out of command arguments, shell history and Git.
+remote connections. Keep secrets out of command arguments, shell history and Git.
+
+## Migrations and service credentials
+
+Supply the owner URL through `AIRSTRIKE_MIGRATION_URL` only to
+`airstrike-server migrate`. Set the restricted login in the top-level
+`database_url` field in `server.toml`. The default PostgreSQL port is 5432.
+
+```toml
+database_url = "postgresql://airstrike_service@127.0.0.1:5432/airstrike"
+```
+
+The [setup guide](../../docs/start.md) covers building and starting AirStrike.
+Repeat the migration step after updating the server and before serving
+requests. SQLx tracks applied versions and verifies their checksums.
 
 ### Trust and storage boundaries
 

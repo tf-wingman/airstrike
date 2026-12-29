@@ -33,12 +33,11 @@ Both `serve` and `verify` use this setting. If omitted, they read
 `DATABASE_URL`. Keep the database owner login separate and supply it only
 to `migrate` through `AIRSTRIKE_MIGRATION_URL`.
 
-- **Local setup script** uses `config/server.toml` and `state/` under
-  `AIRSTRIKE_HOME`. Reuse the same configuration when invoking the binary.
-- **Direct initialization** defaults to `$XDG_CONFIG_HOME/airstrike/server.toml`
-  and `$XDG_STATE_HOME/airstrike`, falling back to `$HOME/.config` and
-  `$HOME/.local/state` as the respective base directories. Set `--data-dir`
-  during initialization to choose another state directory.
+Without an explicit configuration path, `init` defaults to
+`$XDG_CONFIG_HOME/airstrike/server.toml` and `$XDG_STATE_HOME/airstrike`,
+falling back to `$HOME/.config` and `$HOME/.local/state` as the base
+directories. Set `--data-dir` during initialization to choose another
+state directory.
 
 Keep configuration and state in operator-owned directories with mode
 `0700`, outside Git and free of symlinks. Protect the adjacent `token`
