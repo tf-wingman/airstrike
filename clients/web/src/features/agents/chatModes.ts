@@ -21,7 +21,7 @@ export const modes = [
     title: 'Discover',
     effect: 'The Agent can read registered sources and add inferred testing details.',
     example:
-      'Read this Target and add inferred resources, actions and behaviors for the most important workflows.',
+      'Read this Target and add the resources, Spec Matrices and expected behaviors for its main workflows.',
   },
   {
     command: '/edit',
@@ -115,6 +115,9 @@ export function approvalChoices(definition: Definition, owner: boolean) {
     ...definition.dimensions
       .filter((e) => endorsable(e.origin))
       .map((entry) => ({ kind: 'dimension', entry })),
+    ...(definition.matrices ?? [])
+      .filter((e) => endorsable(e.origin))
+      .map((entry) => ({ kind: 'matrix', entry })),
     ...definition.campaigns
       .filter((e) => endorsable(e.origin, !e.retired))
       .map((entry) => ({ kind: 'campaign', entry })),
@@ -130,7 +133,7 @@ export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
     return (
       mode.effect +
       (owner
-        ? ' Owners can also endorse inferred drafts for unbound Hosts, disabled Resources, dimensions, non-retired campaigns and inactive Programs.'
+        ? ' Owners can also endorse inferred drafts for unbound Hosts, disabled Resources, dimensions, Spec Matrices, non-retired campaigns and inactive Programs.'
         : ' Choose an action, behavior or case. Other drafts require a Target owner.')
     )
   }
@@ -142,13 +145,13 @@ export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
   if (mode.command === '/edit') {
     switch (role) {
       case 'coordinator':
-        return 'Can change inferred actions, behaviors and cases or add campaigns and Program clones.'
+        return 'Can add Spec Matrices, campaigns and Program clones or revise and remove inferred actions, behaviors and cases.'
       case 'discovery':
         return owner
           ? 'Can add resource requirements and matrix entries.'
           : 'Can add matrix entries. Only an owner can add inventory.'
       case 'specification':
-        return 'Can add dimensions and change or remove inferred actions and behaviors.'
+        return 'Can add dimensions and Spec Matrices or revise and remove inferred actions and behaviors.'
       case 'case_author':
         return 'Can add campaigns and change or remove inferred cases.'
       case 'program_author':

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
@@ -11,10 +11,11 @@ import {
   Square,
   X,
 } from 'lucide-react'
-import type { Agent, Message } from '../../generated'
+import type { Agent, Message, SpecMatrix } from '../../generated'
 import { Button, Empty, IconButton, Notice, PageHeader, Status, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Output } from '../execution/output'
+import { count } from '../resources/shared'
 import { editRestriction } from './Revisions'
 import { AgentEditor, ProviderSetup, availability, useProviders } from './Providers'
 import { agentManifest, chatRole, providerName } from './definitions'
@@ -30,6 +31,38 @@ import {
 } from './chatModes'
 import { useRead } from './useRead'
 import { Transcript } from './Transcript'
+
+function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
+  const { navigate } = useWorkspace()
+  const totals = useMemo(() => {
+    const counts = { required: 0, off: 0, not_applicable: 0 }
+    for (const variant of matrix.variants) {
+      for (const intent of Object.values(variant.cells)) counts[intent]++
+    }
+    const total = matrix.variants.length * matrix.columns.length
+    return {
+      ...counts,
+      undecided: total - counts.required - counts.off - counts.not_applicable,
+    }
+  }, [matrix])
+  return (
+    <div className="agents-compact">
+      <span>
+        {count(matrix.variants.length, 'variant')} · {count(matrix.columns.length, 'column')} ·{' '}
+        {totals.required} ticked
+        {' · '}
+        {totals.off} unticked · {totals.not_applicable} inapplicable · {totals.undecided} undecided
+      </span>
+      <button
+        type="button"
+        className="agents-inline"
+        onClick={() => navigate('matrix', undefined, JSON.stringify({ matrix: matrix.key }))}
+      >
+        Open Spec Matrix
+      </button>
+    </div>
+  )
+}
 
 function Thread({ agent }: { agent: Agent }) {
   const {
@@ -68,10 +101,10 @@ function Thread({ agent }: { agent: Agent }) {
   const [draftRevision, setDraftRevision] = useState(revision)
   const [draft, updateDraft] = useState(() => {
     const approval = route.sub?.match(
-      /^~approve-program~([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})~([1-9]\d{0,9})$/,
+      /^~approve-(program|matrix)~([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})~([1-9]\d{0,9})$/,
     )
     if (approval && isOwner && agent.role === 'coordinator')
-      return '/approve program ' + approval[1] + ' @' + approval[2]
+      return '/approve ' + approval[1] + ' ' + approval[2] + ' @' + approval[3]
     const discover = modes.find((m) => m.command === '/discover')
     return route.sub === '~discover' && discover ? draftFor(discover, discover.example) : ''
   })
@@ -373,9 +406,13 @@ function Thread({ agent }: { agent: Agent }) {
                   <summary>
                     Review {choice.entry.name} in Target revision {revision}
                   </summary>
-                  <pre className="agents-code">
-                    <Output text={JSON.stringify(choice.entry, null, 2)} />
-                  </pre>
+                  {'variants' in choice.entry ? (
+                    <MatrixReview matrix={choice.entry} />
+                  ) : (
+                    <pre className="agents-code">
+                      <Output text={JSON.stringify(choice.entry, null, 2)} />
+                    </pre>
+                  )}
                 </details>
               )}
             </div>

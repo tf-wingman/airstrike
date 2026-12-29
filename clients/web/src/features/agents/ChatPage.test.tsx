@@ -88,6 +88,22 @@ vi.mock('../../workspace', () => ({
           { ...inferred, key: 'enabled', disabled: false },
         ],
         dimensions: [inferred, { key: 'legacy', name: 'Legacy' }],
+        matrices: [
+          {
+            ...inferred,
+            key: 'editing',
+            name: 'Editing',
+            columns: ['action:save', 'action:reopen'],
+            variants: [
+              {
+                config: { role: 'editor' },
+                cells: { 'action:save': 'required', 'action:reopen': 'off' },
+              },
+              { config: { role: 'viewer' }, cells: { 'action:save': 'not_applicable' } },
+            ],
+          },
+          { ...inferred, key: 'manual', origin: 'manual' },
+        ],
         campaigns: [
           { ...inferred, retired: false },
           { ...inferred, key: 'retired', retired: true },
@@ -360,6 +376,7 @@ it('offers owners eligible drafts and idempotent endorsements without changing b
     'host known',
     'resource draft',
     'dimension draft',
+    'matrix editing',
     'campaign draft',
     'program draft',
   ])
@@ -375,6 +392,41 @@ it('offers owners eligible drafts and idempotent endorsements without changing b
     { agent: agent.key, content: '/approve program draft @1' },
     expect.any(AbortSignal),
   )
+})
+
+it('lets owners review the matrix and explicitly approve its pinned revision offline from the provider', async () => {
+  const user = userEvent.setup()
+  isOwner = true
+  api.models.mockResolvedValue([])
+  route = { id: agent.key, sub: '~approve-matrix~editing~1' }
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  expect(screen.getByDisplayValue('/approve matrix editing @1')).toBeTruthy()
+  await user.click(screen.getByText('Review Editing in Target revision 1'))
+  expect(
+    screen.getByText(
+      /2 variants · 2 columns · 1 ticked · 1 unticked · 1 inapplicable · 1 undecided/,
+    ),
+  ).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Open Spec Matrix' }))
+  expect(navigate).toHaveBeenCalledWith('matrix', undefined, JSON.stringify({ matrix: 'editing' }))
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send /approve' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: '/approve matrix editing @1' },
+    expect.any(AbortSignal),
+  )
+})
+
+it('blocks a matrix approval link and direct command for non-owners', async () => {
+  route = { id: agent.key, sub: '~approve-matrix~editing~1' }
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  expect(screen.queryByDisplayValue('/approve matrix editing @1')).toBeNull()
+  typeRequest('/approve matrix editing')
+  expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByText(/Review Editing/)).toBeNull()
+  expect(api.sendMessage).not.toHaveBeenCalled()
 })
 
 it('stages a Program approval from its inspector and requires review again on drift', async () => {
