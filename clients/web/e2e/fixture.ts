@@ -102,9 +102,11 @@ export async function service(
   page: Page,
   older: Run[] = [],
   preview: (plan: Plan) => Plan = (plan) => plan,
+  configure?: (definition: Definition) => void,
 ) {
   const targets = [target(first, 'Document service'), target(second, 'Reader')]
-  const current = definition()
+  let current = definition()
+  configure?.(current)
   const latest = sample('first-run')
   latest.target_id = latest.plan.target_id = first
   latest.plan.definition = current
@@ -148,6 +150,12 @@ export async function service(
       project.id === first ? current : { ...definition(), cases: [], campaigns: [], hosts: [] }
     const projectRuns = project.id === first ? runs : []
     if (!endpoint) return json({ target: project, definition: items })
+    if (configure && project.id === first && endpoint === '/definition' && method === 'PUT') {
+      if (data.revision !== project.revision) return route.fulfill({ status: 409 })
+      current = data.definition
+      project.revision++
+      return json({ target: project, definition: current })
+    }
     if (endpoint === '/events') return json({ entries: [], next: 0, more: false })
     if (endpoint === '/bindings')
       return json([
@@ -167,6 +175,7 @@ export async function service(
     if (endpoint === '/preview') {
       reviewed = preview({
         ...latest.plan,
+        revision: project.revision,
         target_id: project.id,
         definition: items,
         scope: data,
