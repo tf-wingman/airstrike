@@ -14,6 +14,12 @@ together.
 
 ## Plan a large suite
 
+[Named Spec Matrices](definitions.md#spec-matrices) store only the variants
+you declare. One table can have up to 16,384 rows and 16,384 columns within
+the definition byte limit. A Target can have up to 4,096 tables. Identical
+configurations across tables count once in a numbered slice. A row with
+no required cells can occupy a position without creating a job.
+
 - [Preview a Campaign](definitions.md#campaign-selection-and-limits). The
   [planner](../backend/core/src/planner/limits.rs) caps each launch at
   2,048 assignments, 4,096 trials, 8,192 steps,
@@ -30,7 +36,7 @@ together.
   admissions and the dispatcher attempts to preserve the receipt as an
   attachment. Split verbose runs before reaching the cutoff.
 
-For example, a single case with 1,024 source values and 1,024 destination
+With no named matrices, a single case with 1,024 source values and 1,024 destination
 values has 1,048,576 possible configurations. The full preview is truncated.
 This launch selector produces just two jobs and a warning about global totals.
 

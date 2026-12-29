@@ -19,7 +19,7 @@ array such as `[]` fails decoding.
 
 | Goal | Sections |
 | --- | --- |
-| Define what to test | [Example](#a-complete-example) · [Keys](#keys-and-values) · [Actions and checks](#actions-behaviors-and-checks) |
+| Define what to test | [Example](#a-complete-example) · [Keys](#keys-and-values) · [Spec Matrices](#spec-matrices) · [Actions and checks](#actions-behaviors-and-checks) |
 | Decide where and how to run | [Inventory](#inventory-and-placement) · [Cases](#cases-and-ordered-steps) · [Tasks](#task-kinds-and-inputs) |
 | Adapt a test to the product's response | [Using step output](#using-step-output) · [Adaptive example](#an-adaptive-follow-up) |
 | Customize or narrow a run | [Programs](#program-clones) · [Agents](#agent-settings-and-semantic-checks) · [Campaigns](#campaign-selection-and-limits) |
@@ -176,11 +176,69 @@ can take up to 32 KiB across its sources. Blank, masked, truncated or missing
 outputs block reuse. Tabs and line breaks are allowed. Other control
 characters are rejected.
 
+## Spec Matrices
+
+A **Spec Matrix** names a workflow and records the requirements for each
+variant. A **Test Case** supplies executable steps and observations. A
+single case can check several cells and serve many variants. In the
+[document tour](../examples/document-checks.json), five required cells
+use two cases and leave one missing audit check.
+
+For example, this entry in `matrices` adds a focused table using the
+tour's shared role, action and behavior definitions.
+
+```json
+{
+  "key": "viewer-protection",
+  "name": "Viewer protection",
+  "dimensions": ["role"],
+  "values": { "role": ["viewer"] },
+  "columns": ["action:save", "behavior:preserved"],
+  "variants": [
+    {
+      "config": { "role": "viewer" },
+      "cells": { "action:save": "required", "behavior:preserved": "off" }
+    }
+  ]
+}
+```
+
+- The ordered `dimensions` keys are the leading columns. Optional `values`
+  restrict a shared domain in this table. Each `config` supplies one value
+  for every listed key and no extra keys. To describe a single base
+  variant without dimensions, use `"dimensions": []` and `"config": {}`.
+- The remaining columns name `action:<key>` or `behavior:<key>`. An
+  action groups all its applicable behaviors. Use individual behavior
+  columns for finer control. A table cannot contain both an action and a
+  behavior of that same action.
+- A cell may be `required`, `off` or `not_applicable`. Omit the cell to
+  leave its intent undecided. Only a required cell requests checks.
+  Tick the prerequisites of a selected step too. The planner rejects a
+  dependency that would require running an unticked step.
+- A tick selects a check. If one command emits ten observations and even
+  one check needs its output, the whole command still runs. Split operations
+  into distinct steps when they must be independently selectable. Keep
+  required cleanup in the fixture or an unconditional procedure.
+- Once a Target has a named matrix, planning uses the union of its
+  explicitly stored variants and required cells across all matrices.
+  The same behavior and exact configuration produce one obligation.
+  In this example, adding the table alongside **Editing** still checks
+  preservation because **Editing** requires it. To run just part of a
+  definition, select a Campaign, case or filters in a launch preview.
+- Generate variants in the [web editor](../clients/web/README.md#read-and-edit-a-spec-matrix)
+  or [CLI](../clients/rust-sdk/README.md#edit-a-working-matrix). Changing a
+  domain alone creates no new rows. Preview the revised coverage before
+  starting a run. Previously accepted runs keep their original matrices.
+
+If `matrices` is absent or empty, AirStrike plans the Cartesian product
+of the shared dimensions and applies the rules below. Removing the last
+named matrix requires disabling or removing all cases in the same edit
+to prevent accidental expansion of runnable work.
+
 ## Actions, behaviors and checks
 
 Each item in `dimensions` supplies an ordered array of distinct `values`.
-The matrix combines one value from each dimension. Without dimensions,
-there is one default configuration. Use `exclusions` with a `when` filter
+Use `exclusions` with a `when` filter
 and a `reason`. Mark impossible combinations `invalid: true`. Otherwise the
 excluded combinations stay visible as valid work deliberately left out.
 
