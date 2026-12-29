@@ -3,6 +3,9 @@
   font-size: 13px;
   gap: 12px;
 }
+.launch-plan > .spread {
+  flex-wrap: wrap;
+}
 .launch-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
