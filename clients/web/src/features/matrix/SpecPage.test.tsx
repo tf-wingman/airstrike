@@ -97,6 +97,17 @@ it('opens the selected matrix at the latest matching run and drills down to its 
   expect(workspace.navigate).toHaveBeenLastCalledWith('matrix', undefined, key)
 })
 
+it('explains an unselected sheet and keeps the working link at the same matrix', async () => {
+  const user = userEvent.setup()
+  const sub = JSON.stringify({ matrix: 'outside' })
+  workspace.route = { id: run.id, sub }
+  render(<MatrixPage />)
+  expect(screen.getByText(/no checks from this matrix/)).toBeTruthy()
+  expect(screen.getByText('2 matrices')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'View specification' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('matrix', undefined, sub)
+})
+
 it('saves only the edited matrix at the reviewed revision and preserves its shared test case', async () => {
   const user = userEvent.setup()
   workspace.route = { sub: key }

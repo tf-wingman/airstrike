@@ -66,7 +66,16 @@ export function MatrixPage() {
         <Empty
           title="Matrix not found"
           description="This revision does not contain that matrix."
-          action={<Button onClick={() => navigate('matrix', route.id)}>Show matrices</Button>}
+          action={
+            <>
+              {route.id && snapshot.definition.matrices?.some((m) => m.key === link.matrix) && (
+                <Button onClick={() => navigate('matrix', undefined, matrixLink(link.matrix!))}>
+                  View current specification
+                </Button>
+              )}
+              <Button onClick={() => navigate('matrix', route.id)}>Show matrices</Button>
+            </>
+          }
         />
       ) : (
         <RuleCatalog history={history} createMatrix={create} rules={rules} />

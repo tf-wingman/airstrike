@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import type { Definition, Labels, SpecMatrix } from '../../generated'
-import { Button, Empty, Search, Status } from '../../ui'
+import { Button, Empty, Notice, Search, Status } from '../../ui'
 import { count } from '../resources/shared'
 import { Pager } from './Grid'
 import { type Fact, type Selection, configLabel } from './projection'
@@ -28,6 +28,7 @@ function qualifiers({ dimensions, variants }: SpecMatrix) {
 }
 
 export function SpecGrid({
+  showSpecification,
   definition,
   matrix,
   base,
@@ -37,6 +38,7 @@ export function SpecGrid({
   inspect,
   change,
 }: {
+  showSpecification?: () => void
   definition: Definition
   matrix: SpecMatrix
   base: SpecMatrix
@@ -57,6 +59,14 @@ export function SpecGrid({
   const results = useMemo(
     () => sheetResults(definition, matrix, facts, frozen),
     [definition, matrix, facts, frozen],
+  )
+  const hasSelection = useMemo(
+    () =>
+      !frozen ||
+      Array.from(results.values()).some((row) =>
+        Array.from(row.values()).some((cell) => cell.light),
+      ),
+    [results, frozen],
   )
   const hosts = useMemo(
     () => new Map(definition.hosts.map((h) => [h.key, h.name || h.key])),
@@ -127,6 +137,16 @@ export function SpecGrid({
       data-compact={!allDimensions || undefined}
       aria-label={matrix.name + ' grid'}
     >
+      {!hasSelection && (
+        <Notice>
+          This run selected no checks from this matrix.{' '}
+          {showSpecification && (
+            <Button small onClick={showSpecification}>
+              View specification
+            </Button>
+          )}
+        </Notice>
+      )}
       <div className="spec-grid-bar">
         <div className="toolbar">
           <Search

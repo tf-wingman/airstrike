@@ -28,6 +28,19 @@ import './spec-page.css'
 
 export const matrixLink = (key: string) => JSON.stringify({ matrix: key })
 
+const compactDate = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+function runLabel(run: Pick<Run, 'id' | 'created_at'>) {
+  const date = Date.parse(run.created_at)
+  return Number.isFinite(date)
+    ? compactDate.format(date) + ' · ' + shortId(run.id)
+    : shortId(run.id)
+}
+
 export function resolveMatrix(
   definition: Definition,
   key?: string,
@@ -193,7 +206,9 @@ export function SpecPage({
         <div>
           <div className="spec-title">
             <h1>{matrix.name || matrix.key}</h1>
-            <ChevronDown aria-hidden size={22} />
+            <span className="spec-choices">
+              {count(matrices.length, 'matrix', 'matrices')} <ChevronDown aria-hidden size={15} />
+            </span>
             <select
               disabled={!!draft}
               aria-label="Spec matrix"
@@ -208,7 +223,7 @@ export function SpecPage({
             </select>
           </div>
           <div className="page-description">
-            {matrix.description || count(matrices.length, 'matrix', 'matrices') + ' in this Target'}
+            {matrix.description}
             <OriginLabel origin={matrix.origin} />
           </div>
         </div>
@@ -257,17 +272,16 @@ export function SpecPage({
             <select
               className="matrix-source"
               aria-label="Matrix revision"
+              title={'Run ' + run.id + ' · ' + timestamp(run.created_at)}
               value={run.id}
               onChange={(e) => chooseRun(e.target.value)}
             >
               {!runs.some((item) => item.id === run.id) && (
-                <option value={run.id}>
-                  Run {shortId(run.id)} · {timestamp(run.created_at)}
-                </option>
+                <option value={run.id}>{runLabel(run)}</option>
               )}
               {runs.map((item) => (
                 <option key={item.id} value={item.id}>
-                  Run {shortId(item.id)} · {timestamp(item.created_at)}
+                  {runLabel(item)}
                 </option>
               ))}
             </select>
@@ -336,6 +350,7 @@ export function SpecPage({
         </Notice>
       )}
       <SpecGrid
+        showSpecification={run && currentItem ? working : undefined}
         matrix={matrix}
         base={base}
         definition={definition}
