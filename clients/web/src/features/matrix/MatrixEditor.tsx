@@ -54,6 +54,8 @@ export function MatrixEditor({
   const formId = useId()
   const editor = useRef<HTMLFieldSetElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const variants = useRef<HTMLElement>(null)
+  const confirmation = useRef<HTMLInputElement>(null)
   const matrices = base.definition.matrices ?? []
   const activeCases = base.definition.cases.filter((item) => !item.disabled)
   const lastWithCases = matrices.length === 1 && !!activeCases.length
@@ -83,11 +85,9 @@ export function MatrixEditor({
   }, [draft, original, auto, rows, fill])
   const preview = result.preview
   const lossy = preview && !!(preview.removed || preview.removedDecisions || preview.conflicts)
-  const blocked =
-    unavailable ||
-    (retiring
-      ? lastWithCases && !disableCases
-      : !!adding || !preview || !!preview.unresolved.size || (lossy && confirmed !== preview))
+  const invalid = !preview || !!preview.unresolved.size
+  const review = invalid || (lossy && confirmed !== preview)
+  const blocked = unavailable || (retiring ? lastWithCases && !disableCases : !!adding || review)
 
   // The native dialog moves focus when it opens, after the input mounts.
   useEffect(() => {
@@ -162,6 +162,18 @@ export function MatrixEditor({
               }}
             >
               Retire
+            </Button>
+          )}
+          {!retiring && !unavailable && !adding && review && (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                const field = invalid ? variants.current : confirmation.current
+                field?.focus({ preventScroll: true })
+                field?.scrollIntoView?.({ block: invalid ? 'start' : 'center' })
+              }}
+            >
+              {invalid ? 'Review issue' : 'Review changes'}
             </Button>
           )}
           <Button
@@ -261,7 +273,12 @@ export function MatrixEditor({
               adding={adding}
               setAdding={setAdding}
             />
-            <section className="matrix-preview stack" aria-label="Variants">
+            <section
+              ref={variants}
+              tabIndex={-1}
+              className="matrix-preview stack"
+              aria-label="Variants"
+            >
               <div className="toolbar">
                 <div className="row matrix-generation" role="group" aria-label="Variant source">
                   <Button small aria-pressed={auto} onClick={() => setAuto(true)}>
@@ -311,6 +328,7 @@ export function MatrixEditor({
               {lossy && (
                 <label className="matrix-confirm">
                   <input
+                    ref={confirmation}
                     type="checkbox"
                     checked={confirmed === preview}
                     onChange={(e) => setConfirmed(e.target.checked ? preview : undefined)}
