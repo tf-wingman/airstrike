@@ -58,6 +58,29 @@ it('opens an older run by complete ID without loading intervening pages', async 
   expect(state.loadOlderRuns).not.toHaveBeenCalled()
 })
 
+it('opens a named specification directly from Quick find', async () => {
+  const user = userEvent.setup()
+  const state = mount()
+  state.snapshot.definition.matrices = [
+    {
+      name: 'Edit access',
+      key: 'editor-access',
+      description: '',
+      dimensions: [],
+      values: {},
+      columns: ['action:edit'],
+      variants: [],
+    },
+  ]
+  await user.keyboard('{Control>}k{/Control}')
+  await user.type(screen.getByRole('combobox'), 'editor-access')
+  expect(screen.getByRole('option', { name: 'Edit access, Spec matrices' })).toBeTruthy()
+  await user.keyboard('{Enter}')
+  expect(decodeURIComponent(location.hash)).toBe(
+    '#/targets/project/matrix//{"matrix":"editor-access"}',
+  )
+})
+
 it('opens the working matrix by behavior key even if the display name differs', async () => {
   const user = userEvent.setup()
   const state = mount()
@@ -89,7 +112,7 @@ it('leaves navigation available to viewers but disables launch', async () => {
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Start run' }))
   expect(state.launch).not.toHaveBeenCalled()
-  expect(screen.getByRole('link', { name: 'Action matrix' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Spec matrices' })).toBeTruthy()
   await user.click(screen.getByRole('button', { name: /Switch Target/ }))
   expect(await screen.findByRole('option', { name: /Fixture/ })).toBeTruthy()
 })

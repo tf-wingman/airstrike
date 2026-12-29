@@ -4,7 +4,7 @@ export const pages = {
   overview: 'Overview',
   chat: 'Chat',
   hosts: 'Hosts & resources',
-  matrix: 'Action matrix',
+  matrix: 'Spec matrices',
   cases: 'Test cases',
   campaigns: 'Campaigns',
   runs: 'Runs',

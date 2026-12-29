@@ -291,6 +291,14 @@ function QuickFind({ close }: { close: () => void }) {
       href: pathFor(target.id, 'hosts', '~resource', item.key),
       icon: icons.hosts,
     })
+  for (const item of definition.matrices ?? [])
+    items.push({
+      name: item.name || item.key,
+      identifier: item.key,
+      section: pages.matrix,
+      href: pathFor(target.id, 'matrix', undefined, JSON.stringify({ matrix: item.key })),
+      icon: icons.matrix,
+    })
   for (const item of definition.behaviors)
     items.push({
       name: item.name || item.key,
