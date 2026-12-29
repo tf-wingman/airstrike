@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowLeft, Copy, MessageSquare, Pencil, Play, ScrollText } from 'lucide-react'
 import type { Definition, Run, RunSummary, TestCase } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
@@ -9,21 +9,59 @@ import { Output } from '../execution/output'
 import { activeSteps } from '../execution/steps'
 import { scopeLabel } from '../execution/summary'
 import { count } from '../resources/shared'
-import { caseLink } from './case-link'
+import { caseLink, caseMatrixIndex, type CaseMatrix } from './case-link'
 import { CaseEditor } from './CaseEditor'
 import { configLabel } from './projection'
 import { filterText } from './Rules'
 import { expected } from './RuleEditor'
 import { taskNames } from './TaskFields'
 
+function MatrixLinks({
+  links,
+  run,
+  behavior,
+  label,
+}: {
+  links: CaseMatrix[]
+  run?: Run
+  behavior?: string
+  label?: string
+}) {
+  const { navigate } = useWorkspace()
+  const matches = behavior ? links.filter(({ checks }) => checks.has(behavior)) : links
+  return (
+    <span className="toolbar case-references">
+      {label && matches.length !== 1 && <span>{label}</span>}
+      {matches.map(({ matrix, checks }) => {
+        const name = matrix.name || matrix.key
+        const configuration = behavior ? checks.get(behavior) : undefined
+        const link = JSON.stringify({ matrix: matrix.key, behavior, configuration })
+        return (
+          <button
+            key={matrix.key}
+            className="inventory-link"
+            title={configuration ? name + ' · ' + configLabel(configuration) : name}
+            onClick={() => navigate('matrix', run?.id, link)}
+          >
+            {label && matches.length === 1 ? label : name}
+          </button>
+        )
+      })}
+      {label && !matches.length && <span className="muted small-text">Unlinked</span>}
+    </span>
+  )
+}
+
 function DefinitionView({
   test,
   definition,
   run,
+  links,
 }: {
   test: TestCase
   definition: Definition
   run?: Run
+  links: CaseMatrix[]
 }) {
   const { navigate } = useWorkspace()
   const actions = new Map(definition.actions.map((item) => [item.key, item]))
@@ -32,82 +70,93 @@ function DefinitionView({
   return (
     <div className="stack inventory-detail">
       {test.description && <p>{test.description}</p>}
-      <dl className="inventory-facts">
-        <dt>Origin</dt>
-        <dd>
-          {humanize(test.origin)}
-          {test.source && ' · ' + test.source}
-        </dd>
-        <dt>Configuration</dt>
-        <dd>{filterText(test.when)}</dd>
-        <dt>Hosts</dt>
-        <dd>
-          {test.hosts.join(', ') || 'Any eligible host'}
-          {test.exclusive && ' · Exclusive host and claimed resources'}
-        </dd>
-        {!!Object.keys(test.labels).length && (
-          <>
-            <dt>Labels</dt>
-            <dd>{configLabel(test.labels)}</dd>
-          </>
-        )}
-        {!!Object.keys(test.claims).length && (
-          <>
-            <dt>Claims</dt>
-            <dd>
-              {Object.entries(test.claims)
-                .map(([key, value]) => key + ' × ' + value)
-                .join(' · ')}
-            </dd>
-          </>
-        )}
-        {test.build && (
-          <>
-            <dt>Build</dt>
-            <dd>
-              <code>{test.build}</code>
-            </dd>
-          </>
-        )}
-        {test.fixture && (
-          <>
-            <dt>Fixture</dt>
-            <dd>
-              <code>{test.fixture}</code>
-            </dd>
-          </>
-        )}
-        {!!test.requires.length && (
-          <>
-            <dt>Requires</dt>
-            <dd className="toolbar">
-              {test.requires.map((key) => (
-                <button
-                  className="inventory-link"
-                  key={key}
-                  onClick={() => navigate('cases', key, run?.id)}
-                >
-                  {key}
-                </button>
-              ))}
-            </dd>
-          </>
-        )}
-        <dt>Pass threshold</dt>
-        <dd>
-          {test.min_pass || trials} of {count(trials, 'trial')}
-          {test.min_pass > 0 &&
-            test.min_pass < trials &&
-            test.steps.some((step) => step.behaviors.some((key) => behaviors.get(key)?.critical)) &&
-            ' · Critical behaviors require every trial'}
-        </dd>
-        {!!test.tags.length && (
-          <>
-            <dt>Tags</dt>
-            <dd>{test.tags.join(' · ')}</dd>
-          </>
-        )}
-      </dl>
+      {!!definition.matrices?.length && (
+        <div className="toolbar">
+          <span className="muted">{links.length > 1 ? 'Spec Matrices' : 'Spec Matrix'}</span>
+          {links.length ? <MatrixLinks links={links} run={run} /> : 'No linked variants'}
+        </div>
+      )}
+      <details>
+        <summary>Configuration and resources</summary>
+        <dl className="inventory-facts">
+          <dt>Origin</dt>
+          <dd>
+            {humanize(test.origin)}
+            {test.source && ' · ' + test.source}
+          </dd>
+          <dt>Configuration</dt>
+          <dd>{filterText(test.when)}</dd>
+          <dt>Hosts</dt>
+          <dd>
+            {test.hosts.join(', ') || 'Any eligible host'}
+            {test.exclusive && ' · Exclusive host and claimed resources'}
+          </dd>
+          {!!Object.keys(test.labels).length && (
+            <>
+              <dt>Labels</dt>
+              <dd>{configLabel(test.labels)}</dd>
+            </>
+          )}
+          {!!Object.keys(test.claims).length && (
+            <>
+              <dt>Claims</dt>
+              <dd>
+                {Object.entries(test.claims)
+                  .map(([key, value]) => key + ' × ' + value)
+                  .join(' · ')}
+              </dd>
+            </>
+          )}
+          {test.build && (
+            <>
+              <dt>Build</dt>
+              <dd>
+                <code>{test.build}</code>
+              </dd>
+            </>
+          )}
+          {test.fixture && (
+            <>
+              <dt>Fixture</dt>
+              <dd>
+                <code>{test.fixture}</code>
+              </dd>
+            </>
+          )}
+          {!!test.requires.length && (
+            <>
+              <dt>Requires</dt>
+              <dd className="toolbar">
+                {test.requires.map((key) => (
+                  <button
+                    className="inventory-link"
+                    key={key}
+                    onClick={() => navigate('cases', key, run?.id)}
+                  >
+                    {key}
+                  </button>
+                ))}
+              </dd>
+            </>
+          )}
+          <dt>Pass threshold</dt>
+          <dd>
+            {test.min_pass || trials} of {count(trials, 'trial')}
+            {test.min_pass > 0 &&
+              test.min_pass < trials &&
+              test.steps.some((step) =>
+                step.behaviors.some((key) => behaviors.get(key)?.critical),
+              ) &&
+              ' · Critical behaviors require every trial'}
+          </dd>
+          {!!test.tags.length && (
+            <>
+              <dt>Tags</dt>
+              <dd>{test.tags.join(' · ')}</dd>
+            </>
+          )}
+        </dl>
+      </details>
       <h2>
         Steps <span className="inventory-count">{test.steps.length}</span>
       </h2>
@@ -120,7 +169,8 @@ function DefinitionView({
                 {i + 1}. {step.name || action?.name || step.key}
               </h3>
               <span className="muted small-text">
-                {taskNames[step.task.kind]} · <code>{step.key}</code>
+                {taskNames[step.task.kind]} ·{' '}
+                <code>{step.task.kind === 'command' ? step.task.command : step.key}</code>
               </span>
             </div>
             <div className="muted">
@@ -133,12 +183,16 @@ function DefinitionView({
               const item = behaviors.get(key)
               return (
                 <div className="inventory-line" key={key}>
-                  <button
-                    className="inventory-link"
-                    onClick={() => navigate('matrix', run?.id, key)}
-                  >
-                    {item?.name || key}
-                  </button>
+                  {definition.matrices?.length ? (
+                    <MatrixLinks links={links} run={run} behavior={key} label={item?.name || key} />
+                  ) : (
+                    <button
+                      className="inventory-link"
+                      onClick={() => navigate('matrix', run?.id, key)}
+                    >
+                      {item?.name || key}
+                    </button>
+                  )}
                   {item && (
                     <span className="muted">
                       {humanize(item.expectation)} · {expected(item)}
@@ -220,6 +274,16 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
   const jobs = new Map(run.jobs.map((job) => [job.assignment_key, job]))
   const assignments = run.plan.assignments.filter((item) => item.case === test.key)
   const assignment = selected ? assignments.find((item) => item.key === selected) : assignments[0]
+  const links = useMemo(
+    () =>
+      assignment
+        ? caseMatrixIndex(run.plan.definition)(test, {
+            configuration: assignment.config,
+            requiredOnly: true,
+          })
+        : [],
+    [assignment, run.plan.definition, test],
+  )
   if (!assignment && selected)
     return (
       <Notice tone="warning">
@@ -295,10 +359,11 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
       {!checks.length && <p className="muted">No check results have been recorded.</p>}
       {checks.slice(0, limit).map((result, index) => (
         <div key={assignment.key + result.key + result.trial_id + index}>
-          <div className="small-text muted">
+          <div className="toolbar small-text muted">
             Step {result.step} · Trial{' '}
             {job?.trials.find((trial) => trial.id === result.trial_id)?.ordinal ??
               shortId(result.trial_id)}
+            {!!links.length && <MatrixLinks links={links} run={run} behavior={result.behavior} />}
           </div>
           <Check result={result} run={run} job={job} />
         </div>
@@ -375,7 +440,10 @@ function caseHistory(key: string, runs: RunSummary[], run?: Run) {
 function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draft) => void }) {
   const { runs, hasOlderRuns, navigate, launch, canWrite, ask, revision, snapshot, stale } =
     useWorkspace()
-  const [view, setView] = useState(run ? 'Execution' : 'Definition')
+  const definition = run?.plan.definition ?? snapshot.definition
+  const links = useMemo(() => caseMatrixIndex(definition)(test), [definition, test])
+  const assigned = run?.plan.assignments.some((item) => item.case === test.key)
+  const [view, setView] = useState(assigned || assignment ? 'Execution' : 'Definition')
   const history = caseHistory(test.key, runs, run)
   const reason = stale
     ? 'Reconnect to make changes.'
@@ -413,7 +481,19 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
             </Button>
             {run ? (
               <>
-                <Button onClick={() => navigate('matrix', run.id)}>Frozen matrix</Button>
+                <Button
+                  onClick={() =>
+                    navigate(
+                      'matrix',
+                      run.id,
+                      links.length === 1
+                        ? JSON.stringify({ matrix: links[0].matrix.key })
+                        : undefined,
+                    )
+                  }
+                >
+                  Frozen matrix
+                </Button>
                 {snapshot.definition.cases.some((item) => item.key === test.key) && (
                   <Button onClick={() => navigate('cases', test.key)}>Working case</Button>
                 )}
@@ -452,9 +532,12 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
       />
       <div className="stack case-detail">
         {!run && blocked && <p className="muted small-text">{blocked}</p>}
+        {run && !assigned && !assignment && (
+          <p className="muted small-text">This case had no jobs in this run.</p>
+        )}
         <nav className="matrix-tabs" aria-label="Case views">
           {[
-            ...(run ? ['Execution'] : []),
+            ...(run && (assigned || assignment) ? ['Execution'] : []),
             'Definition',
             'History',
             ...(run ? ['Compare'] : []),
@@ -477,11 +560,7 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
         </nav>
         {view === 'Execution' && run && <Execution test={test} run={run} selected={assignment} />}
         {view === 'Definition' && (
-          <DefinitionView
-            test={test}
-            definition={run?.plan.definition ?? snapshot.definition}
-            run={run}
-          />
+          <DefinitionView test={test} definition={definition} links={links} run={run} />
         )}
         {view === 'Compare' && run && <Compare test={test} run={run} />}
         {view === 'History' && <HistoryControl />}

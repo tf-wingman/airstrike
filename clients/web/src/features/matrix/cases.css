@@ -45,6 +45,12 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
+.case-detail .case-references .inventory-link {
+  color: var(--accent-ink);
+}
+.case-detail details > .inventory-facts {
+  margin-top: 12px;
+}
 .case-diff {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

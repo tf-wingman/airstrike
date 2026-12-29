@@ -156,6 +156,65 @@ it('keeps a cell filter traceable and rejects links to removed matrices', async 
   expect(screen.getByText('Invalid case link')).toBeTruthy()
 })
 
+it('returns from an executable step to its exact working requirement', async () => {
+  const user = userEvent.setup()
+  workspace.snapshot.definition = namedPlan()
+  workspace.route = { id: 'private' }
+  render(<CasesPage />)
+  await user.click(screen.getByRole('button', { name: 'Denies access' }))
+  expect(workspace.navigate).toHaveBeenCalledWith(
+    'matrix',
+    undefined,
+    JSON.stringify({ matrix: 'reading', behavior: 'denied', configuration: { mode: 'safe' } }),
+  )
+})
+
+it('opens a frozen disabled case on its definition when no job was scheduled', async () => {
+  const user = userEvent.setup()
+  const definition = namedPlan()
+  definition.cases[0].disabled = true
+  workspace.latestRun.plan.definition = definition
+  workspace.latestRun.plan.assignments = []
+  workspace.latestRun.jobs = []
+  workspace.route = { id: 'private', sub: 'record' }
+  render(<CasesPage />)
+  expect(screen.getByText('This case had no jobs in this run.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Execution' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Denies access' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Read permissions' }))
+  expect(workspace.navigate).toHaveBeenCalledWith(
+    'matrix',
+    'record',
+    JSON.stringify({ matrix: 'reading' }),
+  )
+})
+
+it('uses the exact frozen assignment when a behavior is shared by several variants', async () => {
+  const user = userEvent.setup()
+  const definition = namedPlan()
+  definition.dimensions[0].values.push('fast')
+  definition.matrices![0].variants.push({
+    config: { mode: 'fast' },
+    cells: { 'action:read': 'required' },
+  })
+  definition.matrices!.push({
+    ...definition.matrices![0],
+    key: 'other',
+    name: 'Unticked in this table',
+    variants: [{ config: { mode: 'safe' }, cells: { 'action:read': 'off' } }],
+  })
+  workspace.latestRun.plan.definition = definition
+  workspace.route = { id: 'private', sub: 'record' }
+  render(<CasesPage />)
+  expect(screen.queryByText('Unticked in this table')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Read permissions' }))
+  expect(workspace.navigate).toHaveBeenCalledWith(
+    'matrix',
+    'record',
+    JSON.stringify({ matrix: 'reading', behavior: 'denied', configuration: { mode: 'safe' } }),
+  )
+})
+
 it('opens a frozen case outside loaded history and reconciles its row exactly once', async () => {
   const user = userEvent.setup()
   const old = { ...run, id: 'older' }

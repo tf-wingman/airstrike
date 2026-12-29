@@ -92,7 +92,10 @@ export function caseMatrixIndex(definition: Definition) {
       columns.set(key, entries)
     }
   }
-  return (test: TestCase, scope?: CaseFilter): CaseMatrix[] => {
+  return (
+    test: TestCase,
+    scope?: Partial<CaseFilter> & { requiredOnly?: boolean },
+  ): CaseMatrix[] => {
     const links = new Map<string, CaseMatrix>()
     const exact = scope?.configuration
     for (const key of new Set(test.steps.flatMap((step) => step.behaviors))) {
@@ -101,10 +104,11 @@ export function caseMatrixIndex(definition: Definition) {
       if (scope?.action && scope.action !== behavior.action) continue
       for (const column of ['action:' + behavior.action, 'behavior:' + key]) {
         for (const matrix of columns.get(column) ?? []) {
-          if (scope && scope.matrix !== matrix.key) continue
+          if (scope?.matrix && scope.matrix !== matrix.key) continue
           if (exact && Object.keys(exact).length !== matrix.dimensions.length) continue
           for (const { config, cells } of matrix.variants) {
             if (cells[column] === 'not_applicable') continue
+            if (scope?.requiredOnly && cells[column] !== 'required') continue
             if (exact && !matrix.dimensions.every((d) => config[d] === exact[d])) continue
             if (!matchesCase(test, config) || !matchesFilters(behavior.when, config)) continue
             const link = links.get(matrix.key) ?? { matrix, checks: new Map() }
