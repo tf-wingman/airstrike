@@ -49,12 +49,9 @@ session. Ctrl+Q or Command+Q closes the window.
 2. In **Hosts & resources**, owners can declare dedicated Hosts and attach
    resources. Use **Bindings** to inspect the available local and SSH
    connections. Select a Host and choose **Probe** to check its availability.
-3. In **Spec Matrices**, select **Edit rules** to define actions, expected
-   behaviors, dimensions and exclusions. **Specification** shows planned coverage,
-   including missing expectations or cases. Select a **Missing case** cell
-   and choose **+ Test case** to prefill the configuration and behavior.
-   Pick a task and supply a unique case key before saving. **Test cases**
-   manages existing steps and checks. For a **Browser** task, enter the
+3. In **Spec Matrices**, define what each variant must do. **Test cases**
+   holds the steps and checks that implement those requirements. A case
+   can cover several cells. For a **Browser** task, enter the
    starting URL and add operations in order. Use role, label, text, test ID,
    placeholder or CSS locators. Uploads refer to operator-staged files on
    the worker. **Campaigns** groups the work.
@@ -67,7 +64,7 @@ session. Ctrl+Q or Command+Q closes the window.
    click **Log context** beside a check. This finds and holds the first page
    for the exact step. Choose **Follow** for live output. **Pause follow**
    pauses the view while execution continues.
-6. In **Spec Matrices** select **Execution** and click a light or its text
+6. In **Spec Matrices** select **Execution**, choose a run and click a light
    to inspect checks and jobs. Green means pass, red means fail, yellow needs
    attention, white means no execution yet and blue means running. A dash
    carries a planning or selection label. **Results** offers reports, exports
@@ -81,6 +78,33 @@ session. Ctrl+Q or Command+Q closes the window.
    the official verdict and the original provisional status. No model runs.
    If another reviewer saved first, refresh references and review their
    decision before discarding your draft and preparing a new correction.
+
+## Build a Spec Matrix
+
+1. Open **Edit rules** to create shared dimensions, actions, expected
+   behaviors and exclusions. Choose **+ Add matrix**, give it a key and
+   name, and select the dimensions to display. For example, a document
+   editor might use Platform and Format as its first two columns.
+2. Select an action such as Open to group its applicable checks, or expand
+   **Behaviors** to choose individual checks. Limit dimension values if
+   needed. **Generate variants** adds missing combinations and preserves
+   existing decisions. Select **Save revision** to open the table.
+3. Under **Specification**, tick required cells. An empty box means
+   deliberately off, `?` means undecided and `—` means inapplicable.
+   The left checkbox toggles a row. A column header toggles all matching
+   rows for that column. **Tick page** affects the visible rows across
+   every column. **Tick matches** includes filtered rows on other pages.
+   Bulk edits skip inapplicable cells. Review the counts and save or
+   discard the draft. A newer revision requires a fresh edit.
+4. Select `›` to inspect a mapping. The `!` flags a missing expectation or
+   case. Use the **Review** button to step through gaps. **+ Test case**
+   prefills the configuration and behavior. Choose a task and supply a
+   unique case key before saving.
+
+Once a Target has named matrices, only ticked requirements contribute
+work. A shared requirement stays in scope while any table requires it.
+Targets without named tables retain automatic coverage of applicable
+combinations. **Execution** always uses the run's frozen definition.
 
 ## Run one configuration slice
 
@@ -121,10 +145,10 @@ a linked run for its exact configuration and prerequisites.
   **Approve entry** to send it. This shortcut preserves any unsent draft.
   To start from **Approve** in Coordinator chat, use `/approve TYPE KEY`
   with `action`, `behavior` or `case`. Target owners can also endorse inferred
-  drafts with `host` (unbound), `resource` (disabled), `dimension`, `campaign`
-  (not retired) or `program` (inactive copy). The client pins the displayed
-  revision unless you supply it explicitly, as in `/approve host mac @7`.
-  Approval never activates a draft or calls a model. For all eight types,
+  drafts with `host` (unbound), `resource` (disabled), `dimension`, `matrix`,
+  `campaign` (active) or `program` (inactive copy). The client pins the displayed
+  revision unless you supply it explicitly, as in `/approve matrix documents @7`.
+  Approval never activates a draft or calls a model. For all nine types,
   saving a direct edit to an inferred or approved entry marks it as manual
   unless you explicitly change its origin.
   Duplicates start as manual entries with their own keys.
