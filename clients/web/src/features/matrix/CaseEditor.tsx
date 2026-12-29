@@ -252,12 +252,12 @@ export function CaseEditor({
           <>
             <Button onClick={actions.onClose}>Cancel</Button>
             <Button variant="primary" onClick={() => navigate('matrix')}>
-              Open action matrix
+              Open Spec Matrices
             </Button>
           </>
         }
       >
-        Each step exercises an action. Define one in the working matrix before adding a test case.
+        Each step exercises an action. Define one in a Spec Matrix before adding a test case.
       </Dialog>
     )
   }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { preparedRun } from './__tests__/run'
@@ -86,6 +86,74 @@ it('limits case absence to loaded history and reveals matches when older pages a
   expect(screen.getByRole('button', { name: 'History 1' })).toBeTruthy()
   await user.click(screen.getByRole('button', { name: /older/ }))
   expect(workspace.navigate).toHaveBeenCalledWith('cases', 'private', 'older')
+})
+
+function namedPlan() {
+  const { definition } = preparedRun().plan
+  definition.matrices = [
+    {
+      key: 'reading',
+      name: 'Read permissions',
+      description: '',
+      dimensions: ['mode'],
+      values: {},
+      columns: ['action:read'],
+      variants: [{ config: { mode: 'safe' }, cells: { 'action:read': 'required' } }],
+    },
+  ]
+  return definition
+}
+
+it('lists enabled cases first and filters by named matrix including disabled cases', async () => {
+  const user = userEvent.setup()
+  const definition = namedPlan()
+  const first = definition.cases[0]
+  definition.cases.unshift(
+    { ...first, name: 'Offline replay', key: 'offline', disabled: true },
+    { ...first, name: 'Unrelated', key: 'unrelated', disabled: true, steps: [] },
+  )
+  workspace.snapshot.definition = definition
+  const view = render(<CasesPage />)
+  const table = screen.getByRole('table', { name: 'Test cases' })
+  const rows = within(table).getAllByRole('row')
+  expect(rows[1].textContent).toContain(first.name)
+  expect(within(rows[1]).getByRole('button', { name: 'Read permissions' })).toBeTruthy()
+  expect(screen.getByText('Unlinked')).toBeTruthy()
+  await user.selectOptions(screen.getByLabelText('Filter by Spec Matrix'), 'reading')
+  const matrix = JSON.stringify({ matrix: 'reading' })
+  expect(workspace.navigate).toHaveBeenCalledWith('cases', undefined, matrix)
+  workspace.route = { sub: matrix }
+  view.rerender(<CasesPage />)
+  expect(screen.queryByText('Unrelated')).toBeNull()
+  expect(
+    (screen.getByLabelText('Start run for Offline replay') as HTMLButtonElement).disabled,
+  ).toBe(true)
+  await user.click(screen.getAllByRole('button', { name: 'Read permissions' })[0])
+  expect(workspace.navigate).toHaveBeenLastCalledWith('matrix', undefined, matrix)
+})
+
+it('keeps a cell filter traceable and rejects links to removed matrices', async () => {
+  const user = userEvent.setup()
+  const definition = namedPlan()
+  workspace.snapshot.definition = definition
+  const cell = JSON.stringify({
+    matrix: 'reading',
+    behavior: 'denied',
+    configuration: { mode: 'safe' },
+  })
+  workspace.route = { sub: cell }
+  const view = render(<CasesPage />)
+  await user.click(screen.getByRole('button', { name: 'Denies access · mode=safe' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('matrix', undefined, cell)
+  await user.click(screen.getByRole('button', { name: 'All cases in this matrix' }))
+  expect(workspace.navigate).toHaveBeenCalledWith(
+    'cases',
+    undefined,
+    JSON.stringify({ matrix: 'reading' }),
+  )
+  workspace.snapshot.definition = { ...definition, matrices: [] }
+  view.rerender(<CasesPage />)
+  expect(screen.getByText('Invalid case link')).toBeTruthy()
 })
 
 it('opens a frozen case outside loaded history and reconciles its row exactly once', async () => {

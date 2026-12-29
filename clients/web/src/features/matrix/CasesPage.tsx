@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ClipboardList, MessageSquare, Play, Plus } from 'lucide-react'
 import type { Definition } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
@@ -16,11 +16,11 @@ import {
 import { useWorkspace } from '../../workspace'
 import { useRun } from '../execution/run-data'
 import { count, search } from '../resources/shared'
-import { readCaseLink } from './case-link'
+import { caseMatrixIndex, readCaseFilter, readCaseLink, type CaseFilter } from './case-link'
 import { CaseDetail } from './CaseDetail'
 import { CaseEditor } from './CaseEditor'
 import { newCase, requiresCheck } from './declarations'
-import { readSelection } from './projection'
+import { configLabel, readSelection } from './projection'
 import { filterText } from './Rules'
 import './matrix.css'
 import './cases.css'
@@ -47,28 +47,53 @@ function initial(definition: Definition, context?: string) {
   return value
 }
 
-function CaseList() {
+function CaseList({ scope }: { scope?: CaseFilter }) {
   const { snapshot, runs, hasOlderRuns, navigate, canWrite, revision, launch, ask, stale } =
     useWorkspace()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(50)
-  const { cases } = snapshot.definition
+  const { definition } = snapshot
+  const { cases, matrices = [] } = definition
+  const enabled = cases.filter((item) => !item.disabled).length
+  const lookup = useMemo(() => caseMatrixIndex(definition), [definition])
+  const matches = useMemo(() => {
+    if (!definition.matrices?.length) return new Map<string, ReturnType<typeof lookup>>()
+    return new Map(cases.map((item) => [item.key, lookup(item, scope)]))
+  }, [definition, cases, lookup, scope])
+  const selected = matrices.find((matrix) => matrix.key === scope?.matrix)
+  const context =
+    scope &&
+    [
+      definition.actions.find((item) => item.key === scope.action)?.name || scope.action,
+      definition.behaviors.find((item) => item.key === scope.behavior)?.name || scope.behavior,
+      scope.configuration && configLabel(scope.configuration),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  function changeMatrix(matrix: string) {
+    setLimit(50)
+    navigate('cases', undefined, matrix ? JSON.stringify({ matrix }) : undefined)
+  }
   const latest = new Map<string, (typeof runs)[number]>()
   for (const run of runs) for (const key of run.cases) if (!latest.has(key)) latest.set(key, run)
-  const rows = cases.filter((item) => {
-    if (filter === 'enabled' && item.disabled) return false
-    if (filter === 'disabled' && !item.disabled) return false
-    if (filter === 'unmapped' && item.steps.some((step) => step.behaviors.length)) return false
-    return search(
-      query,
-      item.name,
-      item.key,
-      item.description,
-      item.tags.join(' '),
-      ...item.steps.map((step) => [step.name, step.action, ...step.behaviors].join(' ')),
-    )
-  })
+  const rows = cases
+    .filter((item) => {
+      if (scope && !matches.get(item.key)?.length) return false
+      if (filter === 'enabled' && item.disabled) return false
+      if (filter === 'disabled' && !item.disabled) return false
+      if (filter === 'unmapped' && item.steps.some((step) => step.behaviors.length)) return false
+      return search(
+        query,
+        item.name,
+        item.key,
+        item.description,
+        item.tags.join(' '),
+        ...(matches.get(item.key) ?? []).map(({ matrix }) => matrix.name || matrix.key),
+        ...item.steps.map((step) => [step.name, step.action, ...step.behaviors].join(' ')),
+      )
+    })
+    .sort((a, b) => Number(a.disabled) - Number(b.disabled))
   const reason = stale
     ? 'Reconnect to make changes.'
     : !canWrite
@@ -89,7 +114,7 @@ function CaseList() {
     <>
       <PageHeader
         title="Test cases"
-        description={`Working revision ${revision} · ${count(cases.length, 'test case')}`}
+        description={`Working revision ${revision} · ${enabled} enabled · ${cases.length - enabled} disabled`}
         actions={
           <>
             <Button
@@ -107,11 +132,11 @@ function CaseList() {
         <Empty
           icon={ClipboardList}
           title="No test cases yet"
-          description="Connect matrix behaviors to a sequence of steps and checks."
+          description="Add a scenario with executable steps to check the requirements in a Spec Matrix."
           action={
             <>
               {add}
-              <Button onClick={() => navigate('matrix')}>Open action matrix</Button>
+              <Button onClick={() => navigate('matrix')}>Open Spec Matrices</Button>
             </>
           }
         />
@@ -126,6 +151,20 @@ function CaseList() {
                 setLimit(50)
               }}
             />
+            {!!matrices.length && (
+              <select
+                aria-label="Filter by Spec Matrix"
+                value={scope?.matrix ?? ''}
+                onChange={(e) => changeMatrix(e.target.value)}
+              >
+                <option value="">All matrices</option>
+                {matrices.map((matrix) => (
+                  <option key={matrix.key} value={matrix.key}>
+                    {matrix.name || matrix.key}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Filter cases"
               value={filter}
@@ -144,6 +183,19 @@ function CaseList() {
             </span>
             <HistoryControl />
           </div>
+          {selected && context && (
+            <div className="toolbar case-scope">
+              <button
+                className="inventory-link"
+                onClick={() => navigate('matrix', undefined, JSON.stringify(scope))}
+              >
+                {context}
+              </button>
+              <Button small variant="quiet" onClick={() => changeMatrix(selected.key)}>
+                All cases in this matrix
+              </Button>
+            </div>
+          )}
           {!rows.length ? (
             <Empty
               title="No matching cases"
@@ -152,6 +204,7 @@ function CaseList() {
                   onClick={() => {
                     setQuery('')
                     setFilter('')
+                    if (scope) changeMatrix('')
                   }}
                 >
                   Clear filters
@@ -164,11 +217,10 @@ function CaseList() {
                 <thead>
                   <tr>
                     <th>Test case</th>
-                    <th className="inventory-secondary">Configuration</th>
-                    <th className="inventory-secondary">Steps</th>
-                    <th className="inventory-secondary">Checks</th>
-                    <th className="inventory-secondary">Trials</th>
-                    <th>Last selected</th>
+                    <th className="case-scope-column">
+                      {matrices.length ? 'Spec Matrix' : 'Configuration'}
+                    </th>
+                    <th className="case-last-run">Last selected</th>
                     <th>
                       <span className="sr-only">Actions</span>
                     </th>
@@ -178,7 +230,7 @@ function CaseList() {
                   {rows.slice(0, limit).map((item) => {
                     const last = latest.get(item.key)
                     const checks = item.steps.reduce((n, step) => n + step.behaviors.length, 0)
-                    const scope = filterText(item.when)
+                    const links = matches.get(item.key) ?? []
                     const blocked =
                       reason || (item.disabled ? 'Enable this case to start a run.' : '')
                     return (
@@ -191,23 +243,35 @@ function CaseList() {
                             {item.name || item.key}
                           </button>
                           <span className="inventory-caption">
-                            {item.tags.join(' · ') || item.key}
-                          </span>
-                          <span className="inventory-caption inventory-compact">
-                            {scope}
-                            <br />
                             {count(item.steps.length, 'step')} · {count(checks, 'check')} ·{' '}
                             {count(item.trials || 1, 'trial')}
                           </span>
                           {item.disabled && <Status status="disabled" />}
                         </td>
-                        <td className="inventory-secondary">{scope}</td>
-                        <td className="inventory-secondary">{item.steps.length}</td>
-                        <td className="inventory-secondary">
-                          {checks || <Status status="warning" label="None" />}
+                        <td className="case-scope-column">
+                          {!matrices.length ? (
+                            filterText(item.when)
+                          ) : links.length ? (
+                            links.map(({ matrix }) => (
+                              <button
+                                className="inventory-link case-matrix-link"
+                                key={matrix.key}
+                                onClick={() =>
+                                  navigate(
+                                    'matrix',
+                                    undefined,
+                                    JSON.stringify(scope ?? { matrix: matrix.key }),
+                                  )
+                                }
+                              >
+                                {matrix.name || matrix.key}
+                              </button>
+                            ))
+                          ) : (
+                            <span className="muted">Unlinked</span>
+                          )}
                         </td>
-                        <td className="inventory-secondary">{item.trials || 1}</td>
-                        <td>
+                        <td className="case-last-run">
                           {last ? (
                             <button
                               className="inventory-link"
@@ -266,7 +330,7 @@ function NewCase() {
     <Notice tone="warning">
       This selection is no longer available.{' '}
       <Button small onClick={() => navigate('matrix')}>
-        Open action matrix
+        Open Spec Matrices
       </Button>
     </Notice>
   )
@@ -275,10 +339,18 @@ function NewCase() {
 export function CasesPage() {
   const { route, snapshot, navigate } = useWorkspace()
   const creating = route.id === '~new'
+  const scope = useMemo(
+    () => (!route.id && route.sub ? readCaseFilter(route.sub) : undefined),
+    [route.id, route.sub],
+  )
   const link = readCaseLink(!route.id || creating ? undefined : route.sub)
   const frozen = link?.run
   const { run, error, stale, reload } = useRun(frozen)
-  if (!link)
+  if (
+    !link ||
+    scope === null ||
+    (scope && !snapshot.definition.matrices?.some((item) => item.key === scope.matrix))
+  )
     return (
       <Empty
         title="Invalid case link"
@@ -288,7 +360,7 @@ export function CasesPage() {
   if (!route.id || creating) {
     return (
       <>
-        <CaseList />
+        <CaseList scope={scope} />
         {creating && <NewCase key={route.sub} />}
       </>
     )
