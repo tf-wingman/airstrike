@@ -247,7 +247,20 @@ impl MatrixArgs {
                 edit.apply(client, target, |def| {
                     let added =
                         generate_variants(def, &edit.key, default).map_err(anyhow::Error::msg)?;
-                    Ok((MatrixEdit::default(), added))
+                    let changed = find(def, &edit.key)?
+                        .variants
+                        .iter()
+                        .rev()
+                        .take(added)
+                        .map(|row| row.cells.len())
+                        .sum();
+                    Ok((
+                        MatrixEdit {
+                            changed,
+                            skipped: 0,
+                        },
+                        added,
+                    ))
                 })
                 .await
             }

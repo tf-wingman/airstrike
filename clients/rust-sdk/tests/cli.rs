@@ -127,6 +127,7 @@ async fn matrix_edit_respects_explicit_scope_and_replays_against_the_reviewed_re
     assert_eq!(results[1]["revision"], 10);
     assert_eq!(results[2]["changed_cells"], 2);
     assert_eq!(results[3]["added_variants"], 1);
+    assert_eq!(results[3]["changed_cells"], 2);
     let requests = requests.await.unwrap();
     for i in [0, 1, 3, 5] {
         assert_eq!(
@@ -152,6 +153,64 @@ async fn matrix_edit_respects_explicit_scope_and_replays_against_the_reviewed_re
     assert_eq!(edits[1][0]["cells"]["action:save"], "off");
     assert_eq!(edits[2][2]["config"]["role"], "owner");
     assert_eq!(edits[2][2]["cells"]["action:restore"], "required");
+}
+
+#[tokio::test]
+async fn generation_counts_only_the_new_explicit_decisions_in_previews_and_saves() {
+    let target = Uuid::new_v4().to_string();
+    let base = ok(r#"{
+        "dimensions":[{"key":"role","values":["viewer","editor","owner"]}],
+        "actions":[{"key":"save"},{"key":"restore"}],
+        "matrices":[{"key":"editing","dimensions":["role"],"columns":["action:save","action:restore"],
+            "variants":[{"config":{"role":"editor"},"cells":{"action:save":"required"}}]}]
+    }"#);
+    for (fill, expected) in [("required", 4), ("off", 4), ("undecided", 0)] {
+        let (url, requests) = server([
+            base.clone(),
+            base.clone(),
+            ok(r#"{"target":{"revision":10}}"#),
+        ])
+        .await;
+        for dry_run in [true, false] {
+            let mut command = cli(&url);
+            command.args([
+                "matrix",
+                &target,
+                "generate",
+                "editing",
+                "--revision",
+                "9",
+                "--reason",
+                "Include all roles",
+                "--fill",
+                fill,
+            ]);
+            if dry_run {
+                command.arg("--dry-run");
+            }
+            let output = command.output().await.unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["added_variants"], 2);
+            assert_eq!(result["changed_cells"], expected, "{fill}");
+            assert_eq!(result["saved"], !dry_run);
+        }
+        let calls = requests.await.unwrap();
+        assert!(calls[1].line.starts_with("GET "));
+        let body: serde_json::Value = serde_json::from_str(&calls[2].body).unwrap();
+        let rows = body["definition"]["matrices"][0]["variants"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            rows[0]["cells"],
+            serde_json::json!({"action:save": "required"})
+        );
+        for row in &rows[1..] {
+            let cells = row["cells"].as_object().unwrap();
+            assert_eq!(cells.len(), expected / 2);
+            assert!(cells.values().all(|value| value == fill));
+        }
+    }
 }
 
 #[tokio::test]

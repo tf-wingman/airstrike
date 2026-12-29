@@ -92,7 +92,9 @@ row, specify `--all-columns`. Inapplicable cells retain their status.
 `airstrike matrix TARGET generate KEY --revision N --reason TEXT` appends
 valid missing combinations. Existing rows keep their decisions. New cells
 start undecided unless you supply `--fill required` or `--fill off`.
-Use `--dry-run` to inspect the number of additions first.
+Use `--dry-run` to preview the counts. `added_variants` counts new rows.
+`changed_cells` counts explicit decisions in those rows, so it is zero
+when the new cells are undecided.
 
 ## Launch and inspect
 
