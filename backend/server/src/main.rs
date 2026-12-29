@@ -72,6 +72,13 @@ fn settings(path: Option<PathBuf>) -> Result<PathBuf> {
     }
 }
 
+fn service_database(config: &Config) -> Result<String> {
+    if let Some(url) = &config.database_url {
+        return Ok(url.clone());
+    }
+    env::var("DATABASE_URL").context("Set database_url in server.toml or supply DATABASE_URL")
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -88,8 +95,7 @@ async fn main() -> Result<()> {
             let path = settings(args.config)?;
             let config = Config::read(&path)?;
             config.check_paths(&path)?;
-            let database = env::var("DATABASE_URL")
-                .context("Set DATABASE_URL to the restricted service login")?;
+            let database = service_database(&config)?;
             instance::serve(&config, &database).await?;
         }
         Action::Migrate => {
@@ -102,8 +108,7 @@ async fn main() -> Result<()> {
         }
         Action::Verify { target, history } => {
             let config = Config::read(&settings(args.config)?)?;
-            let database = env::var("DATABASE_URL")
-                .context("Set DATABASE_URL to the restricted service login")?;
+            let database = service_database(&config)?;
             let report = verify::installation(&config, &database, target, history).await?;
             println!("{}", serde_json::to_string(&report)?);
         }

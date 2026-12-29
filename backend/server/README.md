@@ -19,9 +19,19 @@ The commands below assume both binaries are on `PATH`.
 | `airstrike-server check` | Checks settings, paths and grants without connecting to PostgreSQL, running a test or calling a model. It can create private state directories. |
 | `airstrike-server migrate` | Applies embedded migrations using the database owner's `AIRSTRIKE_MIGRATION_URL`. Requires exclusive database ownership while the service is stopped. |
 | `airstrike-server verify` | Replays saved Runs and verifies registered evidence with the service stopped. Add `--history` to check every stored revision. |
-| `airstrike-server serve` | Reads `DATABASE_URL` for the restricted `airstrike_service` login and listens on http://127.0.0.1:8484 by default. |
+| `airstrike-server serve` | Connects as the restricted `airstrike_service` login and listens on http://127.0.0.1:8484 by default. |
 
 Pass `--config` or set `AIRSTRIKE_CONFIG` to the private TOML file.
+
+Set the PostgreSQL endpoint at the top of `server.toml`, before any tables.
+
+```toml
+database_url = "postgresql://airstrike_service@127.0.0.1:5432/airstrike"
+```
+
+Both `serve` and `verify` use this setting. If omitted, they read
+`DATABASE_URL`. Keep the database owner login separate and supply it only
+to `migrate` through `AIRSTRIKE_MIGRATION_URL`.
 
 - **Local setup script** uses `config/server.toml` and `state/` under
   `AIRSTRIKE_HOME`. Reuse the same configuration when invoking the binary.

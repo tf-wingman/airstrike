@@ -23,6 +23,9 @@ pub use init::{initialize, issue_token, private_directory};
 pub struct Config {
     pub data_dir: PathBuf,
     pub listen: SocketAddr,
+    /// Restricted service connection for serving and offline verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_url: Option<String>,
     pub web_dir: Option<PathBuf>,
     #[serde(default)]
     pub origins: Vec<String>,
@@ -78,6 +81,18 @@ impl Config {
 
     pub fn validate(&self) -> Result<()> {
         Auth::new(&self.principals)?;
+        if let Some(raw) = &self.database_url {
+            ensure!(
+                Url::parse(raw).is_ok_and(|url| {
+                    matches!(url.scheme(), "postgres" | "postgresql")
+                        && url.has_host()
+                        && !url.username().is_empty()
+                        && !url.path().trim_matches('/').is_empty()
+                        && url.fragment().is_none()
+                }),
+                "Set database_url to a PostgreSQL URL with a service user, host and database"
+            );
+        }
         ensure!(
             self.data_dir.is_absolute(),
             "Use an absolute data directory"
@@ -164,11 +179,28 @@ mod tests {
         Config {
             data_dir: std::env::temp_dir(),
             listen: "127.0.0.1:8484".parse().unwrap(),
+            database_url: None,
             web_dir: None,
             origins: vec![],
             principals: vec![Principal::issue("Owner".into(), true).0],
             targets: vec![],
             workers: vec![],
+        }
+    }
+
+    #[test]
+    fn optional_database_url_selects_postgres_and_keeps_credentials_out_of_errors() {
+        let mut config = settings();
+        let original = toml::to_string(&config).unwrap();
+        assert!(!original.contains("database_url"));
+        let url = "postgresql://airstrike_service@127.0.0.1:5432/airstrike";
+        config = toml::from_str(&format!("database_url = '{url}'\n{original}")).unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.database_url.as_deref(), Some(url));
+        for bad in ["", "https://u:secret@host/db", "postgres://u:secret@host/"] {
+            config.database_url = Some(bad.into());
+            let error = config.validate().unwrap_err().to_string();
+            assert!(error.contains("database_url") && !error.contains("secret"));
         }
     }
 

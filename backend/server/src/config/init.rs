@@ -83,6 +83,7 @@ pub fn initialize(path: &Path, data_dir: &Path, web_dir: Option<PathBuf>) -> Res
     let (principal, token) = Principal::issue("Local operator".into(), true);
     let config = Config {
         data_dir,
+        database_url: None,
         web_dir: web_dir
             .map(|p| p.canonicalize())
             .transpose()
