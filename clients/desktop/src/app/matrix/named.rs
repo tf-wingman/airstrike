@@ -8,13 +8,24 @@ use airstrike_sdk::{SpecGrid, column_label, intent_label};
 mod tests;
 
 #[derive(Default)]
+struct Projection {
+    grid: SpecGrid,
+    gaps: Vec<(usize, usize)>,
+}
+
+pub(super) fn gap(cell: &MatrixCell) -> bool {
+    cell.dispositions.contains_key(&Disposition::Missing)
+        || cell.dispositions.contains_key(&Disposition::Unspecified)
+}
+
+#[derive(Default)]
 pub(super) struct Board {
     key: String,
     filter: String,
     page: table::Page,
     // A stable selection follows a variant through changes in table order.
     selected: Option<(Labels, String)>,
-    cache: Option<(Option<Uuid>, i32, Arc<SpecGrid>)>,
+    cache: Option<(Option<Uuid>, i32, Arc<Projection>)>,
     draft: Option<Draft>,
     update: String,
 }
@@ -35,7 +46,7 @@ impl Board {
         self.draft.is_some()
     }
 
-    fn projection(&mut self, plan: Option<&Plan>, run: Option<&Run>) -> Arc<SpecGrid> {
+    fn projection(&mut self, plan: Option<&Plan>, run: Option<&Run>) -> Arc<Projection> {
         let Some(plan) = plan else {
             return Arc::default();
         };
@@ -46,12 +57,17 @@ impl Board {
         {
             return Arc::clone(grid);
         }
-        let grid = Arc::new(match run {
+        let grid = match run {
             Some(run) => SpecGrid::execution(run, &self.key),
             None => SpecGrid::preview(plan, &self.key),
-        });
-        self.cache = Some((id, revision, Arc::clone(&grid)));
-        grid
+        };
+        let gaps = grid
+            .iter()
+            .filter_map(|(at, cell)| gap(cell).then_some(at))
+            .collect();
+        let projection = Arc::new(Projection { grid, gaps });
+        self.cache = Some((id, revision, Arc::clone(&projection)));
+        projection
     }
 
     fn edit(
@@ -172,7 +188,13 @@ impl Session {
             .denial(false)
             .or(stale.then_some("This draft is out of date."));
         let board = &mut self.work.matrix.board;
-        let grid = board.projection(plan.filter(|_| !stale), run);
+        let projection = board.projection(plan.filter(|_| !stale), run);
+        let grid = &projection.grid;
+        let gaps = if !pending && !frozen {
+            projection.gaps.as_slice()
+        } else {
+            &[]
+        };
         let saved = def.matrices.iter().find(|m| m.key == board.key);
         let m = if frozen {
             saved
@@ -243,7 +265,8 @@ impl Session {
         let outcome = table::Table {
             m,
             def,
-            grid: &grid,
+            grid,
+            gaps,
             palette: self.theme.palette(),
             execution: frozen,
             denial: edit_denial,
@@ -279,7 +302,23 @@ impl Session {
                 .max_height(ui.ctx().content_rect().height() * 0.7)
                 .vscroll(true)
                 .show(ui.ctx(), |ui| {
-                    ui.label(intent_label(intent));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(intent_label(intent));
+                        if gaps.len() > 1
+                            && let Ok(index) = gaps.binary_search(&(r, c))
+                        {
+                            ui.weak(format!("Gap {} of {}", index + 1, gaps.len()));
+                            if ui.button("Next gap").clicked()
+                                && let Some(table) = saved
+                            {
+                                let (row, col) = gaps[(index + 1) % gaps.len()];
+                                self.work.matrix.board.selected = Some((
+                                    table.variants[row].config.clone(),
+                                    table.columns[col].clone(),
+                                ));
+                            }
+                        }
+                    });
                     if let Some(cell) = grid
                         .get(r, c)
                         .filter(|_| intent == Some(CellIntent::Required))

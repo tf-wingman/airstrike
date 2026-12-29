@@ -156,6 +156,41 @@ fn frozen_light_opens_only_its_own_checks_and_log_links() {
 }
 
 #[test]
+fn gaps_lead_to_the_specific_missing_rule_or_case() {
+    let ctx = Context::default();
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Operator);
+    let table = &mut current.definition.matrices[0];
+    table.variants[1]
+        .cells
+        .insert("behavior:public".into(), CellIntent::Required);
+    let plan: Plan = serde_json::from_value(json!({
+        "target_id":current.target.id,"revision":7,"definition":current.definition,
+        "obligations":[
+            {"key":"doc","action":"open","config":{"format":"csv","os":"linux"},
+             "disposition":"unspecified"},
+            {"key":"share","action":"publish","behavior":"public",
+             "config":{"format":"pdf","os":"windows"},"disposition":"missing"}
+        ]
+    }))
+    .unwrap();
+    app.work.matrix.plan = Some(Arc::new(plan));
+    app.work.detail = Some(Arc::new(current.clone()));
+    click(&ctx, "Review 2 gaps", |ui| app.matrix(ui, &current));
+    let text = screen(&ctx, &mut app, &current).join("\n");
+    assert!(text.contains("Unspecified"));
+    assert!(text.contains("+ Behavior for this cell"));
+    click(&ctx, "Next gap", |ui| app.matrix(ui, &current));
+    let text = screen(&ctx, &mut app, &current).join("\n");
+    assert!(text.contains("Missing case"));
+    click(&ctx, "+ Test case", |ui| app.matrix(ui, &current));
+    let editor = app.work.editor.as_ref().unwrap();
+    assert_eq!(editor.kind, Kind::Case);
+    let case = editor.draft.cases.last().unwrap();
+    assert_eq!(case.when["os"], ["windows"]);
+    assert_eq!(case.steps[0].behaviors, ["public"]);
+}
+
+#[test]
 fn wide_host_table_fits_the_default_window_and_pages_at_minimum_size() {
     let ctx = Context::default();
     let mut appearance = Appearance::read(None, &ctx);

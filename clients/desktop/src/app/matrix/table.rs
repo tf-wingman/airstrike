@@ -26,6 +26,7 @@ pub(super) struct Table<'a> {
     pub m: &'a SpecMatrix,
     pub def: &'a Definition,
     pub grid: &'a SpecGrid,
+    pub gaps: &'a [(usize, usize)],
     pub palette: Palette,
     pub execution: bool,
     pub denial: Option<&'a str>,
@@ -253,6 +254,16 @@ impl Table<'_> {
             }
             if !self.execution {
                 ui.weak("? Undecided   ·   — Inapplicable");
+                if let Some(&(r, c)) = self.gaps.first()
+                    && ui
+                        .button(format!("Review {}", quantity(self.gaps.len(), "gap")))
+                        .on_hover_text(
+                            "Inspect required cells missing cases or expectations in this matrix.",
+                        )
+                        .clicked()
+                {
+                    event = Some(Gesture::Inspect(r, c));
+                }
                 if width >= 650. && !self.update.is_empty() {
                     ui.weak(self.update);
                 }
@@ -417,7 +428,10 @@ impl Table<'_> {
             for (i, &c) in columns.iter().enumerate() {
                 let col = column_rect(rect, i);
                 let intent = row.cells.get(&m.columns[c]).copied();
-                let cell = self.grid.get(r, c);
+                let cell = self
+                    .grid
+                    .get(r, c)
+                    .filter(|_| intent == Some(CellIntent::Required));
                 let status = cell
                     .map(|c| {
                         format!(
@@ -452,12 +466,15 @@ impl Table<'_> {
                         if hit(ui, tick, id, &detail, Some(checked)) {
                             event = Some(Gesture::Edit(vec![r], vec![c], !checked));
                         }
+                    }
+                    let gap = cell.is_some_and(super::named::gap);
+                    if toggle || gap {
                         ui.painter().text(
-                            inspect.center(),
+                            pos2(col.right() - 10., col.center().y),
                             Align2::CENTER_CENTER,
-                            "›",
+                            if gap { "!" } else { "›" },
                             FontId::proportional(17.),
-                            rgb(p.muted),
+                            rgb(if gap { p.yellow } else { p.muted }),
                         );
                     }
                     if hit(
