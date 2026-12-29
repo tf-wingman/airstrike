@@ -220,7 +220,10 @@ function Values({
 }) {
   const { name, values, key } = dimension
   const active = new Set(subset ?? values)
-  const page = usePage(values, 'Values', 40)
+  const [filter, setFilter] = useState('')
+  const query = filter.trim().toLowerCase()
+  const matches = query ? values.filter((value) => value.toLowerCase().includes(query)) : values
+  const page = usePage(matches, 'Values', 40, query)
   return (
     <details className="matrix-values">
       <summary>
@@ -229,7 +232,17 @@ function Values({
           {subset ? `${active.size} of ${values.length}` : count(values.length, 'value')}
         </span>
       </summary>
+      {values.length > 8 && (
+        <input
+          type="search"
+          aria-label={'Filter ' + (name || key) + ' values'}
+          placeholder="Filter values…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      )}
       <div className="matrix-options">
+        {!matches.length && <span className="muted">No matching values</span>}
         {page.visible.map((value) => (
           <label key={value}>
             <input
@@ -245,8 +258,26 @@ function Values({
             {value}
           </label>
         ))}
+        {query && matches.length > 0 && (
+          <Button
+            small
+            onClick={() => {
+              set(matches)
+              setFilter('')
+            }}
+          >
+            Keep only {count(matches.length, 'match', 'matches')}
+          </Button>
+        )}
         {subset && (
-          <Button small variant="quiet" onClick={() => set()}>
+          <Button
+            small
+            variant="quiet"
+            onClick={() => {
+              set()
+              setFilter('')
+            }}
+          >
             Use all values
           </Button>
         )}

@@ -103,6 +103,30 @@ it('lets the author correct oversized and invalid dimension values before adding
   expect(current().dimensions).toEqual(['location'])
 })
 
+it('limits a large dimension to all matching values across pages without editing the shared list', async () => {
+  const { click, choose, type, current, selected, user } = open()
+  await click('Add dimension')
+  await choose('Choose dimension', '+')
+  await type('Dimension name', 'Location')
+  const east = Array.from({ length: 49 }, (_, i) => 'East ' + i)
+  const all = ['West', ...east]
+  await user.click(screen.getByLabelText('Values'))
+  await user.paste(all.join(','))
+  await click('Add to matrix')
+  await user.click(screen.getByText('Location'))
+  await type('Filter Location values', 'east')
+  expect(current().values).toEqual({})
+  await click('Keep only 49 matches')
+  expect(current().values).toEqual({ location: east })
+  expect(selected().dimensions[1].values).toEqual(all)
+  await type('Filter Location values', 'missing')
+  expect(screen.getByText('No matching values')).toBeTruthy()
+  expect(screen.queryByText(/Keep only/)).toBeNull()
+  await click('Use all values')
+  expect(current().values).toEqual({})
+  expect(screen.getByLabelText('West')).toBeTruthy()
+})
+
 it('keeps grouped actions separate from individual behaviors and only saves referenced additions', async () => {
   const { click, choose, type, current, selected } = open()
   await click('Add action')
