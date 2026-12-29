@@ -1,6 +1,6 @@
 use super::hosts;
 use crate::validation;
-use airstrike_model::{ConfigurationSlice, Coverage, Definition, Filters, LaunchScope};
+use airstrike_model::{ConfigurationSlice, Coverage, Definition, Filters, Labels, LaunchScope};
 use std::collections::BTreeSet;
 
 /// Resolved selectors. An empty set here means that the intersection is empty.
@@ -8,9 +8,22 @@ pub struct Selection<'a> {
     pub cases: BTreeSet<&'a str>,
     pub behaviors: BTreeSet<&'a str>,
     pub when: Filters,
+    host_only: BTreeSet<&'a str>,
     pub policy: Coverage,
     pub slice: Option<ConfigurationSlice>,
     pub cases_restricted: bool,
+}
+
+impl Selection<'_> {
+    /// Explicit selectors require the dimension to be present. A Host pin
+    /// limits placement for every job, but can only narrow rows on axes
+    /// that the matrix actually declares.
+    pub fn matches(&self, config: &Labels) -> bool {
+        self.when.iter().all(|(key, values)| match config.get(key) {
+            Some(value) => values.contains(value),
+            None => self.host_only.contains(key.as_str()),
+        })
+    }
 }
 
 /// Resolve references only in this Target. A Host narrows dimensions with
@@ -44,12 +57,16 @@ pub fn resolve_scope<'a>(
         Some(campaign)
     };
     let mut when = Filters::new();
+    let mut host_only = BTreeSet::new();
     for dim in &def.dimensions {
         let declared = campaign.and_then(|c| c.when.get(&dim.key));
         let requested = scope.when.get(&dim.key);
         let pinned = host
             .and_then(|h| hosts::attribute(h, &dim.key))
             .filter(|v| !v.is_empty());
+        if pinned.is_some() && declared.is_none() && requested.is_none() {
+            host_only.insert(dim.key.as_str());
+        }
         if declared.is_some() || requested.is_some() || pinned.is_some() {
             let values = dim
                 .values
@@ -73,6 +90,7 @@ pub fn resolve_scope<'a>(
         policy,
         slice: scope.slice.clone(),
         when,
+        host_only,
         cases_restricted: !scope.cases.is_empty() || campaign.is_some_and(|c| !c.cases.is_empty()),
         cases: members(
             def.cases.iter().map(|c| c.key.as_str()),
@@ -114,6 +132,28 @@ fn members<'a>(
 mod tests {
     use super::*;
     use airstrike_model::{Campaign, Dimension, Host, TestCase};
+
+    #[test]
+    fn only_a_host_pin_can_match_a_row_without_its_dimension() {
+        let def: Definition = serde_json::from_value(serde_json::json!({
+            "dimensions":[{"key":"platform","values":["linux","macos"]}],
+            "hosts":[{"key":"builder","platform":"linux"}],
+            "campaigns":[{"key":"linux","when":{"platform":["linux"]}}]
+        }))
+        .unwrap();
+        let mut scope = LaunchScope {
+            host: "builder".into(),
+            ..Default::default()
+        };
+        let selected = resolve_scope(&def, &scope).unwrap();
+        assert!(selected.matches(&Labels::new()));
+        assert!(!selected.matches(&[("platform".into(), "macos".into())].into()));
+        scope.campaign = "linux".into();
+        assert!(!resolve_scope(&def, &scope).unwrap().matches(&Labels::new()));
+        scope.campaign.clear();
+        scope.when.insert("platform".into(), vec!["linux".into()]);
+        assert!(!resolve_scope(&def, &scope).unwrap().matches(&Labels::new()));
+    }
 
     #[test]
     fn never_broaden_an_empty_intersection() {

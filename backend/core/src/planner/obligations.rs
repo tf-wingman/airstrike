@@ -78,7 +78,7 @@ impl Matrix {
                 .iter()
                 .filter(|rule| matches(&rule.when, &config))
                 .max_by_key(|rule| rule.invalid);
-            let in_scope = matches(&selection.when, &config);
+            let in_scope = selection.matches(&config);
             for &(action, rule, ref revision) in &columns {
                 let behavior = rule.map(|b| b.key.as_str()).unwrap_or_default();
                 let key = digest(&("obligation", action, behavior, &row));
