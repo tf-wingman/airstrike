@@ -10,7 +10,7 @@ usage() {
     cat <<'HELP'
 Usage: scripts/check.sh [--postgres] [--web] [--e2e]
   Default      Rust formatting, Clippy, generated TypeScript and workspace tests
-  --postgres   Compare database schemas and run database tests on temporary clusters
+  --postgres   Compare database schemas and run database tests on existing test databases
   --web        Install in a temporary copy, test the SPA and Chromium worker, build the SPA
   --e2e        Include --web and run the SPA Playwright suite on loopback port 5289
 HELP
@@ -28,7 +28,7 @@ for option in "$@"; do
 done
 
 # Never inherit a development, production or test database login.
-unset DATABASE_URL AIRSTRIKE_MIGRATION_URL AIRSTRIKE_DBO_PASSWORD AIRSTRIKE_PG_DIR
+unset DATABASE_URL AIRSTRIKE_MIGRATION_URL
 unset AIRSTRIKE_TEST_DATABASE_URL AIRSTRIKE_TEST_MIGRATION_URL
 unset PGSERVICE PGSERVICEFILE PGHOSTADDR PGOPTIONS PGPASSWORD
 unset AIRSTRIKE_CONFIG AIRSTRIKE_HOME AIRSTRIKE_TOKEN AIRSTRIKE_TOKEN_FILE AIRSTRIKE_URL
@@ -41,36 +41,22 @@ if "$web"; then
     fi
 fi
 
-cleanup_postgres() {
-    if [[ -f "$AIRSTRIKE_PG_DIR/airstrike-local-v1" ]]; then
-        backend/db/local.sh stop || return 1
-    fi
-    if [[ -e "$AIRSTRIKE_PG_DIR/data/postmaster.pid" ]]; then
-        echo "PostgreSQL may still be running. Kept $1" >&2
-        return 1
-    fi
-    rm -r -- "$1"
-}
-
 run_rust_tests() (
     if "$postgres"; then
+        export PGHOST=${PGHOST:-127.0.0.1} PGPORT=${PGPORT:-5432} PGUSER=${PGUSER:-airstrike_owner}
+        export PGDATABASE=airstrike_test
+        [[ $(psql -XqwtA -v ON_ERROR_STOP=1 -c "SELECT current_database() = 'airstrike_test' AND NOT EXISTS (
+            SELECT FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
+        ) AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)") == t ]] ||
+            { echo 'Provide an empty airstrike_test database.' >&2; exit 1; }
         backend/db/check.sh
-        work=$(mktemp -d "$TMPDIR/airstrike-check.XXXXXXXX")
-        export AIRSTRIKE_PG_DIR="$work/pg"
-        trap 'cleanup_postgres "$work"' EXIT
-        backend/db/local.sh start
-        # shellcheck disable=SC1091
-        source "$AIRSTRIKE_PG_DIR/migration.env"
-        # shellcheck disable=SC1091
-        source "$AIRSTRIKE_PG_DIR/runtime.env"
-        export AIRSTRIKE_TEST_DATABASE_URL="${DATABASE_URL:?}"
-        export AIRSTRIKE_TEST_MIGRATION_URL="${AIRSTRIKE_MIGRATION_URL:?}"
-        unset DATABASE_URL AIRSTRIKE_MIGRATION_URL
+        export AIRSTRIKE_TEST_DATABASE_URL="postgresql:///airstrike_test?user=airstrike_service"
+        export AIRSTRIKE_TEST_MIGRATION_URL="postgresql:///airstrike_test"
         # Each integration test may open several connections. Using every CPU
         # on large build hosts exhausts a stock PostgreSQL cluster.
         export RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}"
     else
-        echo 'Database tests are inactive. Use --postgres for a disposable cluster.'
+        echo 'Database tests are inactive. Use --postgres with dedicated test databases.'
     fi
     cargo test --workspace --locked --all-targets
 )

@@ -1,4 +1,4 @@
--- All fixtures live in a disposable private cluster.
+-- All fixtures live in a dedicated test database.
 DO $$
 BEGIN
     ASSERT current_user = 'airstrike_service';

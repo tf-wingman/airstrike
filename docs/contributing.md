@@ -24,13 +24,10 @@ or a database. Tests that require PostgreSQL return early by default. Add
   `/usr/bin/bwrap` is installed. They require working user namespaces.
   Use a short, executable temporary directory for Unix sockets and test
   programs. Set `TMPDIR` before running the script to change it.
-- For `--postgres`, put matching PostgreSQL 18 or newer tools (`initdb`,
-  `pg_ctl`, `psql`, `pg_dump`), OpenSSL and `flock` on your path. The
-  [database checks](../backend/db/README.md) compare a fresh schema with
-  an upgraded one. Rust tests then use a separate temporary cluster.
-  The script clears inherited login URLs, uses private sockets and stops
-  its clusters on exit. Database checks use up to eight Rust test threads
-  by default. Set `RUST_TEST_THREADS` to override that setting.
+- For `--postgres`, provide the three empty [test databases](../backend/db/README.md#database-checks)
+  on an existing PostgreSQL 18 or newer server, with matching `psql` and
+  `pg_dump`. The checks leave fixture data there. Database tests use up to
+  eight Rust test threads by default. Set `RUST_TEST_THREADS` to override it.
 - For `--web` or `--e2e`, use Node.js LTS, npm, GNU tar and sandboxed
   Chromium. Each run uses `npm ci` in a temporary copy and leaves your
   checkout's `node_modules` and `dist` directories alone. Set

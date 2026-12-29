@@ -2,18 +2,16 @@
 
 ## Run the storage checks
 
-With the [local PostgreSQL prerequisites](../db/README.md) and Rust installed,
-run `backend/storage/check.sh` from the repository root. The script creates
-a temporary PostgreSQL cluster, applies embedded migrations, runs Rust tests
-with a restricted service login, then stops and removes that cluster. It uses a
-private Unix socket and ignores existing development database URLs.
+Use `cargo test --locked -p airstrike-storage --lib` for unit tests.
+For integration tests, supply the restricted login in
+`AIRSTRIKE_TEST_DATABASE_URL` and the owner login in
+`AIRSTRIKE_TEST_MIGRATION_URL`. Both URLs must select the same dedicated
+test database on a running server. Never point either URL at a live Target.
+Then run `cargo test --locked -p airstrike-storage --all-targets`.
 
-Run `cargo test --locked -p airstrike-storage --lib` for unit tests alone.
-Integration tests return early unless `AIRSTRIKE_TEST_DATABASE_URL` is set.
-For a manually managed **disposable** cluster, set this variable to the
-restricted service URL and `AIRSTRIKE_TEST_MIGRATION_URL` to the owner URL.
-Tests apply all migrations and create persistent fixture data there.
-Keep both credentials outside version control.
+Integration tests skip database work when the runtime URL is missing.
+They apply migrations and write fixtures that remain in the test database.
+See [database checks](../db/README.md#database-checks) to run the whole suite.
 
 ## Write paths
 

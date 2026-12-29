@@ -150,16 +150,25 @@ migration. Preserve the contents of all released migrations. Keep release
 lookup IDs stable. If a release changes Program roles or templates, update
 the catalog seeds in both places and run the storage parity test.
 
-From the repository root, run
+## Database checks
 
-```bash
-backend/db/check.sh
-backend/storage/check.sh
-```
+Use a running PostgreSQL 18 or newer server and matching `psql` and `pg_dump`.
+Provide empty databases with the same owner and restricted service grants
+as in [setup](#existing-postgresql-installation). Each named database is
+reserved for testing and retains its fixtures. Keep application data separate.
 
-The first script creates two disposable private clusters. It compares schema
-dumps, including policies, grants and catalog seeds, after a clean install
-and an upgrade containing live fixture data. It then checks invariants with
-the actual restricted login. The second script runs the Rust storage tests
-against a separate disposable cluster, including concurrent requests and
-the compiled Program catalog. Both use `TMPDIR` for temporary files.
+| Database | Purpose |
+| --- | --- |
+| `airstrike_test_canonical` | Install the canonical schema |
+| `airstrike_test_migrated` | Apply migrations with upgrade fixtures and run SQL tests |
+| `airstrike_test` | Exercise the Rust storage, dispatcher and HTTP tests |
+
+Set `PGHOST`, `PGPORT` and `PGUSER` for the database owner. Defaults are
+`127.0.0.1`, `5432` and `airstrike_owner`. Use a PostgreSQL password file
+for the owner and `airstrike_service` if required. The checks clear inherited
+application URLs and `PGPASSWORD`.
+
+Run `backend/db/check.sh` to compare the first two schemas, permissions and
+catalog seeds. Run `scripts/check.sh --postgres` for all three databases and
+the Rust tests. For storage checks alone, see the
+[adapter guide](../storage/README.md#run-the-storage-checks).

@@ -222,7 +222,7 @@ airstrike messages "$target" --agent coordinator
 
 On Linux with the [PostgreSQL prerequisites](../backend/db/README.md),
 run `scripts/check.sh --postgres` from the repository root. The test
-suite uses temporary databases. The [iteration example](../backend/server/src/agents/integration/postgres/chat/run/iterate.rs)
+suite uses dedicated test databases. The [iteration example](../backend/server/src/agents/integration/postgres/chat/run/iterate.rs)
 uses a scripted Codex connection and a real loopback HTTP worker. A first
 case checks the greeting. The same Coordinator then adds an HTTP status
 check, launches one linked run and stops. Other tests exercise a duplicate
