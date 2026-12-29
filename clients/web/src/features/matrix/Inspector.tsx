@@ -1,5 +1,5 @@
 import './inspector.css'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { MessageSquare, Pencil, Plus, ScrollText } from 'lucide-react'
 import type {
   Assignment,
@@ -308,6 +308,8 @@ export function Inspector({
   facts,
   close,
   edit,
+  readOnly,
+  decision,
 }: {
   selection: Selection | null
   matrix?: SpecMatrix
@@ -316,6 +318,8 @@ export function Inspector({
   facts: Fact[]
   close: () => void
   edit: (request: RuleEdit) => void
+  readOnly?: boolean
+  decision?: ReactNode
 }) {
   const { navigate, canWrite, ask } = useWorkspace()
   const [limit, setLimit] = useState(15)
@@ -351,7 +355,7 @@ export function Inspector({
     : 'All configurations'
   const revision = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
   const source = matrix ? (matrix.name || matrix.key) + ' · ' + revision : revision
-  const editable = !run && canWrite
+  const editable = !run && canWrite && !readOnly
   const single = !!(matrix && selection?.configuration && rows.length === 1)
   const focusEvidence = single && run && rows[0].fact?.disposition === 'selected'
   const actionInfo = action && (
@@ -398,6 +402,7 @@ export function Inspector({
           />
         ) : (
           <>
+            {decision}
             {unsaved && <Notice>Unsaved matrix edits. Checks reflect the saved revision.</Notice>}
             {planned.length > 0 && (!single || (summary.active && summary.state === 'fail')) && (
               <div className="toolbar">

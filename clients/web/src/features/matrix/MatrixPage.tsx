@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Grid2X2, MessageSquare, Plus } from 'lucide-react'
+import type { SpecMatrix } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
 import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -9,6 +10,8 @@ import { count } from '../resources/shared'
 import { blankEntries, newBehavior, sections } from './declarations'
 import { MatrixGrid } from './Grid'
 import { Inspector } from './Inspector'
+import { MatrixEditor } from './MatrixEditor'
+import { SpecPage, matrixLink, resolveMatrix } from './SpecPage'
 import { attachResults, summarize, type Selection } from './projection'
 import { readLink, ScopeButton, usePreview } from './Scope'
 import { RuleEditor, type RuleEdit } from './RuleEditor'
@@ -19,17 +22,81 @@ const tabs = ['matrix', 'actions', 'behaviors', 'dimensions', 'exclusions'] as c
 type Tab = (typeof tabs)[number]
 
 export function MatrixPage() {
+  const { snapshot, route, navigate, latestRun, revision, notice } = useWorkspace()
+  const history = useRun(route.id)
+  const [editor, setEditor] = useState<{ matrix?: SpecMatrix }>()
+  const link = useMemo(() => readLink(route.sub), [route.sub])
+  // A direct specification link always stays editable. Only the bare landing
+  // page can open results automatically, and only for the current revision.
+  const latest =
+    !route.id &&
+    !route.sub &&
+    latestRun?.plan.revision === revision &&
+    snapshot.definition.matrices?.length
+      ? latestRun
+      : undefined
+  const run = history.run ?? latest
+  const definition = run?.plan.definition ?? (!route.id ? snapshot.definition : undefined)
+  const item =
+    definition && link && !link.scope && !link.selection?.view
+      ? resolveMatrix(definition, link.matrix, link.selection, run)
+      : undefined
+  const rules = route.sub === '@rules'
+  const create = () => setEditor({})
+  return (
+    <>
+      {item && !rules ? (
+        <SpecPage
+          key={JSON.stringify([item.key, run?.id])}
+          matrix={item}
+          run={run}
+          selection={link?.selection}
+          stale={history.stale}
+          editMatrix={(matrix) => setEditor({ matrix })}
+        />
+      ) : definition && link?.matrix ? (
+        <Empty
+          title="Matrix not found"
+          description="This revision does not contain that matrix."
+          action={<Button onClick={() => navigate('matrix', route.id)}>Show matrices</Button>}
+        />
+      ) : (
+        <RuleCatalog history={history} createMatrix={create} rules={rules} />
+      )}
+      {editor && (
+        <MatrixEditor
+          matrix={editor.matrix}
+          onClose={() => setEditor(undefined)}
+          onSaved={(key) => {
+            setEditor(undefined)
+            notice(key ? 'Matrix saved.' : 'Matrix retired.')
+            navigate('matrix', undefined, key ? matrixLink(key) : undefined)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function RuleCatalog({
+  history,
+  createMatrix,
+  rules,
+}: {
+  history: ReturnType<typeof useRun>
+  createMatrix: () => void
+  rules: boolean
+}) {
   const { snapshot, revision, route, canWrite, runs, navigate, ask, notice, stale } = useWorkspace()
   const [tab, setTab] = useState<Tab>('matrix')
   const [edit, setEdit] = useState<RuleEdit>()
   const frozen = !!route.id
-  const history = useRun(route.id)
   const { run } = history
   const definition = frozen ? run?.plan.definition : snapshot.definition
-  const link = useMemo(() => readLink(route.sub), [route.sub])
+  const link = useMemo(() => readLink(rules ? undefined : route.sub), [route.sub, rules])
   const selection = link?.selection
   const scope = !frozen ? link?.scope : undefined
-  const preview = usePreview(!frozen && !!link && !!definition?.actions.length, scope)
+  const preview = usePreview(!rules && !frozen && !!link && !!definition?.actions.length, scope)
   const plan = frozen ? run?.plan : preview.plan
   const error = frozen ? history.error : preview.error
   const facts = useMemo(
@@ -39,7 +106,7 @@ export function MatrixPage() {
   const summary = useMemo(() => summarize(facts, frozen), [facts, frozen])
   const editable = !frozen && canWrite
   const latest = runs[0]
-  const activeTab = selection ? 'matrix' : tab
+  const activeTab = selection ? 'matrix' : rules && tab === 'matrix' ? 'actions' : tab
   const hasAction = !!definition?.actions.length
   const next =
     activeTab === 'matrix'
@@ -87,7 +154,7 @@ export function MatrixPage() {
   return (
     <>
       <PageHeader
-        title="Action matrix"
+        title={rules ? 'Shared rules' : 'Spec matrices'}
         description={
           <span className="toolbar">
             {source}
@@ -126,12 +193,17 @@ export function MatrixPage() {
                 {activeTab === 'matrix' && !!definition?.actions.length && (
                   <ScopeButton scope={scope} />
                 )}
-                {latest && (
+                {!rules && editable && (
+                  <Button icon={Plus} disabled={stale} variant="primary" onClick={createMatrix}>
+                    New matrix
+                  </Button>
+                )}
+                {latest && !rules && (
                   <Button onClick={() => navigate('matrix', latest.id)}>Latest run</Button>
                 )}
                 {showAdd && (
                   <Button
-                    variant="primary"
+                    variant={rules ? 'primary' : 'default'}
                     icon={Plus}
                     disabled={!!blocked}
                     title={blocked || undefined}
@@ -165,6 +237,7 @@ export function MatrixPage() {
                 key={item}
                 aria-pressed={item === activeTab}
                 onClick={() => {
+                  if (rules && item === 'matrix') return navigate('matrix')
                   setTab(item)
                   if (selection) closeSelection()
                 }}
@@ -242,17 +315,17 @@ export function MatrixPage() {
               {!definition.actions.length ? (
                 <Empty
                   icon={Grid2X2}
-                  title="Define the first action"
-                  description="Start with an operation the target supports, then define the behavior each test should verify."
+                  title="Create the first Spec Matrix"
+                  description="Pick a workflow, add the dimensions and checks, then tick what each variant should cover."
                   action={
                     editable && (
                       <>
-                        <Button variant="primary" icon={Plus} onClick={() => create('actions')}>
+                        <Button icon={Plus} onClick={() => create('actions')}>
                           Add action
                         </Button>
                         <Button
                           icon={MessageSquare}
-                          onClick={() => ask('Action matrix · Working revision ' + revision)}
+                          onClick={() => ask('Spec matrices · Working revision ' + revision)}
                         >
                           Ask in chat
                         </Button>

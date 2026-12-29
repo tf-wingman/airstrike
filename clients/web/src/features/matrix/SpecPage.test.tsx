@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { SpecMatrix } from '../../generated'
+import { preparedRun } from './__tests__/run'
+import { MatrixPage } from './MatrixPage'
+
+const run = preparedRun()
+const matrix: SpecMatrix = {
+  name: 'Read access',
+  key: 'reader',
+  description: 'Check access for a role.',
+  dimensions: ['mode'],
+  values: {},
+  columns: ['behavior:denied'],
+  variants: [{ config: { mode: 'safe' }, cells: { 'behavior:denied': 'required' } }],
+}
+const second: SpecMatrix = {
+  ...matrix,
+  key: 'outside',
+  name: 'Other',
+  variants: [{ config: { mode: 'safe' }, cells: { 'behavior:denied': 'off' } }],
+}
+const definition = { ...run.plan.definition, matrices: [second, matrix] }
+run.plan.definition = definition
+const key = JSON.stringify({ matrix: 'reader' })
+const workspace = {
+  target: { id: run.target_id },
+  snapshot: { definition },
+  route: {} as { id?: string; sub?: string },
+  revision: 1,
+  openRuns: [],
+  runs: [run],
+  latestRun: run,
+  canWrite: true,
+  stale: false,
+  api: { preview: vi.fn(), run: vi.fn() },
+  notice: vi.fn(),
+  navigate: vi.fn(),
+  saveDefinition: vi.fn(),
+}
+vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
+beforeEach(() => {
+  workspace.route = {}
+  workspace.revision = 1
+  workspace.canWrite = true
+  workspace.api.preview.mockResolvedValue(run.plan)
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+it('opens the selected matrix at the latest matching run and drills down to its exact frozen cell', async () => {
+  const user = userEvent.setup()
+  render(<MatrixPage />)
+  expect(screen.getByRole('table', { name: 'Read access execution' })).toBeTruthy()
+  expect(workspace.api.preview).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: /Denies access · mode=safe · Pass/ }))
+  const [, id, value] = workspace.navigate.mock.calls.at(-1)!
+  expect(id).toBe(run.id)
+  expect(JSON.parse(value)).toEqual({
+    matrix: 'reader',
+    configuration: { mode: 'safe' },
+    behavior: 'denied',
+  })
+  await user.click(screen.getByRole('button', { name: 'Specification' }))
+  expect(workspace.navigate).toHaveBeenLastCalledWith('matrix', undefined, key)
+})
+
+it('saves only the edited matrix at the reviewed revision and preserves its shared test case', async () => {
+  const user = userEvent.setup()
+  workspace.route = { sub: key }
+  render(<MatrixPage />)
+  await user.click(await screen.findByRole('checkbox', { name: /Denies access · mode=safe/ }))
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  expect(screen.getByText(/1 change · 0 ticked · 1 unticked/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  const [next, reason, rev] = workspace.saveDefinition.mock.calls[0]
+  expect(next).toEqual({
+    ...definition,
+    matrices: [second, { ...matrix, origin: 'manual', variants: second.variants }],
+  })
+  expect(reason).toContain('reader')
+  expect(rev).toBe(1)
+  expect(matrix.variants[0].cells['behavior:denied']).toBe('required')
+})
+
+it('keeps a stale draft visible and never applies its decisions to a new revision', async () => {
+  const user = userEvent.setup()
+  workspace.route = { sub: key }
+  const view = render(<MatrixPage />)
+  await user.click(await screen.findByRole('checkbox', { name: /All matching variants/ }))
+  workspace.revision++
+  view.rerender(<MatrixPage />)
+  expect(screen.getByText(/draft is still visible/i)).toBeTruthy()
+  const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  await user.click(save)
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: /Denies access · mode=safe · Unticked/ })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(
+    screen.getByRole('checkbox', { name: /Denies access · mode=safe · Required/ }),
+  ).toBeTruthy()
+})
+
+it('lets an operator correct an individual intent in the inspector without adding any test cases', async () => {
+  const user = userEvent.setup()
+  workspace.route = {
+    sub: JSON.stringify({ matrix: 'reader', configuration: { mode: 'safe' }, behavior: 'denied' }),
+  }
+  render(<MatrixPage />)
+  await user.selectOptions(await screen.findByLabelText('Coverage'), 'not_applicable')
+  expect(screen.getByText(/Unsaved matrix edits/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Edit behavior' })).toBeNull()
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+})
+
+it('does not display a different named matrix for a missing link or old revision', async () => {
+  workspace.route = { sub: JSON.stringify({ matrix: 'removed' }) }
+  const view = render(<MatrixPage />)
+  expect(screen.getByText('Matrix not found')).toBeTruthy()
+  workspace.route = {}
+  workspace.revision = 2
+  workspace.api.preview.mockResolvedValueOnce({ ...run.plan, revision: 2 })
+  view.rerender(<MatrixPage />)
+  expect(screen.getByRole('table', { name: 'Other specification' })).toBeTruthy()
+})
