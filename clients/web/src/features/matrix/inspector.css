@@ -17,3 +17,13 @@
 .matrix-comparison dd {
   white-space: pre-wrap;
 }
+.matrix-case-references {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.matrix-case-references h4 {
+  font-size: 13px;
+  font-weight: 550;
+  margin: 0;
+}

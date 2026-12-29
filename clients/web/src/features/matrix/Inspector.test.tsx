@@ -147,3 +147,65 @@ it('distinguishes an absent field from an observed empty string', () => {
   )
   expect(screen.getByText('(absent)')).toBeTruthy()
 })
+
+it('links disabled definitions once for the matching variant without implying coverage', async () => {
+  const user = userEvent.setup()
+  const { plan } = preparedRun()
+  const fact = plan.obligations[0]
+  fact.disposition = 'missing'
+  fact.config.host = 'north'
+  fact.reason = 'No enabled case implements this behavior'
+  plan.assignments = []
+  const test = plan.definition.cases[0]
+  test.disabled = true
+  test.hosts = ['north']
+  test.when = { mode: ['safe'] }
+  test.steps.push({ ...test.steps[0], key: 'recheck' })
+  plan.definition.cases.push(
+    { ...test, key: 'fast', name: 'Fast only', when: { mode: ['fast'] } },
+    { ...test, key: 'other', name: 'Other host', hosts: ['south'] },
+    { ...test, key: 'absent', name: 'Extra axis', when: { extra: ['x'] } },
+    { ...test, key: 'no-steps', name: 'No checks', steps: [] },
+  )
+  render(
+    <Inspector
+      plan={plan}
+      selection={{ behavior: 'denied', configuration: fact.config }}
+      facts={plan.obligations}
+      close={vi.fn()}
+      edit={vi.fn()}
+    />,
+  )
+  expect(screen.getByText(fact.reason)).toBeTruthy()
+  expect(screen.getByText('Disabled')).toBeTruthy()
+  expect(screen.getByText('Disabled cases supply no checks to this plan.')).toBeTruthy()
+  expect(screen.queryByText(/Fast only|Other host|Extra axis|No checks/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Private resource' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('cases', 'private', undefined)
+  expect(screen.queryByRole('button', { name: 'Open job' })).toBeNull()
+})
+
+it('keeps unassigned disabled case links on the frozen revision', async () => {
+  const user = userEvent.setup()
+  const run = preparedRun()
+  const { plan, assessment } = run
+  plan.definition.cases.push({
+    ...plan.definition.cases[0],
+    key: 'suspended',
+    disabled: true,
+    name: 'Suspended check',
+  })
+  render(
+    <Inspector
+      run={run}
+      plan={plan}
+      selection={{ behavior: 'denied' }}
+      facts={attachResults(plan.obligations, assessment.cells)}
+      close={vi.fn()}
+      edit={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('Pass · Verified refusal')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Suspended check' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('cases', 'suspended', run.id)
+})

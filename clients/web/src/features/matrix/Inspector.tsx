@@ -9,13 +9,14 @@ import type {
   Plan,
   PlannedCheck,
   Run,
+  TestCase,
 } from '../../generated'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { RunLogs } from '../execution/evidence'
 import { displayOutput, observedValue } from '../execution/output'
 import { count } from '../resources/shared'
-import { caseLink } from './case-link'
+import { caseLink, matchesCase, matchesFilters } from './case-link'
 import { newBehavior, requiresCheck } from './declarations'
 import { Light } from './Grid'
 import { expected, type RuleEdit } from './RuleEditor'
@@ -29,6 +30,55 @@ import {
 } from './projection'
 
 type Evidence = { assignment: Assignment; check: PlannedCheck; job?: Job; results: CheckResult[] }
+
+// Assignments only contain runnable cases. Preserve the distinction between
+// a missing implementation and an implementation that is intentionally idle.
+function casesByBehavior(cases: TestCase[]) {
+  const index = new Map<string, TestCase[]>()
+  for (const test of cases) {
+    for (const key of new Set(test.steps.flatMap((step) => step.behaviors))) {
+      const entries = index.get(key) ?? []
+      entries.push(test)
+      index.set(key, entries)
+    }
+  }
+  return index
+}
+
+function CaseReferences({ cases, run }: { cases: TestCase[]; run?: Run }) {
+  const { navigate } = useWorkspace()
+  const [limit, setLimit] = useState(5)
+  if (!cases.length) return null
+  return (
+    <div className="matrix-case-references">
+      <h4>Linked test cases</h4>
+      {cases.slice(0, limit).map((test) => (
+        <div className="inventory-line" key={test.key}>
+          <button
+            type="button"
+            className="inventory-link"
+            onClick={() => navigate('cases', test.key, run?.id)}
+          >
+            {test.name || test.key}
+          </button>
+          {test.disabled ? (
+            <Status status="disabled" />
+          ) : (
+            <span className="muted">Unscheduled</span>
+          )}
+        </div>
+      ))}
+      {cases.length > limit && (
+        <Button small onClick={() => setLimit(limit + 10)}>
+          Show more cases
+        </Button>
+      )}
+      {cases.some((test) => test.disabled) && (
+        <p className="small-text muted">Disabled cases supply no checks to this plan.</p>
+      )}
+    </div>
+  )
+}
 
 function checkIndex(plan: Plan, run?: Run) {
   const jobs = new Map(run?.jobs.map((job) => [job.assignment_key, job]))
@@ -161,6 +211,7 @@ export function Inspector({
   const selected = selection ? matchingFacts(facts, selection) : []
   const summary = summarize(selected, !!run)
   const index = useMemo(() => checkIndex(plan, run), [plan, run])
+  const links = useMemo(() => casesByBehavior(definition.cases), [definition.cases])
   const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
   const cases = new Map(definition.cases.map((item) => [item.key, item.name]))
   const behavior = selection?.behavior ? behaviors.get(selection.behavior) : undefined
@@ -286,6 +337,14 @@ export function Inspector({
                       caseName={cases.get(data.assignment.case) || data.assignment.case}
                     />
                   ))}
+                  {rule && requiresCheck(rule) && matchesFilters(rule.when, fact.config) && (
+                    <CaseReferences
+                      run={run}
+                      cases={(links.get(rule.key) ?? []).filter(
+                        (test) => test.disabled && matchesCase(test, fact.config),
+                      )}
+                    />
+                  )}
                   {editable && !rule && fact.disposition === 'unspecified' && (
                     <Button
                       small
