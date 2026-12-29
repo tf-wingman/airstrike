@@ -80,6 +80,29 @@ it('orders reusable and inline dimensions and limits their values locally', asyn
   expect(selected().dimensions).toEqual(preparedRun().plan.definition.dimensions)
 })
 
+it('lets the author correct oversized and invalid dimension values before adding the column', async () => {
+  const { click, choose, type, user, current } = open()
+  await click('Add dimension')
+  await choose('Choose dimension', '+')
+  await type('Dimension name', 'Location')
+  const input = screen.getByLabelText('Values')
+  for (const [text, message] of [
+    [Array.from({ length: 1025 }, (_, i) => String(i)).join(','), '1,024 values'],
+    ['North\tWest', 'control characters'],
+    ['é'.repeat(513), '1,024 UTF-8 bytes'],
+  ]) {
+    await user.clear(input)
+    await user.paste(text)
+    await click('Add to matrix')
+    expect(screen.getByRole('alert').textContent).toContain(message)
+    expect(current().dimensions).toEqual([])
+  }
+  await user.clear(input)
+  await user.paste('é'.repeat(512))
+  await click('Add to matrix')
+  expect(current().dimensions).toEqual(['location'])
+})
+
 it('keeps grouped actions separate from individual behaviors and only saves referenced additions', async () => {
   const { click, choose, type, current, selected } = open()
   await click('Add action')

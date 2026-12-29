@@ -90,6 +90,10 @@ function ColumnPicker({
           .filter(Boolean)
         if (!items.length || new Set(items).size !== items.length)
           return setError('Enter distinct values for this dimension.')
+        if (items.length > 1024) return setError('Enter up to 1,024 values for this dimension.')
+        const encoder = new TextEncoder()
+        if (items.some((value) => /\p{Cc}/u.test(value) || encoder.encode(value).length > 1024))
+          return setError('Use up to 1,024 UTF-8 bytes per value and remove control characters.')
         next = { ...catalog, dimensions: [...catalog.dimensions, { ...entry, values: items }] }
       } else if (kind === 'action') {
         next = { ...catalog, actions: [...catalog.actions, { ...blankEntries.actions, ...entry }] }
