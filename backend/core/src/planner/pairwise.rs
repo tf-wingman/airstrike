@@ -1,10 +1,29 @@
 use airstrike_model::{Labels, digest};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// A shared behavior can appear on matrices with different dimensions.
+/// Compare only rows that share the same axes. Missing dimensions are
+/// neither values nor proof of coverage for a different matrix.
+pub fn pairwise(rows: &[&Labels], seed: u32) -> BTreeSet<usize> {
+    let mut groups = BTreeMap::<Vec<&String>, Vec<usize>>::new();
+    for (index, row) in rows.iter().enumerate() {
+        groups.entry(row.keys().collect()).or_default().push(index);
+    }
+    if groups.len() <= 1 {
+        return cover(rows, seed);
+    }
+    let mut selected = BTreeSet::new();
+    for group in groups.values() {
+        let local: Vec<_> = group.iter().map(|&index| rows[index]).collect();
+        selected.extend(cover(&local, seed).into_iter().map(|i| group[i]));
+    }
+    selected
+}
+
 /// Cover every feasible pair in the supplied, already constrained rows.
 /// A forward pass keeps witnesses for new pairs. A reverse pass removes
 /// redundant rows only while every pair has another retained witness.
-pub fn pairwise(rows: &[&Labels], seed: u32) -> BTreeSet<usize> {
+fn cover(rows: &[&Labels], seed: u32) -> BTreeSet<usize> {
     let Some(first) = rows.first() else {
         return BTreeSet::new();
     };
@@ -77,6 +96,22 @@ mod tests {
             pairwise(&grid.iter().collect::<Vec<_>>(), 0),
             BTreeSet::from([0, 3, 5, 6])
         );
+    }
+
+    #[test]
+    fn independent_axes_keep_their_own_witnesses_for_a_shared_behavior() {
+        let left = rows();
+        let mut mixed = vec![Labels::new()];
+        for row in &left {
+            mixed.push(row.clone());
+            mixed.push(
+                row.iter()
+                    .map(|(k, v)| (format!("other-{k}"), v.clone()))
+                    .collect(),
+            );
+        }
+        let selected = pairwise(&mixed.iter().collect::<Vec<_>>(), 0);
+        assert_eq!(selected, BTreeSet::from([0, 1, 2, 7, 8, 11, 12, 13, 14]));
     }
 
     #[test]
