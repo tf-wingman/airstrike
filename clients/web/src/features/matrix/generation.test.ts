@@ -138,6 +138,24 @@ it('respects value subsets and exposes invalid combinations separately from run 
   expect(preview.removed).toBe(1)
 })
 
+it('ignores shared rules outside a matrix value subset before counting preview work', () => {
+  const values = Array.from({ length: 64 }, (_, i) => String(i))
+  const dimensions = [
+    { key: 'a', name: 'Version', values },
+    { key: 'b', name: 'Format', values: [...values, ...values.map((v) => 'old' + v)] },
+  ]
+  const exclusions = Array.from({ length: 700 }, (_, i) => ({
+    invalid: true,
+    key: 'old' + i,
+    reason: 'Legacy format',
+    when: { a: [String(i % 64)], b: ['old' + Math.floor(i / 64)] },
+  }))
+  const draft = { ...shape, dimensions: ['a', 'b'], values: { b: values } }
+  const result = generateVariants(draft, { dimensions, exclusions }, undefined, null, 'undecided')
+  expect(result.variants).toHaveLength(4096)
+  expect(result.skipped.size).toBe(0)
+})
+
 it.each<Fill>(['required', 'off', 'undecided'])(
   'fills only newly added rows and columns with %s',
   (fill) => {

@@ -149,6 +149,7 @@ export function generateVariants(
   // Reject invalid combinations at the first fully determined prefix.
   // Ordinary run exclusions stay visible as part of the declared scope.
   type Constraint = { rule: Exclusion; test: [string, Set<string>][] }
+  const choices = axes.map((axis) => new Set(axis.values))
   const constraints = Array.from({ length: axes.length + 1 }, () => [] as Constraint[])
   for (const rule of catalog.exclusions) {
     if (!rule.invalid) continue
@@ -156,7 +157,7 @@ export function generateVariants(
     let depth = 0
     for (const [key, values] of Object.entries(rule.when)) {
       const pos = shape.dimensions.indexOf(key)
-      if (pos < 0) {
+      if (pos < 0 || !values.some((value) => choices[pos].has(value))) {
         depth = -1
         break
       }
@@ -167,7 +168,6 @@ export function generateVariants(
     }
     if (depth >= 0) constraints[depth].push({ rule, test })
   }
-  const choices = axes.map((axis) => new Set(axis.values))
   const seeds = new Set<string>()
   let work = 0
   for (const seed of selection ?? [{}]) {
