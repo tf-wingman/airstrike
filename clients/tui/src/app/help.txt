@@ -22,6 +22,7 @@ q                   Quit. Accepted work continues
 
 Spec Matrices
 a adds a matrix. e edits its layout. G generates missing variants.
+In a table, a adds a single variant from the allowed values.
 D in the matrix list reviews retirement and the impact on cases.
 A, B, X and Z open shared actions, behaviors, dimensions and exclusions.
 Enter opens a table. ↑ ↓ select a variant and ← → a requirement.

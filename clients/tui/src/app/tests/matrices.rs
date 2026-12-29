@@ -467,3 +467,61 @@ fn only_an_owner_can_draft_approval_for_an_inferred_matrix() {
     );
     assert!(!app.work.queue.busy());
 }
+
+#[test]
+fn adding_one_variant_keeps_the_table_domains_and_rejects_duplicates() {
+    let mut app = open(Access::Operator);
+    let original = example();
+    press(&mut app, 'a');
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 88, 18).contains("already exists"));
+    assert!(!app.work.queue.busy());
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    let review = render(&mut app, 92, 20);
+    assert!(
+        review.contains("os=BSD") && review.contains("role=Viewer"),
+        "{review}"
+    );
+    press(&mut app, 'y');
+    let saved = &definition_write(app.work.queue.outgoing.back().unwrap()).definition;
+    let m = &saved.matrices[0];
+    assert!(m.values.is_empty());
+    assert_eq!(m.variants[..2], original.matrices[0].variants);
+    assert_eq!(m.variants.len(), 3);
+    assert!(m.variants[2].cells.is_empty());
+    assert_eq!(m.variants[2].config["os"], "BSD");
+    assert_eq!(m.variants[2].config["role"], "Viewer");
+}
+
+#[test]
+fn manual_variant_entry_obeys_subsets_and_shared_invalid_combinations() {
+    let mut app = open(Access::Operator);
+    let def = &mut app.work.store.detail.as_mut().unwrap().definition;
+    def.matrices[0].variants.clear();
+    def.matrices[0]
+        .values
+        .insert("os".into(), vec!["BSD".into()]);
+    def.exclusions.push(
+        serde_json::from_value(json!({
+            "key": "no-viewer", "when":{"role":["Viewer"]}, "invalid":true
+        }))
+        .unwrap(),
+    );
+    app.work.rebuild();
+    press(&mut app, 'a');
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 20).contains("invalid-combination"));
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    press(&mut app, 'y');
+    let m = &definition_write(app.work.queue.outgoing.back().unwrap())
+        .definition
+        .matrices[0];
+    assert_eq!(m.values["os"], ["BSD"]);
+    assert_eq!(m.variants.len(), 1);
+    assert_eq!(m.variants[0].config["os"], "BSD");
+    assert_eq!(m.variants[0].config["role"], "Editor");
+}

@@ -144,6 +144,7 @@ pub enum MatrixDraft {
     New,
     Edit(String),
     Generate(String),
+    OneVariant(String),
 }
 
 /// Operations that appear in the active row or page's action list.

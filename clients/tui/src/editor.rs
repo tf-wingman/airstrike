@@ -96,8 +96,8 @@ impl Kind {
 }
 
 pub struct Entry {
-    path: &'static str,
-    label: &'static str,
+    path: String,
+    label: String,
     kind: Kind,
     help: String,
     required: bool,
@@ -107,10 +107,10 @@ pub struct Entry {
 
 impl Entry {
     /// A dotted path updates a nested object, an empty path replaces the root.
-    pub fn new(path: &'static str, label: &'static str, kind: Kind) -> Self {
+    pub fn new(path: impl Into<String>, label: impl AsRef<str>, kind: Kind) -> Self {
         Self {
-            path,
-            label,
+            path: path.into(),
+            label: display_text(label.as_ref()).replace(['\n', '\t'], " "),
             kind,
             help: String::new(),
             required: false,

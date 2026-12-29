@@ -23,16 +23,16 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
             fields.push(Entry::new("layout.key", "Key", Kind::Text).required());
             ("Add Spec Matrix".into(), SpecMatrix::default())
         }
-        MatrixDraft::Edit(key) | MatrixDraft::Generate(key) => {
+        MatrixDraft::Edit(key) | MatrixDraft::Generate(key) | MatrixDraft::OneVariant(key) => {
             let m = def
                 .matrices
                 .iter()
                 .find(|m| &m.key == key)
                 .context("Matrix no longer available")?;
-            let verb = if matches!(mode, MatrixDraft::Generate(_)) {
-                "Generate variants"
-            } else {
-                "Edit matrix"
+            let verb = match mode {
+                MatrixDraft::Generate(_) => "Generate variants",
+                MatrixDraft::OneVariant(_) => "Add variant",
+                _ => "Edit matrix",
             };
             let layout = SpecMatrix {
                 key: key.clone(),
@@ -47,7 +47,7 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
         }
     };
     let mut fills = vec![UNDECIDED, ON, OFF];
-    if !matches!(mode, MatrixDraft::Generate(_)) {
+    if matches!(mode, MatrixDraft::New | MatrixDraft::Edit(_)) {
         let dimensions = def
             .dimensions
             .iter()
@@ -79,16 +79,26 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
             fills.push(KEEP);
         }
     }
-    fields.push(
-        Entry::new("fill", "New variants", Kind::choices(&fills))
-            .help("Generate missing combinations. Existing decisions stay with exact matches."),
-    );
-    Ok(Form::new(
-        format!("{title} · r{revision}"),
-        json!({"layout": matrix, "fill": fills[0]}),
-        fields,
-    )
-    .submit_label("Review"))
+    let mut data = json!({"layout": matrix, "fill": fills[0]});
+    let hint = if matches!(mode, MatrixDraft::OneVariant(_)) {
+        for (i, key) in matrix.dimensions.iter().enumerate() {
+            let axis = def
+                .dimensions
+                .iter()
+                .find(|d| d.key == *key)
+                .context("Unknown dimension")?;
+            let choices = matrix.values.get(key).unwrap_or(&axis.values);
+            // Use local field IDs. Dimension keys may themselves contain dots.
+            let path = format!("d{i}");
+            data[&path] = json!(choices.first().context("No dimension values available")?);
+            fields.push(Entry::new(path, key, Kind::choices(choices)).help(&axis.name));
+        }
+        "Add one row. The defaults apply only to this variant."
+    } else {
+        "Generate missing combinations. Existing decisions stay with exact matches."
+    };
+    fields.push(Entry::new("fill", "New variants", Kind::choices(&fills)).help(hint));
+    Ok(Form::new(format!("{title} · r{revision}"), data, fields).submit_label("Review"))
 }
 
 fn check_columns(def: &Definition, columns: &[String]) -> Result<()> {
@@ -276,7 +286,9 @@ impl App {
                 def.matrices.push(SpecMatrix::default());
                 ("Add", def.matrices.len() - 1)
             }
-            MatrixDraft::Edit(original) | MatrixDraft::Generate(original) => {
+            MatrixDraft::Edit(original)
+            | MatrixDraft::Generate(original)
+            | MatrixDraft::OneVariant(original) => {
                 ensure!(original == &key, "The matrix key cannot change.");
                 ("Update", index.context("Matrix no longer available")?)
             }
@@ -299,7 +311,11 @@ impl App {
                     UNDECIDED => None,
                     _ => bail!("Select the default for new variants."),
                 };
-                generate_variants(def, &key, default).map_err(anyhow::Error::msg)?
+                if matches!(mode, MatrixDraft::OneVariant(_)) {
+                    generate_one(def, index, &value, default)?
+                } else {
+                    generate_variants(def, &key, default).map_err(anyhow::Error::msg)?
+                }
             }
             None => bail!("Choose how to handle new variants."),
         };
@@ -308,6 +324,14 @@ impl App {
             "No changes. Existing rows keep their decisions."
         );
         let matrix = &def.matrices[index];
+        let row = if matches!(mode, MatrixDraft::OneVariant(_)) {
+            format!(
+                "\n{}",
+                crate::views::labels(&matrix.variants.last().context("No new variant")?.config)
+            )
+        } else {
+            String::new()
+        };
         let warning = if first {
             "This first matrix limits future plans to ticked requirements."
         } else if lost > 0 {
@@ -319,11 +343,46 @@ impl App {
         self.confirm(
             format!("{verb} matrix · {key} · r{revision}"),
             format!(
-                "{}\n{} × {}\nVariants  +{added} / −{removed}\nRequired  {before} → {}\nDecisions removed  {lost}\n\n{warning}",
+                "{}{row}\n{} × {}\nVariants  +{added} / −{removed}\nRequired  {before} → {}\nDecisions removed  {lost}\n\n{warning}",
                 matrix.name, quantity(matrix.variants.len(), "row"), quantity(matrix.columns.len(), "column"), ticks(matrix)
             ),
             Change::Definition(Box::new(body)),
         );
         Ok(())
     }
+}
+
+/// Narrow the generator to exactly one combination for this call. The
+/// matrix's full domains must still be available on future generations.
+fn generate_one(
+    def: &mut Definition,
+    index: usize,
+    values: &Value,
+    default: Option<CellIntent>,
+) -> Result<usize> {
+    let matrix = &mut def.matrices[index];
+    let key = matrix.key.clone();
+    let mut selected = airstrike_model::Filters::new();
+    for (i, dim) in matrix.dimensions.iter().enumerate() {
+        let choice = values[format!("d{i}")]
+            .as_str()
+            .context("Choose a dimension value")?
+            .to_owned();
+        if let Some(allowed) = matrix.values.get(dim) {
+            ensure!(
+                allowed.contains(&choice),
+                "Value outside the matrix subset."
+            );
+        }
+        selected.insert(dim.clone(), vec![choice]);
+    }
+    let domains = std::mem::replace(&mut matrix.values, selected);
+    let result = generate_variants(def, &key, default);
+    def.matrices[index].values = domains;
+    let count = result.map_err(anyhow::Error::msg)?;
+    ensure!(
+        count == 1,
+        "This variant already exists or an invalid-combination rule excludes it."
+    );
+    Ok(count)
 }

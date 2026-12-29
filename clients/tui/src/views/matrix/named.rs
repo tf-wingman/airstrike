@@ -183,6 +183,11 @@ impl Context<'_> {
         };
         if source == Matrix::Working {
             page.actions.splice(1..1, self.design_tools(key));
+            page.actions.push(self.operator(Button::new(
+                'a',
+                "Add variant",
+                Cmd::Design(MatrixDraft::OneVariant(key.into())),
+            )));
         }
         let context = self.matrix_context(source);
         let working = self.detail.target.revision;
@@ -209,7 +214,7 @@ impl Context<'_> {
         );
         if matrix.columns.is_empty() || matrix.variants.is_empty() {
             page.empty = if source == Matrix::Working {
-                "No cells yet. Press e to choose columns and G to generate variants."
+                "No cells yet. Press e for columns, a for one variant or G to generate combinations."
             } else {
                 "No cells yet in this revision."
             }
