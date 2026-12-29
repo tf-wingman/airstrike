@@ -125,12 +125,12 @@ it('flags tests left unrun after a run ends and escapes control characters in re
   expect(gap.textContent).toContain('Aborted\\x1b[0m')
 })
 
-it('links working behaviors outside the last campaign to the editable matrix', async () => {
+it('distinguishes disabled cases from behaviors without any implementation in the working matrix', async () => {
   const state = workspace(sample())
   state.api.incidents = vi.fn().mockResolvedValue([])
   const definition = structuredClone(state.snapshot.definition)
   const next = { ...definition.behaviors[0], key: 'audit', name: 'Write receipt' }
-  definition.behaviors.push(next)
+  definition.behaviors.push(next, { ...next, key: 'check', name: 'Read receipt' })
   const disabled = structuredClone(definition.cases[0])
   disabled.key = 'inactive'
   disabled.disabled = true
@@ -142,7 +142,43 @@ it('links working behaviors outside the last campaign to the editable matrix', a
       <OverviewPage />
     </WorkspaceContext.Provider>,
   )
-  const gap = await screen.findByRole('link', { name: /No active case.*Write receipt/ })
-  expect(gap.getAttribute('href')).toBe('#/targets/project/matrix//audit')
-  expect(gap.textContent).toContain('1 behavior without an enabled case')
+  const disabledLink = await screen.findByRole('link', {
+    name: /Disabled cases only.*Write receipt/,
+  })
+  expect(disabledLink.getAttribute('href')).toBe('#/targets/project/matrix//audit')
+  expect(disabledLink.textContent).toContain('Working matrix · 1 behavior')
+  const gap = screen.getByRole('link', { name: /No linked case.*Read receipt/ })
+  expect(gap.getAttribute('href')).toBe('#/targets/project/matrix//check')
+  expect(screen.getByRole('link', { name: /Test cases.*1 disabled/ })).toBeTruthy()
+})
+
+it('summarizes disabled combinations from the frozen plan without hiding actionable results', async () => {
+  const run = sample()
+  const definition = run.plan.definition
+  const disabled = structuredClone(definition.cases[0])
+  disabled.key = 'pending'
+  disabled.disabled = true
+  disabled.when = { os: ['linux'] }
+  definition.cases.push(disabled)
+  const missing = { ...run.plan.obligations[0], disposition: 'missing' as const, checks: [] }
+  run.plan.obligations.unshift(
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...missing,
+      key: 'pending-' + i,
+      config: { os: 'linux', mode: String(i) },
+    })),
+    { ...missing, key: 'unimplemented', config: { os: 'macos' } },
+  )
+  const state = workspace(run)
+  state.snapshot = { ...state.snapshot, definition: sample().plan.definition }
+  state.api.incidents = vi.fn().mockResolvedValue([])
+  render(
+    <WorkspaceContext.Provider value={state}>
+      <OverviewPage />
+    </WorkspaceContext.Provider>,
+  )
+  expect(await screen.findByRole('link', { name: /Fail.*Mismatch/ })).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Missing case.*os=macos/ })).toBeTruthy()
+  expect(screen.getByText('This run omitted 5 combinations with a disabled case.')).toBeTruthy()
+  expect(screen.queryByText(/Review all/)).toBeNull()
 })

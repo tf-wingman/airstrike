@@ -30,8 +30,10 @@ import { useWorkspace } from '../../workspace'
 import { compareRuns } from '../execution/comparison'
 import { displayOutput } from '../execution/output'
 import { Breakdown, Elapsed, scopeLabel } from '../execution/summary'
+import { disabledCaseLookup } from '../matrix/disabled'
 import { markerLabels } from '../matrix/projection'
 import { profileConflict } from '../resources/records'
+import { count } from '../resources/shared'
 import './overview.css'
 
 function Setup() {
@@ -122,6 +124,7 @@ function Inventory() {
     snapshot: { definition },
     target,
   } = useWorkspace()
+  const disabled = definition.cases.filter((test) => test.disabled).length
   const rows: [Page, LucideIcon, number][] = [
     ['hosts', Server, definition.hosts.length],
     ['matrix', Grid3X3, definition.behaviors.length],
@@ -142,7 +145,12 @@ function Inventory() {
       {rows.map(([page, Icon, count]) => (
         <a key={page} href={pathFor(target.id, page)}>
           <Icon size={16} aria-hidden />
-          <span>{names[page]}</span>
+          <span>
+            {names[page]}
+            {page === 'cases' && disabled > 0 && (
+              <span className="muted small-text"> · {disabled} disabled</span>
+            )}
+          </span>
           <strong>{count}</strong>
           <ChevronRight size={14} aria-hidden />
         </a>
@@ -229,29 +237,47 @@ function UnmappedBehaviors() {
   } = useWorkspace()
   // A passing campaign can omit behaviors entirely. This is a reference check
   // on the working revision. The planner resolves applicability in the matrix.
-  const unmapped = useMemo(() => {
-    const referenced = new Set<string>()
+  const groups = useMemo(() => {
+    const enabled = new Set<string>()
+    const disabled = new Set<string>()
     for (const test of definition.cases) {
-      if (test.disabled) continue
+      const referenced = test.disabled ? disabled : enabled
       for (const step of test.steps) for (const behavior of step.behaviors) referenced.add(behavior)
     }
-    return definition.behaviors.filter(({ key }) => !referenced.has(key))
+    const unmapped = definition.behaviors.filter(({ key }) => !enabled.has(key))
+    return [
+      {
+        label: 'No linked case',
+        status: 'warning',
+        items: unmapped.filter((b) => !disabled.has(b.key)),
+      },
+      {
+        label: 'Disabled cases only',
+        status: 'disabled',
+        items: unmapped.filter((b) => disabled.has(b.key)),
+      },
+    ]
   }, [definition])
-  if (!unmapped.length) return null
-  const first = unmapped[0]
-  return (
-    <a className="overview-issue" href={pathFor(target.id, 'matrix', undefined, first.key)}>
-      <Status status="warning" label="No active case" />
-      <span>
-        {first.name || first.key}
-        <span className="muted small-text">
-          Working matrix · {unmapped.length} {unmapped.length === 1 ? 'behavior' : 'behaviors'}{' '}
-          without an enabled case
+  return groups.map(({ label, status, items }) => {
+    const first = items[0]
+    if (!first) return null
+    return (
+      <a
+        key={label}
+        className="overview-issue"
+        href={pathFor(target.id, 'matrix', undefined, first.key)}
+      >
+        <Status status={status} label={label} />
+        <span>
+          {first.name || first.key}
+          <span className="muted small-text">
+            Working matrix · {count(items.length, 'behavior')}
+          </span>
         </span>
-      </span>
-      <ChevronRight size={15} aria-hidden />
-    </a>
-  )
+        <ChevronRight size={15} aria-hidden />
+      </a>
+    )
+  })
 }
 
 function Attention({ run }: { run: Run }) {
@@ -273,9 +299,17 @@ function Attention({ run }: { run: Run }) {
     'unavailable',
   ]
   if (run.finished_at) issues.push('not_run')
-  const attention = rows.flatMap(({ current }) =>
-    current && issues.includes(current.state) ? [current] : [],
+  const hasDisabledCase = useMemo(
+    () => disabledCaseLookup(run.plan.definition, run.plan.scope.host),
+    [run.plan],
   )
+  let disabled = 0
+  const attention = rows.flatMap(({ current }) => {
+    if (!current || !issues.includes(current.state)) return []
+    if (!hasDisabledCase(current.fact)) return [current]
+    disabled++
+    return []
+  })
   useEffect(() => {
     const request = new AbortController()
     api
@@ -363,7 +397,12 @@ function Attention({ run }: { run: Run }) {
           <ChevronRight size={15} aria-hidden />
         </a>
       ))}
-      {!failed && incidents?.length === 0 && !attention.length && (
+      {disabled > 0 && (
+        <p className="muted">
+          This run omitted {count(disabled, 'combination')} with a disabled case.
+        </p>
+      )}
+      {!failed && incidents?.length === 0 && !attention.length && disabled === 0 && (
         <p className="muted">No issues recorded in this run. No open incidents.</p>
       )}
       {attention.length > 4 && (
