@@ -153,6 +153,17 @@ fn frozen_light_opens_only_its_own_checks_and_log_links() {
         assert!(text.contains(expected), "{expected} absent in {text}");
     }
     assert!(!text.contains("other-value"));
+    current.definition.cases[0].name = "Revised".into();
+    let text = screen(&ctx, &mut app, &current);
+    assert!(text.iter().any(|s| s == "Working case   basic   ·   r7"));
+    current.definition.cases.clear();
+    click(&ctx, "Frozen case   basic   ·   r6", |ui| {
+        app.matrix(ui, &current)
+    });
+    let text = screen(&ctx, &mut app, &current).join("\n");
+    assert!(text.contains("Definition JSON"));
+    assert!(!text.contains("Working case"));
+    assert!(text.contains("Log context"));
 }
 
 #[test]

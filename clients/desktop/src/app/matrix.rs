@@ -467,17 +467,36 @@ impl Session {
                 }
             });
         }
-        ui.horizontal_wrapped(|ui| {
-            for key in &cell.cases {
-                if current.definition.cases.iter().any(|c| &c.key == key) {
-                    if ui.link(format!("Case   {key}")).clicked() {
-                        self.open_case(key);
-                    }
-                } else {
-                    ui.label(format!("Frozen case   {key}"));
-                }
+        for key in &cell.cases {
+            let working = current.definition.cases.iter().find(|c| &c.key == key);
+            let mut caption = format!("Case   {key}");
+            if let Some(run) = run
+                && let Some(frozen) = definition.cases.iter().find(|c| &c.key == key)
+                && working != Some(frozen)
+            {
+                ui.collapsing(
+                    format!("Frozen case   {key}   ·   r{}", run.plan.revision),
+                    |ui| {
+                        ui.strong(&frozen.name);
+                        for (index, step) in frozen.steps.iter().enumerate() {
+                            ui.label(format!(
+                                "{}. {}   ·   {}",
+                                index + 1,
+                                step.name,
+                                step.action
+                            ));
+                        }
+                        ui.collapsing("Definition JSON", |ui| json(ui, frozen));
+                    },
+                );
+                caption = format!("Working case   {key}   ·   r{}", current.target.revision);
+            } else if working.is_none() {
+                ui.label(format!("Case   {key}   ·   definition unavailable"));
             }
-        });
+            if working.is_some() && ui.link(caption).clicked() {
+                self.open_case(key);
+            }
+        }
         if let Some(run) = run {
             for job in run.jobs.iter().filter(|j| cell.jobs.contains(&j.id)) {
                 if ui
