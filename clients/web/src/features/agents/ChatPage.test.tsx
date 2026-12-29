@@ -12,6 +12,7 @@ const agent = {
   model: 'example',
   provider: 'codex',
   effort: 'high',
+  instructions: 'Coordinate the Target.',
   disabled: false,
 }
 const turn: Message = {
@@ -44,6 +45,8 @@ let route: { id?: string; sub?: string }
 let context: string
 const clearChatContext = vi.fn()
 const navigate = vi.fn()
+const saveDefinition = vi.fn()
+const notice = vi.fn()
 vi.mock('../../workspace', () => ({
   useWorkspace: () => ({
     api,
@@ -54,6 +57,19 @@ vi.mock('../../workspace', () => ({
     isOwner,
     route,
     navigate,
+    saveDefinition,
+    notice,
+    catalog: {
+      roles: [
+        {
+          key: agent.role,
+          name: agent.name,
+          ownership: 'agent',
+          kind: 'agent',
+          content: agent.instructions,
+        },
+      ],
+    },
     chatContext: context,
     clearChatContext,
     revision: tick,
@@ -260,6 +276,53 @@ it('disables incompatible role commands and stale effort selections', async () =
     expect(screen.getByText(/does not support the requested effort/)).toBeTruthy(),
   )
   expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+  expect(api.sendMessage).not.toHaveBeenCalled()
+})
+
+it('lets an operator correct the model in place without losing or sending a draft', async () => {
+  const user = userEvent.setup()
+  context = 'Current matrix'
+  api.models.mockResolvedValue([
+    { provider: 'codex', available: true, models: [{ id: 'other', efforts: ['high'] }] },
+  ])
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('Compare the run with this requirement')
+  await user.click(await screen.findByRole('button', { name: 'Edit Agent' }))
+  await user.selectOptions(screen.getByLabelText('Model'), 'other')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(saveDefinition).toHaveBeenCalledWith(
+    expect.objectContaining({
+      agents: expect.arrayContaining([{ ...agent, model: 'other' }]),
+    }),
+    expect.stringContaining(agent.key),
+    tick,
+  )
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByDisplayValue('Compare the run with this requirement')).toBeTruthy()
+  expect(screen.getByText(context)).toBeTruthy()
+  expect(navigate).not.toHaveBeenCalled()
+  expect(clearChatContext).not.toHaveBeenCalled()
+  expect(api.sendMessage).not.toHaveBeenCalled()
+})
+
+it('recovers from a disconnected provider on refresh with no automatic submission', async () => {
+  const user = userEvent.setup()
+  api.models.mockResolvedValueOnce([
+    { provider: 'codex', available: false, models: [], message: 'No connection.' },
+  ])
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('Stay here')
+  await user.click(await screen.findByText('Server setup'))
+  expect(screen.getByText('codex_binary')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Refresh thread and models' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false),
+  )
+  expect(screen.getByDisplayValue('Stay here')).toBeTruthy()
+  expect(screen.queryByText('Server setup')).toBeNull()
   expect(api.sendMessage).not.toHaveBeenCalled()
 })
 

@@ -99,6 +99,27 @@ function ProviderSummary({
   )
 }
 
+export function ProviderSetup({ provider }: { provider: Provider }) {
+  const { target } = useWorkspace()
+  return (
+    <details className="agents-setup">
+      <summary>Server setup</summary>
+      Check the <code>[[targets]]</code> entry for <code>{target.id}</code> in the server
+      configuration. Verify{' '}
+      {provider === 'codex' ? (
+        <>
+          <code>codex_binary</code> and the Target’s dedicated Codex login
+        </>
+      ) : (
+        <>
+          <code>opencode_endpoint</code> and <code>opencode_password_file</code>
+        </>
+      )}
+      . After a configuration change, restart the server when jobs finish, then refresh models.
+    </details>
+  )
+}
+
 function ProviderIssue({
   discovery,
   provider,
@@ -108,7 +129,7 @@ function ProviderIssue({
   provider: Provider
   agents: Agent[]
 }) {
-  const { target, canWrite } = useWorkspace()
+  const { canWrite } = useWorkspace()
   const blocked = agents.filter((agent) => availability(agent, discovery).problem)
   if (!blocked.length) return null
   const { reason, problem } = availability(blocked[0], discovery)
@@ -121,22 +142,7 @@ function ProviderIssue({
       {reason === 'provider' ? (
         <>
           {problem}
-          <details className="agents-setup">
-            <summary>Server setup</summary>
-            Check the <code>[[targets]]</code> entry for <code>{target.id}</code> in the server
-            configuration. Verify{' '}
-            {provider === 'codex' ? (
-              <>
-                <code>codex_binary</code> and the Target’s dedicated Codex login
-              </>
-            ) : (
-              <>
-                <code>opencode_endpoint</code> and <code>opencode_password_file</code>
-              </>
-            )}
-            . After a configuration change, restart the server when jobs finish, then refresh
-            models.
-          </details>
+          <ProviderSetup provider={provider} />
         </>
       ) : !discovery.data?.some((p) => p.available && p.models.length) ? (
         'No models were returned. Check the provider account, then refresh models.'

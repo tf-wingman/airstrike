@@ -16,8 +16,8 @@ import { Button, Empty, IconButton, Notice, PageHeader, Status, errorMessage } f
 import { useWorkspace } from '../../workspace'
 import { Output } from '../execution/output'
 import { editRestriction } from './Revisions'
-import { availability, useProviders } from './Providers'
-import { chatRole, providerName } from './definitions'
+import { AgentEditor, ProviderSetup, availability, useProviders } from './Providers'
+import { agentManifest, chatRole, providerName } from './definitions'
 import {
   approvalChoices,
   availableModes,
@@ -34,6 +34,7 @@ import { Transcript } from './Transcript'
 function Thread({ agent }: { agent: Agent }) {
   const {
     target,
+    catalog,
     me,
     isOwner,
     snapshot: { definition },
@@ -48,7 +49,14 @@ function Thread({ agent }: { agent: Agent }) {
     clearChatContext,
   } = useWorkspace()
   const discovery = useProviders()
-  const { problem } = availability(agent, discovery)
+  const { problem, reason } = availability(agent, discovery)
+  const role = catalog.roles.filter(agentManifest).find((item) => item.key === agent.role)
+  const editable = canWrite && role
+  const [editing, setEditing] = useState(false)
+  function settings() {
+    if (editable) setEditing(true)
+    else navigate('agents', agent.key)
+  }
   const thread = useRead(
     target.id + '/' + agent.key,
     (signal) => api.messages(agent.key, signal),
@@ -202,11 +210,7 @@ function Thread({ agent }: { agent: Agent }) {
               discovery.reload()
             }}
           />
-          <IconButton
-            label="Agent settings"
-            icon={Settings2}
-            onClick={() => navigate('agents', agent.key)}
-          />
+          <IconButton label="Agent settings" icon={Settings2} onClick={settings} />
         </div>
       </div>
       <div
@@ -266,13 +270,12 @@ function Thread({ agent }: { agent: Agent }) {
             {canWrite && !discovery.loading && (
               <>
                 {' '}
-                <button
-                  type="button"
-                  className="agents-inline"
-                  onClick={() => navigate('agents', agent.key)}
-                >
-                  Inspect Agent
+                <button type="button" className="agents-inline" onClick={settings}>
+                  {editable ? 'Edit Agent' : 'Inspect Agent'}
                 </button>
+                {reason === 'provider' && !agent.disabled && (
+                  <ProviderSetup provider={agent.provider} />
+                )}
               </>
             )}
           </Notice>
@@ -435,6 +438,15 @@ function Thread({ agent }: { agent: Agent }) {
           </div>
         </form>
       </div>
+      {editing && role && (
+        <AgentEditor
+          initial={agent}
+          role={role}
+          creating={false}
+          discovery={discovery}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </div>
   )
 }
@@ -490,6 +502,7 @@ function Chat() {
                 {choices.map((agent) => (
                   <option key={agent.key} value={agent.key}>
                     {agent.name} · {agent.key}
+                    {agent.disabled && ' · Suspended'}
                   </option>
                 ))}
               </select>
