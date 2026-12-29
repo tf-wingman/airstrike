@@ -168,3 +168,68 @@ fn provisional_grades_only_mark_their_assessed_action_and_configuration() {
     run.assessment.checks[0].assignment_key = "b".into();
     assert!(matrix_cells(&run).iter().all(|cell| !cell.provisional));
 }
+
+#[test]
+fn named_rows_and_columns_select_exact_frozen_behavior_evidence() {
+    use airstrike_sdk::{SpecGrid, column_label, intent_label, intent_symbol};
+    let mut run: Run = serde_json::from_value(serde_json::json!({
+        "plan": {
+            "definition": {
+                "actions":[{"key":"open","name":"Open"}],
+                "behaviors":[{"key":"opens","action":"open","name":"Unlocks"}],
+                "matrices":[
+                    {"key":"details","columns":["behavior:reads","behavior:opens","behavior:writes","behavior:closes","behavior:denies"],
+                     "variants":[
+                        {"config":{"os":"mac"},"cells":{"behavior:reads":"required"}},
+                        {"config":{"os":"linux"},"cells":{"behavior:opens":"required","behavior:reads":"required","behavior:writes":"off","behavior:denies":"not_applicable"}}
+                     ]},
+                    {"key":"summary","columns":["action:open"],
+                     "variants":[{"config":{"os":"linux"},"cells":{"action:open":"required"}}]}
+                ]},
+            "assignments":[{"key":"a","case":"open-vault","checks":[{"key":"witness","obligation":"opens"}]}]
+        },
+        "assessment":{"cells":[
+            {"obligation":"reads","verdict":"fail"},
+            {"obligation":"opens","verdict":"pass"},
+            {"obligation":"writes","verdict":"running"}
+        ]}
+    })).unwrap();
+    run.plan.obligations = ["opens", "reads", "writes", "closes", "denies"]
+        .map(obligation)
+        .into();
+    run.plan.obligations[0].checks.push("witness".into());
+    let job = Uuid::new_v4();
+    run.jobs.push(Job {
+        id: job,
+        assignment_key: "a".into(),
+        ..Default::default()
+    });
+    let preview = SpecGrid::preview(&run.plan, "details");
+    assert_eq!(preview.get(1, 1).unwrap().status_label(), "Mapped");
+    let grid = SpecGrid::execution(&run, "details");
+    assert!(grid.get(0, 0).is_none());
+    assert_eq!(grid.get(1, 0).unwrap().light, Light::Red);
+    let cell = grid.get(1, 1).unwrap();
+    assert_eq!(cell.light, Light::Green);
+    assert_eq!(cell.jobs, [job]);
+    assert_eq!(cell.obligations, ["opens"]);
+    assert_eq!(cell.checks, ["witness"]);
+    assert_eq!(cell.cases, ["open-vault"]);
+    assert!((2..5).all(|col| grid.get(1, col).is_none()));
+    let summary = SpecGrid::execution(&run, "summary");
+    let aggregate = summary.get(0, 0).unwrap();
+    assert_eq!(aggregate.light, Light::Red);
+    assert!(aggregate.active);
+    assert!(SpecGrid::execution(&run, "missing").get(0, 0).is_none());
+    assert_eq!(column_label(&run.plan.definition, "action:open"), "Open");
+    assert_eq!(
+        column_label(&run.plan.definition, "behavior:opens"),
+        "Unlocks"
+    );
+    assert_eq!(
+        column_label(&run.plan.definition, "behavior:reads"),
+        "reads"
+    );
+    assert_eq!(intent_symbol(Some(CellIntent::Off)), "☐");
+    assert_eq!(intent_label(None), "Undecided");
+}

@@ -10,6 +10,7 @@ pub struct MatrixCell {
     pub action: String,
     pub behaviors: Vec<String>,
     pub obligations: Vec<String>,
+    pub checks: Vec<String>,
     pub cases: Vec<String>,
     pub jobs: Vec<Uuid>,
     pub dispositions: BTreeMap<Disposition, u32>,
@@ -77,7 +78,12 @@ impl MatrixCell {
     }
 
     fn finish(mut self) -> Self {
-        for fields in [&mut self.behaviors, &mut self.cases, &mut self.reasons] {
+        for fields in [
+            &mut self.behaviors,
+            &mut self.checks,
+            &mut self.cases,
+            &mut self.reasons,
+        ] {
             fields.sort_unstable();
             fields.dedup();
         }
@@ -93,15 +99,113 @@ impl MatrixCell {
 
 /// Show proposed mappings and coverage gaps without implying execution.
 pub fn preview_cells(plan: &Plan) -> Vec<MatrixCell> {
-    project(plan, None)
+    project(plan, None, |fact| Some((&fact.config, &fact.action)))
+        .into_values()
+        .collect()
 }
 
 /// Use the frozen plan and its recorded assessment exclusively.
 pub fn matrix_cells(run: &Run) -> Vec<MatrixCell> {
-    project(&run.plan, Some(run))
+    project(&run.plan, Some(run), |fact| {
+        Some((&fact.config, &fact.action))
+    })
+    .into_values()
+    .collect()
 }
 
-fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
+/// A sparse index into one named matrix in a specific plan revision.
+/// Undecided, unticked and inapplicable cells carry no result even if
+/// another matrix requested the same behavior for the same configuration.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpecGrid(BTreeMap<(usize, usize), MatrixCell>);
+
+impl SpecGrid {
+    pub fn preview(plan: &Plan, matrix_key: &str) -> Self {
+        Self::build(plan, None, matrix_key)
+    }
+
+    pub fn execution(run: &Run, matrix_key: &str) -> Self {
+        Self::build(&run.plan, Some(run), matrix_key)
+    }
+
+    /// Use indices from the plan's declared variant and column order.
+    pub fn get(&self, row: usize, column: usize) -> Option<&MatrixCell> {
+        self.0.get(&(row, column))
+    }
+
+    fn build(plan: &Plan, run: Option<&Run>, key: &str) -> Self {
+        let Some(matrix) = plan.definition.matrices.iter().find(|m| m.key == key) else {
+            return Self::default();
+        };
+        let rows: HashMap<_, _> = matrix
+            .variants
+            .iter()
+            .enumerate()
+            .map(|(i, row)| (&row.config, i))
+            .collect();
+        let mut actions = HashMap::new();
+        let mut behaviors = HashMap::new();
+        for (i, column) in matrix.columns.iter().enumerate() {
+            match column.split_once(':') {
+                Some(("action", key)) => actions.insert(key, i),
+                Some(("behavior", key)) => behaviors.insert(key, i),
+                _ => continue,
+            };
+        }
+        Self(project(plan, run, |fact| {
+            let &row = rows.get(&fact.config)?;
+            let &column = behaviors
+                .get(fact.behavior.as_str())
+                .or_else(|| actions.get(fact.action.as_str()))?;
+            let intent = matrix.variants[row].cells.get(&matrix.columns[column]);
+            (intent == Some(&CellIntent::Required)).then_some((row, column))
+        }))
+    }
+}
+
+pub fn column_label(def: &Definition, column: &str) -> String {
+    let Some((kind, key)) = column.split_once(':') else {
+        return column.to_owned();
+    };
+    let name = match kind {
+        "action" => def
+            .actions
+            .iter()
+            .find(|item| item.key == key)
+            .map(|item| item.name.as_str()),
+        "behavior" => def
+            .behaviors
+            .iter()
+            .find(|item| item.key == key)
+            .map(|item| item.name.as_str()),
+        _ => None,
+    };
+    name.filter(|s| !s.is_empty()).unwrap_or(key).to_owned()
+}
+
+pub fn intent_symbol(intent: Option<CellIntent>) -> &'static str {
+    match intent {
+        Some(CellIntent::Required) => "☑",
+        Some(CellIntent::Off) => "☐",
+        Some(CellIntent::NotApplicable) => "—",
+        None => "?",
+    }
+}
+
+pub fn intent_label(intent: Option<CellIntent>) -> &'static str {
+    match intent {
+        Some(CellIntent::Required) => "Required",
+        Some(CellIntent::Off) => "Unticked",
+        Some(CellIntent::NotApplicable) => "Not applicable",
+        None => "Undecided",
+    }
+}
+
+fn project<'a, K: Ord>(
+    plan: &'a Plan,
+    run: Option<&Run>,
+    key: impl Fn(&'a Obligation) -> Option<K>,
+) -> BTreeMap<K, MatrixCell> {
     let provisional: HashSet<_> = run
         .into_iter()
         .flat_map(|run| &run.assessment.checks)
@@ -129,13 +233,12 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
     }
     let mut cells = BTreeMap::new();
     for fact in &plan.obligations {
-        let cell = cells
-            .entry((&fact.config, &fact.action))
-            .or_insert_with(|| MatrixCell {
-                config: fact.config.clone(),
-                action: fact.action.clone(),
-                ..Default::default()
-            });
+        let Some(key) = key(fact) else { continue };
+        let cell = cells.entry(key).or_insert_with(|| MatrixCell {
+            config: fact.config.clone(),
+            action: fact.action.clone(),
+            ..Default::default()
+        });
         let subject = if fact.behavior.is_empty() {
             &fact.action
         } else {
@@ -150,8 +253,12 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
         if fact.disposition != Disposition::Selected {
             continue;
         }
+        cell.checks.extend(fact.checks.iter().cloned());
         for (assignment, check) in assignments.get(fact.key.as_str()).into_iter().flatten() {
             cell.provisional |= provisional.contains(&(&assignment.key, &check.key));
+            if !check.key.is_empty() {
+                cell.checks.push(check.key.clone());
+            }
             cell.cases.push(assignment.case.clone());
             if let Some(ids) = jobs.get(assignment.key.as_str()) {
                 cell.jobs.extend_from_slice(ids);
@@ -171,5 +278,8 @@ fn project(plan: &Plan, run: Option<&Run>) -> Vec<MatrixCell> {
             cell.reasons.push(format!("{subject} · Result unavailable"));
         }
     }
-    cells.into_values().map(MatrixCell::finish).collect()
+    cells
+        .into_iter()
+        .map(|(key, cell)| (key, cell.finish()))
+        .collect()
 }

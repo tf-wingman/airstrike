@@ -22,5 +22,7 @@ pub use error::Error;
 pub use export::save_export;
 pub use inspection::{EventQuery, LogQuery, ReportFormat};
 pub use light::{Light, light, verdict_light};
-pub use matrix::{MatrixCell, matrix_cells, preview_cells};
+pub use matrix::{
+    MatrixCell, SpecGrid, column_label, intent_label, intent_symbol, matrix_cells, preview_cells,
+};
 pub use theme::{Palette, Theme};
