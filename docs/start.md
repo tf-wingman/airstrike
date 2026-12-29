@@ -75,7 +75,7 @@ Follow the [two-minute tour](../examples/README.md) to create the Target,
 run the Campaign and introduce an intentional failure. The tour ends by
 releasing its Host. Use `airstrike targets` to list accessible projects.
 
-1. In the browser, open **Document checks**. In **Action matrix**, compare
+1. In the browser, open **Document checks**. In **Spec matrices**, compare
    the viewer's save and reopen checks with the missing editor audit check.
 2. In **Runs**, open the viewer job and inspect the step logs. A refusal is
    correct for the viewer. Reopening verifies whether the file changed.
@@ -85,7 +85,9 @@ releasing its Host. Use `airstrike targets` to list accessible projects.
 ## Use a real project
 
 Create a fresh Target. Connect a dedicated Host, declare resources, then
-add actions, behaviors and cases or ask a configured Agent to draft them.
+open [Spec matrices](../clients/web/README.md#read-and-edit-a-spec-matrix)
+to define coverage or ask a configured Agent to draft it. Link executable
+cases to the required behaviors.
 A source label alone never grants access to a directory. Each Host belongs
 to one Target at a time. A Target can use multiple Hosts.
 

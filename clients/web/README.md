@@ -33,8 +33,9 @@ When browser storage is disabled, the current page keeps both in memory.
 2. Open **Hosts & resources**. Choose **Add host**, bind an available
    execution profile and enable the test role. A Host is dedicated to one
    Target. A Target can use several Hosts.
-3. Describe actions and their expected behaviors in **Action matrix**.
-   Add steps in **Test cases**. For a self-contained exercise, use the
+3. Open **Spec matrices** and choose **New matrix**. Define a workflow,
+   its dimensions and the actions or behaviors to check. Tick the required
+   cells. Add executable steps in **Test cases**. For an exercise, use the
    [document checks tour](../../examples/README.md) in a fresh Target.
 4. Choose **Start run**. Optionally select a Campaign, pin a test Host or
    narrow the case and configuration filters. Review omissions, placement,
@@ -46,7 +47,7 @@ When browser storage is disabled, the current page keeps both in memory.
 Owners manage access in **Target settings**. A new user can copy their
 principal ID from **Account** on the Target list before receiving access.
 Use **Ctrl+K** or **⌘K** inside a Target to find pages, Hosts, resources,
-behaviors, cases, Campaigns, Agents and recent runs. You can paste a record
+matrices, behaviors, cases, Campaigns, Agents and recent runs. You can paste a record
 key or a complete run ID. Arrow keys move through the results and Enter
 opens a selection.
 
@@ -61,6 +62,35 @@ retrying. The current session reuses the original request key for an
 identical retry, including after a reload if session storage is available.
 Only the pending key and a request fingerprint are saved. Closing the tab
 leaves accepted runs on the server.
+
+## Read and edit a Spec Matrix
+
+Choose a workflow from the title menu. Each row is one variant. On a phone
+the first column includes values that distinguish similar rows. Select its
+dimension count to expand the remaining columns.
+
+- **Specification** records which operations to check. Tick a cell, a row
+  or a column. **Filters** limits bulk edits to matching variants. A column
+  tick affects every matching row across pages. **This page** affects only
+  visible rows and columns. Bulk changes skip inapplicable cells.
+- Use the arrow keys to move, Space to toggle and Enter to inspect. The
+  inspector also lets you mark a cell undecided or inapplicable. Follow a
+  linked case to see the executable steps. One case can serve many cells.
+- **Edit matrix** changes the columns or generates variants. Review additions,
+  removals and conflicts before saving. **Shared rules** manages reusable
+  definitions that may affect several workflows.
+- **Save changes** records a revision. Unsaved ticks survive switching pages
+  and Targets in the current session. A reload or sign-out clears the draft.
+  Launches use the saved revision.
+- **Execution** shows the checks selected by one run. Green means pass,
+  yellow needs attention, red means failure, white means not run and blue
+  means in progress. A dash has no verdict. Select a light to compare the
+  expected and observed values, inspect the job or read its step logs.
+
+The landing page opens the latest run when it matches the working revision.
+An explicit specification link opens the editable table. A draft takes
+precedence when returning to **Spec matrices**. Older Targets without named
+matrices keep their original coverage view until the first matrix is saved.
 
 ## Launch one configuration slice
 
