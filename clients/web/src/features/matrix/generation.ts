@@ -1,4 +1,5 @@
 import type {
+  Behavior,
   CellIntent,
   Definition,
   Dimension,
@@ -6,6 +7,7 @@ import type {
   MatrixVariant,
   SpecMatrix,
 } from '../../generated'
+import { appliesToAction } from './sheet'
 
 type Configuration = MatrixVariant['config']
 type Shape = Pick<SpecMatrix, 'columns' | 'dimensions' | 'values'>
@@ -82,11 +84,37 @@ function priorDecisions(base: SpecMatrix | undefined, shape: Shape, fill: Fill) 
 
 export type VariantPreview = {
   variants: MatrixVariant[]
+  columns: string[]
+  unresolved: Map<string, number>
   added: number
   removed: number
   removedDecisions: number
   conflicts: number
   skipped: Map<Exclusion, bigint>
+}
+
+// Expand only after merging rows and filling new cells. Each child inherits
+// the action's decision only where the planner would resolve that behavior.
+// A tick with no match is a planning gap that a set of N/A cells cannot express.
+function expandDecisions(
+  row: MatrixVariant,
+  groups: ReadonlyMap<string, Behavior[]>,
+  unresolved: Map<string, number>,
+) {
+  if (!groups.size) return
+  for (const [column, intent] of Object.entries(row.cells)) {
+    const behaviors = groups.get(column)
+    if (!behaviors) continue
+    delete row.cells[column]
+    let matched = false
+    for (const behavior of behaviors) {
+      const applicable = appliesToAction(behavior, row.config)
+      matched ||= applicable
+      row.cells['behavior:' + behavior.key] = applicable ? intent : 'not_applicable'
+    }
+    if (!matched && intent !== 'not_applicable')
+      unresolved.set(column, (unresolved.get(column) ?? 0) + 1)
+  }
 }
 
 // null selects the Cartesian product. An explicit list (even an empty one)
@@ -98,9 +126,18 @@ export function generateVariants(
   base: SpecMatrix | undefined,
   selection: Configuration[] | null,
   fill: Fill,
+  expanded: ReadonlyMap<string, Behavior[]> = new Map(),
 ): VariantPreview {
   const axes = dimensionsFor(shape, catalog)
   const prior = priorDecisions(base, shape, fill)
+  const columns = shape.columns.flatMap((column) => {
+    const group = expanded.get(column)
+    if (!group) return [column]
+    if (!group.length) throw new Error('An action needs at least one behavior to expand.')
+    return group.map((rule) => 'behavior:' + rule.key)
+  })
+  if (columns.length > 16_384) throw new Error('A matrix can have at most 16,384 columns.')
+  const unresolved = new Map<string, number>()
   const variants: MatrixVariant[] = []
   const old = new Set(base?.variants.map(({ config }) => identity(config)))
   const seen = new Set<string>()
@@ -171,6 +208,7 @@ export function generateVariants(
       seen.add(key)
       if (!old.delete(key)) added++
       const row = { config: { ...config }, cells: prior.decisions(config) }
+      expandDecisions(row, expanded, unresolved)
       bytes += encoder.encode(JSON.stringify(row)).length
       if (variants.length >= 16_384 || bytes > 4 * 1024 * 1024)
         throw new Error(
@@ -182,6 +220,8 @@ export function generateVariants(
   }
   return {
     variants,
+    columns,
+    unresolved,
     added,
     removed: old.size,
     removedDecisions: prior.removedDecisions,

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Exclusion, SpecMatrix } from '../../generated'
+import { newBehavior } from './declarations'
 import { generateVariants, type Fill } from './generation'
 
 const shape: SpecMatrix = {
@@ -33,6 +34,61 @@ const saved: SpecMatrix = {
     },
   ],
 }
+
+it('expands actions in place with exactly the applicable checks for each decision', () => {
+  const edit = { ...newBehavior('save'), key: 'edit', when: { role: ['Editor'] } }
+  const deny = { ...newBehavior('save'), key: 'deny', when: { role: ['Viewer'] } }
+  const draft = { ...newBehavior('save'), key: 'draft', expectation: 'unspecified' as const }
+  const retired = { ...newBehavior('save'), key: 'retired', expectation: 'not_applicable' as const }
+  const expanded = new Map([['action:save', [edit, deny, draft, retired]]])
+  const base: SpecMatrix = {
+    ...saved,
+    variants: [
+      ...saved.variants,
+      { config: { os: 'macOS', role: 'Viewer', state: 'Active' }, cells: { 'action:save': 'off' } },
+      { config: { os: 'macOS', role: 'Viewer', state: 'Archived' }, cells: {} },
+    ],
+  }
+  const selection = base.variants.map((v) => v.config)
+  const result = generateVariants(base, catalog, base, selection, 'required', expanded)
+  expect(result.columns).toEqual([
+    'behavior:edit',
+    'behavior:deny',
+    'behavior:draft',
+    'behavior:retired',
+    'behavior:reopened',
+  ])
+  const na = 'not_applicable'
+  expect(result.variants.map((row) => result.columns.map((key) => row.cells[key]))).toEqual([
+    ['required', na, 'required', na, 'off'],
+    [na, na, na, na, undefined],
+    [na, 'off', 'off', na, undefined],
+    [undefined, undefined, undefined, undefined, undefined],
+  ])
+  expect(result.unresolved.size).toBe(0)
+  expect(result.removedDecisions).toBe(0)
+  expect(base.variants[0].cells['action:save']).toBe('required')
+})
+
+it('signals unrepresentable grouped decisions so a missing match stays visible', () => {
+  const other = { ...newBehavior('save'), key: 'pdf', when: { format: ['pdf'] } }
+  const expanded = new Map([['action:save', [other]]])
+  const selection = saved.variants.map((v) => v.config)
+  const result = generateVariants(saved, catalog, saved, selection, 'undecided', expanded)
+  expect(result.unresolved).toEqual(new Map([['action:save', 1]]))
+  const fresh = generateVariants(shape, catalog, undefined, selection, 'off', expanded)
+  expect(fresh.unresolved).toEqual(new Map([['action:save', 2]]))
+  expect(() =>
+    generateVariants(
+      shape,
+      catalog,
+      undefined,
+      selection,
+      'required',
+      new Map([['action:save', []]]),
+    ),
+  ).toThrow(/at least one behavior/)
+})
 
 it('generates only the chosen dimensions and preserves sparse selections, including an empty one', () => {
   const full = generateVariants(shape, catalog, undefined, null, 'undecided')
