@@ -103,6 +103,7 @@ fn mark_corrections(current: &Definition, proposed: &mut Definition) {
     protect!(hosts);
     protect!(resources);
     protect!(dimensions);
+    protect!(matrices);
     protect!(campaigns);
     protect!(programs);
     protect!(actions);
@@ -123,4 +124,27 @@ async fn plan(
             .compute(move || preview_with_bindings(&current, &input, &bindings))
             .await?,
     ))
+}
+
+#[test]
+fn direct_cell_edits_protect_only_the_changed_matrix() {
+    let mut prior = Definition::default();
+    for (key, origin) in [("editing", Origin::Inferred), ("export", Origin::Approved)] {
+        prior.matrices.push(SpecMatrix {
+            key: key.into(),
+            origin: Some(origin),
+            columns: vec!["action:save".into()],
+            variants: vec![MatrixVariant::default()],
+            ..Default::default()
+        });
+    }
+    for (index, intent) in [(0, CellIntent::Off), (1, CellIntent::Required)] {
+        let mut next = prior.clone();
+        next.matrices[index].variants[0]
+            .cells
+            .insert("action:save".into(), intent);
+        mark_corrections(&prior, &mut next);
+        assert_eq!(next.matrices[index].origin, Some(Origin::Manual));
+        assert_eq!(next.matrices[1 - index], prior.matrices[1 - index]);
+    }
 }
