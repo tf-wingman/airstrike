@@ -104,7 +104,7 @@ Check the following cells in the same run.
 
 ## Inspect evidence from a matrix cell
 
-Open the failed viewer decision from the Action Matrix. Find the case
+Open the failed viewer decision from the Spec Matrix's Execution view. Find the case
 revision, exact attempt and unexpected response. Follow its log, pause
 scrolling and verify the job keeps running. Reconnect and verify no
 duplicate lines or silent gaps. After a retry, switch between both logs,
@@ -135,7 +135,7 @@ must still explain failures under the old wording rule.
 | Use two Targets with the same source and names | Independent revisions, grants, chats, plans and artifacts. Neither gains the other's references |
 | Enroll one build host and several test VMs | The Target can use all of them. No hypervisor inventory is required. A different VM on the same hardware can belong to another Target |
 | Link a volume to two Hosts in one Target | Both Host pages link to one resource with one capacity total. Reservations made through either Host reduce the same available capacity |
-| Edit a behavior from the Action Matrix, then discuss it in chat | Both views resolve the same Target and rule revision. Earlier results still show their original expectations |
+| Edit a behavior from a Spec Matrix, then discuss it in chat | Both views resolve the same Target, matrix and rule revision. Earlier results still show their original expectations |
 | Race local and SSH enrollment of one host across Targets | Exactly one dedication succeeds. No other Target details leak |
 | Lose a worker during an effect and then restart the backend | Block conflicting use, recover the original identity, reject stale effects and preserve unrelated work |
 | Edit a shipped parser as an Agent | Only a Target clone changes. Activation affects future plans. Direct core substitution fails even through the API |

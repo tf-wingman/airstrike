@@ -11,7 +11,7 @@ the web and correct one expectation in the terminal.
 
 Open on a Target picker with the authorized projects and their current
 activity. Select one Target to manage it. Each has its own chat, Hosts,
-resources, matrix, cases, campaigns, runs and permissions. Keep the active
+resources, Spec Matrices, cases, campaigns, runs and permissions. Keep the active
 Target, source revision and user role visible. Lead with changes since
 the last comparable run. Put direct failures, unverified promises, changed
 expectations and unsafe resources before detailed case lists.
@@ -27,7 +27,7 @@ evidence. Keep those paths distinct.
 | Target | Register a source, manage membership and access, inspect revisions, start discovery, rescan, archive and review retention |
 | Chat | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
 | Hosts and Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
-| Action Matrix | Edit actions, behaviors, profiles, dimensions, exceptions and fixtures. Pivot by subject, state and environment. Resolve gaps or defer explicitly |
+| Spec Matrices | Manage named tables, choose dimensions, generate variants, tick requirements and inspect results by run |
 | Cases | Inspect case definitions, revisions, execution history, step results, live and archived logs and evidence. Ask a Case Author for missing coverage |
 | Campaigns | Create, edit, duplicate, retire and run saved selections. Inspect included cases, conditions, coverage and prior runs |
 | Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
@@ -37,11 +37,11 @@ evidence. Keep those paths distinct.
 | Deterministic Programs | Filter core, shipped defaults and Target revisions. Inspect contracts, compare, clone, validate, activate, restore or retire where permitted |
 | Incidents | See impact, previous remedies, Solver actions, authorization requests, verification and proposed deterministic improvements |
 
-## Chat, Hosts and the Action Matrix
+## Chat, Hosts and Spec Matrices
 
 Keep these three workspaces directly reachable from anywhere in the active
-Target. Users can work directly in the inventory and matrix or ask the
-Coordinator in chat to make the same changes. A Host, cell or case can be
+Target. Users can work directly in the inventory and Spec Matrices or ask the
+Coordinator in chat to make the same changes. A Host, matrix, cell or case can be
 attached as context. Return to the same selection after the conversation.
 
 - **Hosts and Resources.** Show a Host tree alongside the flat list and
@@ -49,12 +49,37 @@ attached as context. Return to the same selection after the conversation.
   shows connection method, operating system, architecture, build and test
   roles, health, attached resources, available and reserved capacity, active
   jobs and recent runs. Show the impact on active work before retirement.
-- **Action Matrix.** This is the client view of the [Spec Matrix](SPEC_MATRIX.md).
-  Rows identify subjects, configurations and starting states. Columns group
-  actions and their observable behaviors. Add, revise or remove a rule for
-  one cell or a selected group. Show inherited rules and the coverage change.
-  Switch between working expectations and an identified run's frozen
-  expectations with results. Edits apply to future plans.
+- **Spec Matrices.** List the Target's named tables with their purpose,
+  variant count, ticked requirements and gaps. Let the user create, rename,
+  revise and retire a matrix or ask the Coordinator to populate the list.
+
+### Work in a Spec Matrix
+
+Open a named matrix directly on its table. Keep its name and revision
+visible. Use the same row and column identities in both views.
+
+- **Specification** edits the working revision. Offer **Add dimension**,
+  **Add action**, **Add behavior** and **Generate variants**. Pick existing
+  definitions or create new ones. Show each dimension in a separate leading
+  column, followed by the action and behavior columns. Keep headers and
+  row context visible while scrolling.
+- **Execution** shows the frozen table for an identified run. Replace
+  checkboxes with the status lights below. Select a light to inspect the
+  expected behavior, observed result, contributing cases, jobs and logs.
+  Show both revision numbers when the working table has changed.
+
+In Specification, toggle a checkbox by click, tap or keyboard. Provide
+separate controls for opening the rule and for ticking or unticking an
+entire row, column or filtered selection. Add, revise or remove rules for
+one cell or a group. Show mixed selections, inherited rules, profiles,
+exceptions, fixtures and the coverage change. Follow the
+[bulk edit rules](SPEC_MATRIX.md#tick-and-untick-requirements). Keep a
+visible distinction between an unticked cell, an undecided cell and an
+inapplicable one.
+
+Pivot by subject, state or environment without changing what is counted.
+Preserve filters and selection when moving between views where the same
+variant exists. If it is absent, identify the difference between revisions.
 
 ## Appearance and matrix status lights
 
@@ -72,7 +97,7 @@ switches. Preserve the current selection and scroll position. In terminals
 with limited color support, approximate the palette and retain text and
 symbols even in monochrome.
 
-Show a persistent legend in the Action Matrix. A light describes the
+Show a persistent legend in the Spec Matrix's Execution view. A light describes the
 [result](RESULTS.md) for the displayed scope and run. Show its label or
 symbol on the cell and expose the precise state and reason on focus.
 
@@ -224,7 +249,8 @@ provider credentials or an arbitrary shell command to a general executor.
 
 | Exchange | Required contract |
 | --- | --- |
-| Read a matrix | Target, revision or run, filters, grouping and cursor. Return immutable view identity, scoped totals and next cursor |
+| Read a matrix | Target, matrix ID, revision or run, filters, grouping and cursor. Return immutable view identity, scoped totals and next cursor |
+| Generate variants, tick or untick requirements | Target, matrix ID, base revision, dimensions or cell selection, requested change and request key. Return affected and skipped counts, new revision or conflict diff |
 | Apply a change or user decision | Target, base revisions, structured edits or approval scope and request key. Return the recorded decision, resulting revisions or a conflict diff |
 | Preview and start a run | Target, build or source, optional Campaign revision, optional primary Host and coverage policy. Start with the preview digest and request key. Return the run ID or a stale preview conflict |
 | Control work | Target, run, job or explicit whole-run scope, command, expected revision and request key. Return operation ID, state, available commands and any successor attempt or run ID |
