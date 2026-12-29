@@ -37,6 +37,7 @@ struct Removals {
     hosts: Vec<String>,
     resources: Vec<String>,
     dimensions: Vec<String>,
+    matrices: Vec<String>,
     actions: Vec<String>,
     behaviors: Vec<String>,
     cases: Vec<String>,
@@ -87,6 +88,7 @@ pub(super) fn parse(
     scope.check(&changes)?;
     if !(scope.delete && scope.matrix)
         && (!remove.dimensions.is_empty()
+            || !remove.matrices.is_empty()
             || !remove.actions.is_empty()
             || !remove.behaviors.is_empty())
         || !(scope.delete && scope.cases)
@@ -96,6 +98,14 @@ pub(super) fn parse(
         || !(scope.delete && scope.programs) && !remove.programs.is_empty()
     {
         return Err("The proposed removals exceed this Agent's role or request.".into());
+    }
+    // The first named matrix takes over from implicit configuration coverage.
+    // Discovery and launch requests must never silently narrow existing work.
+    if !changes.matrices.is_empty()
+        && !current.actions.is_empty()
+        && (scope.launch || (current.matrices.is_empty() && !scope.delete))
+    {
+        return Err("Use /edit to change existing coverage with a Spec Matrix.".into());
     }
     validate_changes(&mut changes, current)?;
     if mode.launches() {
@@ -133,6 +143,13 @@ pub(super) fn parse(
             |v| &v.key,
             |v| scope.editable_draft(v.origin),
         )?,
+        matrices: merge(
+            &current.matrices,
+            changes.matrices,
+            &remove.matrices,
+            |v| &v.key,
+            |v| scope.editable_draft(v.origin),
+        )?,
         campaigns: merge(
             &current.campaigns,
             changes.campaigns,
@@ -164,6 +181,12 @@ pub(super) fn parse(
         agents: current.agents.clone(),
         exclusions: current.exclusions.clone(),
     };
+    if !current.matrices.is_empty() && next.matrices.is_empty() && !next.actions.is_empty() {
+        return Err(
+            "Removing the last matrix would enable implicit coverage. Edit the Target directly."
+                .into(),
+        );
+    }
     if mode == Mode::Iterate && launch.is_none() && &next != current {
         return Err("An iteration cannot save changes without a scoped run.".into());
     }
@@ -213,6 +236,7 @@ fn validate_changes(changes: &mut Definition, current: &Definition) -> Result<()
         .map(|v| &mut v.origin)
         .chain(changes.resources.iter_mut().map(|v| &mut v.origin))
         .chain(changes.dimensions.iter_mut().map(|v| &mut v.origin))
+        .chain(changes.matrices.iter_mut().map(|v| &mut v.origin))
         .chain(changes.campaigns.iter_mut().map(|v| &mut v.origin))
         .chain(changes.programs.iter_mut().map(|v| &mut v.origin))
     {

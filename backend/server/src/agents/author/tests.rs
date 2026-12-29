@@ -166,6 +166,7 @@ fn proposal_attribution_covers_all_drafts_and_refuses_impersonation() {
             "hosts":[{"key":"test","test":true}],
             "resources":[{"key":"disk","capacity":1,"disabled":true}],
             "dimensions":[{"key":"profile","values":["reader"]}],
+            "matrices":[{"key":"reading","dimensions":["profile"]}],
             "campaigns":[{"key":"smoke","origin":"inferred"}],
             "programs":[{"key":"draft","kind":"parser","parent":"result_parser","content":"{}"}]
         }
@@ -175,9 +176,17 @@ fn proposal_attribution_covers_all_drafts_and_refuses_impersonation() {
         |message: &serde_json::Value| parse(Coordinator, Edit, &message.to_string(), &current);
     let next = apply(&message).unwrap().changes.unwrap();
     assert_eq!(next.dimensions[0].origin, Some(Origin::Inferred));
+    assert_eq!(next.matrices[0].origin, Some(Origin::Inferred));
     assert_eq!(next.campaigns[0].origin, Some(Origin::Inferred));
     assert_eq!(next.programs[0].origin, Some(Origin::Inferred));
-    for group in ["hosts", "resources", "dimensions", "campaigns", "programs"] {
+    for group in [
+        "hosts",
+        "resources",
+        "dimensions",
+        "matrices",
+        "campaigns",
+        "programs",
+    ] {
         for fake in ["approved", "manual"] {
             message["changes"][group][0]["origin"] = serde_json::json!(fake);
             assert!(apply(&message).is_err(), "{group}: {fake}");

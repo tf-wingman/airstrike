@@ -30,6 +30,12 @@ fn revise(group: &str, prior: Value, replacement: Value, author: AgentRole) {
 #[test]
 fn draft_planning_records_require_an_explicit_edit_by_the_right_role() {
     revise(
+        "matrices",
+        json!({"key":"draft","origin":"inferred","name":"Save"}),
+        json!({"key":"draft","name":"Save changes"}),
+        Specification,
+    );
+    revise(
         "dimensions",
         json!({"key":"draft","origin":"inferred","values":["en"]}),
         json!({"key":"draft","values":["en","de"]}),
@@ -41,6 +47,43 @@ fn draft_planning_records_require_an_explicit_edit_by_the_right_role() {
         json!({"key":"draft","name":"Startup tests"}),
         CaseAuthor,
     );
+}
+
+#[test]
+fn only_explicit_edits_can_switch_an_existing_target_to_named_coverage() {
+    let matrix = json!({
+        "key":"editing","name":"Editing","columns":["action:open"],
+        "variants":[{"config":{},"cells":{"action:open":"required"}}]
+    });
+    let change =
+        json!({"answer":"Specify the open check.","changes":{"matrices":[matrix]}}).to_string();
+    let current: Definition = serde_json::from_value(json!({"actions":[{"key":"open"}]})).unwrap();
+    for mode in [Run, Discover, Iterate] {
+        assert!(parse(Coordinator, mode, &change, &current).is_err());
+    }
+    assert!(parse(Discovery, Edit, &change, &current).is_err());
+    let named = parse(Coordinator, Edit, &change, &current)
+        .unwrap()
+        .changes
+        .unwrap();
+    airstrike_core::validation::validate(&named).unwrap();
+    assert_eq!(named.matrices[0].origin, Some(Origin::Inferred));
+    let untick = change.replace("required", "off");
+    for mode in [Run, Discover, Iterate] {
+        assert!(parse(Coordinator, mode, &untick, &named).is_err());
+    }
+    let patch =
+        r#"{"answer":"Leave intact","changes":{"actions":[{"key":"save","source":"docs"}]}}"#;
+    assert_eq!(
+        parse(Coordinator, Run, patch, &named)
+            .unwrap()
+            .changes
+            .unwrap()
+            .matrices,
+        named.matrices
+    );
+    let remove = r#"{"answer":"Remove","remove":{"matrices":["editing"]}}"#;
+    assert!(parse(Coordinator, Edit, remove, &named).is_err());
 }
 
 #[test]

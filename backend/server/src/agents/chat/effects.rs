@@ -29,6 +29,8 @@ fn minimum_access(current: &Definition, next: &Definition) -> Access {
     if current.hosts != next.hosts
         || current.resources != next.resources
         || !next.dimensions.starts_with(&current.dimensions)
+        || !next.matrices.starts_with(&current.matrices)
+        || (current.matrices.is_empty() && !next.matrices.is_empty() && !current.actions.is_empty())
         || !next.campaigns.starts_with(&current.campaigns)
         || !next.programs.starts_with(&current.programs)
     {
@@ -252,15 +254,18 @@ mod tests {
     fn corrections_require_owner_access_before_the_write_and_under_the_lock() {
         let mut current = Definition::default();
         current.dimensions.push(Default::default());
+        current.matrices.push(Default::default());
         current.campaigns.push(Default::default());
         current.programs.push(Default::default());
         let mut next = current.clone();
         next.dimensions.push(Default::default());
+        next.matrices.push(Default::default());
         next.campaigns.push(Default::default());
         next.programs.push(Default::default());
         assert_eq!(minimum_access(&current, &next), Access::Operator);
         for change in [
             |next: &mut Definition| next.dimensions.clear(),
+            |next: &mut Definition| next.matrices[0].name = "Edited matrix".into(),
             |next: &mut Definition| next.campaigns[0].name = "Revised".into(),
             |next: &mut Definition| next.programs[0].content = "Revised".into(),
             |next: &mut Definition| next.hosts.push(Default::default()),
@@ -270,6 +275,19 @@ mod tests {
             change(&mut next);
             assert_eq!(minimum_access(&current, &next), Access::Owner);
         }
+    }
+
+    #[test]
+    fn adopting_named_coverage_for_existing_actions_requires_the_owner() {
+        let mut current = Definition::default();
+        current.actions.push(Default::default());
+        let mut next = current.clone();
+        next.matrices.push(Default::default());
+        assert_eq!(minimum_access(&current, &next), Access::Owner);
+        assert_eq!(
+            minimum_access(&Definition::default(), &next),
+            Access::Operator
+        );
     }
 
     #[test]

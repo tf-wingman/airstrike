@@ -49,6 +49,7 @@ impl Scope {
             hosts,
             resources,
             dimensions,
+            matrices,
             exclusions,
             actions,
             behaviors,
@@ -63,7 +64,10 @@ impl Scope {
         }
         if !self.inventory && (!hosts.is_empty() || !resources.is_empty())
             || !self.matrix
-                && (!dimensions.is_empty() || !actions.is_empty() || !behaviors.is_empty())
+                && (!dimensions.is_empty()
+                    || !matrices.is_empty()
+                    || !actions.is_empty()
+                    || !behaviors.is_empty())
             || !self.cases && (!cases.is_empty() || !campaigns.is_empty())
             || !self.programs && !programs.is_empty()
         {
