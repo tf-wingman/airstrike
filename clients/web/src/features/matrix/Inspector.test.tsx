@@ -196,6 +196,8 @@ it('links disabled definitions once for the matching variant without implying co
   )
   expect(screen.getByText(fact.reason)).toBeTruthy()
   expect(screen.getByText('Disabled')).toBeTruthy()
+  expect(screen.getByText('Case disabled')).toBeTruthy()
+  expect(screen.queryByText('Missing case')).toBeNull()
   expect(screen.getByText('Disabled cases supply no checks to this plan.')).toBeTruthy()
   expect(screen.queryByText(/Fast only|Other host|Extra axis|No checks/)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Private resource' }))

@@ -1,5 +1,6 @@
 import type { Behavior, CellIntent, Definition, Labels, SpecMatrix } from '../../generated'
 import { matchesFilters } from './case-link'
+import { disabledCaseLookup } from './disabled'
 import { summarize, type Fact, type Selection } from './projection'
 
 export function rowKey(axes: string[], config: Labels) {
@@ -48,6 +49,7 @@ export function sheetResults(
   const byRow = new Map(matrix.variants.map((row, i) => [rowKey(matrix.dimensions, row.config), i]))
   const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
   const columns = new Set(matrix.columns)
+  const hasDisabledCase = disabledCaseLookup(definition)
   const records = new Map<number, Map<string, Fact[]>>()
   for (const fact of facts) {
     const key = rowKey(matrix.dimensions, fact.config)
@@ -70,20 +72,25 @@ export function sheetResults(
   for (const [index, row] of records) {
     const cells = new Map<string, SheetResult>()
     for (const [column, items] of row) {
-      const { state, active, selected, breakdown, counts } = summarize(items, frozen)
+      const visible = items.filter((item) => !hasDisabledCase(item))
+      const disabled = items.length - visible.length
+      const { state, active, selected, breakdown, counts } = summarize(visible, frozen)
       const light: Light | undefined =
         !frozen || !selected
           ? undefined
           : state === 'pass' || state === 'not_run' || state === 'fail' || state === 'running'
             ? state
             : 'partial'
-      const reason = items.length === 1 ? items[0].result?.reason || items[0].reason : ''
+      const reason = visible.length === 1 ? visible[0].result?.reason || visible[0].reason : ''
       const gap = counts.has('missing') || counts.has('unspecified') || counts.has('invalid')
       cells.set(column, {
         light,
         active,
         gap,
-        detail: [breakdown, reason].filter(Boolean).join(' · '),
+        disabled: disabled > 0 || undefined,
+        detail: [breakdown, disabled && disabled + ' with disabled cases', reason]
+          .filter(Boolean)
+          .join(' · '),
       })
     }
     results.set(index, cells)
@@ -91,7 +98,13 @@ export function sheetResults(
   return results
 }
 
-export type SheetResult = { light?: Light; active: boolean; gap: boolean; detail: string }
+export type SheetResult = {
+  light?: Light
+  active: boolean
+  gap: boolean
+  disabled?: boolean
+  detail: string
+}
 export type Area = { rows: number[]; columns: string[] }
 
 export function tally(matrix: SpecMatrix, { rows, columns }: Area) {

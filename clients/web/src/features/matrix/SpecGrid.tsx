@@ -74,11 +74,12 @@ export function SpecGrid({
     })
   }, [matrix, dims, filters, query, hosts])
   const stats = useMemo(() => {
-    const totals = { pass: 0, fail: 0, partial: 0, not_run: 0, running: 0, gap: 0 }
+    const totals = { pass: 0, fail: 0, partial: 0, not_run: 0, running: 0, gap: 0, disabled: 0 }
     for (const i of matches) {
       for (const cell of results.get(i)?.values() ?? []) {
         if (cell.light) totals[cell.light]++
         if (cell.gap) totals.gap++
+        if (cell.disabled) totals.disabled++
       }
     }
     return totals
@@ -170,7 +171,16 @@ export function SpecGrid({
               <Box value="not_applicable" />
               N/A <strong>{bounds.skipped.toLocaleString()}</strong>
             </span>
-            {stats.gap > 0 && <span className="spec-missing">{count(stats.gap, 'gap')}</span>}
+            {stats.disabled > 0 && (
+              <span title="Requirements with disabled test cases">
+                Disabled <strong>{stats.disabled.toLocaleString()}</strong>
+              </span>
+            )}
+            {stats.gap > 0 && (
+              <span className="spec-missing" title="Missing cases or expectations">
+                {count(stats.gap, 'gap')}
+              </span>
+            )}
           </div>
         )}
       </div>

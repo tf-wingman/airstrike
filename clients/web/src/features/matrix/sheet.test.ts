@@ -25,6 +25,24 @@ const matrix: SpecMatrix = {
 }
 const area = { rows: [0, 1, 2, 3], columns: [behavior] }
 
+it('separates requirements backed by idle implementations from actual missing cases', () => {
+  const missing = { ...facts[0], disposition: 'missing' as const, result: undefined }
+  const paused = {
+    ...definition,
+    cases: definition.cases.map((test) => ({ ...test, disabled: true })),
+  }
+  expect(sheetResults(paused, matrix, [missing], false).get(0)?.get(behavior)).toMatchObject({
+    disabled: true,
+    gap: false,
+    detail: '1 with disabled cases',
+  })
+  expect(
+    sheetResults({ ...paused, cases: [] }, matrix, [missing], false)
+      .get(0)
+      ?.get(behavior)?.gap,
+  ).toBe(true)
+})
+
 it('edits the filtered scope and counts only the net decisions, leaving N/A alone', () => {
   expect(tally(matrix, area)).toEqual({
     total: 3,

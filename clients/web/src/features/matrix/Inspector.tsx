@@ -23,6 +23,7 @@ import { count } from '../resources/shared'
 import { caseLink, matchesCase, matchesFilters } from './case-link'
 import { appliesToAction, rowKey } from './sheet'
 import { newBehavior, requiresCheck } from './declarations'
+import { disabledCaseLookup } from './disabled'
 import { Light } from './Grid'
 import { expected, type RuleEdit } from './RuleEditor'
 import {
@@ -349,7 +350,15 @@ export function Inspector({
     : matrix && action && (!selection.behavior || behavior?.action === action.key)
       ? inspectColumn(matrix, selection, action.key, behaviors, selected, limit)
       : { rows: [], planned: [] }
-  const summary = summarize(planned, !!run)
+  const disabled = useMemo(
+    () => disabledCaseLookup(definition, plan.scope.host),
+    [definition, plan.scope.host],
+  )
+  const summary = summarize(
+    planned.filter((item) => !disabled(item)),
+    !!run,
+  )
+  const inactive = planned.filter(disabled).length
   const context = selection?.configuration
     ? configLabel(selection.configuration)
     : 'All configurations'
@@ -406,9 +415,10 @@ export function Inspector({
             {unsaved && <Notice>Unsaved matrix edits. Checks reflect the saved revision.</Notice>}
             {planned.length > 0 && (!single || (summary.active && summary.state === 'fail')) && (
               <div className="toolbar">
-                <Light state={summary.state} />
+                {inactive !== planned.length && <Light state={summary.state} />}
                 {summary.active && summary.state === 'fail' && <Light state="running" />}
                 <span className="muted">{summary.breakdown}</span>
+                {inactive > 0 && <span className="muted">{inactive} with disabled cases</span>}
               </div>
             )}
             {plan.truncated && (
@@ -437,7 +447,9 @@ export function Inspector({
                         ? 'Expected behavior'
                         : rule?.name || behavior || 'No behavior declared'}
                     </h3>
-                    {state ? (
+                    {fact && disabled(fact) ? (
+                      <Status status="disabled" label="Case disabled" />
+                    ) : state ? (
                       <Light
                         state={state}
                         label={
