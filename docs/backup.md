@@ -14,10 +14,16 @@ Use PostgreSQL tools that match the running server.
    every Target. Use a password file or your normal PostgreSQL authentication.
 3. At the same time, copy the configuration directory, token files and
    the complete `data_dir` named by `server.toml`. Include worker journals,
-   source snapshots, TLS keys and provider credentials stored elsewhere.
-   Preserve ownership and permissions.
+   source snapshots, TLS keys and dedicated provider credentials stored
+   elsewhere. Preserve ownership, permissions and symbolic links.
 4. Record the database and release versions, Target and Run counts and file
    checksums. Keep the backup in protected storage outside Git and web roots.
+
+For a [shared Codex login](../backend/providers/README.md#reuse-an-existing-codex-login-on-unix),
+the Target's provider directory contains links to `auth.json`, `auth.lock`
+and `auth.json.lock` in the operator's login directory. Inactive grant
+directories can also contain these links. Following them during backup
+could copy the operator's credentials into the archive.
 
 For the [local setup](start.md), an example logical export is
 
@@ -47,6 +53,13 @@ Restore the files to a separate private path. Edit the copy of
 `server.toml` so `database_url` points to the restored database and
 `data_dir` points to the restored state. Check any other absolute paths.
 See https://www.postgresql.org/docs/18/app-pgrestore.html
+
+Review each `codex_login_home` grant before checking the copy. Absolute
+links may still point to a live account. To disconnect Codex on the copy,
+remove both `codex_login_home` and `codex_binary`. Disable `auto_investigate`
+if this leaves the Target without a provider. To reconnect, authorize the
+intended operator login separately. Changing its path starts a separate
+provider workspace.
 
 ## Upgrade and verify the copy
 

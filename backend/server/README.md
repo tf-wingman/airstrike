@@ -103,13 +103,18 @@ and clear its binding on the active, idle Target first.
 | [Chromium](../workers/browser/README.md) | Configure the browser adapter and allow the required site, API and asset origins. |
 | [SSH](../workers/SSH.md) | Pin the remote Host key, dedicate a worker account and preserve its private journal across upgrades. |
 | [Source discovery](src/discovery/README.md) | Set `source_root` to a sanitized, read-only snapshot. The source label in a client grants no file access. |
-| [Codex or OpenCode](../providers/README.md) | Set `codex_binary` or a dedicated loopback `opencode_endpoint` for the Target and provision separate provider credentials. A local provider can forward data to a remote model. |
+| [Codex or OpenCode](../providers/README.md) | Set `codex_binary` or a dedicated loopback `opencode_endpoint` for the Target. Prefer separate credentials. A local provider can forward data to a remote model. |
 
 For source and provider access, append **one** `[[targets]]` table per Target.
 If an older file has a top-level `targets = []`, remove it first. Put the Target UUID in
 `id` and combine its grants in that table. Keep snapshots separate from
 private state. Check and restart after edits, then refresh the model list
 in [Agents](../../docs/agents.md). Deterministic cases need no provider.
+
+On Unix, an operator can explicitly [reuse a Codex login](../providers/README.md#reuse-an-existing-codex-login-on-unix)
+by adding `codex_login_home` alongside `codex_binary` for a trusted Target.
+That Target uses the account's model access and allowance. Its working
+directory and conversation history stay separate.
 
 **Automatic investigation** is off by default. To let the Solver inspect a
 new quarantine or exhausted infrastructure retry, set `auto_investigate = true`
@@ -136,6 +141,7 @@ and private configuration outside the public build.
 - For upgrades, let work finish and stop the server with Ctrl+C or
   SIGTERM. Back up PostgreSQL, the private configuration and `data_dir`
   together. Preserve worker receipts, provider state and evidence objects.
+  Preserve symbolic links without following them to external login files.
   Run the new binary's `migrate` and `check` commands before `serve`.
   Confirm `curl -fsS http://127.0.0.1:8484/health` and `airstrike me`.
 - Follow the [restore drill](../../docs/backup.md) to check a backup in a
