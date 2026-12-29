@@ -1,3 +1,6 @@
+.overlay.wide:has(.matrix-editor) {
+  width: 1200px;
+}
 .matrix-editor {
   margin: 0;
   padding: 0;
@@ -47,6 +50,7 @@
 }
 .matrix-column-line {
   display: flex;
+  break-inside: avoid;
   align-items: flex-start;
   min-width: 0;
   padding-block: 3px;
@@ -146,7 +150,7 @@
 .table-wrap.matrix-preview-table :is(td, th) {
   padding: 6px 10px;
   white-space: normal;
-  min-width: 100px;
+  min-width: 88px;
   max-width: 220px;
   overflow-wrap: anywhere;
 }
@@ -164,7 +168,9 @@
 .matrix-preview-table tbody td:first-child {
   background: var(--elevated);
 }
-.matrix-preview-decision {
+.table-wrap.matrix-preview-table .matrix-preview-decision {
+  min-width: 66px;
+  padding-inline: 4px;
   text-align: center;
   border-inline-start: 1px solid var(--line);
 }
@@ -173,6 +179,15 @@
   vertical-align: middle;
   font-size: 15px;
   color: var(--muted);
+}
+@media (min-width: 1020px) {
+  .matrix-column-list:has(.matrix-action-columns > :nth-child(6)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+  }
+  .matrix-action-columns:has(> :nth-child(6)) {
+    column-count: 2;
+    column-gap: 22px;
+  }
 }
 @media (max-width: 720px) {
   .matrix-identity {

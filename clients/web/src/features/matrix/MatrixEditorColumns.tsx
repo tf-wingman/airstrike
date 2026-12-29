@@ -305,41 +305,43 @@ export function MatrixEditorColumns({
             {isAxis ? 'Choose what varies between rows.' : 'Choose what to test for each variant.'}
           </span>
         )}
-        {visible.map((key, i) => {
-          const index = i + (isAxis ? 0 : page.start)
-          const label = (isAxis ? dimensions.get(key)?.name : names.get(key)) || key
-          return (
-            <div key={key} className="matrix-column-line">
-              {isAxis ? (
-                axis(key)
-              ) : (
-                <span>
-                  {label} <span className="muted small-text">{key.split(':')[0]}</span>
-                </span>
-              )}
-              <IconButton
-                small
-                label={'Move ' + label + ' up'}
-                icon={ChevronUp}
-                disabled={!index}
-                onClick={() => change(index, -1)}
-              />
-              <IconButton
-                small
-                label={'Move ' + label + ' down'}
-                icon={ChevronDown}
-                disabled={index === ordered.length - 1}
-                onClick={() => change(index, 1)}
-              />
-              <IconButton
-                small
-                label={'Remove ' + label}
-                icon={X}
-                onClick={() => change(index, 0)}
-              />
-            </div>
-          )
-        })}
+        <div className={isAxis ? undefined : 'matrix-action-columns'}>
+          {visible.map((key, i) => {
+            const index = i + (isAxis ? 0 : page.start)
+            const label = (isAxis ? dimensions.get(key)?.name : names.get(key)) || key
+            return (
+              <div key={key} className="matrix-column-line">
+                {isAxis ? (
+                  axis(key)
+                ) : (
+                  <span>
+                    {label} <span className="muted small-text">{key.split(':')[0]}</span>
+                  </span>
+                )}
+                <IconButton
+                  small
+                  label={'Move ' + label + ' up'}
+                  icon={ChevronUp}
+                  disabled={!index}
+                  onClick={() => change(index, -1)}
+                />
+                <IconButton
+                  small
+                  label={'Move ' + label + ' down'}
+                  icon={ChevronDown}
+                  disabled={index === ordered.length - 1}
+                  onClick={() => change(index, 1)}
+                />
+                <IconButton
+                  small
+                  label={'Remove ' + label}
+                  icon={X}
+                  onClick={() => change(index, 0)}
+                />
+              </div>
+            )
+          })}
+        </div>
         {!isAxis && page.controls}
         {adding && kinds.includes(adding) ? (
           <ColumnPicker
