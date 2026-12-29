@@ -203,17 +203,20 @@ function inspectColumn(
   matrix: SpecMatrix,
   selection: Selection,
   action: string,
-  rules: Behavior[],
+  rules: ReadonlyMap<string, Behavior>,
   facts: Fact[],
   limit: number,
 ) {
-  const column =
-    selection.behavior && matrix.columns.includes('behavior:' + selection.behavior)
-      ? 'behavior:' + selection.behavior
-      : 'action:' + action
+  const explicit = selection.behavior && matrix.columns.includes('behavior:' + selection.behavior)
+  const column = explicit ? 'behavior:' + selection.behavior : 'action:' + action
   const rows: Detail[] = []
   const planned: Fact[] = []
   if (!matrix.columns.includes(column)) return { rows, planned }
+
+  // An explicit behavior outside its conditions creates a gap only in
+  // that column. A grouped action requests the applicable rules instead.
+  const includesRule = (rule: Behavior | undefined, config: Labels) =>
+    explicit || (rule && rule.expectation !== 'not_applicable' && matchesFilters(rule.when, config))
 
   const axes = matrix.dimensions
   const identity = (config: Labels) =>
@@ -223,16 +226,15 @@ function inspectColumn(
   const exact = selection.configuration && identity(selection.configuration)
   const byRow = new Map<string, Fact[]>()
   for (const fact of facts) {
+    if (fact.behavior && !includesRule(rules.get(fact.behavior), fact.config)) continue
     const key = identity(fact.config)
     if (key === undefined) continue
     const records = byRow.get(key) ?? []
     records.push(fact)
     byRow.set(key, records)
   }
-  const candidates = rules.filter((rule) =>
-    selection.behavior
-      ? rule.key === selection.behavior
-      : rule.action === action && rule.expectation !== 'not_applicable',
+  const candidates = [...rules.values()].filter((rule) =>
+    selection.behavior ? rule.key === selection.behavior : rule.action === action,
   )
   for (const { config, cells } of matrix.variants) {
     const key = identity(config)
@@ -249,11 +251,11 @@ function inspectColumn(
       // obligations and cannot acquire a verdict or a job.
       const before = rows.length
       for (const rule of candidates) {
-        if (!selection.behavior && !matchesFilters(rule.when, config)) continue
+        if (!includesRule(rule, config)) continue
         rows.push({ config, behavior: rule.key, intent })
         if (rows.length > limit) break
       }
-      if (rows.length === before) rows.push({ config, behavior: '', intent })
+      if (rows.length === before && !selection.behavior) rows.push({ config, behavior: '', intent })
     }
   }
   return { rows, planned }
@@ -344,7 +346,7 @@ export function Inspector({
         planned: selected,
       }
     : matrix && action && (!selection.behavior || behavior?.action === action.key)
-      ? inspectColumn(matrix, selection, action.key, definition.behaviors, selected, limit)
+      ? inspectColumn(matrix, selection, action.key, behaviors, selected, limit)
       : { rows: [], planned: [] }
   const summary = summarize(planned, !!run)
   const context = selection?.configuration

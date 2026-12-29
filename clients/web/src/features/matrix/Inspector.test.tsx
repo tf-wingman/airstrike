@@ -314,6 +314,41 @@ it('limits a column to its matrix rows and respects staged edits', () => {
   expect(screen.queryByText('1 mapped')).toBeNull()
 })
 
+it('isolates explicit gaps from overlapping action columns', () => {
+  const { plan } = preparedRun()
+  const rule = plan.definition.behaviors[0]
+  plan.definition.behaviors.push(
+    { ...rule, key: 'fast', name: 'Fast only', when: { mode: ['fast'] } },
+    { ...rule, key: 'unused', name: 'Unused', expectation: 'not_applicable' },
+  )
+  plan.definition.matrices = [
+    namedMatrix('required', 'action:read'),
+    ...['fast', 'unused'].map((key) => ({ ...namedMatrix('required', 'behavior:' + key), key })),
+  ]
+  for (const key of ['fast', 'unused']) {
+    plan.obligations.push({
+      ...plan.obligations[0],
+      behavior: key,
+      key,
+      disposition: 'unspecified',
+      checks: [],
+    })
+  }
+  const props = { plan, facts: plan.obligations, close: vi.fn(), edit: vi.fn() }
+  const view = render(
+    <Inspector
+      {...props}
+      selection={{ matrix: 'access', action: 'read', configuration: cell.configuration }}
+    />,
+  )
+  expect(screen.getByText('Mapped')).toBeTruthy()
+  expect(screen.queryByText(/Fast only|Unused|Unspecified/)).toBeNull()
+  for (const key of ['fast', 'unused']) {
+    view.rerender(<Inspector {...props} selection={{ ...cell, behavior: key, matrix: key }} />)
+    expect(screen.getByText('Unspecified')).toBeTruthy()
+  }
+})
+
 it('leads with direct cell evidence and keeps the frozen rule available on demand', async () => {
   const user = userEvent.setup()
   const run = preparedRun()
