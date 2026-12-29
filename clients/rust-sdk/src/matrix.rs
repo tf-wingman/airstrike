@@ -15,6 +15,8 @@ pub struct MatrixCell {
     pub jobs: Vec<Uuid>,
     pub dispositions: BTreeMap<Disposition, u32>,
     pub counts: Counts,
+    /// Passing obligations whose frozen expectation requires refusal.
+    pub verified_refusals: u32,
     pub missing_results: u32,
     pub light: Light,
     pub active: bool,
@@ -54,6 +56,7 @@ impl MatrixCell {
                 Some(Disposition::Unselected) => "Unselected",
                 _ => "No selection",
             },
+            Light::Green if self.verified_refusals > 0 => "Pass · Verified refusal",
             Light::Yellow if self.missing_results == selected => "Result unavailable",
             Light::Yellow if self.counts.blocked == selected => "Blocked",
             Light::Yellow if self.counts.error == selected => "Error",
@@ -211,6 +214,13 @@ fn project<'a, K: Ord>(
     run: Option<&Run>,
     key: impl Fn(&'a Obligation) -> Option<K>,
 ) -> BTreeMap<K, MatrixCell> {
+    let refusals: HashSet<_> = plan
+        .definition
+        .behaviors
+        .iter()
+        .filter(|b| b.expectation == Expectation::Refuse)
+        .map(|b| b.key.as_str())
+        .collect();
     let provisional: HashSet<_> = run
         .into_iter()
         .flat_map(|run| &run.assessment.checks)
@@ -275,6 +285,9 @@ fn project<'a, K: Ord>(
         }
         if let Some(result) = results.get(fact.key.as_str()) {
             cell.observe(result);
+            if result.verdict == Verdict::Pass && refusals.contains(fact.behavior.as_str()) {
+                cell.verified_refusals += 1;
+            }
             if !result.reason.is_empty() {
                 cell.reasons.push(format!("{subject} · {}", result.reason));
             }

@@ -108,6 +108,32 @@ fn grouped_results_count_each_obligation_once_and_link_jobs_by_assignment() {
 }
 
 #[test]
+fn only_passing_selected_refusals_receive_a_verified_refusal_label() {
+    let mut run = Run::default();
+    run.plan.definition.behaviors.push(Behavior {
+        key: "denied".into(),
+        expectation: Expectation::Refuse,
+        ..Default::default()
+    });
+    run.plan.obligations.push(obligation("denied"));
+    run.assessment.cells.push(Cell {
+        obligation: "denied".into(),
+        verdict: Verdict::Pass,
+        ..Default::default()
+    });
+    assert_eq!(preview_cells(&run.plan)[0].verified_refusals, 0);
+    assert_eq!(
+        matrix_cells(&run)[0].status_label(),
+        "Pass · Verified refusal"
+    );
+    run.assessment.cells[0].verdict = Verdict::Fail;
+    assert_eq!(matrix_cells(&run)[0].verified_refusals, 0);
+    run.assessment.cells[0].verdict = Verdict::Pass;
+    run.plan.obligations[0].disposition = Disposition::Unselected;
+    assert_eq!(matrix_cells(&run)[0].verified_refusals, 0);
+}
+
+#[test]
 fn an_action_without_behaviors_has_a_visible_gap_and_no_phantom_links() {
     let plan = Plan {
         obligations: vec![Obligation {
