@@ -20,7 +20,7 @@ pub(super) fn approve(
     if role != AgentRole::Coordinator {
         return Err("Use the Coordinator for explicit approvals.".into());
     }
-    let usage = "Use /approve with one kind (action, behavior, case, host, resource, dimension, campaign or program), a key and an optional @revision.";
+    let usage = "Use /approve with one kind (action, behavior, case, host, resource, dimension, matrix, campaign or program), a key and an optional @revision.";
     let (Some(kind), Some(key)) = (words.next(), words.next()) else {
         return Err(usage.into());
     };
@@ -40,7 +40,7 @@ pub(super) fn approve(
     if access != Access::Owner
         && matches!(
             kind,
-            "host" | "resource" | "dimension" | "campaign" | "program"
+            "host" | "resource" | "dimension" | "matrix" | "campaign" | "program"
         )
     {
         return Err("Only a Target owner can approve this draft.".into());
@@ -74,6 +74,11 @@ pub(super) fn approve(
             .and_then(|v| draft(&mut v.origin, v.disabled)),
         "dimension" => next
             .dimensions
+            .iter_mut()
+            .find(|v| v.key == key)
+            .and_then(|v| draft(&mut v.origin, true)),
+        "matrix" => next
+            .matrices
             .iter_mut()
             .find(|v| v.key == key)
             .and_then(|v| draft(&mut v.origin, true)),
@@ -191,10 +196,19 @@ mod tests {
             "hosts":[{"key":"draft","origin":"inferred","test":true}],
             "resources":[{"key":"draft","origin":"inferred","disabled":true}],
             "dimensions":[{"key":"draft","origin":"inferred","values":["en"]}],
+            "matrices":[{"key":"draft","origin":"inferred","dimensions":["draft"],
+                "variants":[{"config":{"draft":"en"}}]}],
             "campaigns":[{"key":"draft","origin":"inferred"}],
             "programs":[{"key":"draft","origin":"inferred","kind":"parser","parent":"result_parser"}]
         })).unwrap();
-        for kind in ["host", "resource", "dimension", "campaign", "program"] {
+        for kind in [
+            "host",
+            "resource",
+            "dimension",
+            "matrix",
+            "campaign",
+            "program",
+        ] {
             let command = format!("/approve {kind} draft @7");
             let apply = |def: &Definition, access| approve(Coordinator, &command, def, 7, access);
             assert!(apply(&current, Access::Operator).is_err());
@@ -204,7 +218,11 @@ mod tests {
                 .changes
                 .unwrap();
             let mut expected = serde_json::to_value(&current).unwrap();
-            let group = format!("{kind}s");
+            let group = if kind == "matrix" {
+                "matrices".into()
+            } else {
+                format!("{kind}s")
+            };
             expected[&group][0]["origin"] = serde_json::json!("approved");
             assert_eq!(serde_json::to_value(&next).unwrap(), expected);
             assert!(
