@@ -21,6 +21,7 @@ import { RunLogs } from '../execution/evidence'
 import { displayOutput, observedValue } from '../execution/output'
 import { count } from '../resources/shared'
 import { caseLink, matchesCase, matchesFilters } from './case-link'
+import { appliesToAction, rowKey } from './sheet'
 import { newBehavior, requiresCheck } from './declarations'
 import { Light } from './Grid'
 import { expected, type RuleEdit } from './RuleEditor'
@@ -216,13 +217,9 @@ function inspectColumn(
   // An explicit behavior outside its conditions creates a gap only in
   // that column. A grouped action requests the applicable rules instead.
   const includesRule = (rule: Behavior | undefined, config: Labels) =>
-    explicit || (rule && rule.expectation !== 'not_applicable' && matchesFilters(rule.when, config))
+    explicit || appliesToAction(rule, config)
 
-  const axes = matrix.dimensions
-  const identity = (config: Labels) =>
-    Object.keys(config).length === axes.length && axes.every((key) => Object.hasOwn(config, key))
-      ? JSON.stringify(axes.map((key) => config[key]))
-      : undefined
+  const identity = (config: Labels) => rowKey(matrix.dimensions, config)
   const exact = selection.configuration && identity(selection.configuration)
   const byRow = new Map<string, Fact[]>()
   for (const fact of facts) {

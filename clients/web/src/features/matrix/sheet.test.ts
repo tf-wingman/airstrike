@@ -1,0 +1,107 @@
+import { expect, it } from 'vitest'
+import type { SpecMatrix } from '../../generated'
+import { preparedRun } from './__tests__/run'
+import { attachResults } from './projection'
+import { changes, rowKey, setIntent, sheetResults, tally } from './sheet'
+
+const run = preparedRun()
+const definition = run.plan.definition
+const facts = attachResults(run.plan.obligations, run.assessment.cells)
+const action = 'action:read',
+  behavior = 'behavior:denied'
+const matrix: SpecMatrix = {
+  key: 'key',
+  name: 'Reader',
+  description: '',
+  columns: [behavior],
+  dimensions: ['mode'],
+  values: {},
+  variants: [
+    { config: { mode: 'safe' }, cells: { [behavior]: 'required' } },
+    { config: { mode: 'free' }, cells: { [behavior]: 'off' } },
+    { config: { mode: 'no' }, cells: { [behavior]: 'not_applicable' } },
+    { config: { mode: 'other' }, cells: {} },
+  ],
+}
+const area = { rows: [0, 1, 2, 3], columns: [behavior] }
+
+it('edits the filtered scope and counts only the net decisions, leaving N/A alone', () => {
+  expect(tally(matrix, area)).toEqual({
+    total: 3,
+    required: 1,
+    off: 1,
+    undecided: 1,
+    skipped: 1,
+    mixed: true,
+    checked: false,
+  })
+  const selected = setIntent(matrix, area, 'required')
+  expect(tally(selected, area)).toMatchObject({ checked: true, mixed: false, skipped: 1 })
+  expect(changes(matrix, selected)).toEqual({ changed: 2, added: 2, removed: 0 })
+  const undone = setIntent(setIntent(selected, { ...area, rows: [1] }, 'off'), {
+    ...area,
+    rows: [3],
+  })
+  expect(changes(matrix, undone).changed).toBe(0)
+  const empty = setIntent(matrix, { ...area, rows: [0, 2] }, 'off')
+  expect(changes(matrix, empty)).toEqual({ changed: 1, added: 0, removed: 1 })
+  expect(empty.variants[2].cells[behavior]).toBe('not_applicable')
+  expect(setIntent(matrix, { ...area, rows: [2] }, 'off', true).variants[2].cells[behavior]).toBe(
+    'off',
+  )
+  expect(matrix.variants[0].cells[behavior]).toBe('required')
+})
+
+it('isolates overlapping sheets, partial configurations and unticked decisions', () => {
+  expect(rowKey(['role', 'key'], { key: '1', role: '2' })).toBe(
+    rowKey(['role', 'key'], { role: '2', key: '1' }),
+  )
+  const mixed = [
+    ...facts,
+    ...['free', 'no', 'other'].map((mode) => ({ ...facts[0], config: { mode } })),
+    { ...facts[0], config: { mode: 'safe', os: 'linux' } },
+    { ...facts[0], config: { key: 'safe' } },
+  ]
+  const records = sheetResults(definition, matrix, mixed, true)
+  expect([...records.keys()]).toEqual([0])
+  expect(records.get(0)?.get(behavior)).toEqual({
+    active: false,
+    detail: '1 pass',
+    light: 'pass',
+    gap: false,
+  })
+  expect(
+    sheetResults(definition, matrix, mixed, false).get(0)?.get(behavior)?.light,
+  ).toBeUndefined()
+})
+
+it('keeps grouping honest about blockers, running checks, failures and rule gaps', () => {
+  const group: SpecMatrix = {
+    ...matrix,
+    columns: [action],
+    variants: [{ config: { mode: 'safe' }, cells: { [action]: 'required' } }],
+  }
+  function light(verdict: 'fail' | 'blocked' | 'running' | 'not_run') {
+    const next = { ...facts[0], result: { ...facts[0].result!, verdict, active: true } }
+    if (verdict !== 'running' && verdict !== 'fail') next.result.active = false
+    return sheetResults(definition, group, [...facts, next], true)
+      .get(0)
+      ?.get(action)
+  }
+  expect(light('blocked')?.light).toBe('partial')
+  expect(light('not_run')?.light).toBe('partial')
+  expect(light('running')?.light).toBe('running')
+  expect(light('fail')).toMatchObject({ light: 'fail', active: true })
+  const unmatched = {
+    ...definition,
+    behaviors: [{ ...definition.behaviors[0], when: { mode: ['other'] } }],
+  }
+  expect(sheetResults(unmatched, group, facts, true).size).toBe(0)
+  const gap = { ...facts[0], disposition: 'unspecified' as const, result: undefined }
+  expect(sheetResults(unmatched, matrix, [gap], false).get(0)?.get(behavior)?.gap).toBe(true)
+  expect(
+    sheetResults(unmatched, group, [{ ...gap, behavior: '' }], true)
+      .get(0)
+      ?.get(action),
+  ).toMatchObject({ gap: true, light: undefined })
+})
