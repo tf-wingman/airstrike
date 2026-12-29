@@ -29,6 +29,13 @@ pub enum Connection {
         binary: PathBuf,
         state_dir: PathBuf,
     },
+    /// Opt in to a local file-backed login. Only authentication and its
+    /// rotation locks are shared. Tool settings and history stay Target-local.
+    CodexWithLogin {
+        binary: PathBuf,
+        state_dir: PathBuf,
+        login_home: PathBuf,
+    },
     OpenCode {
         endpoint: String,
         password: Option<String>,
@@ -36,12 +43,26 @@ pub enum Connection {
 }
 
 impl Connection {
+    async fn connect_codex(&self) -> Result<codex::Client, Error> {
+        match self {
+            Self::Codex { binary, state_dir } => {
+                codex::Client::connect(binary, state_dir, None).await
+            }
+            Self::CodexWithLogin {
+                binary,
+                state_dir,
+                login_home,
+            } => codex::Client::connect(binary, state_dir, Some(login_home)).await,
+            Self::OpenCode { .. } => Err(Error::Configuration),
+        }
+    }
+
     /// Read the current account's catalog without asking a model to perform work.
     pub async fn discover(&self) -> Result<Catalog, Error> {
         timeout(REQUEST_TIMEOUT, async {
             match self {
-                Self::Codex { binary, state_dir } => {
-                    let mut client = codex::Client::connect(binary, state_dir).await?;
+                Self::Codex { .. } | Self::CodexWithLogin { .. } => {
+                    let mut client = self.connect_codex().await?;
                     let catalog = client.catalog().await;
                     client.close().await;
                     catalog
@@ -68,9 +89,8 @@ impl Connection {
     ) -> Result<Reply, Error> {
         let events = Events(events);
         match self {
-            Self::Codex { binary, state_dir } => {
-                let mut client =
-                    prepare(&cancel, codex::Client::connect(binary, state_dir)).await?;
+            Self::Codex { .. } | Self::CodexWithLogin { .. } => {
+                let mut client = prepare(&cancel, self.connect_codex()).await?;
                 let result = client.turn(request, &cancel, &events).await;
                 client.close().await;
                 result

@@ -58,7 +58,11 @@ async fn private_dir(path: &Path) -> Result<(), Error> {
 }
 
 impl Client {
-    pub async fn connect(binary: &Path, state: &Path) -> Result<Self, Error> {
+    pub async fn connect(
+        binary: &Path,
+        state: &Path,
+        login_home: Option<&Path>,
+    ) -> Result<Self, Error> {
         if !state.is_absolute() || (!binary.is_absolute() && binary != Path::new("codex")) {
             return Err(Error::Configuration);
         }
@@ -72,8 +76,7 @@ impl Client {
         for path in [&home, &codex, &work] {
             private_dir(path).await?;
         }
-        // Refuse inherited personal configuration, untrusted project files and
-        // redirection of credentials outside the dedicated home.
+        // Refuse inherited personal configuration and untrusted project files.
         if fs::read_dir(&work)
             .await
             .map_err(|_| Error::Configuration)?
@@ -97,7 +100,10 @@ impl Client {
                 return Err(Error::Configuration);
             }
         }
-        let auth_path = login::isolated(&codex).await?;
+        let auth_path = match login_home {
+            Some(path) => login::shared(path, &codex).await?,
+            None => login::isolated(&codex).await?,
+        };
 
         let mut command = Command::new(binary);
         command
@@ -188,7 +194,17 @@ impl Client {
             }
             _ => return Err(Error::Authentication),
         };
-        client.identity = json!([state, binary, account]).to_string();
+        client.identity = match login_home {
+            Some(path) => json!([
+                state,
+                binary,
+                account,
+                path,
+                auth["workspaceRouting"]["chatgptAccountId"]
+            ]),
+            None => json!([state, binary, account]),
+        }
+        .to_string();
         Ok(client)
     }
 

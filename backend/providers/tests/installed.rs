@@ -201,6 +201,19 @@ async fn installed_codex() {
     if run_isolated("installed_codex") {
         return;
     }
+    codex_conversation(false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Linux bubblewrap and a system installation of Codex"]
+async fn installed_codex_with_login() {
+    if run_isolated("installed_codex_with_login") {
+        return;
+    }
+    codex_conversation(true).await;
+}
+
+async fn codex_conversation(shared: bool) {
     let root = tempdir_in("/state").unwrap();
     let binary = root.path().join("codex");
     fs::write(&binary,format!(
@@ -208,9 +221,29 @@ async fn installed_codex() {
     )).unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
     let state_dir = root.path().join("state");
-    let home = state_dir.join("home");
-    let connection = Connection::Codex { binary, state_dir };
+    let home = if shared {
+        root.path().join("operator")
+    } else {
+        state_dir.join("home")
+    };
+    let login_home = home.join(".codex");
+    let connection = if shared {
+        fs::create_dir_all(&login_home).unwrap();
+        fs::set_permissions(&login_home, fs::Permissions::from_mode(0o700)).unwrap();
+        // The delegated runtime must ignore the operator's settings.
+        fs::write(login_home.join("config.toml"), "this is invalid TOML").unwrap();
+        Connection::CodexWithLogin {
+            binary,
+            state_dir,
+            login_home: login_home.clone(),
+        }
+    } else {
+        Connection::Codex { binary, state_dir }
+    };
     assert_eq!(connection.discover().await, Err(Error::Authentication));
+    if shared {
+        fs::remove_file(login_home.join("config.toml")).unwrap();
+    }
     let mut login = Command::new("codex")
         .args([
             "login",
@@ -219,7 +252,7 @@ async fn installed_codex() {
             "cli_auth_credentials_store=\"file\"",
         ])
         .env("HOME", &home)
-        .env("CODEX_HOME", home.join(".codex"))
+        .env("CODEX_HOME", &login_home)
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
@@ -231,7 +264,13 @@ async fn installed_codex() {
         .await
         .unwrap();
     assert!(login.wait().await.unwrap().success());
+    if shared {
+        fs::write(login_home.join("config.toml"), "this is invalid TOML").unwrap();
+    }
     conversation(connection, "gpt-6.1-sol").await;
+    if shared {
+        assert!(!login_home.join("sessions").exists());
+    }
 }
 
 #[tokio::test]

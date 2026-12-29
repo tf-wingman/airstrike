@@ -19,6 +19,16 @@ impl Pending {
                 binary.to_string_lossy(),
                 state_dir.to_string_lossy(),
             )),
+            Connection::CodexWithLogin {
+                binary,
+                state_dir,
+                login_home,
+            } => digest(&(
+                "codex-with-login",
+                binary.to_string_lossy(),
+                state_dir.to_string_lossy(),
+                login_home.to_string_lossy(),
+            )),
             Connection::OpenCode { endpoint, .. } => digest(&("opencode", endpoint)),
         };
         let bindings = agents.capabilities(&self.detail).map_err(Error::Conflict)?;

@@ -48,6 +48,7 @@ impl Agents {
     fn connection(&self, target: Uuid, provider: Provider) -> Result<&Connection, ProviderError> {
         match (provider, self.connections.get(&(target, provider))) {
             (Provider::Codex, Some(c @ Connection::Codex { .. }))
+            | (Provider::Codex, Some(c @ Connection::CodexWithLogin { .. }))
             | (Provider::Opencode, Some(c @ Connection::OpenCode { .. }))
                 if !target.is_nil() =>
             {

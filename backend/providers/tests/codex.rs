@@ -304,3 +304,76 @@ async fn dedicated_login_refuses_unmanaged_references_and_public_credentials() {
     fs::set_permissions(auth, fs::Permissions::from_mode(0o600)).unwrap();
     connection.discover().await.unwrap();
 }
+
+fn shared() -> (TempDir, Connection, std::path::PathBuf) {
+    let (root, _) = setup(SERVER);
+    let login_home = root.path().join("account");
+    fs::create_dir(&login_home).unwrap();
+    fs::set_permissions(&login_home, fs::Permissions::from_mode(0o700)).unwrap();
+    let connection = Connection::CodexWithLogin {
+        binary: root.path().join("codex"),
+        state_dir: root.path().join("target"),
+        login_home: login_home.clone(),
+    };
+    (root, connection, login_home)
+}
+
+fn mock_login(path: &std::path::Path) {
+    let file = path.join("fixture");
+    fs::write(&file, "fictional account").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(file, path.join("auth.json")).unwrap();
+}
+
+#[tokio::test]
+async fn account_grant_preserves_rotation_without_importing_providers_or_history() {
+    let (root, connection, account) = shared();
+    assert_eq!(connection.discover().await, Err(Error::Authentication));
+    mock_login(&account);
+    for name in ["config.toml", "hooks.json", "AGENTS.md", "sessions"] {
+        fs::write(account.join(name), "private").unwrap();
+    }
+    let (first, second) = tokio::join!(connection.discover(), connection.discover());
+    assert_eq!(first.unwrap(), second.unwrap());
+    let home = root.path().join("target/home/.codex");
+    for name in ["auth.json", "auth.lock", "auth.json.lock"] {
+        assert_eq!(fs::read_link(home.join(name)).unwrap(), account.join(name));
+    }
+    assert_eq!(fs::read_dir(&home).unwrap().count(), 3);
+    mock_login(&account);
+    connection.discover().await.unwrap();
+    fs::remove_file(account.join("auth.json")).unwrap();
+    assert_eq!(connection.discover().await, Err(Error::Authentication));
+    let transcript = fs::read_to_string(root.path().join("target/home/requests")).unwrap();
+    assert!(!transcript.contains("account/auth"));
+    assert!(!transcript.contains("fictional account"));
+}
+
+#[tokio::test]
+async fn account_grant_refuses_private_file_substitution_or_a_different_login() {
+    let (root, connection, account) = shared();
+    mock_login(&account);
+    let home = root.path().join("target/home/.codex");
+    fs::set_permissions(&account, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(connection.discover().await, Err(Error::Configuration));
+    fs::set_permissions(&account, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(account.join("auth.json"), fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(connection.discover().await, Err(Error::Configuration));
+    mock_login(&account);
+    std::os::unix::fs::symlink(root.path().join("unrelated"), account.join("auth.lock")).unwrap();
+    assert_eq!(connection.discover().await, Err(Error::Configuration));
+    fs::remove_file(account.join("auth.lock")).unwrap();
+    mock_login(&home);
+    assert_eq!(connection.discover().await, Err(Error::Configuration));
+    assert_eq!(fs::read_dir(&home).unwrap().count(), 1);
+    fs::remove_file(home.join("auth.json")).unwrap();
+    connection.discover().await.unwrap();
+    for name in ["auth.json", "auth.lock", "auth.json.lock"] {
+        let link = home.join(name);
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(root.path().join("unrelated"), &link).unwrap();
+        assert_eq!(connection.discover().await, Err(Error::Configuration));
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(account.join(name), link).unwrap();
+    }
+}
