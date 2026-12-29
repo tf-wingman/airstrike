@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import suppress
 from pathlib import Path
 from uuid import UUID
 
@@ -264,7 +263,8 @@ class Channel:
         self.cancelled = False
         self.child_exited = False
         self.monitor = select.poll()
-        self.monitor.register(1, 0)
+        # Darwin ignores poll entries with a zero interest mask.
+        self.monitor.register(1, select.POLLHUP | select.POLLERR)
         os.set_blocking(1, False)
         for signum in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGCHLD):
             signal.signal(signum, self.interrupt)
@@ -379,8 +379,23 @@ class Capture:
 
 def signal_group(child, signum):
     # Hold the waitable leader until the last signal so its PID cannot be reused.
-    with suppress(ProcessLookupError):
+    if child.returncode is not None:
+        return
+    try:
         os.killpg(child.pid, signum)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        if signum != signal.SIGKILL:
+            raise
+        # Darwin returns EPERM for a group containing just an exited leader.
+        # Reap it and check for surviving members without sending a signal.
+        child.wait(timeout=2)
+        try:
+            os.killpg(child.pid, 0)
+        except ProcessLookupError:
+            return
+        raise
 
 
 def supervise(child, channel, spec, captures, deadline):

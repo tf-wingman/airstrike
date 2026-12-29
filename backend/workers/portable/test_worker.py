@@ -4,6 +4,7 @@ import json
 import os
 import runpy
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 WORKER = Path(__file__).resolve().with_name("airstrike-worker.py")
 
@@ -181,6 +183,26 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.result(self.request())["state"], "uncertain")
         self.fixture("import sys; sys.stderr.buffer.write(b'\\xff')")
         self.assertEqual(self.result(self.request())["state"], "uncertain")
+
+    def test_permission_error_needs_proof_the_group_is_gone(self):
+        signal_group = runpy.run_path(str(WORKER))["signal_group"]
+        for probe in [ProcessLookupError(), PermissionError(), None]:
+            child = Mock(pid=12345, returncode=None)
+            child.wait.side_effect = lambda timeout, process=child: setattr(
+                process, "returncode", 0
+            )
+            with patch.object(os, "killpg", side_effect=[PermissionError(), probe]) as kill:
+                if isinstance(probe, ProcessLookupError):
+                    signal_group(child, signal.SIGKILL)
+                else:
+                    with self.assertRaises(PermissionError):
+                        signal_group(child, signal.SIGKILL)
+                # A cleanup retry must never signal a PID released by wait().
+                signal_group(child, signal.SIGKILL)
+                child.wait.assert_called_once_with(timeout=2)
+                self.assertEqual(
+                    kill.call_args_list, [call(child.pid, signal.SIGKILL), call(child.pid, 0)]
+                )
 
     def test_descendant_cannot_keep_output_open_after_command_exit(self):
         self.fixture(
