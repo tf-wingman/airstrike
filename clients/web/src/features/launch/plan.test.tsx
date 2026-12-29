@@ -38,6 +38,36 @@ it('shows blocked jobs and omitted combinations as different outcomes', () => {
   expect(screen.getByText(/Unsupported platform/)).toBeTruthy()
 })
 
+it('separates disabled coverage from missing implementations and other omissions', () => {
+  const plan = sample().plan
+  plan.assignments = []
+  plan.definition.cases[0].disabled = true
+  plan.definition.cases[0].when = { os: ['linux'] }
+  const missing = { ...plan.obligations[0], disposition: 'missing' as const, checks: [] }
+  plan.obligations = [
+    { ...missing, key: 'disabled', config: { os: 'linux' } },
+    { ...missing, key: 'missing', config: { os: 'macos' } },
+    { ...missing, key: 'other', config: { os: 'windows' }, disposition: 'unselected' },
+  ]
+  render(<PlanPreview plan={plan} />)
+  expect(screen.getByText('Omitted').previousElementSibling?.textContent).toBe('3')
+  expect(
+    screen.getByText('No matching case (1 combination)').closest('details')?.textContent,
+  ).toContain('os = macos')
+  expect(
+    screen.getByText('Matching case disabled (1 combination)').closest('details')?.textContent,
+  ).toContain('os = linux')
+  expect(
+    screen.getByText('Other omissions (1 combination)').closest('details')?.textContent,
+  ).toContain('os = windows')
+  expect(screen.getByText(/No jobs match this scope/)).toBeTruthy()
+  expect(plan.obligations.map(({ disposition }) => disposition)).toEqual([
+    'missing',
+    'missing',
+    'unselected',
+  ])
+})
+
 it('omits Agent work outside the reviewed selection', () => {
   const plan = sample().plan
   const test = plan.definition.cases[0]

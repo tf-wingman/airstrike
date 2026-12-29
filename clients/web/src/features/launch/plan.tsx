@@ -4,6 +4,8 @@ import type { Assignment, Plan, Task, TestCase } from '../../generated'
 import { Button, Notice, Status, humanize } from '../../ui'
 import { activeSteps } from '../execution/steps'
 import { sliceRange } from '../execution/summary'
+import { disabledCaseLookup } from '../matrix/disabled'
+import { count } from '../resources/shared'
 import { effectivePolicy } from './scope'
 import './plan.css'
 
@@ -49,7 +51,21 @@ export function indexPlan(plan: Plan) {
       if (judge) roles.add(judge)
     }
   }
-  const omissions = plan.obligations.filter((item) => item.disposition !== 'selected')
+  const hasDisabledCase = disabledCaseLookup(plan.definition, plan.scope.host)
+  const missing: Plan['obligations'] = []
+  const disabled: Plan['obligations'] = []
+  const other: Plan['obligations'] = []
+  for (const entry of plan.obligations) {
+    if (entry.disposition === 'selected') continue
+    if (hasDisabledCase(entry)) disabled.push(entry)
+    else if (entry.disposition === 'missing') missing.push(entry)
+    else other.push(entry)
+  }
+  const omissions = [
+    { label: 'No matching case', entries: missing },
+    { label: 'Matching case disabled', entries: disabled },
+    { label: disabled.length || missing.length ? 'Other omissions' : 'Omitted', entries: other },
+  ].filter(({ entries }) => entries.length)
   return { tests, roles, judges, blocked, checks, omissions }
 }
 
@@ -159,7 +175,7 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
     () => indexPlan(plan),
     [plan],
   )
-  const count = plan.assignments.length
+  const jobs = plan.assignments.length
   const slice = plan.scope.slice
   const range = plan.configuration_range
   const pairwise = effectivePolicy(plan.scope, plan.definition) === 'pairwise'
@@ -184,10 +200,10 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
       )}
       <div className="launch-metrics" aria-live="polite">
         {[
-          [count, 'Jobs'],
+          [jobs, 'Jobs'],
           [checks, 'Checks'],
           [blocked, 'Blocked'],
-          [omissions.length, 'Omitted'],
+          [omissions.reduce((n, group) => n + group.entries.length, 0), 'Omitted'],
         ].map(([value, label]) => (
           <div key={label}>
             <strong>{value}</strong>
@@ -212,14 +228,14 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
           )}
         </Notice>
       )}
-      {!plan.truncated && count === 0 && (
+      {!plan.truncated && jobs === 0 && (
         <Notice tone="warning">
           {slice
             ? 'No jobs match this slice. Check the omissions or preview another slice.'
-            : 'No jobs match this scope. Broaden the filters or add an enabled case.'}
+            : 'No jobs match this scope. Review the omissions or change the filters.'}
         </Notice>
       )}
-      {count > 0 && count === blocked && (
+      {jobs > 0 && jobs === blocked && (
         <Notice tone="warning">
           All jobs are blocked. Starting will record the blockers without executing the cases.
         </Notice>
@@ -237,7 +253,26 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
           Review {Array.from(roles).join(', ')} before starting.
         </Notice>
       )}
-      {count > 0 && (
+      {omissions.map(({ label, entries }) => (
+        <details className="launch-omissions" key={label}>
+          <summary>
+            {label} ({count(entries.length, 'combination')})
+          </summary>
+          <Windowed
+            entries={entries}
+            render={(entry) => (
+              <div key={entry.key}>
+                <strong>{entry.behavior || entry.action}</strong>
+                {entry.disposition !== 'missing' && ' · ' + humanize(entry.disposition)}
+                <div className="muted">
+                  {[pairs(entry.config), entry.reason].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            )}
+          />
+        </details>
+      ))}
+      {jobs > 0 && (
         <div className="launch-jobs">
           <Windowed
             entries={plan.assignments}
@@ -263,22 +298,6 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
             )}
           />
         </div>
-      )}
-      {omissions.length > 0 && (
-        <details className="launch-omissions">
-          <summary>Omitted combinations ({omissions.length})</summary>
-          <Windowed
-            entries={omissions}
-            render={(entry) => (
-              <div key={entry.key}>
-                <strong>{entry.behavior || entry.action}</strong> · {humanize(entry.disposition)}
-                <div className="muted">
-                  {[pairs(entry.config), entry.reason].filter(Boolean).join(' · ')}
-                </div>
-              </div>
-            )}
-          />
-        </details>
       )}
       <span className="muted mono small-text" title={plan.digest}>
         Plan {plan.digest.slice(0, 16)}
