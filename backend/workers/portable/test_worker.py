@@ -1,12 +1,15 @@
 """Exercise the forced command through stdin/stdout without an SSH account."""
 
 import json
+import os
 import runpy
+import select
 import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WORKER = Path(__file__).resolve().with_name("airstrike-worker.py")
@@ -86,6 +89,134 @@ class WorkerTest(unittest.TestCase):
         wrong["kind"] = "receipt"
         self.assertEqual(self.result(wrong)["state"], "uncertain")
         self.assertFalse(self.data.exists())
+
+    def fixture(self, code):
+        self.command["args"] = ["-IS", "-c", code]
+        self.save()
+
+    def test_live_frames_private_workspace_and_receipt(self):
+        self.command["env"] = {"TEST_VALUE": "private-value"}
+        self.profile["redact"] = ["hidden"]
+        self.fixture(
+            "import os, sys\n"
+            "assert sys.stdin.read() == ''\n"
+            "assert 'SSH_CONNECTION' not in os.environ\n"
+            "assert os.path.samefile('.', os.getenv('HOME'))\n"
+            "assert os.path.samefile('.', os.getenv('TMPDIR'))\n"
+            "print('PASS fixtürè', flush=True)\n"
+            "print(os.getenv('TEST_VALUE'), file=sys.stderr)\n"
+            "print('hid', end='', flush=True)\n"
+            "print('den')\n"
+            "print('TOKEN=private-key')\n"
+            "print('-----BEGIN PRIVATE KEY-----\\nsecret content\\n-----END PRIVATE KEY-----')\n"
+            "sys.exit(7)"
+        )
+        request = self.request()
+        logs = self.run_worker(request)
+        result = logs.pop()["outcome"]
+        self.assertEqual(result["state"], "completed")
+        self.assertEqual(result["exit_code"], 7)
+        for stream in ("stdout", "stderr"):
+            observed = "".join(r["log"]["text"] for r in logs if r["log"]["stream"] == stream)
+            self.assertEqual(observed, result[stream])
+            self.assertIn("[redacted]", observed)
+        self.assertIn("PASS fixtürè", result["stdout"])
+        for text in ("private-value", "hidden", "private-key", "secret content"):
+            self.assertNotIn(text, json.dumps([logs, result]))
+        request["kind"] = "receipt"
+        self.assertEqual(self.result(request), result)
+
+    def test_registered_commands_only(self):
+        for task in (
+            {"kind": "script", "script": "echo forbidden"},
+            {"kind": "command", "command": "unregistered"},
+            {"kind": "echo", "text": "no"},
+        ):
+            request = self.request()
+            request["invocation"]["task"] = task
+            self.assertEqual(self.result(request)["state"], "blocked")
+        request = self.request()
+        request["invocation"]["timeout_ms"] = 121_000
+        self.assertEqual(self.result(request)["state"], "blocked")
+        request = self.request()
+        request["invocation"]["task"]["args"] = ["forbidden"]
+        self.run_worker(request, valid=False)
+        request = self.request()
+        request["invocation"]["inputs"] = [{}]
+        self.run_worker(request, valid=False)
+
+    def test_racing_dispatches_only_run_once(self):
+        counter = self.root / "counter"
+        self.fixture(f"open({str(counter)!r}, 'a').write('1')")
+        request = self.request()
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            replies = list(pool.map(self.result, [request] * 6))
+        self.assertIn("completed", {r["state"] for r in replies})
+        self.assertEqual(self.result(request)["exit_code"], 0)
+        request["invocation"]["timeout_ms"] += 1
+        self.assertEqual(self.result(request)["state"], "blocked")
+        self.assertEqual(counter.read_text(), "1")
+
+    def test_timeout_and_bounded_output(self):
+        self.fixture("import time; time.sleep(8)")
+        request = self.request()
+        request["invocation"]["timeout_ms"] = 100
+        self.assertEqual(self.result(request)["state"], "uncertain")
+        self.fixture("print('x' * 65537)")
+        self.assertEqual(self.result(self.request())["state"], "uncertain")
+        self.fixture("import sys; sys.stderr.buffer.write(b'\\xff')")
+        self.assertEqual(self.result(self.request())["state"], "uncertain")
+
+    def test_disconnect_does_not_skip_operator_cleanup(self):
+        signal_file = self.root / "cancel"
+        self.fixture(
+            "import signal, sys, time\n"
+            "def stop(*_):\n"
+            f"    open({str(signal_file)!r}, 'w').write('stopped')\n"
+            "    sys.exit(1)\n"
+            "signal.signal(signal.SIGTERM, stop)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(15)"
+        )
+        request = self.request()
+        with subprocess.Popen(
+            self.cli(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as worker:
+            worker.stdin.write(json.dumps(request).encode() + b"\n")
+            worker.stdin.close()
+            self.assertTrue(select.select([worker.stdout], [], [], 3)[0])
+            self.assertEqual(json.loads(worker.stdout.readline())["log"]["text"], "ready\n")
+            worker.stdout.close()
+            worker.wait(timeout=4)
+        self.assertEqual(signal_file.read_text(), "stopped")
+        request["kind"] = "receipt"
+        result = self.result(request)
+        self.assertEqual(result["state"], "uncertain")
+        self.assertEqual(result["stdout"], "ready\n")
+
+    @unittest.skipUnless(
+        os.getenv("AIRSTRIKE_RUST_WORKER"), "Set AIRSTRIKE_RUST_WORKER to compare journals"
+    )
+    def test_interoperate_with_rust_worker(self):
+        def native(command):
+            result = subprocess.run(
+                [os.environ["AIRSTRIKE_RUST_WORKER"], "--config", str(self.config), "serve"],
+                input=json.dumps(command).encode() + b"\n",
+                capture_output=True,
+                timeout=6,
+                check=True,
+            )
+            return json.loads(result.stdout.splitlines()[-1])["outcome"]
+
+        self.fixture("print('Héllo!')")
+        for first, second in [(self.result, native), (native, self.result)]:
+            request = self.request()
+            result = first(request)
+            self.assertEqual(result["state"], "completed")
+            request["kind"] = "receipt"
+            self.assertEqual(second(request), result)
+            request["kind"] = "invoke"
+            self.assertEqual(second(request), result)
 
     def test_durable_receipts_and_conflicts(self):
         module = runpy.run_path(str(WORKER))

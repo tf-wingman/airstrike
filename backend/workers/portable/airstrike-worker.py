@@ -6,10 +6,14 @@ import hashlib
 import json
 import os
 import re
+import select
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
+import time
+from contextlib import suppress
 from pathlib import Path
 from uuid import UUID
 
@@ -91,13 +95,16 @@ def load(path):
     require(isinstance(profile.setdefault("commands", {}), dict))
     for name, spec in profile["commands"].items():
         require(KEY.fullmatch(name))
-        fields(spec, ["executable", "trusted"], ["args", "env"])
+        fields(spec, ["executable", "trusted"], ["args", "env", "cancel_grace_ms"])
         require(spec["trusted"] is True and Path(spec["executable"]).is_absolute())
+        grace = spec.setdefault("cancel_grace_ms", 1200)
+        require(type(grace) is int and 0 <= grace <= 300_000)
         strings(spec.setdefault("args", []))
         env = spec.setdefault("env", {})
         require(isinstance(env, dict))
         require(all(key and "=" not in key and "\0" not in key for key in env))
         strings(list(env.values()))
+        secrets(profile, spec)
     return config
 
 
@@ -247,7 +254,223 @@ class Journal:
         return result
 
 
-def respond(config, request):
+class Channel:
+    """Never let a stalled log receiver block process supervision."""
+
+    def __init__(self):
+        self.pending = bytearray()
+        self.remaining = 4 * 1024 * 1024
+        self.dropped = False
+        self.cancelled = False
+        self.child_exited = False
+        self.monitor = select.poll()
+        self.monitor.register(1, 0)
+        os.set_blocking(1, False)
+        for signum in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGCHLD):
+            signal.signal(signum, self.interrupt)
+
+    def interrupt(self, signum, _frame):
+        if signum == signal.SIGCHLD:
+            self.child_exited = True
+        else:
+            self.cancelled = True
+
+    def update(self):
+        if self.monitor.poll(0):
+            self.cancelled = True
+            return
+        if self.pending:
+            try:
+                del self.pending[: os.write(1, self.pending)]
+            except BlockingIOError:
+                pass
+            except OSError:
+                self.cancelled = True
+
+    def log(self, stream, text):
+        if self.dropped or self.cancelled:
+            return
+        # Each Unicode character needs at most four bytes in a 4096-byte frame.
+        for start in range(0, len(text), 1024):
+            body = {"stream": stream, "text": text[start : start + 1024]}
+            line = encode({"kind": "log", "log": body}) + b"\n"
+            if len(line) > self.remaining:
+                self.dropped = True
+                return
+            self.remaining -= len(line)
+            self.pending.extend(line)
+
+    def finish(self, reply):
+        # The final receipt is already durable if the peer stops reading here.
+        signal.alarm(15)
+        os.set_blocking(1, True)
+        sys.stdout.buffer.write(self.pending)
+        sys.stdout.buffer.write(encode(reply) + b"\n")
+        sys.stdout.buffer.flush()
+
+
+def secrets(profile, spec):
+    literals = [*profile["redact"], *spec["env"].values()]
+    pieces = {line for text in literals for line in text.splitlines() if line}
+    require(len(pieces) <= 1024 and sum(len(s.encode()) for s in pieces) <= MAX_TEXT)
+    return sorted(pieces, key=len, reverse=True)
+
+
+SENSITIVE = re.compile(
+    r"(?:authorization|cookie|password|passwd|secret|token|signature|api[-_]?key|"
+    r"""access[-_]?key|private[-_]?key|credential|\bsig)["']?\s*[:=]"""
+    r"|\b(?:basic|bearer)\s+\S|://[^/\s@]+@|\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_-]{12,}",
+    re.IGNORECASE,
+)
+MASK = "[redacted]"
+
+
+class Capture:
+    def __init__(self, stream, literals, channel):
+        self.stream = stream
+        self.literals = literals
+        self.channel = channel
+        self.in_key = False
+        self.pending = bytearray()
+        self.size = 0
+        self.released = 0
+        self.lines = []
+
+    def scrub(self, line):
+        # The portable command protocol supports line-oriented text evidence.
+        # Withhold a whole credential line, including incomplete PEM blocks.
+        clean = "".join(c for c in line if c.isprintable() or c in "\n\r\t")
+        upper = clean.upper()
+        if self.in_key or ("-----BEGIN " in upper and "PRIVATE KEY-----" in upper):
+            self.in_key = not ("-----END " in upper and "PRIVATE KEY-----" in upper)
+            return MASK + ("\n" if clean.endswith("\n") else "")
+        if SENSITIVE.search(clean):
+            return MASK + ("\n" if clean.endswith("\n") else "")
+        for item in self.literals:
+            clean = clean.replace(item, MASK)
+        return clean
+
+    def feed(self, data):
+        self.size += len(data)
+        if self.size > MAX_TEXT:
+            raise ValueError("Output exceeded 64 KiB")
+        self.pending.extend(data)
+        end = self.pending.rfind(b"\n") + 1 if data else len(self.pending)
+        if not end:
+            return
+        text = self.pending[:end].decode()
+        del self.pending[:end]
+        cleaned = "".join(self.scrub(line) for line in text.splitlines(keepends=True))
+        self.released += len(cleaned.encode())
+        if self.released > MAX_TEXT:
+            raise ValueError("Redacted output exceeded 64 KiB")
+        self.lines.append(cleaned)
+        self.channel.log(self.stream, cleaned)
+
+
+def signal_group(child, signum):
+    # Hold the waitable leader until the last signal so its PID cannot be reused.
+    with suppress(ProcessLookupError):
+        os.killpg(child.pid, signum)
+
+
+def supervise(child, channel, spec, captures, deadline):
+    pipes = select.poll()
+    sources = {child.stdout.fileno(): "stdout", child.stderr.fileno(): "stderr"}
+    for fd in sources:
+        pipes.register(fd, select.POLLIN)
+    result = outcome("completed")
+    stopped = False
+    try:
+        while sources or not stopped:
+            channel.update()
+            now = time.monotonic()
+            if not stopped and channel.child_exited:
+                signal_group(child, signal.SIGKILL)
+                stopped = True
+                deadline = now + 1
+            if (
+                not stopped
+                and result["state"] == "completed"
+                and (channel.cancelled or now >= deadline)
+            ):
+                reason = "Command interrupted" if channel.cancelled else "Command timed out"
+                result = outcome("uncertain", reason + ". Verify external effects")
+                signal_group(child, signal.SIGTERM)
+                deadline = now + spec["cancel_grace_ms"] / 1000
+            if now >= deadline:
+                if stopped and sources:
+                    result = outcome("uncertain", "Descendant still holds output pipes")
+                break
+            for fd, _events in pipes.poll(25):
+                data = os.read(fd, 4096)
+                if not data:
+                    pipes.unregister(fd)
+                stream = sources[fd] if data else sources.pop(fd)
+                try:
+                    captures[stream].feed(data)
+                except ValueError:
+                    return outcome("uncertain", "Invalid UTF-8 or output exceeded 64 KiB")
+    finally:
+        if not stopped:
+            signal_group(child, signal.SIGKILL)
+        child.wait(timeout=2)
+        child.stdout.close()
+        child.stderr.close()
+    if result["state"] == "completed":
+        if child.returncode < 0:
+            return outcome("uncertain", "Command terminated by a signal")
+        result["exit_code"] = child.returncode
+        channel.log("status", f"Exit code {child.returncode}\n")
+    return result
+
+
+def run(spec, profile, item, work, channel):
+    env = {"HOME": work, "TMPDIR": work, "LANG": "C.UTF-8", "PATH": "/usr/bin:/bin"}
+    env.update(spec["env"])
+    literals = secrets(profile, spec)
+    captures = {name: Capture(name, literals, channel) for name in ("stdout", "stderr")}
+    channel.update()
+    if channel.cancelled:
+        return outcome("aborted", "Cancelled before launch")
+    deadline = time.monotonic() + item["timeout_ms"] / 1000
+    try:
+        child = subprocess.Popen(
+            [spec["executable"], *spec["args"]],
+            env=env,
+            cwd=work,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError:
+        return outcome("blocked", "Could not start the registered executable")
+    result = supervise(child, channel, spec, captures, deadline)
+    for name, capture in captures.items():
+        result[name] = "".join(capture.lines)
+    if channel.dropped:
+        result["message"] += " Live log incomplete. Inspect the saved observation."
+    return result
+
+
+def execute(profile, item, channel):
+    spec = profile["commands"].get(item["task"]["command"])
+    if not spec:
+        return outcome("blocked", "Command is not enrolled on this Host")
+    if item["timeout_ms"] > profile["max_timeout_ms"]:
+        return outcome("blocked", "Step timeout exceeds the Host grant")
+    start = time.monotonic()
+    try:
+        with tempfile.TemporaryDirectory(prefix="as-") as work:
+            result = run(spec, profile, item, work, channel)
+    except (OSError, subprocess.SubprocessError):
+        return outcome("uncertain", "Could not verify command cleanup")
+    result["duration_ms"] = round((time.monotonic() - start) * 1000)
+    return result
+
+
+def respond(config, request, channel):
     profile = config["profile"]
     item = request["invocation"]
     lookup = request["kind"] == "receipt"
@@ -261,18 +484,18 @@ def respond(config, request):
         journal = Journal(Path(config["data_dir"]), profile["identity"], item)
         if lookup:
             return journal.previous(True) or outcome("uncertain", "No verified worker receipt")
-        return outcome("blocked", "Command unavailable")
+        return journal.deliver(lambda: execute(profile, item, channel))
     except (OSError, ValueError, TypeError, RecursionError):
         return outcome("uncertain", "Could not verify the worker journal")
 
 
-def serve(path):
+def serve(path, channel):
     config = load(path)
     request = read_request()
     capabilities = probe(config["profile"])
     if request["kind"] == "probe":
         return {"kind": "probe", "probe": capabilities}
-    return {"kind": "outcome", "outcome": respond(config, request)}
+    return {"kind": "outcome", "outcome": respond(config, request, channel)}
 
 
 if __name__ == "__main__":
@@ -281,10 +504,8 @@ if __name__ == "__main__":
     parser.add_argument("--config", type=Path, default=Path("/etc/airstrike/worker.json"))
     parser.add_argument("operation", choices=["serve"])
     try:
-        reply = serve(parser.parse_args().config)
-        signal.alarm(15)
-        sys.stdout.buffer.write(encode(reply) + b"\n")
-        sys.stdout.buffer.flush()
+        channel = Channel()
+        channel.finish(serve(parser.parse_args().config, channel))
     except Exception:  # noqa: BLE001 - report failures without disclosing private data
         # Diagnostics may contain private configuration or command output.
         sys.exit("Worker rejected the request, configuration or connection")
