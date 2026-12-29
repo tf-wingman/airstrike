@@ -5,10 +5,10 @@ import { Button, Dialog, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Selection } from '../resources/editor'
 import { Filters } from './Editor'
-import { readSelection, type Selection as CellSelection } from './projection'
+import { isMatrixKey, readSelection, type Selection as CellSelection } from './projection'
 
 type Scope = Pick<LaunchScope, 'when' | 'cases' | 'behaviors'>
-type MatrixLink = { scope?: Scope; selection?: CellSelection }
+type MatrixLink = { matrix?: string; scope?: Scope; selection?: CellSelection }
 
 function strings(value: unknown) {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
@@ -18,7 +18,11 @@ export function readLink(value?: string): MatrixLink | null {
   if (!value) return {}
   if (!value.startsWith('{')) return { selection: { behavior: value } }
   try {
-    const { scope, action, behavior } = JSON.parse(value)
+    const { matrix, scope, action, behavior } = JSON.parse(value)
+    if (matrix !== undefined) {
+      if (!isMatrixKey(matrix) || scope !== undefined) return null
+      if (action === undefined && behavior === undefined) return { matrix }
+    }
     if (scope !== undefined) {
       if (
         !scope ||
@@ -33,7 +37,7 @@ export function readLink(value?: string): MatrixLink | null {
       if (action === undefined && behavior === undefined) return { scope }
     }
     const selection = readSelection(value)
-    return selection ? { selection, scope } : null
+    return selection ? { matrix, selection, scope } : null
   } catch {
     return null
   }

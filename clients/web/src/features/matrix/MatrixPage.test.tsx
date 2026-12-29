@@ -4,6 +4,15 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { preparedRun } from './__tests__/run'
 import { MatrixPage } from './MatrixPage'
+import { readLink } from './Scope'
+
+it('resolves named tables and exact cell links without mixing legacy run filters', () => {
+  const cell = { matrix: 'edits', behavior: 'saved', configuration: { role: 'owner' } }
+  expect(readLink('{"matrix":"edits"}')).toEqual({ matrix: 'edits' })
+  expect(readLink(JSON.stringify(cell))).toEqual({ matrix: 'edits', selection: cell })
+  expect(readLink('{"matrix":""}')).toBeNull()
+  expect(readLink('{"matrix":"edits","scope":{"cases":[],"behaviors":[],"when":{}}}')).toBeNull()
+})
 
 const run = preparedRun()
 const workspace = {

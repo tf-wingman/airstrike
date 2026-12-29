@@ -95,6 +95,7 @@ export type GridView = {
 }
 
 export type Selection = {
+  matrix?: string
   view?: GridView
   behavior?: string
   action?: string
@@ -105,6 +106,7 @@ export function readSelection(value: string): Selection | null {
   if (!value.startsWith('{')) return { behavior: value }
   try {
     const data: Selection = JSON.parse(value)
+    if (data.matrix !== undefined && !isMatrixKey(data.matrix)) return null
     if (data.behavior !== undefined && typeof data.behavior !== 'string') return null
     if (data.action !== undefined && typeof data.action !== 'string') return null
     if (!data.behavior && !data.action) return null
@@ -135,12 +137,21 @@ export function readSelection(value: string): Selection | null {
   }
 }
 
+export function isMatrixKey(key: unknown): key is string {
+  return typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(key)
+}
+
 export function matchingFacts(facts: Fact[], selection: Selection) {
   const entries = Object.entries(selection.configuration ?? {})
   return facts.filter(
     (fact) =>
       (!selection.action || fact.action === selection.action) &&
       (!selection.behavior || fact.behavior === selection.behavior) &&
+      // A named variant has an exact shape. The legacy grouped grid
+      // intentionally accepts partial configuration filters.
+      (!selection.matrix ||
+        !selection.configuration ||
+        Object.keys(fact.config).length === entries.length) &&
       entries.every(
         ([key, value]) => Object.hasOwn(fact.config, key) && fact.config[key] === value,
       ),

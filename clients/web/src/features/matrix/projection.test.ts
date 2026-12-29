@@ -73,6 +73,14 @@ describe('pivot and deep link', () => {
     { ...obligation('two'), config: { state: 'new', os: 'unix' } },
     { ...obligation('three'), config: { os: 'unix', state: 'open' } },
   ]
+  it('distinguishes a named variant from a superset with the same behavior', () => {
+    const selection = { matrix: 'docs', action: 'read', configuration: { os: 'unix' } }
+    const exact = { ...obligation('one'), config: selection.configuration }
+    expect(matchingFacts([exact, ...facts], selection)).toEqual([exact])
+    expect(matchingFacts(facts, { ...selection, configuration: {} })).toEqual([])
+    expect(readSelection(JSON.stringify(selection))).toEqual(selection)
+    expect(readSelection(JSON.stringify({ ...selection, matrix: 9 }))).toBeNull()
+  })
   it('matches results by obligation key across axes without inflating counts', () => {
     const matched = attachResults(facts, [cell('three', 'pass'), cell('two', 'fail')])
     const rows = groupRows(matched, 'behavior', '')
