@@ -67,6 +67,124 @@ async fn matrix_reports_working_intent_and_uses_only_run_evidence_for_execution(
 }
 
 #[tokio::test]
+async fn matrix_edit_respects_explicit_scope_and_replays_against_the_reviewed_revision() {
+    let target = Uuid::new_v4().to_string();
+    let key = Uuid::new_v4().to_string();
+    let base = serde_json::json!({
+        "dimensions":[{"key":"role","values":["viewer","editor","owner"]}],
+        "actions":[{"key":"save"},{"key":"restore"}],
+        "matrices":[{"key":"editing","dimensions":["role"],"columns":["action:save","action:restore"],
+            "variants":[
+                {"config":{"role":"editor"},"cells":{"action:save":"required"}},
+                {"config":{"role":"viewer"},"cells":{"action:restore":"not_applicable"}}
+            ]}]
+    }).to_string();
+    let saved = ok(r#"{"target":{"revision":10}}"#);
+    let (url, requests) = server([
+        ok(&base),
+        ok(&base),
+        saved.clone(),
+        ok(&base),
+        saved.clone(),
+        ok(&base),
+        saved,
+    ])
+    .await;
+    let args = ["editing", "--revision", "9", "--reason", "Review scope"];
+    let cases: [(&str, &[&str]); 4] = [
+        (
+            "tick",
+            &["--when", "role=viewer", "--all-columns", "--dry-run"],
+        ),
+        (
+            "tick",
+            &[
+                "--when",
+                "role=viewer",
+                "--all-columns",
+                "--request-key",
+                &key,
+            ],
+        ),
+        ("untick", &["--column", "action:save", "--all-rows"]),
+        ("generate", &["--fill", "required"]),
+    ];
+    let mut results = Vec::new();
+    for (op, flags) in cases {
+        let output = cli(&url)
+            .args(["matrix", &target, op])
+            .args(args)
+            .args(flags)
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        results.push(serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap());
+    }
+    assert_eq!(results[0]["saved"], false);
+    assert_eq!(results[0]["skipped_cells"], 1);
+    assert_eq!(results[1]["changed_cells"], 1);
+    assert_eq!(results[1]["revision"], 10);
+    assert_eq!(results[2]["changed_cells"], 2);
+    assert_eq!(results[3]["added_variants"], 1);
+    let requests = requests.await.unwrap();
+    for i in [0, 1, 3, 5] {
+        assert_eq!(
+            requests[i].line,
+            format!("GET /api/v1/targets/{target}/revisions/9 HTTP/1.1")
+        );
+    }
+    assert_eq!(requests[2].headers["idempotency-key"], key);
+    let edits: Vec<_> = [2, 4, 6]
+        .map(|i| {
+            assert_eq!(
+                requests[i].line,
+                format!("PUT /api/v1/targets/{target}/definition HTTP/1.1")
+            );
+            let body: serde_json::Value = serde_json::from_str(&requests[i].body).unwrap();
+            assert_eq!(body["revision"], 9);
+            assert_eq!(body["reason"], "Review scope");
+            body["definition"]["matrices"][0]["variants"].clone()
+        })
+        .into();
+    assert_eq!(edits[0][1]["cells"]["action:restore"], "not_applicable");
+    assert_eq!(edits[0][1]["cells"]["action:save"], "required");
+    assert_eq!(edits[1][0]["cells"]["action:save"], "off");
+    assert_eq!(edits[2][2]["config"]["role"], "owner");
+    assert_eq!(edits[2][2]["cells"]["action:restore"], "required");
+}
+
+#[tokio::test]
+async fn matrix_commands_refuse_implicit_bulk_edits() {
+    let target = Uuid::new_v4().to_string();
+    let invalid: &[&[&str]] = &[
+        &[],
+        &["--all-rows"],
+        &["--all-columns"],
+        &["--all-rows", "--all-columns", "--when", "role=viewer"],
+        &["--all-rows", "--all-columns", "--column", "action:save"],
+    ];
+    for flags in invalid {
+        let result = cli("http://127.0.0.1:1")
+            .args([
+                "matrix",
+                &target,
+                "tick",
+                "editing",
+                "--revision",
+                "2",
+                "--reason",
+                "Test",
+            ])
+            .args(*flags)
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+    }
+}
+
+#[tokio::test]
 async fn calibration_defaults_to_the_frozen_view_and_scopes_history_to_one_trial() {
     let (target, run, trial) = (
         Uuid::new_v4().to_string(),

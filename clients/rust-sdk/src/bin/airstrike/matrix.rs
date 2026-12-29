@@ -1,7 +1,7 @@
-use super::emit;
-use airstrike_sdk::{Client, SpecGrid, model::*};
-use anyhow::{Context, Result};
-use clap::{Args, Subcommand};
+use super::{emit, execution::parse_filter};
+use airstrike_sdk::{Client, MatrixEdit, SpecGrid, generate_variants, model::*, set_requirements};
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -20,6 +20,140 @@ enum Command {
         #[arg(long)]
         run: Option<Uuid>,
     },
+    /// Require the selected applicable cells.
+    Tick(Selection),
+    /// Leave the selected applicable cells outside this matrix's scope.
+    Untick(Selection),
+    /// Append valid combinations while preserving existing decisions.
+    Generate {
+        #[command(flatten)]
+        edit: Edit,
+        /// Default scope for newly generated variants.
+        #[arg(long, value_enum, default_value = "undecided")]
+        fill: Fill,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Fill {
+    Undecided,
+    Required,
+    Off,
+}
+
+#[derive(Args)]
+struct Edit {
+    /// Key of the matrix to update.
+    key: String,
+    /// Working revision used to review these rows and columns.
+    #[arg(long, value_parser=clap::value_parser!(i32).range(1..))]
+    revision: i32,
+    /// Include the reason in the Target's revision history.
+    #[arg(long)]
+    reason: String,
+    /// Report change counts without saving a new revision.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Args)]
+struct Selection {
+    #[command(flatten)]
+    edit: Edit,
+    /// Choose matching variants. Repeat for more dimensions or values.
+    #[arg(long, value_name="DIMENSION=VALUE", value_parser=parse_filter,
+        required_unless_present="all_rows", conflicts_with="all_rows")]
+    when: Vec<(String, String)>,
+    /// Include every variant.
+    #[arg(long)]
+    all_rows: bool,
+    /// Exact action:KEY or behavior:KEY column identifier. Repeat to select several.
+    #[arg(
+        long = "column",
+        required_unless_present = "all_columns",
+        conflicts_with = "all_columns"
+    )]
+    columns: Vec<String>,
+    /// Include every action and behavior column.
+    #[arg(long)]
+    all_columns: bool,
+}
+
+impl Selection {
+    fn apply(&self, matrix: &mut SpecMatrix, required: bool) -> Result<MatrixEdit> {
+        let mut filters = Filters::new();
+        for (dim, value) in &self.when {
+            ensure!(
+                matrix.dimensions.contains(dim),
+                "Unknown dimension '{dim}' in this matrix"
+            );
+            ensure!(
+                matrix
+                    .variants
+                    .iter()
+                    .any(|row| row.config.get(dim) == Some(value)),
+                "No variant has that value for '{dim}'"
+            );
+            filters.entry(dim.clone()).or_default().push(value.clone());
+        }
+        let rows: Vec<_> = matrix
+            .variants
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| {
+                filters
+                    .iter()
+                    .all(|(dim, values)| row.config.get(dim).is_some_and(|v| values.contains(v)))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        ensure!(!rows.is_empty(), "No matching variants");
+        let columns = if self.all_columns {
+            (0..matrix.columns.len()).collect::<Vec<_>>()
+        } else {
+            self.columns
+                .iter()
+                .map(|key| {
+                    matrix
+                        .columns
+                        .iter()
+                        .position(|c| c == key)
+                        .with_context(|| format!("Unknown matrix column '{key}'"))
+                })
+                .collect::<Result<Vec<_>>>()?
+        };
+        ensure!(!columns.is_empty(), "No matching columns");
+        set_requirements(matrix, &rows, &columns, required).map_err(anyhow::Error::msg)
+    }
+}
+
+impl Edit {
+    async fn apply(
+        &self,
+        client: &Client,
+        target: Uuid,
+        change: impl FnOnce(&mut Definition) -> Result<(MatrixEdit, usize)>,
+    ) -> Result<()> {
+        // Reconstruct a replay from the exact base revision even if an
+        // earlier delivery succeeded and advanced the working definition.
+        let mut definition = client.revision(target, self.revision).await?;
+        let (cells, added) = change(&mut definition)?;
+        let save = !self.dry_run && (added > 0 || cells.changed > 0);
+        let mut revision = self.revision;
+        if save {
+            let body = SaveDefinition {
+                revision,
+                definition,
+                reason: self.reason.clone(),
+            };
+            revision = client.save_definition(target, &body).await?.target.revision;
+        }
+        emit(&json!({
+            "target":target, "matrix":self.key, "base_revision":self.revision,
+            "revision":revision, "saved":save, "added_variants":added,
+            "changed_cells":cells.changed, "skipped_cells":cells.skipped,
+        }))
+    }
 }
 
 fn summary(matrix: &SpecMatrix) -> Result<Value> {
@@ -55,6 +189,7 @@ fn find<'a>(def: &'a Definition, key: &str) -> Result<&'a SpecMatrix> {
 impl MatrixArgs {
     pub async fn execute(self, client: &Client) -> Result<()> {
         let target = self.target;
+        let required = matches!(self.command, Some(Command::Tick(_)));
         match self.command {
             None => {
                 let detail = client.target(target).await?;
@@ -89,6 +224,32 @@ impl MatrixArgs {
                     &json!({"target":target,"revision":run.plan.revision,"run":id,
                     "matrix":table,"results":results,"truncated":run.plan.truncated}),
                 )
+            }
+            Some(Command::Tick(selection) | Command::Untick(selection)) => {
+                selection
+                    .edit
+                    .apply(client, target, |def| {
+                        let matrix = def
+                            .matrices
+                            .iter_mut()
+                            .find(|m| m.key == selection.edit.key)
+                            .context("Unknown Spec Matrix in this revision")?;
+                        Ok((selection.apply(matrix, required)?, 0))
+                    })
+                    .await
+            }
+            Some(Command::Generate { edit, fill }) => {
+                let default = match fill {
+                    Fill::Undecided => None,
+                    Fill::Required => Some(CellIntent::Required),
+                    Fill::Off => Some(CellIntent::Off),
+                };
+                edit.apply(client, target, |def| {
+                    let added =
+                        generate_variants(def, &edit.key, default).map_err(anyhow::Error::msg)?;
+                    Ok((MatrixEdit::default(), added))
+                })
+                .await
             }
         }
     }

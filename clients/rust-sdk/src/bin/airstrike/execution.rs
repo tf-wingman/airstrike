@@ -159,7 +159,7 @@ fn check_slice(scope: &LaunchScope) -> Result<()> {
     Ok(())
 }
 
-fn parse_filter(input: &str) -> Result<(String, String), &'static str> {
+pub(super) fn parse_filter(input: &str) -> Result<(String, String), &'static str> {
     input
         .split_once('=')
         .filter(|(dimension, value)| !dimension.is_empty() && !value.is_empty())

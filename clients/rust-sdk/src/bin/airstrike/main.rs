@@ -84,7 +84,7 @@ enum Action {
     },
     /// List saved revision metadata for a Target.
     Revisions { target: Uuid },
-    /// List named Spec Matrices or inspect a working or frozen table.
+    /// List, inspect or edit a named Spec Matrix.
     Matrix(matrix::MatrixArgs),
     /// List Host bindings permitted by the operator.
     Bindings { target: Uuid },

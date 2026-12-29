@@ -71,6 +71,29 @@ identifies a column and exact configuration with a status, light, counts and
 links to contributing cases, jobs, checks and obligations. A cell outside
 the plan has no result. Check `truncated` before interpreting coverage.
 
+### Edit a working matrix
+
+Use the revision from the table you reviewed. For example, in a matrix
+named `editing`, require the Save check for all viewer variants. Preview the
+number of changed and inapplicable cells with `--dry-run`. Omit that flag to
+save against the same revision.
+
+```sh
+airstrike matrix "$target" tick editing --revision "$revision" \
+  --when role=viewer --column action:save --reason "Verify refusal" --dry-run
+```
+
+Use `untick` with the same selectors to remove a requirement. Repeated
+`--when` values for one dimension are alternatives. Filters for different
+dimensions must all match. Repeat `--column` to select several exact keys
+from the table. To change a whole column, supply `--all-rows`. For a whole
+row, specify `--all-columns`. Inapplicable cells retain their status.
+
+`airstrike matrix TARGET generate KEY --revision N --reason TEXT` appends
+valid missing combinations. Existing rows keep their decisions. New cells
+start undecided unless you supply `--fill required` or `--fill off`.
+Use `--dry-run` to inspect the number of additions first.
+
 ## Launch and inspect
 
 With the example imported and `target` set to its UUID, the following
