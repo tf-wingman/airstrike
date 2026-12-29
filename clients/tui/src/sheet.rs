@@ -13,6 +13,9 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
+mod table;
+pub use table::{Mark, Table, TableRow};
+
 #[derive(Debug, Clone, Copy, Default)]
 pub enum Tone {
     #[default]
@@ -178,6 +181,7 @@ pub struct Sheet<C> {
     pub rows: Vec<Row<C>>,
     pub actions: Vec<Button<C>>,
     pub legend: Vec<(Tone, &'static str)>,
+    pub table: Option<Table>,
     pub total: usize,
 }
 
@@ -194,6 +198,7 @@ impl<C> Sheet<C> {
             rows: vec![],
             actions: vec![],
             legend: vec![],
+            table: None,
             total: 0,
         }
     }
@@ -243,6 +248,8 @@ impl<C> Sheet<C> {
 #[derive(Default)]
 pub struct Position {
     pub cursor: Cursor,
+    /// Anchor on the column ID, so a refresh cannot redirect a cell edit.
+    pub column: Option<String>,
     pub filter: String,
     pub fullscreen: bool,
     pub detail_scroll: u16,
@@ -387,6 +394,12 @@ pub fn render<C>(frame: &mut Frame, area: Rect, ink: Ink, sheet: &Sheet<C>, pos:
                 .wrap(Wrap { trim: true }),
             body,
         );
+        return;
+    }
+    if !pos.fullscreen
+        && let Some(table) = &sheet.table
+    {
+        table.render(frame, body, ink, sheet, pos);
         return;
     }
     let (list, detail) = if pos.fullscreen && n.is_some() {
