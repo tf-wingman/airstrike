@@ -279,3 +279,28 @@ async fn refuses_pre_cancelled_work_and_unmanaged_configuration() {
     .unwrap();
     assert_eq!(connection.discover().await, Err(Error::Configuration));
 }
+
+#[tokio::test]
+async fn dedicated_login_refuses_unmanaged_references_and_public_credentials() {
+    let (directory, connection) = setup(SERVER);
+    connection.discover().await.unwrap();
+    let home = directory.path().join("target/home/.codex");
+    let other = directory.path().join("unrelated");
+    fs::write(&other, "fixture").unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
+    for name in ["auth.json", "auth.lock", "auth.json.lock"] {
+        let file = home.join(name);
+        std::os::unix::fs::symlink(&other, &file).unwrap();
+        assert_eq!(connection.discover().await, Err(Error::Configuration));
+        fs::remove_file(&file).unwrap();
+        fs::hard_link(&other, &file).unwrap();
+        assert_eq!(connection.discover().await, Err(Error::Configuration));
+        fs::remove_file(file).unwrap();
+    }
+    let auth = home.join("auth.json");
+    fs::rename(&other, &auth).unwrap();
+    fs::set_permissions(&auth, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(connection.discover().await, Err(Error::Configuration));
+    fs::set_permissions(auth, fs::Permissions::from_mode(0o600)).unwrap();
+    connection.discover().await.unwrap();
+}

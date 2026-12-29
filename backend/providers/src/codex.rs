@@ -19,6 +19,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 const PROVIDER: &str = "codex";
+mod login;
 
 pub(super) struct Client {
     process: Child,
@@ -48,8 +49,8 @@ async fn private_dir(path: &Path) -> Result<(), Error> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o077 != 0 {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.mode() & 0o077 != 0 || metadata.uid() != rustix::process::geteuid().as_raw() {
             return Err(Error::Configuration);
         }
     }
@@ -96,12 +97,7 @@ impl Client {
                 return Err(Error::Configuration);
             }
         }
-        let auth_path = codex.join("auth.json");
-        match fs::symlink_metadata(&auth_path).await {
-            Ok(metadata) if metadata.is_file() => {}
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            _ => return Err(Error::Configuration),
-        }
+        let auth_path = login::isolated(&codex).await?;
 
         let mut command = Command::new(binary);
         command
