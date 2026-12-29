@@ -108,7 +108,7 @@ export function ProviderSetup({ provider }: { provider: Provider }) {
       configuration. Verify{' '}
       {provider === 'codex' ? (
         <>
-          <code>codex_binary</code> and the Target’s dedicated Codex login
+          <code>codex_binary</code> and the Codex login authorized for this Target
         </>
       ) : (
         <>
