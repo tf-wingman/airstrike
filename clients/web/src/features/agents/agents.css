@@ -189,6 +189,17 @@
   font-weight: 560;
 }
 
+.agents-setup {
+  margin-top: 4px;
+  line-height: 1.6;
+}
+
+.agents-setup summary {
+  color: var(--accent-ink);
+  width: fit-content;
+  font-weight: 540;
+}
+
 .agents-providers .agents-compact {
   max-height: 190px;
   max-width: 460px;

@@ -82,6 +82,45 @@ it('groups instances by role and only offers supported conversations', async () 
   expect(table.queryByText('Regression')).toBeNull()
 })
 
+it('explains a shared provider outage and keeps suspended and unused Agents out of the count', async () => {
+  const user = userEvent.setup()
+  const message = 'The operator has not connected this provider for this Target.'
+  api.models.mockResolvedValueOnce([
+    { provider: 'codex', available: false, models: [], message },
+    { provider: 'opencode', available: false, models: [], message },
+  ])
+  render(<AgentsPage />)
+  const issue = (await screen.findByText('Codex · 2 Agents blocked.')).closest('[role=status]')!
+  expect(issue.textContent).toContain(message)
+  expect(screen.getByText('Not in use')).toBeTruthy()
+  expect(screen.queryByText(/OpenCode · .* blocked/)).toBeNull()
+  await user.click(screen.getByText('Server setup'))
+  expect(issue.textContent).toContain('codex_binary')
+  await user.click(screen.getByRole('button', { name: 'Refresh models' }))
+  await screen.findAllByText('Available')
+  expect(screen.queryByText('Server setup')).toBeNull()
+  expect(saveDefinition).not.toHaveBeenCalled()
+})
+
+it('distinguishes missing models and unsupported efforts, with a direct edit path', async () => {
+  const user = userEvent.setup()
+  api.models.mockResolvedValueOnce([
+    { provider: 'codex', available: true, models: [{ id: agents[0].model, efforts: ['low'] }] },
+  ])
+  render(<AgentsPage />)
+  await screen.findAllByText('Unsupported effort')
+  await user.click(screen.getByRole('button', { name: 'Edit Regression' }))
+  expect(screen.getByDisplayValue('high · unsupported')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  api.models.mockResolvedValueOnce([{ provider: 'codex', available: true, models: [] }])
+  await user.click(screen.getByRole('button', { name: 'Refresh models' }))
+  await screen.findAllByText('Model missing')
+  expect(screen.getByText('No models')).toBeTruthy()
+  expect(screen.getByText(/No models were returned/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Edit Regression' })).toBeNull()
+  expect(saveDefinition).not.toHaveBeenCalled()
+})
+
 it('keeps messages from another Target out of the inspector', async () => {
   const user = userEvent.setup()
   route = { id: 'case_author' }
@@ -137,6 +176,8 @@ it('retains stale model details offline and rediscovers capabilities after recon
   stale = true
   rerender(<AgentsPage />)
   expect(screen.getByText(/Model availability is unverified/)).toBeTruthy()
+  expect(screen.getAllByText('Unverified').length).toBeGreaterThan(0)
+  expect(screen.queryByText(/Agents blocked/)).toBeNull()
   expect(screen.getAllByText('gpt-6.1-sol').length).toBeGreaterThan(0)
   expect(screen.getByRole('button', { name: 'New Agent' }).hasAttribute('disabled')).toBe(true)
   stale = false

@@ -46,10 +46,10 @@ interface Edit {
 function AgentStatus({ agent, discovery }: { agent: Agent; discovery: Discovery }) {
   if (agent.disabled) return <Status status="disabled" label="Suspended" />
   if (discovery.loading) return <Status status="pending" label="Checking" />
-  const { problem } = availability(agent, discovery)
+  const { problem, label } = availability(agent, discovery)
   return (
     <span title={problem}>
-      <Status status={problem ? 'unavailable' : 'available'} />
+      <Status status={problem ? 'unavailable' : 'available'} label={label} />
     </span>
   )
 }
@@ -390,7 +390,7 @@ function Agents() {
         }
       />
       <div className="stack">
-        <ProviderHealth discovery={discovery} />
+        <ProviderHealth discovery={discovery} agents={agents} />
         <div className="toolbar">
           <Search value={query} onChange={setQuery} placeholder="Search Agents and models…" />
           <select
@@ -437,7 +437,7 @@ function Agents() {
                   <th>Role</th>
                   <th>Agent</th>
                   <th className="agents-extra">Provider and model</th>
-                  <th className="agents-extra">Availability</th>
+                  <th className="agents-extra">Model availability</th>
                   <th className="agents-extra">Last chat</th>
                   <th>
                     <span className="sr-only">Actions</span>
@@ -489,6 +489,12 @@ function Agents() {
                     )}
                     {visible.map((agent, index) => {
                       const last = byAgent.get(agent.key)?.at(-1)
+                      const { reason } = availability(agent, discovery)
+                      const fixable =
+                        canWrite &&
+                        (agent.disabled ||
+                          ((reason === 'model' || reason === 'effort' || reason === 'provider') &&
+                            discovery.data?.some((p) => p.available && p.models.length)))
                       return (
                         <tr key={agent.key}>
                           <th scope="row">
@@ -542,13 +548,25 @@ function Agents() {
                                 <span className="agents-extra">Chat</span>
                               </Button>
                             )}
-                            <Button
-                              className="agents-extra"
-                              small
-                              onClick={() => navigate('agents', agent.key)}
-                            >
-                              Inspect
-                            </Button>
+                            {fixable ? (
+                              <Button
+                                small
+                                aria-label={'Edit ' + agent.name}
+                                onClick={() =>
+                                  setEditing({ role, initial: agent, creating: false })
+                                }
+                              >
+                                Edit
+                              </Button>
+                            ) : (
+                              <Button
+                                className="agents-extra"
+                                small
+                                onClick={() => navigate('agents', agent.key)}
+                              >
+                                Inspect
+                              </Button>
+                            )}
                           </td>
                         </tr>
                       )

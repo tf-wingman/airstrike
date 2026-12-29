@@ -25,30 +25,60 @@ export function useProviders() {
 
 export type Discovery = ReturnType<typeof useProviders>
 
+const blockers = {
+  provider: 'Provider issue',
+  model: 'Model missing',
+  effort: 'Unsupported effort',
+  stale: 'Unverified',
+  loading: 'Checking',
+}
+
 export function availability(agent: Agent, discovery: Discovery) {
   const provider = discovery.data?.find((p) => p.provider === agent.provider)
   const model = provider?.models.find((m) => m.id === agent.model)
   const name = providerName[agent.provider]
-  let problem: string | undefined
-  if (discovery.error) problem = 'Refresh the model catalog to verify this selection.'
-  else if (!discovery.data || discovery.loading) problem = 'Checking provider availability…'
-  else if (!provider?.available)
-    problem = provider?.message || name + ' is unavailable for this Target.'
-  else if (!model) problem = name + ' does not offer ' + agent.model + '.'
-  else if (agent.effort && !model.efforts.includes(agent.effort))
-    problem = model.id + ' does not support the requested effort “' + agent.effort + '”.'
-  return { provider, model, problem }
+  function blocked(reason: keyof typeof blockers, problem: string) {
+    return { provider, model, problem, reason, label: blockers[reason] }
+  }
+  if (discovery.error)
+    return blocked('stale', 'Refresh the model catalog to verify this selection.')
+  if (!discovery.data || discovery.loading)
+    return blocked('loading', 'Checking provider availability…')
+  if (!provider?.available)
+    return blocked('provider', provider?.message || name + ' is unavailable for this Target.')
+  if (!model) return blocked('model', name + ' does not offer ' + agent.model + '.')
+  if (agent.effort && !model.efforts.includes(agent.effort))
+    return blocked(
+      'effort',
+      model.id + ' does not support the requested effort “' + agent.effort + '”.',
+    )
+  return { provider, model, problem: undefined, reason: undefined, label: 'Available' }
 }
 
-function ProviderSummary({ provider, catalog }: { provider: Provider; catalog?: ProviderCatalog }) {
+function ProviderSummary({
+  provider,
+  catalog,
+  inUse,
+  stale,
+}: {
+  provider: Provider
+  catalog?: ProviderCatalog
+  inUse: boolean
+  stale: boolean
+}) {
+  const available = catalog?.available && catalog.models.length > 0
+  let label = catalog?.available ? 'No models' : 'Unavailable'
+  if (available)
+    label = catalog.models.length + (catalog.models.length === 1 ? ' model' : ' models')
+  else if (!inUse) label = 'Not in use'
   return (
     <details>
       <summary>
         <strong>{providerName[provider]}</strong>
         {' · '}
         <Status
-          status={catalog?.available ? 'available' : 'unavailable'}
-          label={catalog?.available ? catalog.models.length + ' models' : 'Unavailable'}
+          status={stale ? 'pending' : available ? 'available' : inUse ? 'unavailable' : 'unused'}
+          label={stale ? 'Unverified' : label}
         />
       </summary>
       <div className="agents-compact">
@@ -69,7 +99,59 @@ function ProviderSummary({ provider, catalog }: { provider: Provider; catalog?: 
   )
 }
 
-export function ProviderHealth({ discovery }: { discovery: Discovery }) {
+function ProviderIssue({
+  discovery,
+  provider,
+  agents,
+}: {
+  discovery: Discovery
+  provider: Provider
+  agents: Agent[]
+}) {
+  const { target, canWrite } = useWorkspace()
+  const blocked = agents.filter((agent) => availability(agent, discovery).problem)
+  if (!blocked.length) return null
+  const { reason, problem } = availability(blocked[0], discovery)
+  return (
+    <Notice tone="warning">
+      <strong>
+        {providerName[provider]} · {blocked.length} {blocked.length === 1 ? 'Agent' : 'Agents'}{' '}
+        blocked.
+      </strong>{' '}
+      {reason === 'provider' ? (
+        <>
+          {problem}
+          <details className="agents-setup">
+            <summary>Server setup</summary>
+            Check the <code>[[targets]]</code> entry for <code>{target.id}</code> in the server
+            configuration. Verify{' '}
+            {provider === 'codex' ? (
+              <>
+                <code>codex_binary</code> and the Target’s dedicated Codex login
+              </>
+            ) : (
+              <>
+                <code>opencode_endpoint</code> and <code>opencode_password_file</code>
+              </>
+            )}
+            . After a configuration change, restart the server when jobs finish, then refresh
+            models.
+          </details>
+        </>
+      ) : !discovery.data?.some((p) => p.available && p.models.length) ? (
+        'No models were returned. Check the provider account, then refresh models.'
+      ) : canWrite ? (
+        'Edit the affected Agents to choose an available model and reasoning effort.'
+      ) : (
+        'Ask a Target operator to update the affected model settings.'
+      )}
+    </Notice>
+  )
+}
+
+export function ProviderHealth({ discovery, agents }: { discovery: Discovery; agents: Agent[] }) {
+  const active = (provider: Provider) =>
+    agents.filter((a) => !a.disabled && a.provider === provider)
   return (
     <>
       <div className="toolbar agents-providers">
@@ -78,6 +160,8 @@ export function ProviderHealth({ discovery }: { discovery: Discovery }) {
             <ProviderSummary
               key={provider}
               provider={provider}
+              inUse={active(provider).length > 0}
+              stale={!!discovery.error}
               catalog={discovery.data?.find((p) => p.provider === provider)}
             />
           ))
@@ -101,6 +185,17 @@ export function ProviderHealth({ discovery }: { discovery: Discovery }) {
           {discovery.error} {discovery.data && 'Showing the last catalog.'}
         </Notice>
       )}
+      {discovery.data &&
+        !discovery.error &&
+        !discovery.loading &&
+        providers.map((provider) => (
+          <ProviderIssue
+            key={provider}
+            provider={provider}
+            agents={active(provider)}
+            discovery={discovery}
+          />
+        ))}
     </>
   )
 }
