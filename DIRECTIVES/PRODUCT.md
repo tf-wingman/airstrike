@@ -49,7 +49,7 @@ each other's decisions.
 | What a person reviews | Question it answers | What a change means |
 | --- | --- | --- |
 | Resource Inventory | What can be provided, where, under which constraints and with whose authority? | Changes how work can be placed |
-| Spec Matrix | Which actions and observable behaviors are promised for each supported condition? | Changes the obligations we test |
+| Spec Matrices | Which actions and observable behaviors does each capability require for each variant? | Changes the obligations we test |
 | Plan preview | Which obligations will this run exercise, what will it require and what will remain unknown? | Changes the scope of an experiment |
 | Result Matrix | What held, what broke, what prevented observation and what changed? | Describes evidence for a specific plan and build |
 
@@ -57,12 +57,37 @@ The first two are durable declarations. The last two are computed views with
 links back to those declarations. Discovery can find a missing driver. Only
 a specification change can withdraw the promise that needs it.
 
+## Define testing scope with Spec Matrices
+
+Each Target owns a list of **named Spec Matrices**. A person or the
+Coordinator (Master Agent) studies the product, identifies capabilities
+worth testing and creates a table for each. Split capabilities when the
+dimensions or actions that matter differ. For example, a document editor
+could have separate matrices for editing, sharing and export.
+
+1. Choose each table's leading **dimension columns** and allowed values.
+   Add **Action** and **Behavior** columns to the right. Each matrix can
+   reuse Target definitions and select its own subset of values.
+2. **Generate variants** to turn valid combinations into rows. One row
+   represents one combination, with a separate column for each dimension.
+3. **Tick or untick** a cell, row, column or filtered selection. Each tick
+   declares a testing requirement for that variant. The expected behavior
+   can include a refusal. The user and Coordinator can revise the same
+   table directly or through chat.
+4. The Case Author turns requirements into reusable Test Cases and links
+   their checks back to the cells. Review the same grid in **Specification**
+   mode for ticks or **Execution** mode for the status lights of a chosen run.
+
+The [matrix rules](SPEC_MATRIX.md) define generation, exceptions and
+coverage. A Campaign chooses which of these requirements to exercise in
+a run. A Host supplies resources for the work.
+
 ## Start testing and refine the suite
 
 1. A person registers the Target, defines access and starts testing. The
    **Coordinator Agent** directs discovery, case authoring and later rounds.
    It can work while the user is away and the clients are closed.
-2. Agents populate a working Resource Inventory and Spec Matrix from the
+2. Agents populate a working Resource Inventory and Spec Matrices from the
    project. They can test inferred expectations immediately. Record their
    sources and uncertainties. Leave genuinely unknown behavior as a gap
    and continue with the parts that can run.
@@ -100,6 +125,10 @@ Manual authoring and scripted execution remain available without a provider.
 
 | Unit | Identity and purpose |
 | --- | --- |
+| Spec Matrix | A named table of testing requirements for a capability within one Target |
+| Dimension | One variable that can affect the behavior under test |
+| Variant | One valid combination of the matrix's dimension values |
+| Requirement | A ticked cell. It can expand into several observable obligations |
 | Action | A named operation with inputs and preconditions, such as attempting an edit |
 | Behavior | One observable promise under stated conditions, such as preserving the original bytes after refusal |
 | Obligation | One applicable behavior in context. This is what coverage counts |
