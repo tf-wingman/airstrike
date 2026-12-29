@@ -84,6 +84,19 @@ fn order(ui: &mut Ui, title: &str, keys: &mut [String], labels: &[String]) {
 }
 
 impl Editor {
+    /// Use the submitted entry, including edits made in the JSON view. On
+    /// removal, fall back to the next table or the first one still present.
+    pub(crate) fn saved_matrix_key(&self, saved: &airstrike_model::Definition) -> Option<String> {
+        if self.kind != super::Kind::Matrix {
+            return None;
+        }
+        saved
+            .matrices
+            .get(self.index)
+            .or_else(|| saved.matrices.first())
+            .map(|m| m.key.clone())
+    }
+
     pub(super) fn matrix_fields(&mut self, ui: &mut Ui) {
         let d = &mut self.draft;
         let i = self.index;
@@ -272,6 +285,10 @@ mod tests {
         editor.draft.matrices[1].columns.reverse();
         let body = editor.prepare().unwrap();
         let tables = &body.definition.matrices;
+        assert_eq!(
+            editor.saved_matrix_key(&body.definition).as_deref(),
+            Some("post-copy")
+        );
         assert_eq!(tables[1].origin, Some(Origin::Manual));
         assert_eq!(tables[0].columns[0], "action:save");
         assert_eq!(tables[1].columns[0], "action:read");
@@ -290,6 +307,8 @@ mod tests {
                 .contains("Disable active cases")
         );
         editor.draft.cases[0].disabled = true;
-        assert!(editor.prepare().unwrap().definition.matrices.is_empty());
+        let saved = editor.prepare().unwrap().definition;
+        assert!(saved.matrices.is_empty());
+        assert_eq!(editor.saved_matrix_key(&saved), None);
     }
 }

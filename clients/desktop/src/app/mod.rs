@@ -512,7 +512,15 @@ impl Session {
                 self.net.submit(
                     move |client| async move { client.save_definition(id, &body).await },
                     |app, updated| {
-                        app.work.editor = None;
+                        if let Some(editor) = app.work.editor.take()
+                            && editor.kind == Kind::Matrix
+                        {
+                            app.work.matrix.select_table(
+                                editor
+                                    .saved_matrix_key(&updated.definition)
+                                    .unwrap_or_default(),
+                            );
+                        }
                         app.notice = Some(format!("Saved revision {}.", updated.target.revision));
                         app.set_detail(updated);
                         app.refresh();

@@ -28,6 +28,12 @@ impl Matrix {
     pub(super) fn is_working(&self) -> bool {
         !self.frozen && !self.rules
     }
+
+    pub(super) fn select_table(&mut self, key: String) {
+        self.frozen = false;
+        self.rules = false;
+        self.board.choose(key);
+    }
 }
 
 fn exact_configuration(config: &Labels) -> Filters {
@@ -512,13 +518,19 @@ impl Session {
             section(ui, "Spec Matrices");
             for m in &d.matrices {
                 ui.horizontal_wrapped(|ui| {
-                    ui.strong(&m.name);
+                    if ui.link(&m.name).clicked() {
+                        self.work.matrix.select_table(m.key.clone());
+                        self.working_matrix();
+                    }
                     ui.monospace(&m.key);
                     self.entry_origin(ui, m.origin, Kind::Matrix, &m.key, true);
                     self.edit_button(ui, current, Kind::Matrix, &m.key);
                     self.duplicate_button(ui, current, Kind::Matrix, &m.key);
                     ui.weak(quantity(m.variants.len(), "variant"));
                 });
+                if !m.description.is_empty() {
+                    ui.weak(&m.description);
+                }
             }
         }
         section(ui, "Actions and expected behaviors");
