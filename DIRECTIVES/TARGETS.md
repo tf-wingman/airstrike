@@ -25,10 +25,13 @@ Enrolling a VM requires no knowledge of its underlying hardware.
    “CI runs on Linux” from “Linux is the only supported platform.” A required
    host can be listed as missing. Never invent a machine, credential or
    permission.
-5. Save working revisions of the inventory and matrix. Validate references
-   and save dependent changes together. The Coordinator can immediately
-   generate cases and start work on available resources. Keep the diffs
-   accessible for later review without waiting for a chat response.
+5. A person or the Coordinator groups capabilities into [named Spec
+   Matrices](SPEC_MATRIX.md). Choose columns for each table, generate
+   variants and tick requirements. Save working revisions of the inventory
+   and matrices. Validate references and save dependent changes together.
+   The Coordinator can immediately request cases and start work on available
+   resources. Keep the diffs accessible for later review without waiting for
+   a chat response.
 6. Enroll actual hosts through a separate privileged operation. A discovery
    proposal cannot connect to an arbitrary address. Verify identity and
    access before a bounded, authorized probe. Compare measured capabilities

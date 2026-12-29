@@ -81,10 +81,10 @@ appear in the Agents dashboard.
 
 | Agent | Invoked by | Responsibility and output |
 | --- | --- | --- |
-| Coordinator | User instruction or continuation of an authorized testing effort | Direct the Program Tree, choose useful next rounds, apply user decisions and answer requests in chat. Keep routine results in Target history |
+| Coordinator | User instruction or continuation of an authorized testing effort | Direct the Program Tree, maintain the Target's list of Spec Matrices, apply user edits including ticks and unticks, choose useful next rounds and answer requests in chat. Keep routine results in Target history |
 | Discovery Agent | Coordinator during onboarding or a rescan | Read the authorized source and infer build, test, environment and access requirements. Populate the working Resource Inventory with sources and gaps |
-| Specification Agent | Coordinator when behavior needs definition or revision | Identify subjects, states, atomic actions, promised behaviors, variants and exceptions. Maintain the working Spec Matrix and distinguish inferences from user decisions |
-| Case Author | Coordinator for new coverage, gaps or maintenance | Write and refine reusable cases, adapters, fixtures and checks. Request validation runs through the Test Executor. Convert repeatable exploratory findings into scripted regressions |
+| Specification Agent | Coordinator when behavior needs definition or revision | Choose dimensions, states, atomic actions and behaviors for each named matrix. Generate variants, record expectations and exceptions, and distinguish inferred ticks from user decisions |
+| Case Author | Coordinator for new coverage, gaps or maintenance | Map ticked requirements to reusable cases and checks. Maintain adapters and fixtures. Request validation runs through the Test Executor. Convert repeatable exploratory findings into scripted regressions |
 | Program Author | Coordinator for a Target-specific procedure or extension | Create or clone collectors, parsers and renderers. Write recovery procedures. Supply validation examples and a revision diff. Core changes stay in AirStrike development |
 | Test Driver | Case Runner when a planned high-impact scenario needs adaptive interaction | Choose the next action from the live response, exercise the Target and return the interaction trace and observable effects |
 | Judge | Results Coordinator when a planned check needs semantic judgment | Apply a frozen rubric to permitted evidence in a separate context. Return a structured observation, grade or abstention with supporting references |
