@@ -1,4 +1,4 @@
-use super::{Configurations, Selection, limits::Budget};
+use super::{Configurations, MAX_OBLIGATIONS, Selection, limits::Budget};
 use airstrike_model::{
     Behavior, ConfigurationRange, Definition, Disposition, Expectation, Filters, Labels,
     Obligation, digest,
@@ -21,6 +21,30 @@ pub struct Matrix {
     pub range: Option<ConfigurationRange>,
 }
 
+pub(super) struct Column<'a> {
+    pub action: &'a str,
+    pub behavior: Option<&'a Behavior>,
+    revision: String,
+}
+
+impl<'a> Column<'a> {
+    pub fn action(action: &'a airstrike_model::Action) -> Self {
+        Self {
+            action: &action.key,
+            behavior: None,
+            revision: digest(action),
+        }
+    }
+
+    pub fn with_behavior(&self, behavior: &'a Behavior) -> Self {
+        Self {
+            action: self.action,
+            behavior: Some(behavior),
+            revision: digest(&(&self.revision, behavior)),
+        }
+    }
+}
+
 impl Matrix {
     pub fn declarations(def: &Definition, selection: &Selection) -> Result<Self, String> {
         Self::from_dimensions(def, selection, &def.dimensions)
@@ -31,18 +55,22 @@ impl Matrix {
         selection: &Selection,
         dimensions: &[airstrike_model::Dimension],
     ) -> Result<Self, String> {
-        let actions: BTreeMap<_, _> = def.actions.iter().map(|a| (&a.key, digest(a))).collect();
+        let actions: BTreeMap<_, _> = def
+            .actions
+            .iter()
+            .map(|a| (&a.key, Column::action(a)))
+            .collect();
         let mut bound = BTreeSet::new();
         let mut columns = Vec::new();
         for behavior in &def.behaviors {
             let action = &behavior.action;
-            let revision = actions.get(action).ok_or("Unknown action for behavior")?;
+            let parent = actions.get(action).ok_or("Unknown action for behavior")?;
             bound.insert(action);
-            columns.push((action, Some(behavior), digest(&(revision, behavior))));
+            columns.push(parent.with_behavior(behavior));
         }
-        for (action, revision) in actions {
+        for (action, column) in actions {
             if !bound.contains(action) {
-                columns.push((action, None, revision));
+                columns.push(column);
             }
         }
         if columns.is_empty() {
@@ -70,38 +98,55 @@ impl Matrix {
         };
         let mut budget = Budget::new();
         budget.account(def)?;
-        'rows: for config in rows {
-            let row = digest(&config);
-            let start = result.obligations.len();
-            let excluded = def
-                .exclusions
-                .iter()
-                .filter(|rule| matches(&rule.when, &config))
-                .max_by_key(|rule| rule.invalid);
-            let in_scope = selection.matches(&config);
-            for &(action, rule, ref revision) in &columns {
-                let behavior = rule.map(|b| b.key.as_str()).unwrap_or_default();
-                let key = digest(&("obligation", action, behavior, &row));
-                let (disposition, reason) = classify(rule, &config, selection, in_scope, excluded);
-                let entry = Obligation {
-                    digest: digest(&(&key, revision)),
-                    key,
-                    action: action.clone(),
-                    behavior: behavior.into(),
-                    config: config.clone(),
-                    disposition,
-                    reason,
-                    checks: Vec::new(),
-                };
-                if budget.account(&entry).is_err() {
-                    result.obligations.truncate(start);
-                    result.truncated = true;
-                    break 'rows;
-                }
-                result.obligations.push(entry);
+        for config in rows {
+            if !result.append_row(def, selection, &config, &columns, &mut budget) {
+                break;
             }
         }
         Ok(result)
+    }
+
+    /// Commit the row only if every obligation fits. Keep identical keys
+    /// for the same promise regardless of its presentation in the editor.
+    pub(super) fn append_row<'a>(
+        &mut self,
+        def: &Definition,
+        selection: &Selection,
+        config: &Labels,
+        columns: impl IntoIterator<Item = &'a Column<'a>>,
+        budget: &mut Budget,
+    ) -> bool {
+        let row = digest(config);
+        let start = self.obligations.len();
+        let excluded = def
+            .exclusions
+            .iter()
+            .filter(|rule| matches(&rule.when, config))
+            .max_by_key(|rule| rule.invalid);
+        let in_scope = selection.matches(config);
+        for column in columns {
+            let behavior = column.behavior.map(|b| b.key.as_str()).unwrap_or_default();
+            let key = digest(&("obligation", column.action, behavior, &row));
+            let (disposition, reason) =
+                classify(column.behavior, config, selection, in_scope, excluded);
+            let entry = Obligation {
+                digest: digest(&(&key, &column.revision)),
+                key,
+                action: column.action.into(),
+                behavior: behavior.into(),
+                config: config.clone(),
+                disposition,
+                reason,
+                checks: Vec::new(),
+            };
+            if self.obligations.len() == MAX_OBLIGATIONS || budget.account(&entry).is_err() {
+                self.obligations.truncate(start);
+                self.truncated = true;
+                return false;
+            }
+            self.obligations.push(entry);
+        }
+        true
     }
 }
 

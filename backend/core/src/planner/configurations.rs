@@ -5,6 +5,34 @@ use airstrike_model::{ConfigurationRange, ConfigurationSlice, Dimension, Filters
 // Avoid filling the full manifest budget with rows that cannot be accepted.
 const SAMPLE_ROWS: usize = 128;
 
+/// All grids use the same one-based windows after dimension and Host filters.
+pub(super) fn slice_range(
+    total: u64,
+    request: &ConfigurationSlice,
+) -> Result<ConfigurationRange, String> {
+    if request.number == 0 || !(1..=MAX_OBLIGATIONS as u32).contains(&request.rows) {
+        return Err(format!(
+            "Slices start at 1 and contain 1 to {MAX_OBLIGATIONS} configuration rows"
+        ));
+    }
+    if total == 0 {
+        return Err("No configuration matches all of the selected filters".into());
+    }
+    let size = u64::from(request.rows);
+    let slices = u32::try_from(total.div_ceil(size))
+        .map_err(|_| "Too many slices. Narrow the configuration filters first")?;
+    if request.number > slices {
+        return Err(format!("Select a slice between 1 and {slices}"));
+    }
+    let offset = u64::from(request.number - 1) * size;
+    Ok(ConfigurationRange {
+        first: offset + 1,
+        last: (offset + size).min(total),
+        total,
+        slices,
+    })
+}
+
 /// Mixed-radix iteration over a validated matrix, without first materializing
 /// its cross product. Unselected rows are kept whenever the full grid fits.
 /// For a larger grid the caller must disclose a narrowed denominator.
@@ -58,11 +86,6 @@ impl<'a> Configurations<'a> {
         columns: usize,
         request: &ConfigurationSlice,
     ) -> Result<(Self, ConfigurationRange), String> {
-        if request.number == 0 || !(1..=MAX_OBLIGATIONS as u32).contains(&request.rows) {
-            return Err(format!(
-                "Slices start at 1 and contain 1 to {MAX_OBLIGATIONS} configuration rows"
-            ));
-        }
         let axes: Vec<_> = dims
             .iter()
             .map(|dim| {
@@ -70,26 +93,17 @@ impl<'a> Configurations<'a> {
                 (dim.key.as_str(), values.as_slice())
             })
             .collect();
-        if axes.iter().any(|(_, values)| values.is_empty()) {
-            return Err("No configuration matches all of the selected filters".into());
-        }
         let total = axes
             .iter()
             .fold(1u64, |n, (_, values)| n.saturating_mul(values.len() as u64));
-        let size = u64::from(request.rows);
-        let slices = u32::try_from(total.div_ceil(size))
-            .map_err(|_| "Too many slices. Narrow the configuration filters first")?;
-        if request.number > slices {
-            return Err(format!("Select a slice between 1 and {slices}"));
-        }
-        let next = u64::from(request.number - 1) * size;
-        let last = (next + size).min(total);
+        let range = slice_range(total, request)?;
+        let next = range.first - 1;
         let ceiling = (MAX_OBLIGATIONS / columns.max(1)) as u64;
-        let truncated = last - next > ceiling;
+        let truncated = range.last - next > ceiling;
         let limit = if truncated {
             next + ceiling.min(SAMPLE_ROWS as u64)
         } else {
-            last
+            range.last
         };
         Ok((
             Self {
@@ -99,12 +113,7 @@ impl<'a> Configurations<'a> {
                 narrowed: true,
                 truncated,
             },
-            ConfigurationRange {
-                first: next + 1,
-                last,
-                total,
-                slices,
-            },
+            range,
         ))
     }
 }
