@@ -10,6 +10,7 @@ mod export;
 mod inspection;
 mod light;
 mod matrix;
+mod requirements;
 mod run;
 mod target;
 mod theme;
@@ -25,4 +26,5 @@ pub use light::{Light, light, verdict_light};
 pub use matrix::{
     MatrixCell, SpecGrid, column_label, intent_label, intent_symbol, matrix_cells, preview_cells,
 };
+pub use requirements::{MatrixEdit, set_requirements};
 pub use theme::{Palette, Theme};
