@@ -259,3 +259,38 @@ fn named_rows_and_columns_select_exact_frozen_behavior_evidence() {
     assert_eq!(intent_symbol(Some(CellIntent::Off)), "☐");
     assert_eq!(intent_label(None), "Undecided");
 }
+
+#[test]
+fn explicitly_requested_gaps_do_not_leak_into_overlapping_action_columns() {
+    use airstrike_sdk::SpecGrid;
+    let mut plan: Plan = serde_json::from_value(serde_json::json!({
+        "definition":{
+            "behaviors":[
+                {"key":"opens","action":"open"},
+                {"key":"apple","action":"open","when":{"os":["mac"]}},
+                {"key":"unused","action":"open","expectation":"not_applicable"}
+            ],
+            "matrices":[
+                {"key":"all","columns":["action:open"],"variants":[
+                    {"config":{"os":"linux"},"cells":{"action:open":"required"}}
+                ]},
+                {"key":"explicit","columns":["behavior:apple","behavior:unused"],"variants":[
+                    {"config":{"os":"linux"},"cells":{"behavior:apple":"required","behavior:unused":"required"}}
+                ]}
+            ]
+        }
+    })).unwrap();
+    plan.obligations.push(obligation("opens"));
+    for key in ["apple", "unused"] {
+        plan.obligations.push(Obligation {
+            disposition: Disposition::Unspecified,
+            ..obligation(key)
+        });
+    }
+    let grouped = SpecGrid::preview(&plan, "all");
+    assert_eq!(grouped.get(0, 0).unwrap().obligations, ["opens"]);
+    assert_eq!(grouped.get(0, 0).unwrap().status_label(), "Mapped");
+    let explicit = SpecGrid::preview(&plan, "explicit");
+    assert_eq!(explicit.get(0, 0).unwrap().status_label(), "Unspecified");
+    assert_eq!(explicit.get(0, 1).unwrap().status_label(), "Unspecified");
+}

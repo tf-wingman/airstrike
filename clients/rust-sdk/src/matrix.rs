@@ -160,11 +160,30 @@ impl SpecGrid {
                 _ => continue,
             };
         }
+        let rules: HashMap<_, _> = plan
+            .definition
+            .behaviors
+            .iter()
+            .map(|b| (b.key.as_str(), b))
+            .collect();
         Self(project(plan, run, |fact| {
             let &row = rows.get(&fact.config)?;
-            let &column = behaviors
-                .get(fact.behavior.as_str())
-                .or_else(|| actions.get(fact.action.as_str()))?;
+            let column = if let Some(&index) = behaviors.get(fact.behavior.as_str()) {
+                index
+            } else {
+                let &index = actions.get(fact.action.as_str())?;
+                // A different matrix can explicitly require a behavior
+                // outside its conditions, creating a gap only there.
+                if let Some(rule) = rules.get(fact.behavior.as_str())
+                    && (rule.expectation == Expectation::NotApplicable
+                        || !rule.when.iter().all(|(key, choices)| {
+                            fact.config.get(key).is_some_and(|v| choices.contains(v))
+                        }))
+                {
+                    return None;
+                }
+                index
+            };
             let intent = matrix.variants[row].cells.get(&matrix.columns[column]);
             (intent == Some(&CellIntent::Required)).then_some((row, column))
         }))
