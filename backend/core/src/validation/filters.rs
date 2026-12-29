@@ -80,6 +80,18 @@ impl<'a> Domains<'a> {
         }
         Ok(())
     }
+
+    /// Borrow shared domains so a Target can reuse a large value set in many matrices.
+    pub(super) fn axes<'m>(
+        &'m self,
+        keys: &'m [String],
+    ) -> Result<BTreeMap<&'m str, &'m BTreeSet<&'a str>>, String> {
+        super::references("dimension", keys, &self.0)?;
+        Ok(keys
+            .iter()
+            .map(|key| (key.as_str(), &self.0[key.as_str()]))
+            .collect())
+    }
 }
 
 #[cfg(test)]

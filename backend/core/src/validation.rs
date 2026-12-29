@@ -6,6 +6,7 @@ mod dependencies;
 mod filters;
 mod inventory;
 mod matchers;
+mod matrices;
 mod tasks;
 pub use filters::validate_filters;
 pub use matchers::validate_matcher;
@@ -53,6 +54,7 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
         ));
     }
     let domains = filters::Domains::new(&definition.dimensions)?;
+    matrices::check(&definition.matrices, &domains, &actions, &behaviors)?;
     // Check placeholder names and grammar without enumerating the matrix.
     // The planner rechecks expansion with the actual values at selection.
     let sample: Labels = definition
