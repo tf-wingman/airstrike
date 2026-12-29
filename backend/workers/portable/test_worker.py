@@ -126,6 +126,21 @@ class WorkerTest(unittest.TestCase):
         request["kind"] = "receipt"
         self.assertEqual(self.result(request), result)
 
+    def test_multiline_and_escaped_fields_never_enter_evidence(self):
+        self.fixture(
+            "print('safe')\n"
+            r"""print(r'{"\u0074oken":"private-value"}')"""
+            "\n"
+            "print('\"credentials\":', flush=True)\n"
+            'print(\'{"field":"private-value"}\')\n'
+        )
+        request = self.request()
+        frames = self.run_worker(request)
+        self.assertNotIn("private-value", json.dumps(frames))
+        self.assertIn("safe", frames[-1]["outcome"]["stdout"])
+        request["kind"] = "receipt"
+        self.assertNotIn("private-value", self.result(request)["stdout"])
+
     def test_registered_commands_only(self):
         for task in (
             {"kind": "script", "script": "echo forbidden"},
@@ -193,23 +208,25 @@ class WorkerTest(unittest.TestCase):
         result = self.result(request)
         self.assertEqual(result["state"], "uncertain")
         self.assertEqual(result["stdout"], "ready\n")
+        if os.getenv("AIRSTRIKE_RUST_WORKER"):
+            self.assertEqual(self.native_result(request), result)
+
+    def native_result(self, command):
+        result = subprocess.run(
+            [os.environ["AIRSTRIKE_RUST_WORKER"], "--config", str(self.config), "serve"],
+            input=json.dumps(command).encode() + b"\n",
+            capture_output=True,
+            timeout=6,
+            check=True,
+        )
+        return json.loads(result.stdout.splitlines()[-1])["outcome"]
 
     @unittest.skipUnless(
         os.getenv("AIRSTRIKE_RUST_WORKER"), "Set AIRSTRIKE_RUST_WORKER to compare journals"
     )
     def test_interoperate_with_rust_worker(self):
-        def native(command):
-            result = subprocess.run(
-                [os.environ["AIRSTRIKE_RUST_WORKER"], "--config", str(self.config), "serve"],
-                input=json.dumps(command).encode() + b"\n",
-                capture_output=True,
-                timeout=6,
-                check=True,
-            )
-            return json.loads(result.stdout.splitlines()[-1])["outcome"]
-
         self.fixture("print('Héllo!')")
-        for first, second in [(self.result, native), (native, self.result)]:
+        for first, second in [(self.result, self.native_result), (self.native_result, self.result)]:
             request = self.request()
             result = first(request)
             self.assertEqual(result["state"], "completed")

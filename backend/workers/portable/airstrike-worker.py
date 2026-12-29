@@ -1,4 +1,4 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/python3 -IS
 """Single-request SSH endpoint for trusted, operator-owned commands on POSIX."""
 
 import argparse
@@ -318,11 +318,12 @@ def secrets(profile, spec):
 
 SENSITIVE = re.compile(
     r"(?:authorization|cookie|password|passwd|secret|token|signature|api[-_]?key|"
-    r"""access[-_]?key|private[-_]?key|credential|\bsig)["']?\s*[:=]"""
+    r"""access[-_]?key|private[-_]?key|credentials?|\bsig)["']?\s*[:=]"""
     r"|\b(?:basic|bearer)\s+\S|://[^/\s@]+@|\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_-]{12,}",
     re.IGNORECASE,
 )
 MASK = "[redacted]"
+ESCAPED = re.compile(r"\\u([0-9a-fA-F]{4})")
 
 
 class Capture:
@@ -331,6 +332,7 @@ class Capture:
         self.literals = literals
         self.channel = channel
         self.in_key = False
+        self.withhold = False
         self.pending = bytearray()
         self.size = 0
         self.released = 0
@@ -340,14 +342,21 @@ class Capture:
         # The portable command protocol supports line-oriented text evidence.
         # Withhold a whole credential line, including incomplete PEM blocks.
         clean = "".join(c for c in line if c.isprintable() or c in "\n\r\t")
-        upper = clean.upper()
+        masked = MASK + ("\n" if clean.endswith("\n") else "")
+        if self.withhold:
+            return masked
+        decoded = ESCAPED.sub(lambda match: chr(int(match[1], 16)), clean)
+        upper = decoded.upper()
         if self.in_key or ("-----BEGIN " in upper and "PRIVATE KEY-----" in upper):
             self.in_key = not ("-----END " in upper and "PRIVATE KEY-----" in upper)
-            return MASK + ("\n" if clean.endswith("\n") else "")
-        if SENSITIVE.search(clean):
-            return MASK + ("\n" if clean.endswith("\n") else "")
-        for item in self.literals:
-            clean = clean.replace(item, MASK)
+            return masked
+        if SENSITIVE.search(decoded) or (decoded != clean and SENSITIVE.search(clean)):
+            # A credential split across records has no reliable end marker.
+            self.withhold = decoded.rstrip().endswith((":", "=", "{", "[", "\\"))
+            return masked
+        # Matching the original line once avoids expanding nested mask strings.
+        if any(item in clean or item in decoded for item in self.literals):
+            return masked
         return clean
 
     def feed(self, data):
