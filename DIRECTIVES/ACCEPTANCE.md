@@ -47,6 +47,27 @@ another order. Verify stable keys and digest. Change only the viewer's
 expectation and verify an explicit diff on both platforms. A reviewer must
 be able to explain that change without opening generated cases.
 
+## Author two Spec Matrices for one Target
+
+Build [Editing](SPEC_MATRIX.md#design-the-table) with two platforms, two
+roles and two document states. Build Export with the same two platforms
+and three formats. Generate twice. Editing has eight distinct rows and
+Export has six. Adding a fourth format to Export adds two rows there and
+changes nothing in Editing.
+
+In Editing, start with all applicable actions unticked. Restore applies
+only to archived documents. Use a page size of two variants.
+
+| Edit | Expected result |
+| --- | --- |
+| Tick the Reopen column | Eight cells ticked across four pages |
+| Filter to active documents and tick Save for all matches | Four more ticks. Both viewer rows require refusal and preservation |
+| Tick Restore across all variants | Four more ticks. Four inapplicable cells retain their reasons |
+| Untick the entire archived macOS viewer row | Two ticks removed. Fourteen remain |
+| Regenerate, reorder dimensions and ask the Coordinator to rescan | The same fourteen requirements remain, including the user's two explicit removals |
+| Select Linux for a run | The other platform retains its ticks. Only work selected for the run can show a white Not Run light |
+| Change a tick after the run starts | The working revision changes. The accepted run keeps its original cells and evidence |
+
 ## Manual launch from each client
 
 Use the document service with the Coordinator disconnected. Start the whole

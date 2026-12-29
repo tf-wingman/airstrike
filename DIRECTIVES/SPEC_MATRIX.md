@@ -1,10 +1,87 @@
-# From the Spec Matrix to a frozen plan
+# From Spec Matrices to a frozen plan
 
-The matrix is an editable view of typed declarations. A row describes a
-subject, a valid configuration and a starting state. A column names an
-action or behavior. A cell explains what must happen, which rule says so
-and what would count as evidence. Expanding a cell shows the obligations.
-Pivoting an axis changes the view without changing what is counted.
+## Build the list of matrices
+
+Start with the product. A person or the Coordinator can inspect its
+interfaces, documentation, source and existing tests. Identify a capability
+or journey, name its **Spec Matrix** and describe what it covers. Record
+sources and mark inferred requirements. People can create and edit the
+list manually, ask the Coordinator in chat or combine both approaches.
+
+Each matrix owns its column order, dimensions, value sets, constraints and
+requirements. Reuse a Target's dimensions, actions and behaviors by reference.
+For example, Editing might use Platform, Role and Document state. Export
+could reuse Platform and add Format and Page size. A change to Export's
+allowed formats leaves Editing alone. Preview the affected matrices before
+changing a shared definition.
+
+## Design the table
+
+Add one leading column per dimension in the order a reviewer chooses.
+Add atomic Action or Behavior columns to the right. An action can group
+several observable behaviors. Expand it to review or change individual
+requirements. A matrix without varying dimensions has one base variant.
+
+Here are four sample rows from a document editor's **Editing** matrix.
+
+| Platform | Role | Document state | Save | Reopen | Restore |
+| --- | --- | --- | :---: | :---: | :---: |
+| Linux | Editor | Active | ☑ | ☑ | — |
+| Linux | Viewer | Active | ☑ | ☑ | — |
+| macOS | Editor | Archived | ☐ | ☑ | ☑ |
+| macOS | Viewer | Archived | ☐ | ☑ | ☐ |
+
+Both active rows require Save. An editor's change must persist. A viewer's
+attempt must be refused and the original bytes preserved. Restore applies
+only to archived documents. The unticked cells leave applicable operations
+outside this matrix's requested coverage.
+
+## Generate variants
+
+1. Choose the values of each dimension for this matrix. A dimension may
+   use all shared values or an explicit subset. Allow a person or Agent to
+   enter a specific combination directly.
+2. **Generate variants** forms the combinations of those values. Two
+   platforms × two roles × two document states give eight candidate rows.
+   Apply constraints and explain discarded combinations. A missing Host
+   can block execution of a valid row. Keep that row in the matrix.
+3. Merge by stable dimension and value identities within the matrix.
+   Generating twice, sorting columns or renaming a label preserves ticks,
+   exceptions and links. Show additions, removals and conflicting decisions
+   when dimensions change or rows split or merge.
+4. Apply explicit defaults to new cells. Leave undecided cells visibly
+   unspecified until a person or Agent sets their scope. Preserve user
+   overrides on regeneration and rescan. Show counts and page through
+   large sets without creating a Test Case per row.
+
+## Tick and untick requirements
+
+| Specification cell | Meaning |
+| --- | --- |
+| ☑ Ticked | Require this action or behavior for this variant. Show the expectation, source, case mappings and any missing evidence or implementation |
+| ☐ Unticked | A deliberate decision to leave this cell outside the matrix's scope. Keep the decision on regeneration |
+| — Inapplicable | No meaningful operation in this context. Explain the rule and skip the cell during bulk edits |
+| ? Undecided | Scope has yet to be defined. Keep the gap visible |
+
+The user and Coordinator can tick or untick one cell, a row, a column or
+a filtered selection. A group with some requirements ticked shows a mixed
+state. Distinguish the current page from all matching rows. Show the
+affected count and skipped cells. Apply the edit to that selection at the
+reviewed revision. Extending it to future variants requires a default rule.
+Record who changed what and preserve the previous revision.
+
+Ticking establishes intent even when the expected behavior or Test Case
+is missing. Surface the gap for the Specification Agent or Case Author.
+Column order does not prescribe a sequence. A case can cover multiple
+cells, and several checks may be needed for one cell. Count a shared
+obligation once while retaining links to every matrix that requires it.
+Unticking one reference leaves the others intact.
+
+A run selects from the requirements. Filtering a view, narrowing a Campaign
+or omitting a requirement from one run leaves the ticks unchanged. Freeze
+the selected matrices and their rules with the plan. [Execution lights](CLIENTS.md#appearance-and-matrix-status-lights)
+describe that run's evidence. A white light denotes selected work that
+has yet to run. An unticked cell has no verdict.
 
 ## Write a promise once
 
