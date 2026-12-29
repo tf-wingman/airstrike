@@ -308,7 +308,7 @@ impl Session {
             if ui.button("Results").clicked() {
                 self.navigate(Page::Results);
             }
-            if ui.button("Action matrix").clicked() {
+            if ui.button(Page::Matrix.title()).clicked() {
                 self.frozen_matrix();
             }
             if ui.button("Run logs").clicked() {

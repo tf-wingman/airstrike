@@ -39,7 +39,11 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             title(ui, Page::Cases.title());
             self.add_button(ui, current, Kind::Case);
+            if ui.link("Review requirements").clicked() {
+                self.working_matrix();
+            }
         });
+        ui.weak("Each case runs steps and checks requirements from Spec Matrices.");
         ui.add(
             TextEdit::singleline(&mut self.work.library.filter)
                 .hint_text("Find case by name, key or tag")
@@ -58,8 +62,13 @@ impl Session {
             .collect();
         ui.horizontal_wrapped(|ui| {
             for entry in &visible {
+                let name = if entry.disabled {
+                    format!("{} · Disabled", entry.name)
+                } else {
+                    entry.name.clone()
+                };
                 if ui
-                    .selectable_label(self.work.library.case == entry.key, &entry.name)
+                    .selectable_label(self.work.library.case == entry.key, name)
                     .clicked()
                 {
                     self.work.library.case.clone_from(&entry.key);

@@ -52,7 +52,7 @@ impl Session {
             if ui.link("View jobs").clicked() {
                 self.open_run(id, None);
             }
-            if ui.link("Action matrix").clicked() {
+            if ui.link(Page::Matrix.title()).clicked() {
                 self.frozen_matrix();
             }
         });

@@ -75,7 +75,7 @@ impl Page {
             Self::Overview => "Overview",
             Self::Chat => "Chat",
             Self::Hosts => "Hosts & resources",
-            Self::Matrix => "Action matrix",
+            Self::Matrix => "Spec Matrices",
             Self::Cases => "Test cases",
             Self::Campaigns => "Campaigns",
             Self::Plan => "Plan a run",

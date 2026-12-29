@@ -114,6 +114,7 @@ impl Session {
     pub(super) fn working_matrix(&mut self) {
         self.navigate(Page::Matrix);
         self.work.matrix.frozen = false;
+        self.work.matrix.rules = false;
         let Some(target) = self.selected else { return };
         self.net.read(
             Slot::Matrix,
@@ -142,16 +143,15 @@ impl Session {
         ui.horizontal_wrapped(|ui| {
             title(ui, Page::Matrix.title());
             if ui
-                .selectable_label(self.work.matrix.is_working(), "Working")
+                .selectable_label(self.work.matrix.is_working(), "Specification")
                 .clicked()
             {
-                self.work.matrix.rules = false;
                 self.working_matrix();
             }
             if ui
                 .selectable_label(
                     self.work.matrix.frozen && !self.work.matrix.rules,
-                    "Run results",
+                    "Execution",
                 )
                 .clicked()
             {
@@ -164,18 +164,6 @@ impl Session {
                 self.work.matrix.rules = true;
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            for signal in [
-                Light::Green,
-                Light::Yellow,
-                Light::Red,
-                Light::White,
-                Light::Blue,
-                Light::Dash,
-            ] {
-                light(ui, self.theme, signal, signal.label());
-            }
-        });
         ui.separator();
         if self.work.matrix.rules {
             self.rules(ui, current);
@@ -183,6 +171,18 @@ impl Session {
         }
         let run = if self.work.matrix.frozen {
             self.run_picker(ui);
+            ui.horizontal_wrapped(|ui| {
+                for signal in [
+                    Light::Green,
+                    Light::Yellow,
+                    Light::Red,
+                    Light::White,
+                    Light::Blue,
+                    Light::Dash,
+                ] {
+                    light(ui, self.theme, signal, signal.label());
+                }
+            });
             let Some(run) = self.work.execution.run.clone() else {
                 return;
             };
@@ -226,7 +226,7 @@ impl Session {
                 return;
             }
             ui.weak(format!(
-                "Revision {}   •   Working coverage only. Open Run results for observed verdicts.",
+                "Revision {}   •   Working coverage. Open Execution to inspect results.",
                 current.target.revision
             ));
             if self

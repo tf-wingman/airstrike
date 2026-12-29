@@ -49,8 +49,8 @@ session. Ctrl+Q or Command+Q closes the window.
 2. In **Hosts & resources**, owners can declare dedicated Hosts and attach
    resources. Use **Bindings** to inspect the available local and SSH
    connections. Select a Host and choose **Probe** to check its availability.
-3. In **Action matrix**, select **Edit rules** to define actions, expected
-   behaviors, dimensions and exclusions. **Working** shows planned coverage,
+3. In **Spec Matrices**, select **Edit rules** to define actions, expected
+   behaviors, dimensions and exclusions. **Specification** shows planned coverage,
    including missing expectations or cases. Select a **Missing case** cell
    and choose **+ Test case** to prefill the configuration and behavior.
    Pick a task and supply a unique case key before saving. **Test cases**
@@ -67,7 +67,7 @@ session. Ctrl+Q or Command+Q closes the window.
    click **Log context** beside a check. This finds and holds the first page
    for the exact step. Choose **Follow** for live output. **Pause follow**
    pauses the view while execution continues.
-6. In **Action matrix** select **Run results** and click a light or its text
+6. In **Spec Matrices** select **Execution** and click a light or its text
    to inspect checks and jobs. Green means pass, red means fail, yellow needs
    attention, white means no execution yet and blue means running. A dash
    carries a planning or selection label. **Results** offers reports, exports
