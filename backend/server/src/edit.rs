@@ -12,6 +12,16 @@ pub fn validate_edit(access: Access, current: &Definition, next: &Definition) ->
     {
         return Err(Error::Forbidden);
     }
+    // An omitted or empty matrix list restores implicit coverage across all
+    // shared dimensions. An older client could otherwise activate unticked work.
+    if !current.matrices.is_empty()
+        && next.matrices.is_empty()
+        && next.cases.iter().any(|case| !case.disabled)
+    {
+        return Err(Error::Invalid(
+            "Disable or remove all test cases when retiring the last Spec Matrix. Otherwise they could run across all shared dimensions.".into(),
+        ));
+    }
     validation::validate(next).map_err(Error::Invalid)?;
     programs::validate_programs(next).map_err(Error::Invalid)?;
     programs::validate_lineage(current, next).map_err(Error::Invalid)
@@ -20,7 +30,55 @@ pub fn validate_edit(access: Access, current: &Definition, next: &Definition) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_model::{Host, Program};
+    use airstrike_model::{Host, Program, SpecMatrix};
+
+    fn documents() -> Definition {
+        serde_json::from_str(include_str!("../../../examples/document-checks.json")).unwrap()
+    }
+
+    #[test]
+    fn an_import_omitting_the_last_matrix_cannot_activate_cases() {
+        let imported = documents();
+        let mut current = imported.clone();
+        current.matrices.push(SpecMatrix {
+            key: "editing".into(),
+            ..Default::default()
+        });
+        assert!(validate_edit(Access::Owner, &imported, &current).is_ok());
+        for access in [Access::Operator, Access::Owner] {
+            assert!(matches!(
+                validate_edit(access, &current, &imported),
+                Err(Error::Invalid(message)) if message.contains("last Spec Matrix")
+            ));
+        }
+        assert!(validate_edit(Access::Operator, &imported, &imported).is_ok());
+    }
+
+    #[test]
+    fn retiring_a_matrix_can_leave_another_matrix_or_disable_all_cases() {
+        let mut current = documents();
+        for key in ["editing", "reading"] {
+            current.matrices.push(SpecMatrix {
+                key: key.into(),
+                ..Default::default()
+            });
+        }
+        let mut next = current.clone();
+        next.matrices.pop();
+        assert!(validate_edit(Access::Operator, &current, &next).is_ok());
+        next.matrices.clear();
+        next.cases[0].disabled = true;
+        assert!(matches!(
+            validate_edit(Access::Operator, &current, &next),
+            Err(Error::Invalid(_))
+        ));
+        for case in &mut next.cases {
+            case.disabled = true;
+        }
+        assert!(validate_edit(Access::Operator, &current, &next).is_ok());
+        next.cases.clear();
+        assert!(validate_edit(Access::Operator, &current, &next).is_ok());
+    }
 
     #[test]
     fn only_owners_can_change_the_inventory() {
