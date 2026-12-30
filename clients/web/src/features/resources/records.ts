@@ -57,10 +57,10 @@ export const policyNames: Record<Coverage, string> = {
 
 export const policyHints: Record<Coverage, string> = {
   exhaustive: 'Cover every applicable combination in scope.',
-  pairwise: 'Cover feasible pairs of dimension values for each behavior.',
-  boundary: 'Use the first and last declared values of each dimension.',
+  pairwise: 'Cover feasible pairs of parameter values for each expected behavior.',
+  boundary: 'Use the first and last declared values of each parameter.',
   regression: 'Select cases tagged “regression”.',
-  risk: 'Select critical behaviors and cases tagged “risk”.',
+  risk: 'Select critical expected behaviors and cases tagged “risk”.',
   change: 'Select cases tagged “change”. Authors mark the affected cases.',
 }
 

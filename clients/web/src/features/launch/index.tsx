@@ -190,7 +190,7 @@ function Filters({
           )}
           <p className="muted small-text">
             {variant
-              ? 'Filters can narrow the checks for this row.'
+              ? 'Filters can narrow the assertions for this configuration.'
               : matrix
                 ? 'Only values from ticked rows in this matrix are shown.'
                 : 'These filters narrow this run. The saved Campaign stays unchanged.'}
@@ -205,12 +205,12 @@ function Filters({
               empty="No enabled cases"
             />
             <Filter
-              label="Behaviors"
+              label="Expected behaviors"
               items={behaviors}
               selected={draft.behaviors}
               onChange={(behaviors) => change({ behaviors })}
-              all="All matching behaviors"
-              empty="No behaviors"
+              all="All matching expected behaviors"
+              empty="No expected behaviors"
             />
             {!variant &&
               dimensions.map((d) => (

@@ -50,7 +50,7 @@ function invalidMatrix(scope: LaunchScope, definition: Definition, variant?: Lab
   )
     return 'The selected row changed. Reopen the saved matrix and choose a row again.'
   if (!Object.values(row.cells).includes('required'))
-    return 'This row has no ticked cells. Tick at least one check and save the matrix.'
+    return 'This row has no ticked cells. Tick at least one cell and save the matrix.'
   return ''
 }
 

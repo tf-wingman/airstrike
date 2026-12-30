@@ -49,7 +49,7 @@ export function SliceFields({
         </Button>
       </div>
       <p className="muted small-text">
-        A row is one combination of dimension values after Campaign, Host and dimension filters. A
+        A row is one combination of parameter values after Campaign, Host and parameter filters. A
         row can produce zero or more jobs. Each run starts one slice.
       </p>
       <div className="launch-slice-inputs">

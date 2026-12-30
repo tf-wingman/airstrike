@@ -146,7 +146,7 @@ it('distinguishes disabled cases from behaviors without any implementation in th
     name: /Disabled cases only.*Write receipt/,
   })
   expect(disabledLink.getAttribute('href')).toBe('#/targets/project/matrix//audit')
-  expect(disabledLink.textContent).toContain('Working matrix · 1 behavior')
+  expect(disabledLink.textContent).toContain('Working matrix · 1 expected behavior')
   const gap = screen.getByRole('link', { name: /No linked case.*Read receipt/ })
   expect(gap.getAttribute('href')).toBe('#/targets/project/matrix//check')
   expect(screen.getByRole('link', { name: /Test Cases.*1 disabled/ })).toBeTruthy()

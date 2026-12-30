@@ -83,11 +83,11 @@ function CampaignEditor({ source, copy }: { source?: Campaign; copy: boolean }) 
               onChange={(cases) => patch({ cases })}
             />
             <Selection
-              label="Behaviors"
+              label="Expected behaviors"
               items={base.behaviors}
               selected={item.behaviors}
-              all="All behaviors"
-              empty="All behaviors added later"
+              all="All expected behaviors"
+              empty="All expected behaviors added later"
               onChange={(behaviors) => patch({ behaviors })}
             />
             {base.dimensions.map((dimension) => (
@@ -252,7 +252,7 @@ function CampaignDetail({ item }: { item: Campaign }) {
   const { operatorReason } = useAccessReasons()
   const [pin, setPin] = useState('')
   const cases = usePage(item.cases, 'Saved cases', 12)
-  const behaviors = usePage(item.behaviors, 'Saved behaviors', 12)
+  const behaviors = usePage(item.behaviors, 'Saved expected behaviors', 12)
   const unavailable = pin && !definition.hosts.some((h) => h.key === pin && h.test && !h.disabled)
   const reason = unavailable ? 'Choose an available test host.' : runReason(item, operatorReason)
   const scope = runs.filter((r) => r.scope.campaign === item.key)
@@ -319,11 +319,11 @@ function CampaignDetail({ item }: { item: Campaign }) {
               : 'All cases'}
             {cases.controls}
           </dd>
-          <dt>Behaviors</dt>
+          <dt>Expected behaviors</dt>
           <dd>
             {behaviors.visible
               .map((key) => definition.behaviors.find((b) => b.key === key)?.name || key)
-              .join(', ') || 'All behaviors'}
+              .join(', ') || 'All expected behaviors'}
             {behaviors.controls}
           </dd>
           <dt>Filters</dt>
@@ -522,8 +522,8 @@ function Campaigns() {
                           {cases}
                           {' · '}
                           {item.behaviors.length
-                            ? count(item.behaviors.length, 'behavior')
-                            : 'All behaviors'}
+                            ? count(item.behaviors.length, 'expected behavior')
+                            : 'All expected behaviors'}
                           <span className="inventory-caption">{filters(item)}</span>
                         </td>
                         <td className="inventory-secondary">{policyNames[item.policy]}</td>
@@ -576,7 +576,7 @@ function Campaigns() {
           title="No campaigns yet"
           description={
             !operatorReason
-              ? 'Save a set of cases, behaviors and configurations to reuse across runs.'
+              ? 'Save a set of cases, expected behaviors and configurations to reuse across runs.'
               : 'An operator can add a saved selection for this target.'
           }
         />

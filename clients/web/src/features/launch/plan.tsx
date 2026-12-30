@@ -159,7 +159,7 @@ function PlanDetails({
       <dd>
         {assignment.min_pass} of {assignment.trials} must pass
       </dd>
-      <dt>Checks</dt>
+      <dt>Assertions</dt>
       <dd>
         {checks.map((check) => (
           <div key={check.key}>
@@ -167,7 +167,7 @@ function PlanDetails({
             {judges.get(check.behavior) && ' · Judge ' + judges.get(check.behavior)}
           </div>
         ))}
-        {checks.length === 0 && 'No direct checks'}
+        {checks.length === 0 && 'No direct assertions'}
       </dd>
       {assignment.reasons.length > 0 && (
         <>
@@ -234,7 +234,7 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
       <div className="launch-metrics" aria-live="polite">
         {[
           [jobs, 'Jobs'],
-          [checks, 'Checks'],
+          [checks, 'Assertions'],
           [blocked, 'Blocked'],
           [omissions.reduce((n, group) => n + group.entries.length, 0), 'Omitted'],
         ].map(([value, label]) => (
@@ -250,7 +250,7 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
           {slice
             ? 'Reduce Rows per slice or narrow the filters. Changing slice size moves the row boundaries.'
             : !onPreviewSlice
-              ? 'Narrow the case or behavior filters.'
+              ? 'Narrow the case or expected behavior filters.'
               : pairwise
                 ? 'Narrow the filters. To preview one slice, choose a coverage policy other than Pairwise.'
                 : 'Narrow the filters or preview one slice of the configuration grid.'}

@@ -61,13 +61,13 @@ function Setup() {
     },
     {
       title: 'Define expected behavior',
-      description: 'Add actions and their observable outcomes to the matrix.',
+      description: 'Add operations and their expected outcomes to the matrix.',
       complete: definition.behaviors.length > 0,
       action: () => navigate('matrix'),
     },
     {
       title: 'Prepare a test case',
-      description: 'Choose the steps that exercise each behavior.',
+      description: 'Choose the steps that verify each expected behavior.',
       complete: definition.cases.some((c) => !c.disabled),
       action: () => navigate('cases', canWrite && !definition.cases.length ? '~new' : undefined),
     },
@@ -271,7 +271,7 @@ function UnmappedBehaviors() {
         <span>
           {first.name || first.key}
           <span className="muted small-text">
-            Working matrix · {count(items.length, 'behavior')}
+            Working matrix · {count(items.length, 'expected behavior')}
           </span>
         </span>
         <ChevronRight size={15} aria-hidden />
