@@ -47,8 +47,7 @@ pub(super) fn preserve(current: &[SpecMatrix], changes: &[SpecMatrix]) -> Result
                 .any(|d| !next.dimensions.contains(d))
         {
             return Err(
-                "Keep every matrix dimension and column. Remove them directly in the Target."
-                    .into(),
+                "Keep every parameter and column. Remove them directly in Spec Matrices.".into(),
             );
         }
         let variants: BTreeMap<_, _> = next
@@ -59,7 +58,8 @@ pub(super) fn preserve(current: &[SpecMatrix], changes: &[SpecMatrix]) -> Result
         for row in &prior.variants {
             let Some(cells) = variants.get(&row.config) else {
                 return Err(
-                    "Keep every matrix variant. Remove rows directly in the Target.".into(),
+                    "Keep every matrix configuration. Remove rows directly in Spec Matrices."
+                        .into(),
                 );
             };
             // Compare sparse maps on the original columns. This also protects
@@ -97,7 +97,7 @@ pub(super) fn apply(matrices: &mut [SpecMatrix], edits: Vec<Object<Edit>>) -> Re
             continue;
         };
         if matrix.origin == Some(Origin::Approved) {
-            return Err("Edit approved matrices directly in the Target.".into());
+            return Err("Edit approved matrices directly in Spec Matrices.".into());
         }
         let columns: BTreeSet<_> = matrix.columns.iter().collect();
         for row in &mut matrix.variants {
@@ -116,7 +116,7 @@ pub(super) fn apply(matrices: &mut [SpecMatrix], edits: Vec<Object<Edit>>) -> Re
             }
         }
         if !rows.is_empty() {
-            return Err("A cell edit must identify one complete, existing variant.".into());
+            return Err("A cell edit must identify one complete, existing configuration.".into());
         }
     }
     if !pending.is_empty() {

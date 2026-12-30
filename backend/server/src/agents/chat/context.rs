@@ -300,6 +300,6 @@ mod tests {
         }]}})
         .to_string();
         let result = author::parse(AgentRole::Coordinator, Mode::Edit, &proposal, &definition);
-        assert!(result.is_err_and(|msg| msg.contains("every matrix variant")));
+        assert!(result.is_err_and(|msg| msg.contains("every matrix configuration")));
     }
 }

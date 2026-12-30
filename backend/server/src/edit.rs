@@ -13,13 +13,13 @@ pub fn validate_edit(access: Access, current: &Definition, next: &Definition) ->
         return Err(Error::Forbidden);
     }
     // An omitted or empty matrix list restores implicit coverage across all
-    // shared dimensions. An older client could otherwise activate unticked work.
+    // shared parameters. An older client could otherwise activate unticked work.
     if !current.matrices.is_empty()
         && next.matrices.is_empty()
         && next.cases.iter().any(|case| !case.disabled)
     {
         return Err(Error::Invalid(
-            "Disable or remove all test cases when retiring the last Spec Matrix. Otherwise they could run across all shared dimensions.".into(),
+            "Disable or remove all test cases when retiring the last Spec Matrix. Otherwise they could run across all shared parameters.".into(),
         ));
     }
     validation::validate(next).map_err(Error::Invalid)?;
@@ -51,7 +51,7 @@ mod tests {
         for access in [Access::Operator, Access::Owner] {
             assert!(matches!(
                 validate_edit(access, &current, &imported),
-                Err(Error::Invalid(message)) if message.contains("last Spec Matrix")
+                Err(Error::Invalid(message)) if message.contains("last Spec Matrix") && message.contains("shared parameters")
             ));
         }
         assert!(validate_edit(Access::Operator, &imported, &imported).is_ok());

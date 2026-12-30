@@ -88,7 +88,7 @@ pub(super) fn parse(
             selection.cases.is_empty() && selection.campaign.trim().is_empty()
         })
     {
-        return Err("Iteration requires an explicit case or Campaign.".into());
+        return Err("Iteration requires an explicit test case or campaign.".into());
     }
     scope.check(&changes)?;
     if !cell_edits.is_empty() {
@@ -198,7 +198,7 @@ pub(super) fn parse(
     cells::apply(&mut next.matrices, cell_edits)?;
     if !current.matrices.is_empty() && next.matrices.is_empty() && !next.actions.is_empty() {
         return Err(
-            "Removing the last matrix would enable implicit coverage. Edit the Target directly."
+            "Removing the last Spec Matrix would enable implicit coverage. Edit the Target directly."
                 .into(),
         );
     }
