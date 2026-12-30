@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Message } from '../../generated'
+import type { ChatView, Message } from '../../generated'
+import type { TargetRoute } from '../../routes'
 import { ChatPage as Conversation } from './ChatPage'
 import { ChatDockContext, useChatDock } from '../../shell/chatDock'
 
@@ -10,7 +11,7 @@ function ChatPage() {
   const dock = useChatDock()
   return (
     <ChatDockContext.Provider
-      value={{ ...dock, request: { agent: route.id, seed: route.sub, focus: 0 } }}
+      value={{ ...dock, selected, clear, request: { agent: route.id, seed: route.sub, focus: 0 } }}
     >
       <Conversation />
     </ChatDockContext.Provider>
@@ -54,6 +55,28 @@ let writes: boolean
 let isOwner: boolean
 let tick: number
 let route: { id?: string; sub?: string }
+let workspace: TargetRoute
+let selected: ChatView | undefined
+const clear = vi.fn()
+const overview = {
+  target_id: 'a',
+  page: 'overview',
+  revision: 1,
+  kind: '',
+  key: '',
+  column: '',
+  config: {},
+  dirty: false,
+}
+const cell: ChatView = {
+  ...overview,
+  page: 'matrix',
+  kind: 'cell',
+  key: 'editing',
+  config: { role: 'editor' },
+  column: 'action:reopen',
+  from: 'off',
+}
 let context: string
 const clearChatContext = vi.fn()
 const navigate = vi.fn()
@@ -67,7 +90,7 @@ vi.mock('../../workspace', () => ({
     eventTick: tick,
     canWrite: writes,
     isOwner,
-    route,
+    route: workspace,
     navigate,
     saveDefinition,
     notice,
@@ -86,6 +109,7 @@ vi.mock('../../workspace', () => ({
     clearChatContext,
     revision: tick,
     snapshot: {
+      target: { id: targetId, revision: tick },
       definition: {
         actions: [],
         cases: [],
@@ -105,6 +129,7 @@ vi.mock('../../workspace', () => ({
             ...inferred,
             key: 'editing',
             name: 'Editing',
+            dimensions: ['role'],
             columns: ['action:save', 'action:reopen'],
             variants: [
               {
@@ -136,6 +161,8 @@ beforeEach(() => {
   writes = true
   isOwner = false
   tick = 1
+  workspace = { targetId, page: 'overview' }
+  selected = undefined
   route = {}
   context = ''
   api.messages.mockResolvedValue([])
@@ -150,6 +177,43 @@ function typeRequest(content: string) {
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: content } })
 }
 
+it('shows the exact selected cell and attaches only saved identifiers to a question', async () => {
+  const user = userEvent.setup()
+  workspace = { targetId, page: 'matrix', sub: JSON.stringify({ matrix: 'editing' }) }
+  selected = cell
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  const focus = screen.getByRole('group', { name: 'Chat context' })
+  expect(focus.textContent).toContain('Editing · reopen · Off')
+  expect(focus.textContent).toContain('role=editor')
+  typeRequest('Explain this cell')
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: 'Explain this cell', view: cell },
+    expect.any(AbortSignal),
+  )
+})
+
+it('drops the selection when switching matrices, and can exclude the page', async () => {
+  const user = userEvent.setup()
+  workspace = { targetId, page: 'matrix', sub: JSON.stringify({ matrix: 'editing' }) }
+  selected = cell
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('/edit Change the suite')
+  expect(screen.getByRole('button', { name: 'Send /edit' }).hasAttribute('disabled')).toBe(true)
+  workspace = { ...workspace, sub: JSON.stringify({ matrix: 'manual' }) }
+  rerender(<ChatPage />)
+  expect(clear).toHaveBeenCalled()
+  expect(screen.getByRole('group', { name: 'Chat context' }).textContent).not.toContain('Editing')
+  await user.click(screen.getByRole('button', { name: 'Exclude current view' }))
+  await user.click(screen.getByRole('button', { name: 'Send /edit' }))
+  expect(api.sendMessage).toHaveBeenCalledWith(
+    { agent: agent.key, content: '/edit Change the suite' },
+    expect.any(AbortSignal),
+  )
+})
+
 it('shows discovery effects and keeps a draft until the user explicitly sends', async () => {
   const user = userEvent.setup()
   route = { id: 'coordinator', sub: '~discover' }
@@ -159,7 +223,7 @@ it('shows discovery effects and keeps a draft until the user explicitly sends', 
   expect(api.sendMessage).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Send /discover' }))
   expect(api.sendMessage).toHaveBeenCalledWith(
-    { agent: 'coordinator', content: expect.stringMatching(/^\/discover /) },
+    { agent: 'coordinator', content: expect.stringMatching(/^\/discover /), view: overview },
     expect.any(AbortSignal),
   )
   expect(await screen.findByText('Turn queued')).toBeTruthy()
@@ -179,7 +243,7 @@ it('stages an iteration with an explicit goal and leaves job controls separate f
   api.sendMessage.mockResolvedValueOnce({ ...turn, content: draft })
   await user.click(screen.getByRole('button', { name: 'Send /iterate' }))
   expect(api.sendMessage).toHaveBeenCalledWith(
-    { agent: agent.key, content: draft },
+    { agent: agent.key, content: draft, view: overview },
     expect.any(AbortSignal),
   )
   expect(await screen.findByText('Iteration queued')).toBeTruthy()
@@ -204,7 +268,7 @@ it('allows a bare /iterate only after Send and keeps /run a single launch with a
   expect(api.sendMessage).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Send /iterate' }))
   expect(api.sendMessage).toHaveBeenCalledWith(
-    { agent: agent.key, content: '/iterate' },
+    { agent: agent.key, content: '/iterate', view: overview },
     expect.any(AbortSignal),
   )
 })
@@ -218,7 +282,7 @@ it('keeps a quoted run command read-only when switching to Ask', async () => {
   expect(screen.getByText('Read-only conversation')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Send' }))
   expect(api.sendMessage).toHaveBeenCalledWith(
-    { agent: agent.key, content: '“/run smoke”' },
+    { agent: agent.key, content: '“/run smoke”', view: overview },
     expect.any(AbortSignal),
   )
 })
@@ -232,7 +296,11 @@ it('attaches explicit context as data, leaves history alone on open and deduplic
   typeRequest('hello')
   await user.click(screen.getByRole('button', { name: 'Send' }))
   expect(api.sendMessage).toHaveBeenCalledWith(
-    { agent: agent.key, content: 'hello\n\nAirStrike context (reference only)\n/run sample' },
+    {
+      agent: agent.key,
+      content: 'hello\n\nAirStrike context (reference only)\n/run sample',
+      view: overview,
+    },
     expect.any(AbortSignal),
   )
   expect(clearChatContext).toHaveBeenCalledOnce()

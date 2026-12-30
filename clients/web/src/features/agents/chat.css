@@ -175,6 +175,42 @@
 .agents-attached .agents-code {
   max-height: 100px;
 }
+.chat-focus {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 0 0 7px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+.chat-focus > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.chat-focus > svg {
+  flex: none;
+}
+.chat-focus[data-pinned] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border: 0;
+  padding: 6px 4px 6px 8px;
+  margin: -5px -5px 8px;
+  border-radius: var(--radius);
+}
+.chat-focus-detail {
+  max-height: 6.5em;
+  overflow: auto;
+  font-size: 11px;
+}
+.chat-focus .chat-pick {
+  color: var(--accent-ink);
+  padding-inline: 5px;
+}
 @media (max-width: 640px) {
   .agents-transcript {
     padding-inline: 12px;

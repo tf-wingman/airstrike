@@ -32,6 +32,7 @@ import {
   type Mode,
 } from './chatModes'
 import { useRead } from './useRead'
+import { ChatFocus, useChatFocus } from './ChatFocus'
 import { Transcript } from './Transcript'
 
 function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
@@ -69,6 +70,7 @@ function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
 type Drafts = Map<string, { text: string; revision: number }>
 function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: Drafts }) {
   const dock = useChatDock()
+  const focus = useChatFocus()
   const {
     target,
     catalog,
@@ -144,6 +146,13 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
   const supported = modes.includes(mode)
   const changes = !!mode.command && mode.command !== '/review'
   const approving = mode.command === '/approve' && supported
+  const view = approving ? undefined : focus.view
+  const narrow =
+    view && (view.dirty || view.run_id || ['row', 'cell', 'revision'].includes(view.kind))
+  const scopeIssue =
+    changes && narrow
+      ? 'Remove the selection or exclude the current view to send a Target-wide command.'
+      : undefined
   const choices = approving ? approvalChoices(definition, isOwner) : []
   const [kind, key, suppliedRevision, extra] = bodyOf(draft).split(/\p{White_Space}+/u)
   const choice = choices.find((item) => item.kind === kind && item.entry.key === key)
@@ -153,6 +162,8 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     editRestriction(canWrite, stale) ??
     (agent.disabled ? 'This Agent is suspended.' : approving ? undefined : problem)
   const blocked =
+    !!scopeIssue ||
+    dock.picking ||
     !!restriction ||
     (approving && (!choice || drifted || !!extra)) ||
     !!thread.error ||
@@ -196,7 +207,10 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     setError('')
     setRequest('send')
     try {
-      const result = await api.sendMessage({ agent: agent.key, content }, operation.signal)
+      const result = await api.sendMessage(
+        { agent: agent.key, content, ...(view && { view }) },
+        operation.signal,
+      )
       if (operation.signal.aborted) return
       if (result.target_id !== target.id || result.agent !== agent.key)
         throw new Error('The response did not match this conversation. Refresh to reconcile it.')
@@ -362,6 +376,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
           <span className="small-text muted">{interruptIssue}</span>
         )}
         <form className="agents-compose" onSubmit={submit}>
+          {!approving && <ChatFocus focus={focus} />}
           {chatContext && (
             <div className="row agents-attached">
               <details>
@@ -469,9 +484,10 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
               ))}
             </select>
             <span className={'small-text ' + (changes ? 'agents-effect' : 'muted')} role="status">
-              {supported
-                ? requestEffect(mode, agent.role, isOwner)
-                : 'This Agent cannot use ' + mode.command + '.'}
+              {scopeIssue ??
+                (supported
+                  ? requestEffect(mode, agent.role, isOwner)
+                  : 'This Agent cannot use ' + mode.command + '.')}
             </span>
             <Button
               type="submit"
