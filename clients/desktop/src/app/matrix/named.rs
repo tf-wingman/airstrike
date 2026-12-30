@@ -1,7 +1,7 @@
 //! Specification and execution share the authored rows and columns. Only the
 //! selected revision supplies the backing plan or evidence.
 use super::{draft::Draft, table, *};
-use airstrike_sdk::{SpecGrid, column_label, intent_label};
+use airstrike_sdk::{ProductWindow, SpecGrid, column_label, intent_label};
 
 #[cfg(test)]
 #[path = "tests.rs"]
@@ -23,10 +23,13 @@ pub(super) struct Board {
     key: String,
     filter: String,
     page: table::Page,
+    offset: usize,
+    window: Option<(Option<Uuid>, i32, Arc<ProductWindow>)>,
     // A stable selection follows a variant through changes in table order.
     selected: Option<(Labels, String)>,
     cache: Option<(Option<Uuid>, i32, Arc<Projection>)>,
     draft: Option<Draft>,
+    draft_offset: usize,
     update: String,
 }
 
@@ -36,6 +39,8 @@ impl Board {
             self.key = key;
             self.filter.clear();
             self.page = table::Page::default();
+            self.offset = 0;
+            self.window = None;
             self.selected = None;
             self.cache = None;
             self.update.clear();
@@ -70,19 +75,86 @@ impl Board {
         projection
     }
 
+    fn product_window(
+        &mut self,
+        def: &Definition,
+        saved: &SpecMatrix,
+        run: Option<Uuid>,
+        revision: i32,
+    ) -> Result<Arc<ProductWindow>, String> {
+        if let Some((id, rev, window)) = &self.window
+            && (*id, *rev) == (run, revision)
+            && self.offset == window.offset
+        {
+            return Ok(Arc::clone(window));
+        }
+        let window = Arc::new(ProductWindow::read(def, saved, self.offset)?);
+        self.offset = window.offset;
+        self.window = Some((run, revision, Arc::clone(&window)));
+        Ok(window)
+    }
+
+    fn navigate(&mut self, ui: &mut Ui, window: &ProductWindow, enabled: bool) {
+        if window.totals.rows <= window.limit as u64 {
+            return;
+        }
+        let mut row = window.offset + 1;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!(
+                "Rows {}–{} of {}",
+                row,
+                window.offset + window.table.variants.len(),
+                window.totals.rows
+            ));
+            ui.add_enabled_ui(enabled, |ui| {
+                if ui
+                    .add_enabled(
+                        window.previous().is_some(),
+                        egui::Button::new("Previous rows"),
+                    )
+                    .clicked()
+                {
+                    row = window.previous().unwrap() + 1;
+                }
+                if ui
+                    .add_enabled(window.next().is_some(), egui::Button::new("Next rows"))
+                    .clicked()
+                {
+                    row = window.next().unwrap() + 1;
+                }
+                ui.label("Go to row");
+                ui.add(
+                    egui::DragValue::new(&mut row)
+                        .range(1..=window.totals.rows as usize)
+                        .update_while_editing(false),
+                );
+            });
+            ui.weak(if enabled {
+                "Filter and bulk edits apply to this block."
+            } else {
+                "Save or discard edits to move between blocks."
+            });
+        });
+        if row != window.offset + 1 {
+            self.offset = row - 1;
+            self.page = table::Page::default();
+            self.selected = None;
+            self.update.clear();
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn edit(
         &mut self,
         current: &TargetDetail,
+        table: &SpecMatrix,
         rows: &[usize],
         columns: &[usize],
         required: bool,
     ) -> Result<(), String> {
-        let table = current
-            .definition
-            .matrices
-            .iter()
-            .find(|m| m.key == self.key)
-            .ok_or("Select a matrix in the working revision.")?;
+        if self.draft.is_none() {
+            self.draft_offset = self.offset;
+        }
         let mut draft = self
             .draft
             .take()
@@ -133,7 +205,7 @@ impl Matrix {
         view.key.clone_from(&table.key);
         if let Some((config, column)) = &board.selected
             && table.columns.contains(column)
-            && let Some(row) = table.variants.iter().find(|v| v.config == *config)
+            && let Some((_, row)) = table.saved_row(def, config)
         {
             view.kind = "cell".into();
             view.column.clone_from(column);
@@ -205,7 +277,7 @@ impl Session {
                                 .on_hover_text(format!(
                                     "{}\n{}",
                                     m.description,
-                                    quantity(m.variants.len(), "configuration")
+                                    super::configuration_count(def, m)
                                 ));
                         }
                     });
@@ -229,23 +301,54 @@ impl Session {
         let board = &mut self.work.matrix.board;
         let projection = board.projection(plan.filter(|_| !stale), run);
         let grid = &projection.grid;
-        let gaps = if !pending && !frozen {
-            projection.gaps.as_slice()
-        } else {
-            &[]
-        };
         let saved = def.matrices.iter().find(|m| m.key == board.key);
-        let m = if frozen {
-            saved
+        if pending && !frozen {
+            board.offset = board.draft_offset;
+        }
+        let window = if let Some(matrix) = saved.filter(|m| m.product.is_some() && !stale) {
+            let revision = run.map_or(current.target.revision, |r| r.plan.revision);
+            match board.product_window(def, matrix, run.map(|r| r.id), revision) {
+                Ok(window) => {
+                    board.navigate(ui, &window, !pending || frozen);
+                    Some(window)
+                }
+                Err(reason) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, reason);
+                    return;
+                }
+            }
         } else {
-            board.draft.as_ref().map(|d| &d.table).or(saved)
+            None
+        };
+        let offset = window.as_ref().map_or(0, |w| w.offset);
+        let source = window.as_ref().map(|w| &w.table).or(saved);
+        let m = if frozen {
+            source
+        } else {
+            board.draft.as_ref().map(|d| &d.table).or(source)
         };
         let Some(m) = m else {
             ui.weak("The selected matrix is absent from this revision. Choose another table.");
             return;
         };
+        let gaps: Vec<_> = projection
+            .gaps
+            .iter()
+            .copied()
+            .filter(|(r, _)| !pending && !frozen && (offset..offset + m.variants.len()).contains(r))
+            .map(|(r, c)| (r - offset, c))
+            .collect();
         let key = m.key.clone();
-        let (ticks, unknown) = stats(m);
+        let (rows, ticks, unknown) = if let Some(w) = &window {
+            (
+                w.totals.rows as usize,
+                w.totals.required as usize,
+                w.totals.undecided as usize,
+            )
+        } else {
+            let (ticks, unknown) = stats(m);
+            (m.variants.len(), ticks, unknown)
+        };
         let pending_write = self.net.write_key().is_some();
         let mut save = false;
         let mut discard = false;
@@ -258,7 +361,10 @@ impl Session {
             if !frozen {
                 ui.set_min_height(32.);
             }
-            ui.strong(quantity(m.variants.len(), "configuration"));
+            if window.is_some() && !frozen && pending {
+                ui.weak("Saved");
+            }
+            ui.strong(quantity(rows, "configuration"));
             ui.weak(quantity(ticks, "requirement"));
             if unknown > 0 {
                 ui.weak(format!("{unknown} undecided"));
@@ -320,7 +426,8 @@ impl Session {
             m,
             def,
             grid,
-            gaps,
+            offset,
+            gaps: &gaps,
             palette: self.theme.palette(),
             execution: frozen,
             denial: edit_denial,
@@ -364,7 +471,12 @@ impl Session {
             let row = m.variants.iter().position(|v| v.config == *config)?;
             let col = m.columns.iter().position(|v| v == column)?;
             let intent = m.variants[row].cells.get(column).copied();
-            Some((row, col, column_label(def, column), intent))
+            let expected = saved
+                .filter(|_| !stale)?
+                .product
+                .as_ref()
+                .and_then(|p| p.cell(config, column).1);
+            Some((row, col, column_label(def, column), intent, expected))
         });
         if board.selected.is_some() && inspected.is_none() {
             ui.weak("The selected configuration or column is absent from this revision.");
@@ -372,11 +484,12 @@ impl Session {
         if let Some(table::Gesture::Edit(rows, cols, required)) = outcome
             && !frozen
             && edit_denial.is_none()
-            && let Err(reason) = board.edit(current, &rows, &cols, required)
+            && let Some(table) = source
+            && let Err(reason) = board.edit(current, table, &rows, &cols, required)
         {
             self.error = Some(reason);
         }
-        if let Some((r, c, label, intent)) = inspected {
+        if let Some((r, c, label, intent, expected)) = inspected {
             let mut open = true;
             egui::Window::new(label)
                 .id(egui::Id::unique(("cell-detail", current.target.id, &key)))
@@ -401,7 +514,7 @@ impl Session {
                         {
                             ui.weak(format!("Gap {} of {}", index + 1, gaps.len()));
                             if ui.button("Next gap").clicked()
-                                && let Some(table) = saved
+                                && let Some(table) = source
                             {
                                 let (row, col) = gaps[(index + 1) % gaps.len()];
                                 self.work.matrix.board.selected = Some((
@@ -411,8 +524,15 @@ impl Session {
                             }
                         }
                     });
+                    if let Some(expected) = expected {
+                        ui.strong("Expected behavior");
+                        ui.label(&expected.text);
+                        if !expected.behaviors.is_empty() {
+                            ui.weak(format!("Checks · {}", expected.behaviors.join(", ")));
+                        }
+                    }
                     if let Some(cell) = grid
-                        .get(r, c)
+                        .get(offset + r, c)
                         .filter(|_| intent == Some(CellIntent::Required))
                     {
                         self.cell(ui, current, cell, run);

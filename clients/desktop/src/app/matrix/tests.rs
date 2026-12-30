@@ -51,6 +51,39 @@ fn screen(ctx: &Context, app: &mut Session, current: &TargetDetail) -> Vec<Strin
 }
 
 #[tokio::test]
+async fn product_paging_and_filtered_ticks_apply_only_to_the_selected_coordinate() {
+    let ctx = Context::default();
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:1", Access::Operator);
+    current.definition.dimensions[0].values = (0..40).map(|i| format!("type{i:02}")).collect();
+    let m = &mut current.definition.matrices[0];
+    m.variants.clear();
+    m.product = Some(serde_json::from_value(json!({"default":"off"})).unwrap());
+    app.work.detail = Some(Arc::new(current.clone()));
+    let text = screen(&ctx, &mut app, &current);
+    assert!(text.iter().any(|s| s == "80 configurations"));
+    click(&ctx, "Next rows", |ui| app.matrix(ui, &current));
+    let text = screen(&ctx, &mut app, &current);
+    assert!(text.iter().any(|s| s == "Rows 65–80 of 80"));
+    app.work.matrix.board.filter = "type39 Windows".into();
+    click(&ctx, "Tick matches", |ui| app.matrix(ui, &current));
+    let board = &mut app.work.matrix.board;
+    let body = board.draft.as_ref().unwrap().save(&current).unwrap();
+    let matrix = &body.definition.matrices[0];
+    assert!(matrix.variants.is_empty());
+    let product = matrix.product.as_ref().unwrap();
+    assert_eq!(product.overrides.len(), 1);
+    let (config, decisions) = product.overrides.first_key_value().unwrap();
+    assert_eq!(config["format"], "type39");
+    assert_eq!(config["os"], "windows");
+    assert_eq!(decisions.len(), 2);
+    board.selected = Some((config.clone(), "action:open".into()));
+    let mut view = ChatView::default();
+    app.work.matrix.describe(&mut view, &body.definition, None);
+    assert_eq!(view.config, *config);
+    assert_eq!(view.from, Some(CellIntent::Required));
+}
+
+#[tokio::test]
 async fn filtered_ticks_submit_only_the_reviewed_matrix_revision() {
     let ctx = Context::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

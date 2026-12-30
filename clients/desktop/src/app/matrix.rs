@@ -36,6 +36,11 @@ impl Matrix {
     }
 }
 
+fn configuration_count(def: &Definition, m: &SpecMatrix) -> String {
+    m.totals(def)
+        .map_or_else(|err| err, |t| quantity(t.rows as usize, "configuration"))
+}
+
 fn exact_configuration(config: &Labels) -> Filters {
     config
         .iter()
@@ -548,7 +553,7 @@ impl Session {
                     self.entry_origin(ui, m.origin, Kind::Matrix, &m.key, true);
                     self.edit_button(ui, current, Kind::Matrix, &m.key);
                     self.duplicate_button(ui, current, Kind::Matrix, &m.key);
-                    ui.weak(quantity(m.variants.len(), "configuration"));
+                    ui.weak(configuration_count(d, m));
                 });
                 if !m.description.is_empty() {
                     ui.weak(&m.description);

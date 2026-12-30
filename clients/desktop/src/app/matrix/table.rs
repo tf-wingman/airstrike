@@ -30,6 +30,7 @@ pub(super) enum Gesture {
 pub(super) struct Table<'a> {
     pub m: &'a SpecMatrix,
     pub def: &'a Definition,
+    pub offset: usize,
     pub grid: &'a SpecGrid,
     pub gaps: &'a [(usize, usize)],
     pub palette: Palette,
@@ -503,7 +504,7 @@ impl Table<'_> {
                 let intent = row.cells.get(&m.columns[c]).copied();
                 let cell = self
                     .grid
-                    .get(r, c)
+                    .get(self.offset + r, c)
                     .filter(|_| intent == Some(CellIntent::Required));
                 let status = cell
                     .map(|c| {
