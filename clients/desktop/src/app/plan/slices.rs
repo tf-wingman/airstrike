@@ -4,7 +4,7 @@ use super::*;
 
 const MAX_ROWS: u32 = 16_384;
 const ORDER: &str =
-    "Rows follow Campaign, Host and dimension filters, before exclusions and applicability checks.";
+    "Rows follow Campaign, Host and parameter filters, before exclusions and applicability checks.";
 
 pub(super) fn controls(ui: &mut Ui, scope: &mut LaunchScope) {
     let Some(slice) = scope.slice.as_mut() else {
@@ -205,7 +205,7 @@ mod tests {
         };
         app.edit_scope(scope.clone());
         for button in [
-            "Restrict cases, behaviors or configurations",
+            "Restrict test cases, expected behaviors or configurations",
             "Choose one configuration slice",
         ] {
             click(&ctx, button, |ui| app.launch_page(ui, &current));

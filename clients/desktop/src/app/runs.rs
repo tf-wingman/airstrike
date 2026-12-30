@@ -244,7 +244,7 @@ impl Session {
                             .hint_text("Filter loaded runs or paste a full run UUID")
                             .desired_width(340.),
                     )
-                    .on_hover_text("Filter by run, Host, case, campaign, slice or revision.");
+                    .on_hover_text("Filter by run, Host, test case, campaign, slice or revision.");
                 let id = self.work.execution.search.trim().parse::<Uuid>().ok();
                 let launch = action(
                     ui,
@@ -381,7 +381,7 @@ impl Session {
                         if let Some(case) =
                             run.plan.definition.cases.iter().find(|c| c.key == a.case)
                         {
-                            ui.collapsing("Frozen case definition", |ui| json(ui, case));
+                            ui.collapsing("Frozen test case definition", |ui| json(ui, case));
                         }
                         if let Some(latest) = job.trials.last().and_then(|t| t.attempts.last()) {
                             let last = latest

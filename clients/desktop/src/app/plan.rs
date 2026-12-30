@@ -98,32 +98,38 @@ impl Session {
             number(ui, "Selection seed", &mut scope.seed, 0);
         });
         if !scope.cases.is_empty() {
-            ui.label(format!("Cases    {}", scope.cases.join(", ")));
+            ui.label(format!("Test cases    {}", scope.cases.join(", ")));
         }
         if !scope.behaviors.is_empty() {
-            ui.label(format!("Behaviors    {}", scope.behaviors.join(", ")));
+            ui.label(format!(
+                "Expected behaviors    {}",
+                scope.behaviors.join(", ")
+            ));
         }
-        ui.collapsing("Restrict cases, behaviors or configurations", |ui| {
-            multiple(
-                ui,
-                "Cases",
-                &mut scope.cases,
-                d.cases.iter().map(|c| c.key.as_str()),
-            );
-            multiple(
-                ui,
-                "Behaviors",
-                &mut scope.behaviors,
-                d.behaviors.iter().map(|b| b.key.as_str()),
-            );
-            filters(ui, &mut scope.when, &d.dimensions);
-            if scope.slice.is_none() && ui.button("Choose one configuration slice").clicked() {
-                scope.slice = Some(ConfigurationSlice {
-                    number: 1,
-                    rows: 64,
-                });
-            }
-        });
+        ui.collapsing(
+            "Restrict test cases, expected behaviors or configurations",
+            |ui| {
+                multiple(
+                    ui,
+                    "Test cases",
+                    &mut scope.cases,
+                    d.cases.iter().map(|c| c.key.as_str()),
+                );
+                multiple(
+                    ui,
+                    "Expected behaviors",
+                    &mut scope.behaviors,
+                    d.behaviors.iter().map(|b| b.key.as_str()),
+                );
+                filters(ui, &mut scope.when, &d.dimensions);
+                if scope.slice.is_none() && ui.button("Choose one configuration slice").clicked() {
+                    scope.slice = Some(ConfigurationSlice {
+                        number: 1,
+                        rows: 64,
+                    });
+                }
+            },
+        );
         slices::controls(ui, scope);
         let invalid = slices::denial(scope, d);
         if let Some(reason) = invalid {
@@ -211,7 +217,7 @@ fn launch_blocker(
         return Some("The plan is truncated. Narrow the selection before launching.");
     }
     if plan.assignments.is_empty() {
-        return Some("No jobs match. Check case coverage, filters and campaign restrictions.");
+        return Some("No jobs match. Check test case coverage, filters and campaign restrictions.");
     }
     None
 }
@@ -265,7 +271,7 @@ pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
         .collect::<Vec<_>>();
     if !omissions.is_empty() {
         ui.collapsing(
-            format!("{} exclusions and other omissions", omissions.len()),
+            format!("Exclusions and other omissions   {}", omissions.len()),
             |ui| {
                 for obligation in omissions {
                     ui.label(format!(
@@ -274,7 +280,7 @@ pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
                         obligation.behavior,
                         configuration(&obligation.config),
                         obligation.disposition,
-                        display_text(&obligation.reason)
+                        display_text(obligation.display_reason())
                     ));
                 }
             },
@@ -331,15 +337,15 @@ pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
             ui.collapsing(
                 format!(
                     "{}   ·   {}   ·   Requirements and placement",
-                    quantity(job.checks.len(), "check"),
+                    quantity(job.checks.len(), "assertion"),
                     quantity(job.trials as usize, "trial")
                 ),
                 |ui| {
                     if !job.requires.is_empty() {
                         ui.label(format!("Prerequisites    {}", job.requires.join(", ")));
                     }
-                    for reason in &job.reasons {
-                        ui.label(display_text(reason));
+                    for reason in job.display_reasons() {
+                        ui.label(display_text(&reason));
                     }
                     if let Some(case) = case {
                         ui.label(format!("Minimum passes    {}", job.min_pass));
@@ -367,6 +373,37 @@ pub(super) fn plan_details(ui: &mut Ui, plan: &Plan) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn planner_shows_assertions_and_expected_behaviors_without_rewriting_frozen_reasons() {
+        let ctx = Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let plan: Plan = serde_json::from_value(serde_json::json!({
+            "obligations":[{"disposition":"unspecified", "reason":"No behavior declared for this action"}],
+            "assignments":[{"key":"job", "trials":1, "checks":[{}], "reasons":["Additional checks for step dependencies (1)"]}]
+        })).unwrap();
+        let before = serde_json::to_value(&plan).unwrap();
+        for label in [
+            "Exclusions and other omissions   1",
+            "1 assertion   ·   1 trial   ·   Requirements and placement",
+        ] {
+            testing::click(&ctx, label, |ui| plan_details(ui, &plan));
+        }
+        let mut frame = ctx.run_ui(Default::default(), |ui| plan_details(ui, &plan));
+        frame.textures_delta.clear();
+        for label in [
+            "No expected behavior declared for this operation",
+            "Additional assertions for step dependencies (1)",
+        ] {
+            assert!(
+                frame.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text().contains(label)
+                )),
+                "Missing {label}"
+            );
+        }
+        assert_eq!(serde_json::to_value(&plan).unwrap(), before);
+    }
 
     #[test]
     fn only_complete_nonempty_current_plans_can_be_submitted() {

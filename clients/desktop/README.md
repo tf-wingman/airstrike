@@ -1,6 +1,6 @@
 # AirStrike Desktop
 
-Use the native Rust client to manage one Target at a time, author cases, start
+Use the native Rust client to manage one Target at a time, author test cases, start
 runs and examine evidence. AirStrike Server performs the work. A scripted run
 can start without an Agent, and closing the window leaves an accepted run on
 the server.
@@ -120,9 +120,9 @@ combinations. **Execution** always uses the run's frozen definition.
 
 ## Run one configuration slice
 
-In **Plan a run**, choose the Target, Campaign or Host and open **Restrict
-cases, behaviors or configurations**. Apply any dimension filters, then
-select **Choose one configuration slice**. Slice numbers start at 1. Each
+In **Plan a run**, choose the Target, Campaign or Host. Open **Restrict test
+cases, expected behaviors or configurations**. Apply any parameter filters,
+then select **Choose one configuration slice**. Slice numbers start at 1. Each
 slice covers 1–16,384 rows, with 64 suggested. Pairwise coverage requires
 the full grid, including when inherited from a Campaign.
 
