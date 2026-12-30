@@ -153,6 +153,36 @@ fn an_action_without_behaviors_has_a_visible_gap_and_no_phantom_links() {
 }
 
 #[test]
+fn matrix_summaries_use_testing_terms_without_changing_the_frozen_evidence() {
+    let mut run = Run::default();
+    run.plan.obligations = vec![
+        Obligation {
+            disposition: Disposition::Unspecified,
+            reason: "No behavior declared for this action".into(),
+            behavior: String::new(),
+            ..obligation("missing")
+        },
+        obligation("contents"),
+    ];
+    run.assessment.cells.push(Cell {
+        obligation: "contents".into(),
+        reason: "Missing or conflicting planned checks".into(),
+        verdict: Verdict::Error,
+        ..Default::default()
+    });
+    let frozen = serde_json::to_value(&run).unwrap();
+    let summary = matrix_cells(&run).pop().unwrap();
+    assert_eq!(
+        summary.reasons,
+        [
+            "contents · Missing or conflicting planned assertions",
+            "open · No expected behavior declared for this operation"
+        ]
+    );
+    assert_eq!(serde_json::to_value(&run).unwrap(), frozen);
+}
+
+#[test]
 fn provisional_grades_only_mark_their_assessed_action_and_configuration() {
     let mut run = Run::default();
     for (key, os) in [("a", "linux"), ("b", "macos")] {

@@ -23,6 +23,7 @@ pub struct MatrixCell {
     /// At least one current Assertion in this selected group has a provisional
     /// Judge decision. Show this separately from the verdict light.
     pub provisional: bool,
+    /// User-facing summaries. The original messages remain in the frozen plan and assessment.
     pub reasons: Vec<String>,
 }
 
@@ -282,7 +283,8 @@ fn project<'a, K: Ord>(
         cell.obligations.push(fact.key.clone());
         *cell.dispositions.entry(fact.disposition).or_default() += 1;
         if !fact.reason.is_empty() {
-            cell.reasons.push(format!("{subject} · {}", fact.reason));
+            cell.reasons
+                .push(format!("{subject} · {}", fact.display_reason()));
         }
         if fact.disposition != Disposition::Selected {
             continue;
@@ -308,7 +310,8 @@ fn project<'a, K: Ord>(
                 cell.verified_refusals += 1;
             }
             if !result.reason.is_empty() {
-                cell.reasons.push(format!("{subject} · {}", result.reason));
+                cell.reasons
+                    .push(format!("{subject} · {}", result.display_reason()));
             }
         } else if run.is_some() {
             cell.missing_results += 1;
