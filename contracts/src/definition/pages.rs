@@ -221,11 +221,22 @@ impl MatrixPageRequest {
         if (end - offset) * columns.len() as u64 > 16_384 {
             return Err("Request fewer rows or columns per page (up to 16,384 cells)".into());
         }
-        let mut rows = Vec::new();
-        // A large expectation can be inherited many times. Account for its
-        // encoded size before cloning into every cell in the response.
-        let mut bytes = 4 * 1024 * 1024usize;
+        let mut page = MatrixPage {
+            revision: self.revision,
+            matrix: self.matrix.clone(),
+            columns: columns.clone(),
+            total,
+            totals,
+            matrix_totals,
+            offset,
+            rows: Vec::new(),
+        };
+        // A wide header repeats every column key. Charge the whole envelope
+        // before cloning inherited expectations into the response.
         let too_wide = "This page exceeds 4 MiB. Request fewer rows or columns.";
+        let mut bytes = (4 * 1024 * 1024usize)
+            .checked_sub(serde_json::to_vec(&page).unwrap().len())
+            .ok_or(too_wide)?;
         for n in offset..end {
             let saved = explicit.get(n as usize);
             let config = match &index {
@@ -254,18 +265,9 @@ impl MatrixPageRequest {
                     },
                 );
             }
-            rows.push(ProductRow { config, cells });
+            page.rows.push(ProductRow { config, cells });
         }
-        Ok(MatrixPage {
-            revision: self.revision,
-            matrix: self.matrix.clone(),
-            columns: columns.clone(),
-            total,
-            totals,
-            matrix_totals,
-            offset,
-            rows,
-        })
+        Ok(page)
     }
 }
 
@@ -348,6 +350,36 @@ mod tests {
         let page = q.read(&def).unwrap();
         assert_eq!(page.totals.rows, 4);
         assert!(page.matrix_totals.is_none());
+    }
+
+    #[test]
+    fn response_budget_includes_column_headers_and_repeated_inherited_text() {
+        let mut def = definition();
+        let m = &mut def.matrices[0];
+        let product = m.product.as_mut().unwrap();
+        product.overrides.clear();
+        m.columns = (0..1024).map(|i| format!("action:{i:064}")).collect();
+        for column in &m.columns {
+            product.columns.insert(
+                column.clone(),
+                ProductCell {
+                    expected: Some(CellExpectation {
+                        text: "x".repeat(1910),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            );
+        }
+        let mut q = MatrixPageRequest {
+            matrix: m.key.clone(),
+            revision: 1,
+            limit: 2,
+            ..Default::default()
+        };
+        assert!(q.read(&def).unwrap_err().contains("4 MiB"));
+        q.limit = 1;
+        assert_eq!(q.read(&def).unwrap().rows[0].cells.len(), 1024);
     }
 
     #[test]
