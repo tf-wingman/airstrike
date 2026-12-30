@@ -17,64 +17,131 @@ fn validate_values(key: &str, values: &[String], domain: &BTreeSet<&str>) -> Res
     Ok(())
 }
 
-/// Append supported Configurations from the matrix's selected Parameter values. Existing
-/// rows retain their order and all decisions. `None` starts new cells undecided.
-/// When profiles are present, a row must fit at least one complete profile.
-/// Invalid combinations are pruned, while ordinary run exclusions remain visible.
+// Use the planner's coordinate order and profile semantics, including for
+// explicit picks. Validate draft domains before touching the definition.
+fn supported<'a>(def: &'a Definition, matrix: &SpecMatrix) -> Result<CoordinateIndex<'a>, String> {
+    let mut domains = BTreeMap::new();
+    for key in &matrix.dimensions {
+        let domain = def
+            .dimensions
+            .iter()
+            .find(|d| &d.key == key)
+            .ok_or_else(|| format!("Unknown parameter '{key}'"))?;
+        domains.insert(
+            key,
+            domain
+                .values
+                .iter()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>(),
+        );
+    }
+    MatrixProfiles::new(&matrix.profiles)?;
+    for filter in std::iter::once(&matrix.values).chain(matrix.profiles.iter().map(|p| &p.when)) {
+        for (key, values) in filter {
+            validate_values(
+                key,
+                values,
+                domains.get(key).ok_or("Unused matrix parameter")?,
+            )?;
+        }
+    }
+    let mut builder = CoordinateBuilder::new(&def.dimensions)?;
+    builder.product(0, matrix, &def.exclusions, &Filters::new())?;
+    builder.finish()
+}
+
+/// Include every supported configuration. Existing picks keep even their
+/// undecided cells. Added configurations inherit the requested default.
+pub fn generate_product(
+    def: &mut Definition,
+    key: &str,
+    default: Option<CellIntent>,
+) -> Result<usize, String> {
+    let i = def
+        .matrices
+        .iter()
+        .position(|m| m.key == key)
+        .ok_or("Unknown Spec Matrix")?;
+    let matrix = &def.matrices[i];
+    let index = supported(def, matrix)?;
+    if let Some(product) = &matrix.product {
+        if product
+            .overrides
+            .keys()
+            .any(|config| !index.contains(config))
+        {
+            return Err(
+                "An override is outside the new matrix. Review it before changing the domain."
+                    .into(),
+            );
+        }
+        return Ok(0);
+    }
+    let total = index
+        .total()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("Narrow the selection to count the new configurations")?;
+    let mut product = MatrixProduct {
+        default: default.into(),
+        ..Default::default()
+    };
+    let mut remaining = MAX_BYTES;
+    let mut seen = BTreeSet::new();
+    let known: BTreeSet<_> = matrix.columns.iter().collect();
+    for row in &matrix.variants {
+        if !index.contains(&row.config)
+            || !seen.insert(&row.config)
+            || row.cells.keys().any(|c| !known.contains(c))
+        {
+            return Err(
+                "Review existing configurations and columns before generating the product".into(),
+            );
+        }
+        if default.is_none() {
+            for (column, &intent) in &row.cells {
+                product.set_intent(&row.config, column, Some(intent));
+            }
+        } else {
+            for column in &matrix.columns {
+                product.set_intent(&row.config, column, row.cells.get(column).copied());
+            }
+        }
+        if let Some(cells) = product.overrides.get(&row.config) {
+            let size = serde_json::to_vec(&(&row.config, cells))
+                .map_err(|e| e.to_string())?
+                .len();
+            remaining = remaining
+                .checked_sub(size)
+                .ok_or("Overrides exceed 4 MiB. Choose a different default.")?;
+        }
+    }
+    let added = total
+        .checked_sub(matrix.variants.len())
+        .ok_or("Too many existing configurations")?;
+    let matrix = &mut def.matrices[i];
+    matrix.variants.clear();
+    matrix.product = Some(product);
+    matrix.origin = Some(Origin::Manual);
+    Ok(added)
+}
+
+/// Append a limited set of handpicked rows. For full products use generate_product.
 pub fn generate_variants(
     def: &mut Definition,
     key: &str,
     default: Option<CellIntent>,
 ) -> Result<usize, String> {
-    let matrix = def
+    let i = def
         .matrices
-        .iter_mut()
-        .find(|m| m.key == key)
+        .iter()
+        .position(|m| m.key == key)
         .ok_or("Unknown Spec Matrix")?;
-    if matrix.dimensions.len() > limits::DIMENSIONS {
-        return Err("Too many parameters".into());
+    let matrix = &def.matrices[i];
+    if matrix.product.is_some() {
+        return Err("This matrix already includes every supported configuration".into());
     }
-    let mut domains = BTreeMap::new();
-    let mut axes = Vec::new();
-    for key in &matrix.dimensions {
-        let domain = def
-            .dimensions
-            .iter()
-            .find(|d| d.key == *key)
-            .ok_or_else(|| format!("Unknown parameter '{key}'"))?;
-        let values = matrix.values.get(key).unwrap_or(&domain.values);
-        let shared = domain.values.iter().map(String::as_str).collect();
-        validate_values(key, values, &shared)?;
-        let order: BTreeMap<_, _> = values.iter().enumerate().map(|(i, v)| (v, i)).collect();
-        if domains.insert(key, (shared, order)).is_some() {
-            return Err(format!("Duplicate parameter '{key}'"));
-        }
-        axes.push((key.as_str(), values.as_slice()));
-    }
-    if matrix.values.keys().any(|key| !domains.contains_key(key)) {
-        return Err("Subset refers to an unused parameter".into());
-    }
-    // Index each profile's local choices in matrix order. Once an earlier
-    // axis picks a single profile, skip scanning every unrelated value.
-    let mut choices = Vec::new();
-    for profile in &matrix.profiles {
-        let mut selected = BTreeMap::new();
-        for (key, values) in &profile.when {
-            let (shared, order) = domains
-                .get(key)
-                .ok_or_else(|| format!("Profile refers to unused parameter '{key}'"))?;
-            validate_values(key, values, shared)?;
-            let mut indices: Vec<_> = values
-                .iter()
-                .filter_map(|v| order.get(v).copied())
-                .collect();
-            if indices.len() < order.len() {
-                indices.sort_unstable();
-                selected.insert(key.as_str(), indices);
-            }
-        }
-        choices.push(selected);
-    }
+    let index = supported(def, matrix)?;
     let profiles = MatrixProfiles::new(&matrix.profiles)?;
     if matrix
         .variants
@@ -83,113 +150,42 @@ pub fn generate_variants(
     {
         return Err("An existing configuration is outside the matrix profiles".into());
     }
-    // Discard profiles that cannot match the selected values, even when the
-    // conflicting axis comes after a very large unconstrained prefix.
-    let candidates = axes.iter().fold(profiles.all(), |set, &(key, values)| {
-        profiles.narrow_to_any(set, key, values)
-    });
-    // Check each constraint when its last parameter is bound. A rule
-    // involving another matrix's parameter cannot match these rows.
-    let mut constraints = vec![Vec::new(); axes.len() + 1];
-    for rule in def.exclusions.iter().filter(|r| r.invalid) {
-        if rule.when.keys().all(|dim| domains.contains_key(dim)) {
-            let depth = matrix
-                .dimensions
-                .iter()
-                .rposition(|dim| rule.when.contains_key(dim))
-                .map_or(0, |index| index + 1);
-            constraints[depth].push(&rule.when);
+    let limit =
+        "Too many handpicked configurations. Use a Cartesian product or narrow the selection.";
+    let total = index
+        .total()
+        .filter(|n| *n <= limits::MATRIX_VARIANTS as u64)
+        .ok_or(limit)?;
+    let prior: BTreeSet<_> = matrix.variants.iter().map(|v| &v.config).collect();
+    let cells: BTreeMap<_, _> = default
+        .map(|value| matrix.columns.iter().map(|c| (c.clone(), value)).collect())
+        .unwrap_or_default();
+    let mut rows = Vec::new();
+    let mut remaining = MAX_BYTES;
+    for n in 0..total {
+        let config = index.get(n).ok_or("Missing configuration")?.0;
+        if prior.contains(&config) {
+            continue;
         }
+        if matrix.variants.len() + rows.len() >= limits::MATRIX_VARIANTS {
+            return Err(limit.into());
+        }
+        let row = MatrixVariant {
+            config,
+            cells: cells.clone(),
+        };
+        let cost = serde_json::to_vec(&row).map_err(|e| e.to_string())?.len();
+        remaining = remaining
+            .checked_sub(cost)
+            .ok_or("New configurations exceed 4 MiB. Narrow the parameter values.")?;
+        rows.push(row);
     }
-    let mut generator = Generator {
-        axes,
-        profiles,
-        choices: &choices,
-        constraints,
-        prior: matrix.variants.iter().map(|v| &v.config).collect(),
-        cells: default
-            .map(|value| matrix.columns.iter().map(|c| (c.clone(), value)).collect())
-            .unwrap_or_default(),
-        rows: Vec::new(),
-        work: 2_000_000,
-        remaining: MAX_BYTES,
-    };
-    if !candidates.is_empty() {
-        generator.visit(&mut Labels::new(), 0, candidates)?;
-    }
-    let count = generator.rows.len();
+    let count = rows.len();
     if count > 0 {
-        matrix.variants.extend(generator.rows);
-        matrix.origin = Some(Origin::Manual);
+        def.matrices[i].variants.extend(rows);
+        def.matrices[i].origin = Some(Origin::Manual);
     }
     Ok(count)
-}
-
-struct Generator<'a> {
-    axes: Vec<(&'a str, &'a [String])>,
-    profiles: MatrixProfiles<'a>,
-    choices: &'a [BTreeMap<&'a str, Vec<usize>>],
-    constraints: Vec<Vec<&'a Filters>>,
-    prior: BTreeSet<&'a Labels>,
-    cells: BTreeMap<String, CellIntent>,
-    rows: Vec<MatrixVariant>,
-    work: usize,
-    remaining: usize,
-}
-
-impl Generator<'_> {
-    fn visit(
-        &mut self,
-        config: &mut Labels,
-        depth: usize,
-        candidates: ProfileMatches,
-    ) -> Result<(), String> {
-        const LIMIT: &str = "Too many configurations. Narrow the parameter values.";
-        self.work = self
-            .work
-            .checked_sub(self.constraints[depth].len())
-            .ok_or(LIMIT)?;
-        if self.constraints[depth].iter().any(|rule| {
-            rule.iter()
-                .all(|(dim, values)| values.contains(&config[dim]))
-        }) {
-            return Ok(());
-        }
-        if let Some(&(dim, values)) = self.axes.get(depth) {
-            // Count rejected candidates too. A wide domain might yield no
-            // rows even after millions of profile or constraint checks.
-            let choices = candidates
-                .single_index()
-                .and_then(|i| self.choices.get(i)?.get(dim));
-            let width = choices.map_or(values.len(), Vec::len);
-            self.work = self.work.checked_sub(width).ok_or(LIMIT)?;
-            for i in 0..width {
-                let value = &values[choices.map_or(i, |positions| positions[i])];
-                let supported = self.profiles.narrow(candidates, dim, value);
-                if supported.is_empty() {
-                    continue;
-                }
-                config.insert(dim.into(), value.clone());
-                self.visit(config, depth + 1, supported)?;
-            }
-            config.remove(dim);
-        } else if !self.prior.contains(config) {
-            if self.prior.len() + self.rows.len() >= limits::MATRIX_VARIANTS {
-                return Err(LIMIT.into());
-            }
-            let row = MatrixVariant {
-                config: config.clone(),
-                cells: self.cells.clone(),
-            };
-            let cost = serde_json::to_vec(&row).map_err(|e| e.to_string())?.len();
-            self.remaining = self
-                .remaining
-                .checked_sub(cost)
-                .ok_or("New configurations exceed 4 MiB. Narrow the parameter values.")?;
-            self.rows.push(row);
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -214,6 +210,38 @@ mod tests {
                 ]},{"key":"bare","columns":["action:edit"]}]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn product_preserves_all_existing_decisions_and_stays_compact_as_domains_grow() {
+        let mut def = fixture();
+        let m = &mut def.matrices[0];
+        m.columns.push("action:open".into());
+        let first = m.variants[0].clone();
+        assert_eq!(
+            generate_product(&mut def, "editing", Some(CellIntent::Required)).unwrap(),
+            2
+        );
+        let m = &def.matrices[0];
+        assert!(m.variants.is_empty());
+        assert_eq!(*m.saved_row(&def, &first.config).unwrap().1, first);
+        assert_eq!(m.totals(&def).unwrap().required, 4);
+        def.matrices[0].values.clear();
+        assert_eq!(def.matrices[0].totals(&def).unwrap().required, 8);
+        assert_eq!(generate_product(&mut def, "editing", None).unwrap(), 0);
+        assert!(generate_variants(&mut def, "editing", None).is_err());
+        let m = &mut def.matrices[1];
+        for i in 0..6 {
+            let key = format!("d{i}");
+            m.dimensions.push(key.clone());
+            def.dimensions.push(Dimension {
+                key,
+                values: (0..10).map(|v| v.to_string()).collect(),
+                ..Default::default()
+            });
+        }
+        assert_eq!(generate_product(&mut def, "bare", None).unwrap(), 1_000_000);
+        assert!(serde_json::to_vec(&def.matrices[1]).unwrap().len() < 512);
     }
 
     #[test]

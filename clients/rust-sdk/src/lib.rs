@@ -31,4 +31,4 @@ pub use matrix::{
 };
 pub use requirements::{MatrixEdit, set_requirements};
 pub use theme::{Palette, Theme};
-pub use variants::generate_variants;
+pub use variants::{generate_product, generate_variants};
