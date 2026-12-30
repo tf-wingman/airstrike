@@ -1,18 +1,93 @@
 //! The matrix form edits references. Reusing a dimension or action never
 //! changes the Target-wide definition used by a different table.
 use super::Editor;
-use crate::inputs::multiple;
-use airstrike_model::{CellIntent, Labels, SpecMatrix};
+use airstrike_model::{CellIntent, Definition, Dimension, Filters, Labels, SpecMatrix};
 use airstrike_sdk::{column_label, generate_variants};
 use eframe::egui::{self, Ui};
 use std::collections::BTreeSet;
 
-fn compatible(dimensions: &[String], values: &airstrike_model::Filters, row: &Labels) -> bool {
+fn compatible(dimensions: &[String], values: &Filters, row: &Labels) -> bool {
     row.len() == dimensions.len()
         && dimensions.iter().all(|key| {
             row.get(key)
                 .is_some_and(|v| values.get(key).is_none_or(|allow| allow.contains(v)))
         })
+}
+
+// An empty update means "Use all values", which follows future additions to
+// the shared dimension. Ticking every value individually pins today's list.
+fn choose_values(ui: &mut Ui, dim: &Dimension, values: &Filters) -> Option<Vec<String>> {
+    let subset = values.get(&dim.key);
+    let mut selected: BTreeSet<_> = subset.unwrap_or(&dim.values).iter().collect();
+    let mut update = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.weak(format!(
+            "{}  {}/{}",
+            dim.name,
+            selected.len(),
+            dim.values.len()
+        ));
+        for value in &dim.values {
+            let mut checked = selected.contains(value);
+            if ui
+                .add_enabled(
+                    selected.len() > 1 || !checked,
+                    egui::Checkbox::new(&mut checked, value),
+                )
+                .changed()
+            {
+                if checked {
+                    selected.insert(value);
+                } else {
+                    selected.remove(value);
+                }
+                update = Some(
+                    dim.values
+                        .iter()
+                        .filter(|v| selected.contains(*v))
+                        .cloned()
+                        .collect(),
+                );
+            }
+        }
+        if subset.is_some() && ui.small_button("Use all values").clicked() {
+            update = Some(Vec::new());
+        }
+    });
+    update
+}
+
+// Keep the last usable selection if the edit exceeds the generation budget.
+// Narrowing a subset leaves incompatible rows in the draft pending review.
+fn update_variants(
+    definition: &mut Definition,
+    index: usize,
+    change: Option<(String, Vec<String>)>,
+    mode: &str,
+) -> Result<usize, String> {
+    let key = definition.matrices[index].key.clone();
+    if key.is_empty() || definition.matrices.iter().filter(|v| v.key == key).count() != 1 {
+        return Err("Choose a unique matrix key first.".into());
+    }
+    let matrix = &mut definition.matrices[index];
+    let before = matrix.values.clone();
+    if let Some((dim, selected)) = change {
+        if selected.is_empty() {
+            matrix.values.remove(&dim);
+        } else {
+            matrix.values.insert(dim, selected);
+        }
+    }
+    let default = match mode {
+        "required" => Some(CellIntent::Required),
+        "undecided" => None,
+        _ => Some(CellIntent::Off),
+    };
+    let result = generate_variants(definition, &key, default);
+    if result.is_err() {
+        definition.matrices[index].values = before;
+    }
+    result
 }
 
 // Require an explicit draft edit before dropping any saved row or decision.
@@ -106,6 +181,7 @@ impl Editor {
             .map(|c| column_label(d, c))
             .collect();
         let m = &mut d.matrices[i];
+        let mut change = None;
         ui.separator();
         ui.strong("Dimensions");
         if d.dimensions.is_empty() {
@@ -113,28 +189,27 @@ impl Editor {
         } else {
             ui.horizontal_wrapped(|ui| {
                 for dim in &d.dimensions {
-                    include(ui, &mut m.dimensions, &dim.key, &dim.name, false);
+                    if m.profiles.iter().any(|p| p.when.contains_key(&dim.key)) {
+                        let mut selected = true;
+                        ui.add_enabled(false, egui::Checkbox::new(&mut selected, &dim.name))
+                            .on_disabled_hover_text(
+                                "This dimension is used by the matrix profiles.",
+                            );
+                    } else {
+                        include(ui, &mut m.dimensions, &dim.key, &dim.name, false);
+                    }
                 }
             });
             m.values.retain(|key, _| m.dimensions.contains(key));
             if !m.dimensions.is_empty() {
-                ui.collapsing("Limit dimension values", |ui| {
-                    ui.weak("Leave a dimension empty to include all its values.");
+                ui.collapsing("Dimension values", |ui| {
+                    ui.weak("Changing values adds supported combinations to this draft.");
                     for key in &m.dimensions {
                         let Some(dim) = d.dimensions.iter().find(|v| v.key == *key) else {
                             continue;
                         };
-                        let mut selection = m.values.get(key).cloned().unwrap_or_default();
-                        multiple(
-                            ui,
-                            &dim.name,
-                            &mut selection,
-                            dim.values.iter().map(String::as_str),
-                        );
-                        if selection.is_empty() {
-                            m.values.remove(key);
-                        } else {
-                            m.values.insert(key.clone(), selection);
+                        if let Some(values) = choose_values(ui, dim, &m.values) {
+                            change = Some((key.clone(), values));
                         }
                     }
                 });
@@ -142,7 +217,16 @@ impl Editor {
                 order(ui, "Dimension order", &mut m.dimensions, &dimensions);
             }
         }
+        if change.is_some() {
+            self.scratch[1].clear();
+            self.error = None;
+            match update_variants(d, i, change, &self.scratch[0]) {
+                Ok(n) => self.scratch[1] = format!("Added {n} supported variants."),
+                Err(message) => self.error = Some(message),
+            }
+        }
 
+        let m = &mut d.matrices[i];
         ui.separator();
         ui.strong("Requirement columns");
         if d.actions.is_empty() {
@@ -189,7 +273,7 @@ impl Editor {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
                 format!(
-                    "The new columns exclude {rows} existing rows and {cells} saved cell decisions."
+                    "This selection excludes {rows} existing rows and {cells} saved cell decisions."
                 ),
             );
             if ui
@@ -200,33 +284,22 @@ impl Editor {
             }
             return;
         }
-        let key = m.key.clone();
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("Variants   {}", m.variants.len()));
             ui.separator();
             ui.label("New cells");
             let mode = &mut self.scratch[0];
-            ui.selectable_value(mode, String::new(), "Undecided");
+            ui.selectable_value(mode, String::new(), "Unticked");
             ui.selectable_value(mode, "required".into(), "Ticked");
-            ui.selectable_value(mode, "off".into(), "Unticked");
+            ui.selectable_value(mode, "undecided".into(), "Undecided");
         });
         ui.horizontal_wrapped(|ui| {
             if ui.button("Generate variants").clicked() {
-                let default = match self.scratch[0].as_str() {
-                    "required" => Some(CellIntent::Required),
-                    "off" => Some(CellIntent::Off),
-                    _ => None,
+                self.scratch[1] = match update_variants(d, i, None, &self.scratch[0]) {
+                    Ok(0) => "No new valid combinations.".into(),
+                    Ok(n) => format!("Added {n} variants to the draft."),
+                    Err(message) => message,
                 };
-                self.scratch[1] =
-                    if key.is_empty() || d.matrices.iter().filter(|v| v.key == key).count() != 1 {
-                        "Choose a unique matrix key first.".into()
-                    } else {
-                        match generate_variants(d, &key, default) {
-                            Ok(0) => "No new valid combinations.".into(),
-                            Ok(n) => format!("Added {n} variants to the draft."),
-                            Err(message) => message,
-                        }
-                    };
             }
             ui.label(&self.scratch[1]);
         });
@@ -275,6 +348,65 @@ mod tests {
         assert_eq!(matrix.variants.len(), 1);
         assert_eq!(matrix.variants[0].cells["action:save"], CellIntent::Off);
         assert_eq!(detail.definition.matrices[0].variants.len(), 2);
+    }
+
+    #[test]
+    fn clicking_all_values_generates_only_supported_rows_and_keeps_existing_ticks() {
+        use crate::app::testing::click;
+        let mut detail = sample();
+        let dimension = &mut detail.definition.dimensions[0];
+        dimension.name = "Role".into();
+        dimension.values.push("guest".into());
+        let matrix = &mut detail.definition.matrices[0];
+        matrix.values.insert("role".into(), vec!["user".into()]);
+        matrix.variants.truncate(1);
+        matrix.profiles = serde_json::from_value(json!([
+            {"name":"Supported", "when":{"role":["user","admin"]}}
+        ]))
+        .unwrap();
+        let mut editor = Editor::existing(&detail, Kind::Matrix, "post").unwrap();
+        let ctx = egui::Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        click(&ctx, "Dimension values", |ui| editor.matrix_fields(ui));
+        click(&ctx, "Use all values", |ui| editor.matrix_fields(ui));
+        let body = editor.prepare().unwrap();
+        let matrix = &body.definition.matrices[0];
+        assert!(matrix.values.is_empty());
+        assert_eq!(matrix.profiles, detail.definition.matrices[0].profiles);
+        assert_eq!(matrix.variants.len(), 2);
+        assert_eq!(
+            matrix.variants[0],
+            detail.definition.matrices[0].variants[0]
+        );
+        assert_eq!(matrix.variants[1].config["role"], "admin");
+        assert_eq!(matrix.variants[1].cells.len(), 2);
+        assert!(
+            matrix.variants[1]
+                .cells
+                .values()
+                .all(|&v| v == CellIntent::Off)
+        );
+
+        // A hand-written row in the JSON tab obeys the same profiles.
+        let mut raw = serde_json::to_value(matrix).unwrap();
+        raw["variants"][1]["config"]["role"] = json!("guest");
+        editor.json = Some(raw.to_string());
+        assert!(
+            editor
+                .prepare()
+                .unwrap_err()
+                .to_string()
+                .contains("profiles")
+        );
+    }
+
+    #[test]
+    fn failed_generation_does_not_keep_the_new_selection() {
+        let mut definition = sample().definition;
+        let before = definition.clone();
+        let unsupported = Some(("role".into(), vec!["typo".into()]));
+        assert!(update_variants(&mut definition, 0, unsupported, "").is_err());
+        assert_eq!(definition, before);
     }
 
     #[test]

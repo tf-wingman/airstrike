@@ -310,6 +310,21 @@ impl Editor {
         if self.kind == Kind::Matrix && !self.removing {
             let matrix = &definition.matrices[self.index];
             ensure!(!matrix.name.trim().is_empty(), "Provide a matrix name");
+            let profiles = MatrixProfiles::new(&matrix.profiles).map_err(anyhow::Error::msg)?;
+            ensure!(
+                matrix.profiles.iter().all(|profile| profile
+                    .when
+                    .keys()
+                    .all(|key| matrix.dimensions.contains(key))),
+                "Keep the dimensions used by matrix profiles."
+            );
+            ensure!(
+                matrix
+                    .variants
+                    .iter()
+                    .all(|row| profiles.matches(&row.config)),
+                "A variant falls outside the supported matrix profiles."
+            );
             let changes = matrix::incompatible(matrix);
             ensure!(
                 changes == (0, 0),

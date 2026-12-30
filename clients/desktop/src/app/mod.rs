@@ -32,7 +32,7 @@ mod runs;
 mod settings;
 mod targets;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod widgets;
 
 pub struct Desktop {

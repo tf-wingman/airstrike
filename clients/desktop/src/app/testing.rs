@@ -5,7 +5,7 @@ use tokio::{
     net::TcpListener,
 };
 
-pub(super) fn click(ctx: &Context, label: &str, mut draw: impl FnMut(&mut Ui)) {
+pub(crate) fn click(ctx: &Context, label: &str, mut draw: impl FnMut(&mut Ui)) {
     let mut frame = |events| {
         let mut out = ctx.run_ui(
             egui::RawInput {

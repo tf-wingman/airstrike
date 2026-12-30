@@ -86,9 +86,11 @@ session. Ctrl+Q or Command+Q closes the window.
    name, and select the dimensions to display. For example, a document
    editor might use Platform and Format as its first two columns.
 2. Select an action such as Open to group its applicable checks, or expand
-   **Behaviors** to choose individual checks. Limit dimension values if
-   needed. **Generate variants** adds missing combinations and preserves
-   existing decisions. Select **Save revision** to open the table.
+   **Behaviors** to choose individual checks. Changing **Dimension values**
+   adds supported combinations to the draft, unticked by default. When
+   the matrix declares profiles, each new row matches a complete profile.
+   **Generate variants** fills missing combinations and preserves existing
+   decisions. Review removals, then select **Save revision** to open the table.
 3. Under **Specification**, tick required cells. An empty box means
    deliberately off, `?` means undecided and `—` means inapplicable.
    The left checkbox toggles a row. A column header toggles all matching
