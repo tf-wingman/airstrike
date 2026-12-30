@@ -2,7 +2,8 @@
 //! Target may already describe an entirely different case or matrix.
 
 use super::excerpt;
-use airstrike_model::{CellIntent, ChatView, CheckResult, Expectation, Obligation, Run};
+use crate::agents::isolated::safe_metadata;
+use airstrike_model::{CellIntent, ChatView, CheckResult, Expectation, Labels, Obligation, Run};
 use airstrike_storage::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -13,6 +14,18 @@ mod tests;
 pub(super) struct Focus<'a> {
     pub summary: Value,
     pub checks: Vec<&'a CheckResult>,
+}
+
+// Job and result keys are opaque. Include the saved variant so a later
+// change to the Target's dimensions cannot relabel historical evidence.
+fn variant(config: &Labels) -> Value {
+    let mut sample = json!({});
+    for (key, value) in config.iter().take(16) {
+        if key.len() + value.len() <= 256 && safe_metadata(&json!({(key): value}).to_string()) {
+            sample[key] = json!(value);
+        }
+    }
+    json!({"total_dimensions":config.len(), "config_sample":sample})
 }
 
 pub(super) fn select<'a>(run: &'a Run, view: &ChatView) -> Result<Option<Focus<'a>>> {
@@ -41,6 +54,7 @@ pub(super) fn select<'a>(run: &'a Run, view: &ChatView) -> Result<Option<Focus<'
         }
         summary["job"] = json!({
             "id":id,"status":job.status,"host":job.host,"build_host":job.build_host,
+            "variant":variant(&assignment.config),
             "case":assignment.case,"assignment":assignment.key,
             "trials":job.trials.len(),"held":job.held,"quarantined":job.quarantined,
             "reason":excerpt(&job.reason)
@@ -59,6 +73,7 @@ pub(super) fn select<'a>(run: &'a Run, view: &ChatView) -> Result<Option<Focus<'
                 .iter()
                 .find(|o| o.key == view.key)
                 .ok_or(Error::NotFound)?;
+            summary["variant"] = variant(&item.config);
             Some(vec![item])
         }
         "cell" | "row" => Some(requirements(run, view, &mut summary)?),

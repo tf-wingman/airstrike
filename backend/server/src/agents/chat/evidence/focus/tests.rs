@@ -27,7 +27,8 @@ fn frozen() -> (Run, ChatView) {
                     {"key":"markup","action":"write","when":{"format":["html"]}}
                 ]
             },
-            "assignments":[{"key":"export-job","case":"export","checks":[{"key":"a"}]}],
+            "assignments":[{"key":"export-job","case":"export","checks":[{"key":"a"}],
+                "config":{"format":"pdf","password_override":"sensitive config"}}],
             "obligations":[
                 {"key":"save","action":"write","behavior":"saved","config":{"format":"pdf"},
                  "checks":["a"],"disposition":"selected"},
@@ -76,6 +77,12 @@ fn frozen_rows_cells_and_results_use_their_own_checks_even_when_other_rows_faile
         assert_eq!(data["check_sample_scope"], "selection");
         assert_eq!(data["selection"]["check_counts"]["pass"], 1);
         assert_eq!(data["selection"]["obligation_sample"][0]["verdict"], "pass");
+        if kind == "result" {
+            assert_eq!(
+                data["selection"]["variant"]["config_sample"]["format"],
+                "pdf"
+            );
+        }
         assert_eq!(data["check_sample"].as_array().unwrap().len(), 1);
         assert_eq!(data["check_sample"][0]["key"], "a");
         assert!(!data.to_string().contains("do-not-display"));
@@ -106,6 +113,9 @@ fn job_and_case_selections_require_the_exact_assignment() {
         view.key = key.into();
         let selected = select(&run, &view).unwrap().unwrap();
         assert_eq!(selected.summary["job"]["host"], "lab");
+        let variant = &selected.summary["job"]["variant"];
+        assert_eq!(variant["total_dimensions"], 2);
+        assert_eq!(variant["config_sample"], json!({"format":"pdf"}));
         assert_eq!(selected.checks.len(), 1);
         assert_eq!(selected.checks[0].key, "a");
     }
