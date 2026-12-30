@@ -125,7 +125,7 @@ pub(super) fn assessment_summary(ui: &mut Ui, theme: Theme, assessment: &Assessm
     if provisional != 0 {
         ui.colored_label(
             ui.visuals().warn_fg_color,
-            quantity(provisional, "provisional check"),
+            quantity(provisional, "provisional assertion"),
         );
     }
 }

@@ -508,8 +508,9 @@ impl Session {
                 display_text(&check.expected),
                 display_text(&check.actual)
             ));
-            if !check.reason.is_empty() {
-                ui.weak(display_text(&check.reason));
+            let reason = check.display_reason();
+            if !reason.is_empty() {
+                ui.weak(display_text(reason));
             }
         });
     }

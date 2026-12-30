@@ -149,13 +149,13 @@ impl Session {
                 });
         }
         let references = self.judge_review(ui, &run);
-        section(ui, "Recorded checks");
+        section(ui, "Recorded assertions");
         let state = &mut self.work.review;
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 TextEdit::singleline(&mut state.filter)
-                    .desired_width(265.)
-                    .hint_text("Filter step, behavior or reason"),
+                    .desired_width(310.)
+                    .hint_text("Filter by step, expected behavior or reason"),
             );
             ui.checkbox(&mut state.attention, "Needs attention");
             ui.checkbox(&mut state.provisional, "Provisional only");
@@ -166,12 +166,14 @@ impl Session {
             .checks
             .iter()
             .filter(|check| {
+                let reason = check.display_reason();
                 (!attention || check.provisional || check.verdict != Verdict::Pass)
                     && (!state.provisional || check.provisional)
                     && (q.is_empty()
                         || format!("{} {} {}", check.step, check.behavior, check.reason)
                             .to_lowercase()
-                            .contains(&q))
+                            .contains(&q)
+                        || (reason != check.reason && reason.to_lowercase().contains(&q)))
             })
             .collect();
         checks.sort_by_key(|r| match r.verdict {
@@ -181,7 +183,7 @@ impl Session {
             _ => 2,
         });
         if checks.is_empty() {
-            ui.weak("No matching observations.");
+            ui.weak("No matching assertions.");
         }
         for check in checks {
             if let Some(job) = run
@@ -201,7 +203,7 @@ impl Session {
                     "{}   •   {}    {}",
                     check.behavior,
                     check.verdict,
-                    display_text(&check.reason)
+                    display_text(check.display_reason())
                 ));
             }
             if let Some(references) = &references {
@@ -209,5 +211,47 @@ impl Session {
             }
             ui.separator();
         }
+    }
+}
+
+#[test]
+fn assertion_search_accepts_both_the_displayed_reason_and_the_frozen_reason() {
+    let ctx = Context::default();
+    let client = Client::new("http://127.0.0.1:0", "test-only").unwrap();
+    let mut app = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+    let mut run = Run::default();
+    run.assessment.checks.push(CheckResult {
+        key: "sample".into(),
+        verdict: Verdict::Error,
+        reason: "Missing behavior in the plan".into(),
+        provisional: true,
+        ..Default::default()
+    });
+    app.work.execution.selected = Some(run.id);
+    for (query, has_job) in [("expected behavior", false), ("missing behavior", true)] {
+        if has_job {
+            run.jobs.push(Job::default());
+        }
+        app.work.execution.run = Some(Arc::new(run.clone()));
+        app.work.review.filter = query.into();
+        let mut frame = ctx.run_ui(Default::default(), |ui| app.results(ui));
+        frame.textures_delta.clear();
+        for label in [
+            "Recorded assertions",
+            "1 provisional assertion",
+            "Missing expected behavior in the plan",
+        ] {
+            assert!(
+                frame.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text().contains(label)
+                )),
+                "Missing {label} for {query}"
+            );
+        }
+        let saved = app.work.execution.run.as_ref().unwrap();
+        assert_eq!(
+            saved.assessment.checks[0].reason,
+            "Missing behavior in the plan"
+        );
     }
 }
