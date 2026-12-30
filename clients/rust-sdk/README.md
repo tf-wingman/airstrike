@@ -102,13 +102,14 @@ when the new cells are undecided.
 ## Launch and inspect
 
 With the example imported and `target` set to its UUID, the following
-commands preview the intersection of a Campaign and Host. Omitting both
-selectors previews the entire Target. Review the selection, blocked work,
-omissions and warnings before starting.
+commands preview the viewer Campaign on the local Host, limited to ticks
+in the Editing matrix. Without `--matrix KEY`, every named matrix contributes
+its ticks. Review the selection, blocked work, omissions and warnings before
+starting.
 
 ```sh
 work=$(mktemp -d)
-airstrike preview "$target" --campaign viewer --host local > "$work/plan.json"
+airstrike preview "$target" --matrix editing --campaign viewer --host local > "$work/plan.json"
 jq '{scope, assignments, warnings, truncated}' "$work/plan.json"
 ```
 

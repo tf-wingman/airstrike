@@ -465,7 +465,7 @@ async fn unknown_delivery_and_conflict_have_distinct_exit_codes() {
 #[tokio::test]
 async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
     let target = Uuid::new_v4().to_string();
-    let scope = serde_json::json!({"host":"vm","campaign":"smoke","cases":["open"],"behaviors":["reads"],
+    let scope = serde_json::json!({"host":"vm","campaign":"smoke","matrix":"editing","cases":["open"],"behaviors":["reads"],
         "when":{"os":["a","b"]},"seed":7,"policy":"exhaustive","slice":{"number":1048576,"rows":1}});
     let range =
         serde_json::json!({"first":1048576,"last":1048576,"total":1048576,"slices":1048576});
@@ -476,6 +476,8 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
         "vm",
         "--campaign",
         "smoke",
+        "--matrix",
+        "editing",
         "--case",
         "open",
         "--behavior",
@@ -537,6 +539,14 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
         .await
         .unwrap();
     assert_eq!(mixed.status.code(), Some(2));
+    let mixed_matrix = cli(&url)
+        .args(["start", &target, "--plan"])
+        .arg(file.path())
+        .args(["--matrix", "export"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(mixed_matrix.status.code(), Some(2));
     let other = cli(&url)
         .args(["start", &Uuid::new_v4().to_string(), "--plan"])
         .arg(file.path())
@@ -548,6 +558,31 @@ async fn preview_and_start_support_saved_plans_or_explicit_digest_and_scope() {
             .unwrap()
             .contains("different Target")
     );
+}
+
+#[tokio::test]
+async fn matrix_selection_cannot_be_empty_or_disappear_from_the_preview() {
+    let target = Uuid::new_v4().to_string();
+    let (url, requests) = server([ok(r#"{"scope":{},"digest":"wrong"}"#)]).await;
+    let empty = cli(&url)
+        .args(["preview", &target, "--matrix", ""])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(empty.status.code(), Some(2));
+    let wrong = cli(&url)
+        .args(["preview", &target, "--matrix", "editing"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!wrong.status.success());
+    assert!(wrong.stdout.is_empty());
+    assert!(
+        String::from_utf8(wrong.stderr)
+            .unwrap()
+            .contains("different Spec Matrix")
+    );
+    assert_eq!(requests.await.unwrap().len(), 1);
 }
 
 #[tokio::test]

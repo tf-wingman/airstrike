@@ -8,8 +8,16 @@ impl Client {
     /// and warnings before sending the reviewed digest to [Self::start_run].
     pub async fn preview(&self, target: Uuid, scope: &LaunchScope) -> Result<Plan, Error> {
         let path = format!("targets/{target}/preview");
-        self.json(self.request(Method::POST, &path).json(scope))
-            .await
+        let plan: Plan = self
+            .json(self.request(Method::POST, &path).json(scope))
+            .await?;
+        if plan.scope.matrix != scope.matrix {
+            return Err(Error::local(
+                "protocol",
+                "preview returned a different Spec Matrix selection",
+            ));
+        }
+        Ok(plan)
     }
 
     pub async fn start_run(&self, target: Uuid, body: &StartRun) -> Result<Run, Error> {

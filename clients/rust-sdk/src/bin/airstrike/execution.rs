@@ -99,6 +99,9 @@ pub struct Selection {
     /// Intersect this Campaign with the Host and any other selected filters.
     #[arg(long,value_parser=NonEmptyStringValueParser::new())]
     campaign: Option<String>,
+    /// Include only the requirements ticked in this Spec Matrix.
+    #[arg(long,value_name="KEY",value_parser=NonEmptyStringValueParser::new())]
+    matrix: Option<String>,
     /// Include this case key. Repeat to include more cases.
     #[arg(long="case",value_name="KEY",value_parser=NonEmptyStringValueParser::new())]
     cases: Vec<String>,
@@ -131,7 +134,7 @@ impl From<Selection> for LaunchScope {
         Self {
             host: selection.host.unwrap_or_default(),
             campaign: selection.campaign.unwrap_or_default(),
-            matrix: None,
+            matrix: selection.matrix,
             cases: selection.cases,
             behaviors: selection.behaviors,
             when,
