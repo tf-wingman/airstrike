@@ -407,8 +407,10 @@ impl Context<'_> {
             }
             Section::Campaigns => {
                 for campaign in &def.campaigns {
-                    let note =
-                        provenance(campaign.origin, join(&campaign.cases, "All matching cases"));
+                    let note = provenance(
+                        campaign.origin,
+                        join(&campaign.cases, "All matching test cases"),
+                    );
                     page.push(
                         self.record(section, &campaign.key, &campaign.name, note, campaign)
                             .badge(

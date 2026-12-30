@@ -91,7 +91,7 @@ impl Context<'_> {
             .badge(tone, label)
             .button(self.operator(Button::new('e', action, Cmd::Review(Box::new(s.clone())))))
             .detail(format!(
-                "{}\n\n{}\n\nAssignment  {}\nCheck  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
+                "{}\n\n{}\n\nAssignment  {}\nAssertion  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
                 run::check_text(check),
                 summary,
                 check.assignment_key,
@@ -145,7 +145,7 @@ impl Context<'_> {
                     )
                     .badge(Tone::Accent, format!("Human {}", item.verdict))
                     .detail(format!(
-                        "{}\n\nCheck  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
+                        "{}\n\nAssertion  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
                         reference(item),
                         item.key,
                         item.trial_id,
