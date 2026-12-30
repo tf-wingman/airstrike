@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { MatrixPage, SpecMatrix } from '../../generated'
-import { expectedAt, matrixEdits, pageView, selectedIntent } from './product'
+import { expectedAt, matrixEdits, pageView, productLookup } from './product'
+import { preparedRun } from './__tests__/run'
 import { setIntent } from './sheet'
 
 const config = { role: 'reader', os: 'mac' }
@@ -33,8 +34,22 @@ it('projects a distant page without expanding the saved definition', () => {
   const view = pageView(matrix, page)
   expect(matrix.variants).toEqual([])
   expect(view.variants).toEqual([{ config, cells: {} }])
-  expect(selectedIntent(matrix, { os: 'mac', role: 'reader' }, column)).toBeUndefined()
-  expect(selectedIntent(matrix, { ...config, role: 'editor' }, column)).toBe('required')
+  const lookup = productLookup(
+    {
+      ...preparedRun().plan.definition,
+      dimensions: [
+        { key: 'os', name: 'OS', values: ['mac'] },
+        { key: 'role', name: 'Role', values: ['reader', 'editor'] },
+      ],
+    },
+    matrix,
+  )!
+  const reader = lookup.row({ os: 'mac', role: 'reader' })!
+  expect(reader.intent(column)).toBeUndefined()
+  expect(reader.required()).toBe(false)
+  expect(reader.expected(column)).toEqual(expected)
+  expect(lookup.row({ ...config, role: 'editor' })!.intent(column)).toBe('required')
+  expect(lookup.row({ ...config, role: 'unknown' })).toBeUndefined()
   expect(expectedAt(view, 0, column)).toEqual(expected)
 })
 

@@ -94,16 +94,6 @@ export function localCell(matrix: SpecMatrix, config: Labels, column: string) {
   return matrix.product?.overrides?.find((row) => sameConfig(row.config, config))?.cells[column]
 }
 
-// Used only with complete, already selected coordinates, for chat and launch
-// links. Domain membership and all edits are checked by the Rust reader.
-export function selectedIntent(matrix: SpecMatrix, config: Labels, column: string) {
-  const intent =
-    localCell(matrix, config, column)?.intent ??
-    matrix.product?.columns?.[column]?.intent ??
-    matrix.product?.default
-  return intent === 'undecided' ? undefined : intent
-}
-
 export function expectedAt(matrix: MatrixView, index: number, column: string) {
   return matrix.page?.rows[index]?.cells[column]?.expected
 }
