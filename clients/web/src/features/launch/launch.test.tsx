@@ -10,6 +10,7 @@ import { LaunchDialog } from './index'
 function mount(plan: Plan, selection: Selection = {}) {
   const run = sample()
   const state = workspace(run)
+  if (plan.definition.matrices) state.snapshot.definition = plan.definition
   state.snapshot.definition.campaigns.push({
     key: 'smoke',
     name: 'Smoke',
@@ -46,6 +47,108 @@ function mount(plan: Plan, selection: Selection = {}) {
 }
 
 afterEach(cleanup)
+
+function matrixPlan() {
+  const plan = sample().plan
+  const variant = { host: 'lab', mode: 'safe' }
+  plan.definition.dimensions = [
+    { key: 'host', name: 'Host', values: ['lab'] },
+    { key: 'mode', name: 'Mode', values: ['safe', 'fast', 'idle'] },
+    { key: 'other', name: 'Unrelated', values: ['hidden'] },
+  ]
+  plan.definition.matrices = [
+    {
+      key: 'access',
+      name: 'Read permissions',
+      description: '',
+      values: {},
+      dimensions: ['host', 'mode'],
+      columns: ['action:send'],
+      variants: [
+        { config: variant, cells: { 'action:send': 'required' } },
+        { config: { ...variant, mode: 'fast' }, cells: { 'action:send': 'required' } },
+        { config: { ...variant, mode: 'idle' }, cells: { 'action:send': 'off' } },
+      ],
+    },
+  ]
+  plan.assignments[0].config = variant
+  plan.assignments[0].hosts = ['lab']
+  return { plan, variant }
+}
+
+it('keeps the selected row and host fixed while narrowing the run by campaign', async () => {
+  const user = userEvent.setup()
+  const { plan, variant } = matrixPlan()
+  const state = mount(plan, { matrix_id: 'access', variant })
+  const scope = {
+    ...plan.scope,
+    campaign: '',
+    matrix: 'access',
+    host: 'lab',
+    when: { mode: ['safe'], host: ['lab'] },
+  }
+  await screen.findByText('Plan preview')
+  expect(state.api.preview).toHaveBeenCalledWith(scope, expect.any(AbortSignal))
+  expect(screen.getByText('Read permissions')).toBeTruthy()
+  expect(screen.getByText('One saved row')).toBeTruthy()
+  expect(screen.getByText('safe')).toBeTruthy()
+  expect(screen.queryByText('Entire Target')).toBeNull()
+  expect((screen.getByLabelText('Test Host') as HTMLSelectElement).disabled).toBe(true)
+  await user.click(screen.getByText('Cases and filters'))
+  expect(screen.queryByLabelText('fast')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Use a configuration slice' })).toBeNull()
+  await user.selectOptions(screen.getByLabelText('Campaign'), 'smoke')
+  await screen.findByText('Plan preview')
+  await user.click(screen.getByRole('button', { name: 'Start run' }))
+  expect(state.api.start).toHaveBeenCalledWith({
+    digest: plan.digest,
+    scope: { ...scope, campaign: 'smoke' },
+  })
+})
+
+it('limits matrix filters to ticked values and keeps the matrix pin on every request', async () => {
+  const user = userEvent.setup()
+  const { plan } = matrixPlan()
+  const state = mount(plan, { matrix_id: 'access' })
+  await screen.findByText('Plan preview')
+  expect(screen.getByText('2 of 3 rows ticked')).toBeTruthy()
+  expect(screen.queryByText('Entire Target')).toBeNull()
+  await user.click(screen.getByText('Cases and filters'))
+  expect(screen.queryByLabelText('hidden')).toBeNull()
+  expect(screen.queryByLabelText('idle')).toBeNull()
+  await user.click(screen.getByLabelText('safe'))
+  await screen.findByText('Plan preview')
+  await user.click(screen.getByRole('button', { name: 'Start run' }))
+  expect(state.api.start).toHaveBeenCalledWith({
+    digest: plan.digest,
+    scope: {
+      ...plan.scope,
+      campaign: '',
+      matrix: 'access',
+      when: { mode: ['safe'] },
+    },
+  })
+  expect(vi.mocked(state.api.preview).mock.calls.map(([scope]) => scope.matrix)).toEqual([
+    'access',
+    'access',
+  ])
+})
+
+it.each([
+  ['removed row', { host: 'lab', mode: 'gone' }],
+  ['unticked row', { host: 'lab', mode: 'idle' }],
+  ['unknown host', { host: 'missing', mode: 'safe' }],
+  ['incomplete row', { host: 'lab' }],
+] as const)('prevents opening a broader launch on a stale %s', (_reason, variant) => {
+  const { plan } = matrixPlan()
+  const state = mount(plan, { matrix_id: 'access', variant })
+  expect(screen.getByRole('alert').textContent).toMatch(/row|Host/)
+  expect((screen.getByRole('button', { name: 'Start run' }) as HTMLButtonElement).disabled).toBe(
+    true,
+  )
+  expect(state.api.preview).not.toHaveBeenCalled()
+  expect(state.api.start).not.toHaveBeenCalled()
+})
 
 it('refuses a preview that silently drops a pinned Host or selected case', async () => {
   const plan = sample().plan

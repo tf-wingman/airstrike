@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { LoaderCircle, Play, RefreshCw } from 'lucide-react'
-import type { Coverage, Definition, LaunchScope, Plan } from '../../generated'
+import type { Coverage, Definition, Labels, LaunchScope, Plan, SpecMatrix } from '../../generated'
 import { Button, Dialog, Field, Notice, errorMessage } from '../../ui'
 import { useMatrixDrafts } from '../matrix/drafts'
+import { matchesCase, matchesFilters } from '../matrix/case-link'
 import { useWorkspace, type Selection } from '../../workspace'
 import { sliceLabel } from '../execution/summary'
 import { Selection as Filter } from '../resources/editor'
@@ -14,19 +15,76 @@ import './launch.css'
 
 const policies = Object.keys(policyNames) as Coverage[]
 
+// Only offer choices from this matrix's ticked rows. The server still
+// resolves compatibility, dependencies and placement for the final scope.
+function choices(definition: Definition, matrix?: SpecMatrix, variant?: Labels) {
+  const enabled = definition.cases.filter((item) => !item.disabled)
+  const hosts = definition.hosts.filter((h) => h.test && !h.disabled)
+  if (!matrix)
+    return {
+      dimensions: definition.dimensions,
+      behaviors: definition.behaviors,
+      cases: enabled,
+      hosts,
+      ticked: 0,
+    }
+
+  const columns = new Set<string>()
+  const values = new Map(matrix.dimensions.map((key) => [key, new Set<string>()]))
+  let ticked = 0
+  for (const row of matrix.variants) {
+    if (variant && !matrix.dimensions.every((d) => row.config[d] === variant[d])) continue
+    const required = Object.keys(row.cells).filter((column) => row.cells[column] === 'required')
+    if (!required.length) continue
+    ticked++
+    for (const column of required) columns.add(column)
+    for (const [key, domain] of values) domain.add(row.config[key])
+  }
+  const dimensions = matrix.dimensions.flatMap((key) => {
+    const item = definition.dimensions.find((d) => d.key === key)
+    return item ? [{ ...item, values: item.values.filter((v) => values.get(key)?.has(v)) }] : []
+  })
+  const behaviors = definition.behaviors.filter(
+    (b) =>
+      (columns.has('behavior:' + b.key) || columns.has('action:' + b.action)) &&
+      (!variant || matchesFilters(b.when, variant)),
+  )
+  const keys = new Set(behaviors.map((b) => b.key))
+  const cases = enabled.filter(
+    (c) =>
+      (!variant || matchesCase(c, variant)) &&
+      c.steps.some((step) => step.behaviors.some((key) => keys.has(key))),
+  )
+  const pins = values.get('host')
+  return {
+    dimensions,
+    behaviors,
+    cases,
+    ticked,
+    hosts: pins ? hosts.filter((h) => pins.has(h.key)) : hosts,
+  }
+}
+
 function Filters({
   draft,
   definition,
+  variant,
   invalid,
   change,
 }: {
   draft: LaunchScope
   definition: Definition
+  variant?: Labels
   invalid: string
   change: (update: Partial<LaunchScope>) => void
 }) {
   const campaigns = definition.campaigns.filter((c) => !c.retired)
-  const testHosts = definition.hosts.filter((h) => h.test && !h.disabled)
+  const matrix = definition.matrices?.find((m) => m.key === draft.matrix)
+  const { cases, behaviors, dimensions, hosts, ticked } = useMemo(
+    () => choices(definition, matrix, variant),
+    [definition, matrix, variant],
+  )
+  const pinned = variant?.host !== undefined
   const selectedCampaign = campaigns.find((c) => c.key === draft.campaign)
   const defaultPolicy = selectedCampaign?.policy ?? 'exhaustive'
   const policy = effectivePolicy(draft, definition)
@@ -35,13 +93,39 @@ function Filters({
     selectedCases.length === 1
       ? selectedCases[0].name || selectedCases[0].key
       : `${selectedCases.length} cases`
-  const total = draft.cases.length + draft.behaviors.length + Object.keys(draft.when).length
+  const total =
+    draft.cases.length + draft.behaviors.length + (variant ? 0 : Object.keys(draft.when).length)
   return (
     <>
+      {matrix && (
+        <div className="launch-matrix">
+          <div className="toolbar">
+            <strong>{matrix.name || matrix.key}</strong>
+            <span className="small-text muted">
+              {variant
+                ? 'One saved row'
+                : ticked.toLocaleString() +
+                  ' of ' +
+                  matrix.variants.length.toLocaleString() +
+                  ' rows ticked'}
+            </span>
+          </div>
+          {variant && dimensions.length > 0 && (
+            <dl>
+              {dimensions.map(({ key, name }) => (
+                <div key={key}>
+                  <dt className="small-text muted">{name || key}</dt>
+                  <dd>{variant[key]}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      )}
       <div className="launch-selectors">
         <Field label="Campaign">
           <select value={draft.campaign} onChange={(e) => change({ campaign: e.target.value })}>
-            <option value="">Entire Target</option>
+            <option value="">{draft.matrix ? 'No campaign filter' : 'Entire Target'}</option>
             {campaigns.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.name || c.key}
@@ -50,9 +134,16 @@ function Filters({
           </select>
         </Field>
         <Field label="Test Host">
-          <select value={draft.host} onChange={(e) => change({ host: e.target.value })}>
-            <option value="">Any eligible Host</option>
-            {testHosts.map((h) => (
+          <select
+            disabled={pinned}
+            value={draft.host}
+            onChange={(e) => change({ host: e.target.value })}
+          >
+            {!pinned && <option value="">Any eligible Host</option>}
+            {draft.host && !hosts.some((h) => h.key === draft.host) && (
+              <option value={draft.host}>{draft.host} · Unavailable</option>
+            )}
+            {hosts.map((h) => (
               <option key={h.key} value={h.key}>
                 {h.name || h.key}
               </option>
@@ -65,7 +156,8 @@ function Filters({
             onChange={(e) => change({ policy: (e.target.value || null) as Coverage | null })}
           >
             <option value="">
-              {selectedCampaign ? 'Campaign' : 'Target'} · {policyNames[defaultPolicy]}
+              {selectedCampaign ? 'Campaign' : draft.matrix ? 'Matrix' : 'Target'} ·{' '}
+              {policyNames[defaultPolicy]}
             </option>
             {policies.map((p) => (
               <option key={p} value={p}>
@@ -89,18 +181,24 @@ function Filters({
           {draft.slice && <span> · {invalid ? 'Check slice' : sliceLabel(draft.slice)}</span>}
         </summary>
         <div className="stack">
-          <SliceFields
-            slice={draft.slice}
-            pairwise={policy === 'pairwise'}
-            change={(slice) => change({ slice })}
-          />
+          {!variant && (
+            <SliceFields
+              slice={draft.slice}
+              pairwise={policy === 'pairwise'}
+              change={(slice) => change({ slice })}
+            />
+          )}
           <p className="muted small-text">
-            These filters narrow this run. The saved Campaign stays unchanged.
+            {variant
+              ? 'Filters can narrow the checks for this row.'
+              : matrix
+                ? 'Only values from ticked rows in this matrix are shown.'
+                : 'These filters narrow this run. The saved Campaign stays unchanged.'}
           </p>
           <div className="inventory-fields">
             <Filter
               label="Cases"
-              items={definition.cases.filter((c) => !c.disabled)}
+              items={cases}
               selected={draft.cases}
               onChange={(cases) => change({ cases })}
               all="All matching cases"
@@ -108,27 +206,28 @@ function Filters({
             />
             <Filter
               label="Behaviors"
-              items={definition.behaviors}
+              items={behaviors}
               selected={draft.behaviors}
               onChange={(behaviors) => change({ behaviors })}
               all="All matching behaviors"
               empty="No behaviors"
             />
-            {definition.dimensions.map((d) => (
-              <Filter
-                key={d.key}
-                label={d.name || d.key}
-                items={d.values.map((value) => ({ key: value, name: value }))}
-                selected={Object.hasOwn(draft.when, d.key) ? (draft.when[d.key] ?? []) : []}
-                all="All matching values"
-                empty="No values"
-                onChange={(values) => {
-                  const when = { ...draft.when, [d.key]: values }
-                  if (!values.length) delete when[d.key]
-                  change({ when })
-                }}
-              />
-            ))}
+            {!variant &&
+              dimensions.map((d) => (
+                <Filter
+                  key={d.key}
+                  label={d.name || d.key}
+                  items={d.values.map((value) => ({ key: value, name: value }))}
+                  selected={Object.hasOwn(draft.when, d.key) ? (draft.when[d.key] ?? []) : []}
+                  all="All matching values"
+                  empty="No values"
+                  onChange={(values) => {
+                    const when = { ...draft.when, [d.key]: values }
+                    if (!values.length) delete when[d.key]
+                    change({ when })
+                  }}
+                />
+              ))}
             <Field label="Selection seed">
               <input
                 type="number"
@@ -157,6 +256,7 @@ export function LaunchDialog({
   const { api, snapshot, target, canWrite, refresh, navigate, notice } = useWorkspace()
   const pending = useMatrixDrafts(target.id).latest
   const [draft, setDraft] = useState(() => initialScope(selection))
+  const [exact] = useState(() => selection.variant !== undefined)
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -166,7 +266,7 @@ export function LaunchDialog({
   const plan = current?.plan
   const variant = selection.variant
   const invalid =
-    draft.matrix !== selection.matrix_id
+    draft.matrix !== selection.matrix_id || exact !== (variant !== undefined)
       ? 'The matrix selection changed. Reopen the saved matrix.'
       : invalidScope(draft, snapshot.definition, variant)
   const changed = plan && (plan.revision !== target.revision || plan.target_id !== target.id)
@@ -284,6 +384,7 @@ export function LaunchDialog({
           <Filters
             draft={draft}
             definition={snapshot.definition}
+            variant={variant}
             invalid={invalid}
             change={change}
           />
@@ -309,7 +410,9 @@ export function LaunchDialog({
             <PlanPreview
               key={plan.digest}
               plan={plan}
-              onPreviewSlice={() => change({ slice: { number: 1, rows: 64 } })}
+              onPreviewSlice={
+                variant ? undefined : () => change({ slice: { number: 1, rows: 64 } })
+              }
             />
           )
         )}
