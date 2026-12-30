@@ -6,7 +6,7 @@
 
 1. Choose **Result Parser** in the Programs dashboard. Create a Target clone with its own key, such as `output-fields`.
 2. Select `key_value` and `stdout`, then activate the clone. Saving a draft leaves it inactive.
-3. Set the relevant step's `parser` to `output-fields`. Given a worker stream containing `result=ready`, a behavior can now check the `json` field at `/result` for the string `ready`. The original stream remains on the attempt.
+3. Set the relevant step's `parser` to `output-fields`. Given a worker stream containing `result=ready`, an assertion can now check the `json` field at `/result` for the string `ready`. The original stream remains on the attempt.
 4. Preview a new plan. Previous runs retain their definitions, grades and decisions. To return to the shipped parser, clear the step's parser selection before deactivating the clone.
 
 The corresponding entry in `Definition.programs` is shown below. For a direct API edit, include the complete working definition, current revision and reason in the save request.
@@ -37,7 +37,7 @@ The corresponding entry in `Definition.programs` is shown below. For a direct AP
 
 **Parsing** preserves worker data unless a step selects a parser with a different format. JSON accepts a single value. JSON Lines produces an array with one complete value per line. Both reject duplicate object keys. Key-value input uses one `key=value` pair per line. The key follows the Target key syntax and the value is the entire string after the first `=`. Repeated keys, blank records, malformed JSON, null characters and streams over 64 KiB fail parsing. A partial result never replaces the original evidence.
 
-**Rendering** accepts one line of up to 512 bytes per heading. Available placeholders are `{{run_id}}`, `{{target_id}}`, `{{run_revision}}`, `{{source_revision}}`, `{{campaign}}`, `{{host}}` and `{{verdict}}`. Templates cannot hide checks, change verdicts, insert active markup or override the canonical JSON report.
+**Rendering** accepts one line of up to 512 bytes per heading. Available placeholders are `{{run_id}}`, `{{target_id}}`, `{{run_revision}}`, `{{source_revision}}`, `{{campaign}}`, `{{host}}` and `{{verdict}}`. Templates cannot hide assertions, change verdicts, insert active markup or override the canonical JSON report.
 
 **Recovery** allows an additional attempt only when the Executor verifies a safe first-step infrastructure failure. Current eligible cases have no build or fixture, and start with an echo or a bodyless GET, HEAD or OPTIONS request. The HTTP worker must confirm that no connection was established. A product failure, received reply or uncertain effect rules out this retry. Each permitted attempt stays in the same trial's history.
 
@@ -59,8 +59,8 @@ The HTML file works offline and prints without navigation links. Under **Checks*
 airstrike artifact "$TARGET_ID" "$RUN_ID" "$ARTIFACT_ID" --output evidence.png
 ```
 
-**Reading the numbers.** If a campaign selects four of eight obligations and only three receive a decision, three passes mean 50% selection, 75% evaluated coverage and 100% agreement among evaluated obligations. A blocked job can finish accounting without producing a verdict. Trial completion counts each trial once when its planned checks have usable results, including recorded abstentions. An unavailable ratio has a zero or unknown denominator.
+**Reading the numbers.** If a campaign selects four of eight obligations and only three receive a decision, three passes mean 50% selection, 75% evaluated coverage and 100% agreement among evaluated obligations. A blocked job can finish accounting without producing a verdict. Trial completion counts each trial once when its planned assertions have usable results, including recorded abstentions. An unavailable ratio has a zero or unknown denominator.
 
-**Machine exports.** The JSON `schema` is `airstrike.report.v1`. `run` contains the summary, scope, plan digest and timestamps. `definition_revision`, `compiler`, `warnings`, `truncated`, `assignments` and `obligations` describe the frozen plan. `extensions` identifies active Target Programs by key, parent and digest. A configured parser step can still be skipped during execution. `metrics` carries named numerators, denominators and units. `assessment` contains the canonical decisions and counts. Use `assessment.checks[].attempt_id` to find receipts in `jobs[].trials[].attempts[]`. An unstarted check can have a null attempt ID.
+**Machine exports.** The JSON `schema` is `airstrike.report.v1`. `run` contains the summary, scope, plan digest and timestamps. `definition_revision`, `compiler`, `warnings`, `truncated`, `assignments` and `obligations` describe the frozen plan. `extensions` identifies active Target Programs by key, parent and digest. A configured parser step can still be skipped during execution. `metrics` carries named numerators, denominators and units. `assessment` contains the canonical decisions and counts. Use `assessment.checks[].attempt_id` to find receipts in `jobs[].trials[].attempts[]`. An unstarted assertion can have a null attempt ID.
 
 Reports exclude scripts, Agent instructions, raw worker streams and file contents. They can still contain private Target details, comparison excerpts and Agent citations. Keep exports within the same access boundary as the run.

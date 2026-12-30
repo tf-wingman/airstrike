@@ -62,7 +62,7 @@
   {
     "key": "evaluator", "name": "Evaluator",
     "ownership": "core", "kind": "core", "caller": "Results Coordinator",
-    "description": "Decide checks, obligations and coverage from the accepted rules and recorded evidence."
+    "description": "Evaluate assertions, obligations and coverage from the accepted rules and recorded evidence."
   },
   {
     "key": "result_collector", "name": "Result Collector",
@@ -108,14 +108,14 @@
   {
     "key": "specification", "name": "Specification Agent",
     "ownership": "agent", "kind": "agent", "caller": "Coordinator",
-    "description": "Maintain atomic actions, behaviors, variants and expectations in the matrix.",
-    "content": "Express one observable promise per behavior. Distinguish intended refusals, unsupported contexts and missing specifications. Cite evidence for inferences. Preserve user decisions and identify contradictory evidence for review."
+    "description": "Maintain operations, expected behaviors, parameters and configurations in Spec Matrices.",
+    "content": "Express each expected behavior as one observable promise. Distinguish intended refusals, unsupported contexts and missing specifications. Cite evidence for inferences. Preserve user decisions and identify contradictory evidence for review."
   },
   {
     "key": "case_author", "name": "Case Author",
     "ownership": "agent", "kind": "agent", "caller": "Coordinator",
-    "description": "Write reusable cases and turn repeatable findings into regression checks.",
-    "content": "Reuse existing cases and parameterize variants. Keep each case focused on its scenario and assign environment work to the executor. Prefer scripted checks when equally effective. Explain any high-impact gap that needs an adaptive driver or semantic judge."
+    "description": "Write reusable test cases and turn repeatable findings into regression assertions.",
+    "content": "Reuse test cases across configurations by varying their parameters. Keep each case focused on its scenario and assign environment work to the executor. Prefer scripted assertions when equally effective. Explain any high-impact gap that needs an adaptive driver or semantic judge."
   },
   {
     "key": "program_author", "name": "Program Author",
