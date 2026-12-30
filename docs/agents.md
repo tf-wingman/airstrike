@@ -11,7 +11,7 @@ calling a model.
 Suppose your test service responds to `GET /ready` with HTTP 200 and
 `{"ready":true}`. The service in this example listens on the worker's
 loopback interface at http://127.0.0.1:8080. Substitute your fixture and
-the behavior you expect.
+the expected response.
 
 1. Create a Target as an administrator and copy its UUID. As the server
    operator, connect [Codex or OpenCode](../backend/providers/README.md)
@@ -22,29 +22,30 @@ the behavior you expect.
    fixture origin. This grant covers all supported HTTP methods and paths
    on that origin. Use a disposable test service. Restart the server after
    changing the operator configuration.
-3. In the Target, enroll that binding on a test Host named `api` and probe
-   it. Open **Agents**, refresh the provider catalog, and select an available
-   model and reasoning setting for the Coordinator. An unsupported preference
-   blocks its work. The initial preference is Codex `gpt-6.1-sol` at `high`.
-4. Open Coordinator chat and send this one request.
+3. In **Test Design → Resources**, enroll that binding on a test Host named
+   `api` and probe it. In **Automation → Agents**, refresh the provider catalog
+   and select a model and reasoning setting for the Coordinator. The initial
+   preference is Codex `gpt-6.1-sol` at `high`. An unsupported preference
+   blocks the Coordinator.
+4. Open **Chat**, choose the Coordinator and send this request.
 
 ```text
 /run On Host api, check GET http://127.0.0.1:8080/ready once.
 Create a case called readiness if needed. Check HTTP 200 and the JSON
-boolean at /ready separately. Use deterministic checks. Run only that case.
+boolean at /ready separately. Use deterministic assertions. Run only that case.
 ```
 
-Look for the saved revision and run ID in the reply. Open the run to see
-the frozen definition, jobs, attempts, log and individual checks. A message
-acknowledgment only confirms that the server received the request. When
-a capability is missing, check the reply or turn error before retrying.
+Look for the saved revision and run ID in the reply. Open the run in
+**Test Execution → Runs** to see its frozen definition, jobs, attempts,
+logs and individual assertions. A message acknowledgment only confirms
+receipt. If a capability is missing, inspect the reply before retrying.
 
-A run completes in the run view. AirStrike does not send a second chat
-message with results. Ask `Summarize the latest run and cite any failures`
+Review outcomes in **Test Execution → Results**. Chat stays quiet when
+the run finishes. Ask `Summarize the latest run and cite any failures`
 when you want an interpretation. Include a run UUID to select older evidence.
 The Agent receives totals, up to eight recent run summaries and eight
 recent revision records. For the selected run it also receives counts and
-a sample of up to 24 checks, prioritizing failures, gaps and provisional
+a sample of up to 24 assertions, prioritizing failures, gaps and provisional
 judgments. You can select a run older than the recent eight. If none of
 the supplied IDs belongs to this Target, no report is attached. Inspect
 the recorded evidence for the complete result.
@@ -59,16 +60,18 @@ Use the actual keys and revision shown in your Target.
 | Request to the Coordinator | Effect |
 | --- | --- |
 | `/discover Find the main API workflows and missing Host requirements. Cite the source lines.` | Save inferred additions to the working definition. Existing rows stay intact. |
-| `/discover Identify the main workflows and build a Spec Matrix for each.` | Populate a new Target. If it already has actions and no matrices, the owner can request the first matrix with `/edit`. |
-| `/review Which of these checks could miss a service that returns 200 while unhealthy?` | Analyze the available evidence without editing or launching. |
-| `/edit Correct ready-flag to require the boolean at /ready. Keep the HTTP check.` | Revise an inferred behavior. The complete definition must still validate. |
+| `/discover Identify the main workflows and build a Spec Matrix for each.` | Populate a new Target. If it already has operations and no matrices, the owner can request the first matrix with `/edit`. |
+| `/review Which of these assertions could miss a service that returns 200 while unhealthy?` | Analyze the available evidence without editing or launching. |
+| `/edit Correct ready-flag to require the boolean at /ready. Keep the HTTP assertion.` | Revise an inferred expected behavior. The complete definition must still validate. |
 | `/edit Remove the obsolete inferred legacy-health case.` | Remove the specified inference. Fix any references in the same request. |
 | `/approve behavior ready-flag @7` | Endorse exactly one entry in revision 7. A changed revision rejects this request. |
 | `/run Run the readiness case on Host api.` | Prepare and launch a scoped run within current grants. |
-| `/iterate Check service readiness on Host api.` | Launch a scoped run and allow one follow-up if the evidence supports adding a new deterministic check. |
+| `/iterate Check service readiness on Host api.` | Launch a scoped run and allow one follow-up if the evidence supports adding a new deterministic assertion. |
 
-Use `/approve action KEY`, `/approve behavior KEY` or `/approve case KEY`
-with the Coordinator. Append `@REVISION` to pin the version you inspected.
+Chat commands use the [underlying field names](definitions.md#testing-terms-and-json-fields).
+Use `/approve action KEY` for an operation, `/approve behavior KEY` for an
+expected behavior or `/approve case KEY` for a test case. Append `@REVISION`
+to pin the version you inspected.
 Approval is a direct user operation and makes no model call. It protects
 the entry from later Agent edits. It grants no execution privileges.
 
@@ -81,7 +84,7 @@ that offer the setting.
 
 Use the Target editor to change manual or approved items or restore removed
 keys. A later scan cannot reinsert a removed key. A run request can add
-checks, resolve unspecified expectations and repair inferred steps. It
+assertions, resolve unspecified expectations and repair inferred steps. It
 preserves existing assertions, prerequisites, step order, named commands,
 command routes, applicable configurations and pass thresholds. Use `/edit`
 for a deliberate change to an inferred expectation. Always inspect important
@@ -89,9 +92,9 @@ changes in revision history.
 
 ### Tick a requirement in chat
 
-1. Open the working specification as a Target owner. Choose **Select for
-   chat** and pick the cell you mean. Picking leaves the tick unchanged.
-2. Check the column and dimensions in the Coordinator sidebar. Type
+1. As a Target owner, open **Spec Matrices → Specification**. Choose
+   **Select for chat** and pick the cell. Picking leaves the tick unchanged.
+2. Check the column and parameter values in the Coordinator sidebar. Type
    `Turn on this button in this matrix`, `Untick this cell` or `Toggle this`.
 3. Confirm the named action. AirStrike checks the saved revision and previous
    state, changes the selected cell and returns a receipt. No model or test
@@ -109,12 +112,12 @@ refers to the full table in the recorded revision, before filters. Frozen
 results refer to their original run and job. Reselect after a revision
 change. Finish local edits before changing the same matrix in chat.
 
-For a broader request, clear the selection and name the matrix, row
-dimensions and column in an explicit Coordinator command. For example, send
+For a broader request, clear the selection and name the matrix, parameter
+values and column in an explicit Coordinator command. For example, send
 `/edit In Editing, tick Save for Linux viewers with an active document.`
 
-A tick means the behavior needs testing. Use `untick` to remove that
-requirement from the matrix. The Coordinator can change individual cells
+A tick requests testing of the operation or expected behavior. Use `untick`
+to remove that requirement. The Coordinator can change individual cells
 of manual and inferred matrices. Edit approved matrices or applicability
 rules directly in the Target. If the Agent lacks the exact row in a large
 table, attach the cell or change it directly. Earlier runs keep their
@@ -145,7 +148,7 @@ examples use revision 12. Substitute the revision you have reviewed.
 | --- | --- |
 | Host with no binding | `/approve host builder @12` |
 | Disabled Resource | `/approve resource cache @12` |
-| Dimension | `/approve dimension locale @12` |
+| Parameter | `/approve dimension locale @12` |
 | Spec Matrix | `/approve matrix editing @12` |
 | Campaign that has not been retired | `/approve campaign smoke @12` |
 | Inactive Target Program clone | `/approve program parse-ready @12` |
@@ -170,22 +173,22 @@ a successful HTTP status.
 ```text
 /iterate Exercise only the readiness case on Host api.
 GET http://127.0.0.1:8080/ready must return HTTP 200 and {"ready":true}.
-Add a missing check if the first run reveals a gap.
+Add a missing assertion if the first run reveals a gap.
 ```
 
 You can omit the goal to let the Coordinator pick an important repeat-safe
 workflow. The Coordinator stays busy while the first run finishes. You can
 close the client and inspect the run later. With complete evidence and an
 eligible inferred case, the Coordinator gets one opportunity to improve
-coverage. It can append distinct deterministic checks to steps that already
-have selected checks. AirStrike verifies that the first run captured enough
+coverage. It can append deterministic assertions to steps that already
+have selected assertions. AirStrike verifies that the first run captured enough
 data to evaluate them. The follow-up keeps the same scope, operations,
-configurations, Hosts and existing checks.
+configurations, Hosts and existing assertions.
 
-With no new check to add, the first run stands on its own.
+With no new assertion to add, the first run stands on its own.
 AirStrike also stops on incomplete evidence, recovery attempts, Target
 edits or changed authority. **Interrupt** cancels the pending iteration.
-Control already launched jobs from the run view. After a server restart,
+Control accepted jobs in **Runs**. After a server restart,
 AirStrike can resume waiting under the original user's grants. It never
 automatically resubmits a review that may have reached the provider.
 
@@ -201,8 +204,8 @@ change Host or Resource inventory, including through chat.
 | Chat role | Allowed authoring |
 | --- | --- |
 | Coordinator | Discover and edit across areas. Only this role handles `/run`, `/iterate` and `/approve`. |
-| Discovery | Add inventory requirements, dimensions, actions and behaviors through `/discover` or `/edit`. |
-| Specification | Use `/edit` for dimensions, actions and behaviors. |
+| Discovery | Add inventory requirements, parameters, operations, expected behaviors and Spec Matrices through `/discover` or `/edit`. |
+| Specification | Use `/edit` for parameters, operations, expected behaviors and Spec Matrices. |
 | Case Author | Use `/edit` for cases and Campaigns. |
 | Program Author | Use `/edit` to clone [extension Programs](../defaults/README.md) under new Target keys or revise an inactive draft. |
 | Analyst | Answer questions and review evidence. |
@@ -221,7 +224,7 @@ a deterministic procedure. Their consultations use fresh conversations.
 
 ## Choose when a model should run
 
-Keep scripted checks for HTTP status, JSON fields, exact answers and known
+Use scripted assertions for HTTP status, JSON fields, exact answers and known
 refusals, even in an AI product. Add a Judge for a property such as an
 unsupported promise in a customer reply. A pass or fail requires a reason
 and an evidence reference. The Judge can abstain. Generated grades remain
@@ -277,7 +280,7 @@ run `scripts/check.sh --postgres` from the repository root. The test
 suite uses dedicated test databases. The [iteration example](../backend/server/src/agents/integration/postgres/chat/run/iterate.rs)
 uses a scripted Codex connection and a real loopback HTTP worker. A first
 case checks the greeting. The same Coordinator then adds an HTTP status
-check, launches one linked run and stops. Other tests exercise a duplicate
+assertion, launches one linked run and stops. Other tests exercise a duplicate
 proposal, interruption and restart. No real product or model is contacted.
 
 To run just these tests on an existing **disposable** test database,
