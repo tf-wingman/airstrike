@@ -19,10 +19,28 @@ array such as `[]` fails decoding.
 
 | Goal | Sections |
 | --- | --- |
-| Define what to test | [Example](#a-complete-example) · [Keys](#keys-and-values) · [Spec Matrices](#spec-matrices) · [Actions and checks](#actions-behaviors-and-checks) |
+| Define what to test | [Testing terms](#testing-terms-and-json-fields) · [Example](#a-complete-example) · [Keys](#keys-and-values) · [Spec Matrices](#spec-matrices) · [Actions and checks](#actions-behaviors-and-checks) |
 | Decide where and how to run | [Inventory](#inventory-and-placement) · [Cases](#cases-and-ordered-steps) · [Tasks](#task-kinds-and-inputs) |
 | Adapt a test to the product's response | [Using step output](#using-step-output) · [Adaptive example](#an-adaptive-follow-up) |
 | Customize or narrow a run | [Programs](#program-clones) · [Agents](#agent-settings-and-semantic-checks) · [Campaigns](#campaign-selection-and-limits) |
+
+## Testing terms and JSON fields
+
+Use these terms in **Test Design**. Keep the field names below when
+editing an exported definition or calling the API.
+
+| Term | JSON field | Meaning |
+| --- | --- | --- |
+| Parameter | `dimensions[]` | One input such as Role, with allowed values such as viewer and editor. |
+| Configuration | `matrices[].variants[].config` | One row of parameter values, such as `{"role":"viewer"}`. |
+| Operation | `actions[]` | What the product does, such as saving a document. |
+| Expected Behavior | `behaviors[]` | One observable outcome of an operation, such as refusing a viewer's save. |
+| Assertion | `behaviors[].check` | The rule for comparing evidence with that outcome, such as HTTP status 403. |
+| Capabilities | `hosts[].labels` and `cases[].labels` | Named attributes offered by a Host and required by a case. |
+
+In **Spec Matrices**, tick the requirements for each configuration. In
+**Test Cases**, define the steps that produce evidence for the assertions.
+One case can cover several required cells. A tick alone cannot run a test.
 
 ## A complete example
 
@@ -68,8 +86,8 @@ digits, periods, underscores or hyphens, starting with a letter or digit.
 References are case-sensitive. Change the display `name` to relabel a record.
 Use `description` for context on actions, behaviors, cases and Campaigns.
 
-Each `when` maps dimension keys to lists of accepted values. Values within a
-list are alternatives. All named dimensions must match. Omit a dimension to
+Each `when` maps parameter keys to lists of accepted values. Values within a
+list are alternatives. All named parameters must match. Omit a parameter to
 allow every value. An empty list, a repeated value or an unknown key fails
 validation. Save dependent edits together so references still resolve.
 
@@ -83,15 +101,16 @@ cannot supply a second independent pool of capacity.
 | --- | --- |
 | Host `binding`, `transport` | Use a key from `airstrike bindings "$target"` and its transport, `local` or `ssh`. Leave the binding empty to describe a Host you still need. The operator configures actual connections and permissions. |
 | Host `test`, `build` | Set at least one to true on an enabled Host. A Host can serve both roles. |
-| Host `platform`, `architecture` | Match dimensions of those names. A dimension called `host` matches the Host key. Missing attributes can block placement. |
-| Host `labels`, `capacity` | String attributes and integer quantities available on this Host, for example `{"gpu":"a100"}` and `{"ram_gib":32}`. |
+| Host `platform`, `architecture` | Match parameters of those names. A parameter called `host` matches the Host key. Missing attributes can block placement. |
+| Host `labels`, `capacity` | Capabilities and integer quantities available on this Host, for example `{"gpu":"a100"}` and `{"ram_gib":32}`. |
 | Host `parallelism` | Concurrent job slots. Zero or omitted means one. Increase only when the jobs can run safely together. |
 | Resource `kind`, `unit`, `capacity` | Describe the provision and its total integer quantity. Use the same units in claims. AirStrike performs no unit conversion. |
 | Resource `hosts` | List the Host keys that can use the resource. An empty list allows every Host. All draw from one pool. |
 | Both `disabled`, `notes` | Disable new placement and retain context. A disabled Host keeps its dedication. |
 
 A case's `hosts` list restricts primary test placement. An empty list allows
-any eligible test Host. Every case `labels` entry must match the Host.
+any eligible test Host. Every capability in the case's `labels` must match
+the corresponding value on the Host.
 A claim such as `"claims":{"ram_gib":4,"camera":1}` requests both quantities.
 A named Resource takes precedence over same-key Host capacity. Missing
 capacity blocks placement. Set `exclusive` to reserve the Hosts and claimed
@@ -135,7 +154,7 @@ network origin, provider or browser.
 | --- | --- |
 | `echo` | `text`, optional `delay_ms`. Emit a sample string on stdout with exit code zero. Useful for exercising the test harness. |
 | `command` | `command` names an enrolled command with operator-supplied executable, arguments and environment. |
-| `command_map` | `routes` selects one enrolled command by the current variant's dimension values. |
+| `command_map` | `routes` selects one enrolled command by the parameter values in this configuration. |
 | `script` | `script` contains shell source for a sandboxed `/bin/sh`. Requires a Host that explicitly permits scripts. |
 | `http` | `url`, optional `method` and string `body`. GET (default), HEAD and OPTIONS require an empty body. POST, PUT, PATCH and DELETE accept a body. JSON gets the JSON content type. Redirects remain visible as responses. |
 | `browser` | `url`, `steps` and optional `screenshot`. Keep a journey in one task with up to 256 [browser operations](../backend/workers/browser/README.md). Each task opens a fresh browser context. Assert a visible outcome and check exit code zero. |
@@ -145,9 +164,9 @@ Use absolute HTTP or HTTPS URLs up to 8 KiB without credentials. Each echo
 string, script and HTTP body is limited to 64 KiB. The worker request,
 including metadata, must fit in 1 MiB.
 
-### Select a command by variant
+### Select a command by configuration
 
-When variants need different executables or arguments, enroll each command
+When configurations need different executables or arguments, enroll each command
 on its eligible Hosts. For example, two commands could read the same type of
 session receipt under different roles. Replace the example's `echo` task with
 this task once the commands are available.
@@ -163,7 +182,7 @@ this task once the commands are available.
 ```
 
 Provide 1–1,024 routes, each with a nonempty `when` and a literal command
-key. Exactly one route must match each variant that needs this step.
+key. Exactly one route must match each configuration that needs this step.
 Missing or overlapping matches prevent dispatch. Order never breaks a tie.
 Placement checks the selected command against the Host's grants. The worker
 receives an ordinary command task with its fixed binding.
@@ -203,8 +222,8 @@ characters are rejected.
 ## Spec Matrices
 
 A **Spec Matrix** names a workflow and records the requirements for each
-variant. A **Test Case** supplies executable steps and observations. A
-single case can check several cells and serve many variants. In the
+configuration. A **Test Case** supplies executable steps and observations.
+One case can cover several cells across many configurations. In the
 [document tour](../examples/document-checks.json), five required cells
 use two cases and leave one missing audit check.
 
@@ -227,16 +246,16 @@ tour's shared role, action and behavior definitions.
 }
 ```
 
-- The ordered `dimensions` keys are the leading columns. Optional `values`
+- The ordered `dimensions` keys define the leading parameter columns. Optional `values`
   restrict a shared domain in this table. Each `config` supplies one value
-  for every listed key and no extra keys. To describe a single base
-  variant without dimensions, use `"dimensions": []` and `"config": {}`.
+  for every listed key and no extra keys. For one configuration without
+  parameters, use `"dimensions": []` and `"config": {}`.
 - Optional `profiles` restrict which values can occur together in this
   matrix. For example, `{"name":"Mobile","when":{"platform":["phone"],"format":["png","jpg"]}}`
   admits both image formats on a phone. A row must match every condition
   in at least one profile. Overlap yields one row. Omit profiles to allow
   all combinations. Each of up to 1,024 profiles needs a nonempty `when`
-  using this matrix's dimensions and their shared domains. A local subset
+  using this matrix's parameters and their shared domains. A local subset
   can hide a profile without deleting it. Generation still skips combinations
   marked invalid by shared exclusions.
 - The remaining columns name `action:<key>` or `behavior:<key>`. An
@@ -252,28 +271,28 @@ tour's shared role, action and behavior definitions.
   into distinct steps when they must be independently selectable. Keep
   required cleanup in the fixture or an unconditional procedure.
 - Once a Target has a named matrix, planning uses the union of its
-  explicitly stored variants and required cells across all matrices.
+  saved configurations and required cells across all matrices.
   The same behavior and exact configuration produce one obligation.
   In this example, adding the table alongside **Editing** still checks
   preservation because **Editing** requires it. To plan just one matrix,
   set `matrix` in the launch scope. This selects the table before merging
-  obligations. Add a `when` with one value for each dimension to select
+  obligations. Add a `when` with one value for each parameter to select
   one exact row. Campaign, Host and case filters can narrow the plan further.
 - The [web editor](../clients/web/README.md#read-and-edit-a-spec-matrix)
-  regenerates the preview as you select dimension values. Save the result
+  regenerates the preview as you select parameter values. Save the result
   to store the rows. The [CLI](../clients/rust-sdk/README.md#edit-a-working-matrix)
   also supports explicit generation. A raw definition import stores the
-  supplied variants, so changing shared values alone leaves existing row
+  supplied configurations, so changing shared values alone leaves existing row
   lists intact. Previously accepted runs keep their original matrices.
 
 If `matrices` is absent or empty, AirStrike plans the Cartesian product
-of the shared dimensions and applies the rules below. Removing the last
+of the shared parameters and applies the rules below. Removing the last
 named matrix requires disabling or removing all cases in the same edit
 to prevent accidental expansion of runnable work.
 
 ## Actions, behaviors and checks
 
-Each item in `dimensions` supplies an ordered array of distinct `values`.
+Each parameter in `dimensions` supplies an ordered array of distinct `values`.
 Use `exclusions` with a `when` filter
 and a `reason`. Mark impossible combinations `invalid: true`. Otherwise the
 excluded combinations stay visible as valid work deliberately left out.
@@ -445,13 +464,13 @@ launching a case with side effects.
 | Policy | Selection |
 | --- | --- |
 | `exhaustive` (default) | Every applicable combination in scope |
-| `boundary` | First and last declared value on each dimension |
-| `pairwise` | Rows covering feasible dimension pairs for each behavior |
+| `boundary` | First and last declared value of each parameter |
+| `pairwise` | Rows covering feasible parameter pairs for each behavior |
 | `risk` | Critical behaviors and cases tagged `risk` |
 | `regression` | Cases tagged `regression` |
 | `change` | Cases tagged `change`. The author identifies affected cases. |
 
-Use lowercase tags as shown. Narrow a large preview by filtering dimensions,
+Use lowercase tags as shown. Narrow a large preview by filtering parameters,
 choosing a smaller Campaign or [requesting a numbered configuration
 slice](scale.md#review-one-configuration-slice). A truncated preview cannot
 be launched.
@@ -459,8 +478,8 @@ be launched.
 | Limit | Maximum |
 | --- | --- |
 | Definition | 4 MiB of compact JSON, including defaults |
-| Dimensions | 64 dimensions with 1,024 distinct values each, up to 1,024 bytes per value |
-| Collections | 1,024 Hosts and Agents each, 16,384 actions and behaviors each, 4,096 entries in each other collection except dimensions |
+| Parameters | 64 parameters with 1,024 distinct values each, up to 1,024 bytes per value |
+| Collections | 1,024 Hosts and Agents each, 16,384 actions and behaviors each, 4,096 entries in each other collection except parameters |
 | One case | 1,024 steps and 1,024 trials |
 | One plan | 10 MiB, 16,384 obligations, 2,048 assignments and 4,096 trials |
 | Work over all planned trials | 8,192 case steps and 8,192 checks |
