@@ -69,6 +69,32 @@ afterEach(() => {
   workspace.snapshot.definition = definition
 })
 
+it('uses the whole matrix count when exceptions untick every required default', async () => {
+  const config = { mode: 'safe' }
+  const exception = { 'behavior:denied': { intent: 'off' as const } }
+  const product: SpecMatrix = {
+    ...matrix,
+    variants: [],
+    product: { default: 'required', overrides: [{ config, cells: exception }] },
+  }
+  workspace.snapshot.definition = { ...definition, matrices: [product] }
+  workspace.route = { sub: key }
+  workspace.api.matrixPage.mockResolvedValue({
+    matrix: product.key,
+    revision: 1,
+    total: 1,
+    matrix_totals: { rows: 1, required: 0, off: 1, undecided: 0, not_applicable: 0 },
+    offset: 0,
+    columns: product.columns,
+    rows: [{ config, cells: exception }],
+  })
+  render(<MatrixPage />)
+  await screen.findByRole('checkbox', { name: /Denies access · mode=safe/ })
+  expect((screen.getByRole('button', { name: 'Run matrix' }) as HTMLButtonElement).disabled).toBe(
+    true,
+  )
+})
+
 it('pages a product and saves only the edited coordinate at the reviewed revision', async () => {
   const user = userEvent.setup()
   const product: SpecMatrix = { ...matrix, variants: [], product: { default: 'required' } }
@@ -78,6 +104,7 @@ it('pages a product and saves only the edited coordinate at the reviewed revisio
     matrix: matrix.key,
     revision,
     total: 1_000_000,
+    matrix_totals: { rows: 1_000_000, required: 999_999, off: 1, undecided: 0, not_applicable: 0 },
     offset,
     columns,
     rows: [
@@ -89,6 +116,8 @@ it('pages a product and saves only the edited coordinate at the reviewed revisio
   }))
   render(<MatrixPage />)
   await screen.findByRole('checkbox', { name: /Denies access · mode=safe/ })
+  expect(screen.getByText('999,999 required in matrix')).toBeTruthy()
+  expect(screen.getByText(/1–32 of 1,000,000 configurations/)).toBeTruthy()
   const page = screen.getByRole('spinbutton', { name: 'Configuration page' })
   await user.clear(page)
   await user.type(page, '31250')

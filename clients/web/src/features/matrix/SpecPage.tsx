@@ -142,6 +142,9 @@ export function SpecPage({
   const canLaunch = !disabled && !draft && !run
   const preview = usePreview(!run && !conflict, { matrix: matrix.key })
   const plan = run?.plan ?? preview.plan
+  const hasRequired = saved.product
+    ? (navigation?.page?.matrix_totals?.required ?? plan?.obligations.length ?? 0) > 0
+    : saved.variants.some(({ cells }) => Object.values(cells).includes('required'))
   const facts = useMemo(
     () =>
       plan?.scope.matrix && plan.scope.matrix !== matrix.key
@@ -272,19 +275,7 @@ export function SpecPage({
           {canWrite && !run && (
             <Button
               icon={Play}
-              disabled={
-                !canLaunch ||
-                !(saved.product
-                  ? saved.columns.some(
-                      (key) =>
-                        (saved.product?.columns?.[key]?.intent ?? saved.product?.default) ===
-                        'required',
-                    ) ||
-                    saved.product.overrides?.some((r) =>
-                      Object.values(r.cells).some((v) => v.intent === 'required'),
-                    )
-                  : matrix.variants.some(({ cells }) => Object.values(cells).includes('required')))
-              }
+              disabled={!canLaunch || !hasRequired}
               title={
                 draft
                   ? 'Save changes before running'

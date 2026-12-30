@@ -78,7 +78,8 @@ export function Pager({
   if (total <= size) return null
   return (
     <div className="row small-text">
-      {page * size + 1}–{Math.min((page + 1) * size, total)} of {total} {unit}
+      {(page * size + 1).toLocaleString()}–{Math.min((page + 1) * size, total).toLocaleString()} of{' '}
+      {total.toLocaleString()} {unit}
       <IconButton
         small
         icon={ChevronLeft}

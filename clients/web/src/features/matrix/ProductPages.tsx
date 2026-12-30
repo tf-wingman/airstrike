@@ -122,15 +122,19 @@ export function ProductPages({ navigation }: { navigation: ProductNavigation }) 
         Loading configurations…
       </span>
     )
-  if (page.total <= height && columnCount <= width) return null
+  if (page.total <= height && columnCount <= width && !Object.keys(navigation.filters).length)
+    return null
   const row = Math.floor(page.offset / height)
   const pages = Math.ceil(page.total / height)
   return (
     <div className="spec-paging">
       <span>
+        {page.matrix_totals && (
+          <strong>{page.matrix_totals.required.toLocaleString()} required in matrix</strong>
+        )}
         {disabled
           ? 'Save or discard before changing pages.'
-          : 'Counts and bulk edits cover this page.'}
+          : 'Counts and bulk edits apply to this page.'}
       </span>
       {pages > 1 && (
         <form
