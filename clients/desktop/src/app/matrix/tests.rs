@@ -217,6 +217,30 @@ fn visible_reference(ctx: &Context, app: &mut Session, current: &TargetDetail) -
 }
 
 #[tokio::test]
+async fn double_clicking_a_chat_selection_cannot_stage_a_tick() {
+    let ctx = Context::default();
+    let mut appearance = Appearance::read(None, &ctx);
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Owner);
+    current.definition.agents = serde_json::from_value(json!([
+        {"key":"guide","name":"Guide","role":"coordinator"}
+    ]))
+    .unwrap();
+    app.work.detail = Some(Arc::new(current));
+    app.work.chat.open = true;
+    app.work.chat.agent = "guide".into();
+    let mut draw = |ui: &mut Ui| app.render(ui, &mut appearance, "Fixture");
+    click(&ctx, "Select for chat", &mut draw);
+    crate::app::testing::clicks(&ctx, "?", 2, &mut draw);
+    assert!(!app.work.matrix.board.page.picking);
+    assert!(!app.work.matrix.pending());
+    assert!(app.net.write_key().is_none());
+    click(&ctx, "Tick all", |ui| {
+        app.render(ui, &mut appearance, "Fixture")
+    });
+    assert!(app.work.matrix.pending());
+}
+
+#[tokio::test]
 async fn selecting_a_filtered_row_or_cell_for_chat_does_not_change_ticks() {
     let ctx = Context::default();
     let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Owner);

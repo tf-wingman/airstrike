@@ -555,6 +555,7 @@ impl Session {
     }
 
     fn render(&mut self, ui: &mut Ui, appearance: &mut Appearance, url: &str) {
+        self.work.chat.guard_pick(ui);
         self.theme = appearance.theme;
         let p = self.theme.palette();
         let detail = self.work.detail.clone();

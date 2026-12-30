@@ -84,6 +84,7 @@ fn item(view: &mut ChatView, kind: &str, key: &str, enabled: bool) {
 
 impl Session {
     pub(in crate::app) fn ask_about(&mut self, view: ChatView) {
+        self.work.chat.after_pick = true;
         if self.selected != Some(view.target_id) || !self.ask_coordinator(None) {
             return;
         }

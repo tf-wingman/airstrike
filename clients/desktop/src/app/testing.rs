@@ -5,7 +5,11 @@ use tokio::{
     net::TcpListener,
 };
 
-pub(crate) fn click(ctx: &Context, label: &str, mut draw: impl FnMut(&mut Ui)) {
+pub(crate) fn click(ctx: &Context, label: &str, draw: impl FnMut(&mut Ui)) {
+    clicks(ctx, label, 1, draw)
+}
+
+pub(crate) fn clicks(ctx: &Context, label: &str, count: usize, mut draw: impl FnMut(&mut Ui)) {
     let mut frame = |events| {
         let mut out = ctx.run_ui(
             egui::RawInput {
@@ -25,16 +29,21 @@ pub(crate) fn click(ctx: &Context, label: &str, mut draw: impl FnMut(&mut Ui)) {
             _ => None,
         })
         .unwrap_or_else(|| panic!("Missing button {label}"));
-    for pressed in [true, false] {
-        frame(vec![
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]);
+    for index in 0..count {
+        if index > 0 {
+            frame(vec![]);
+        }
+        for pressed in [true, false] {
+            frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        }
     }
 }
 

@@ -159,6 +159,25 @@ pub(super) struct Chat {
     pub agent: String,
     drafts: BTreeMap<String, Composer>,
     messages: Vec<Message>,
+    after_pick: bool,
+}
+
+impl Chat {
+    // A second click at the same point can land on an edit button or tick
+    // once opening the panel has moved the workspace under the pointer.
+    pub(super) fn guard_pick(&mut self, ui: &mut Ui) {
+        if !self.after_pick || !ui.input(|i| i.pointer.primary_clicked()) {
+            return;
+        }
+        self.after_pick = ui.input(|i| {
+            let button = egui::PointerButton::Primary;
+            i.pointer.button_double_clicked(button) || i.pointer.button_triple_clicked(button)
+        });
+        if self.after_pick {
+            ui.disable();
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 pub(super) fn conversational(role: AgentRole) -> bool {
