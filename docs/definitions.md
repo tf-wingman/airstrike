@@ -32,7 +32,8 @@ editing an exported definition or calling the API.
 | Term | JSON field | Meaning |
 | --- | --- | --- |
 | Parameter | `dimensions[]` | One input such as Role, with allowed values such as viewer and editor. |
-| Configuration | `matrices[].variants[].config` | One row of parameter values, such as `{"role":"viewer"}`. |
+| Configuration | `config` | One complete coordinate, such as `{"role":"viewer"}`, generated from the product or supplied in `variants`. |
+| Coverage decision | `product.default`, `product.columns`, `product.overrides` | Define the common intent once and store the differences. |
 | Operation | `actions[]` | What the product does, such as saving a document. |
 | Expected Behavior | `behaviors[]` | One observable outcome of an operation, such as refusing a viewer's save. |
 | Assertion | `behaviors[].check` | The rule for comparing evidence with that outcome, such as HTTP status 403. |
@@ -228,7 +229,13 @@ One case can cover several cells across many configurations. In the
 [document tour](../examples/document-checks.json), two cases cover four
 of the five required cells. The editor's audit requirement still needs a case.
 
-For example, this entry in `matrices` adds a focused table using the
+For all combinations, choose a [Cartesian product](matrix.md). The Rust
+reader derives rows from shared dimensions, local subsets, supported profiles
+and invalidity rules. A minimal product has `"product":{"default":"undecided"}`
+and no explicit rows. Inherit or override the decision and expected behavior
+independently for each cell. [Try the runnable product](../examples/product-matrix.json).
+
+Use `variants` for handpicked rows. This entry in `matrices` adds a focused table using the
 tour's shared role parameter, operations and expected behaviors.
 
 ```json
@@ -263,8 +270,9 @@ tour's shared role parameter, operations and expected behaviors.
   applicable expected behaviors. For finer control, use `behavior:<key>`
   columns to select them individually. Choose one approach per operation
   in a given matrix.
-- A cell may be `required`, `off` or `not_applicable`. Omit the cell to
-  leave its intent undecided. Only a required cell requests testing.
+- A cell may be `required`, `off` or `not_applicable`. An omitted
+  handpicked cell is undecided. In a product, omissions inherit defaults.
+  Use `"intent":"undecided"` to reopen a decision. Only a required cell requests testing.
   Tick the prerequisites of a selected step too. The planner rejects a
   dependency that would require running an unticked step.
 - If one command emits ten observations and even one selected assertion
@@ -273,18 +281,19 @@ tour's shared role parameter, operations and expected behaviors.
   required cleanup in the fixture or an unconditional procedure.
 - Once a Target has a named matrix, planning uses the union of its
   saved configurations and required cells across all matrices.
-  The same expected behavior and exact configuration produce one obligation.
+  Matching requirements for the same expected behavior and exact configuration
+  produce one obligation. Reconcile conflicting cell expectations before planning them together.
   In this example, adding the table alongside **Editing** still checks
   preservation because **Editing** requires it. To plan just one matrix,
   set `matrix` in the launch scope. This selects the table before merging
   obligations. Add a `when` with one value for each parameter to select
   one exact row. Campaign, Host and case filters can narrow the plan further.
 - The [web editor](../clients/web/README.md#read-and-edit-a-spec-matrix)
-  regenerates the preview as you select parameter values. Save the result
-  to store the rows. The [CLI](../clients/rust-sdk/README.md#edit-a-working-matrix)
-  also supports explicit generation. A raw definition import stores the
-  supplied configurations, so changing shared values alone leaves existing row
-  lists intact. Previously accepted runs keep their original matrices.
+  updates the preview as you select parameter values. Saving a product stores
+  the rules and exceptions. A new shared value can create rows in products
+  using all values. Handpicked lists remain fixed until edited or converted
+  through [generation](../clients/rust-sdk/README.md#edit-a-working-matrix).
+  Previously accepted runs keep their original matrices.
 
 If `matrices` is absent or empty, AirStrike plans the Cartesian product
 of the shared parameters and applies the rules below. Removing the last

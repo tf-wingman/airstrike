@@ -14,10 +14,21 @@ together.
 
 ## Plan a large suite
 
-[Named Spec Matrices](definitions.md#spec-matrices) store only the
-configurations you declare. Each table allows up to 16,384 rows and
-16,384 columns within the definition byte limit. A Target can have up to
-4,096 tables. Identical configurations across tables count once in a
+[Cartesian products](matrix.md) store domains, column defaults and edited
+coordinates. Three dimensions with 100 values each have a million rows.
+With coverage off by default, ticking the last row adds one override.
+The planner can visit required exceptions directly. A required default
+can request work across the whole domain. Always preview it first.
+
+Each table supports 16,384 columns and up to 16,384 override coordinates
+or handpicked rows, subject to the definition byte limit. That row limit
+does not cap the generated Cartesian product. Each reader page covers up to
+512 rows, 16,384 cells and 4 MiB. Use fewer columns or rows for long
+expectations. Narrow the filters if an exact count exceeds the safe integer
+range of the web client. A complex union of support profiles and exclusions
+can exhaust the index work budget even for a small page.
+
+A Target can have up to 4,096 tables. Identical configurations across tables count once in a
 numbered slice. A row with no required cells can occupy a position
 without creating a job.
 
