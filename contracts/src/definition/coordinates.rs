@@ -51,6 +51,7 @@ pub struct CoordinateIndex<'a> {
     domains: Domains<'a>,
     nodes: Vec<Node>,
     root: usize,
+    pub(super) build_work: usize,
 }
 
 impl SpecMatrix {
@@ -148,6 +149,7 @@ pub struct CoordinateBuilder<'a> {
 
 // Overlapping conditions can fragment an otherwise tiny product. Bound
 // index construction by work on the declarations, never by logical rows.
+const MAX_WORK: usize = 2_000_000;
 struct Work(usize);
 
 impl Work {
@@ -185,7 +187,7 @@ impl<'a> CoordinateBuilder<'a> {
         Ok(Self {
             domains: Domains { dimensions, ranks },
             terms: Vec::new(),
-            work: Work(2_000_000),
+            work: Work(MAX_WORK),
         })
     }
 
@@ -308,6 +310,8 @@ impl<'a> CoordinateBuilder<'a> {
         let active = (0..self.terms.len()).collect();
         let root = self.build(0, active, &mut memo, &mut nodes)?;
         Ok(CoordinateIndex {
+            build_work: MAX_WORK - self.work.0
+                + self.domains.ranks.iter().map(BTreeMap::len).sum::<usize>(),
             domains: self.domains,
             nodes,
             root,

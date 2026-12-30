@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod case_links;
 mod changes;
 pub use changes::{CellState, ChangeKind, MatrixChange, matrix_changes};
 mod coordinates;
@@ -321,6 +322,31 @@ declaration!(required MatrixPageRequest {
 declaration!(required MatrixDraftPage {
     definition: Definition,
     query: MatrixPageRequest
+});
+declaration!(required ProductCaseQuery {
+    revision: i32,
+    #[serde(default)]
+    matrix: String,
+    #[serde(default)]
+    case: String,
+    offset: u64
+});
+record!(ProductCaseLink {
+    matrix: String,
+    case: String,
+    behavior: String,
+    // Only a unique match is safe to link directly to an individual cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    config: Option<Labels>
+});
+record!(ProductCasePage {
+    revision: i32,
+    offset: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    next_offset: Option<u64>,
+    links: Vec<ProductCaseLink>
 });
 record!(MatrixTotals {
     rows: u64,
