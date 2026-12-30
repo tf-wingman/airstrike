@@ -1,6 +1,8 @@
 import type {
   CellExpectation,
   CellIntent,
+  Definition,
+  Filters,
   Labels,
   MatrixCellEdit,
   MatrixPage,
@@ -11,6 +13,61 @@ import type {
 // These rows only exist for rendering. A save must use the pinned coordinates
 // and never substitute the page for the stored matrix.
 export type MatrixView = SpecMatrix & { page?: MatrixPage }
+
+export function matchesFilters(when: Filters, config: Labels) {
+  return Object.entries(when).every(
+    ([key, values]) => Object.hasOwn(config, key) && values.includes(config[key]),
+  )
+}
+
+// Guard a concrete selection before offering a launch or chat command.
+// This never generates coordinates. The server resolves the actual plan.
+export function productLookup(definition: Definition, matrix: SpecMatrix) {
+  if (!matrix.product) return
+  const product = matrix.product
+  const axes = matrix.dimensions.map((key) => ({
+    key,
+    values: new Set(
+      Object.hasOwn(matrix.values, key)
+        ? matrix.values[key]
+        : definition.dimensions.find((d) => d.key === key)?.values,
+    ),
+  }))
+  const id = (config: Labels) => JSON.stringify(axes.map(({ key }) => config[key]))
+  const overrides = new Map(product.overrides?.map(({ config, cells }) => [id(config), cells]))
+  const invalid = definition.exclusions.filter((rule) => rule.invalid)
+  const defaults = new Set(
+    matrix.columns.filter(
+      (key) => (product.columns?.[key]?.intent ?? product.default) === 'required',
+    ),
+  )
+  const columns = new Set(defaults)
+  for (const cells of overrides.values()) {
+    for (const [key, cell] of Object.entries(cells))
+      if (cell.intent === 'required') columns.add(key)
+  }
+  function row(config: Labels) {
+    if (
+      Object.keys(config).length !== axes.length ||
+      axes.some(({ key, values }) => !Object.hasOwn(config, key) || !values.has(config[key])) ||
+      (matrix.profiles?.length && !matrix.profiles.some((p) => matchesFilters(p.when, config))) ||
+      invalid.some((rule) => matchesFilters(rule.when, config))
+    )
+      return
+    const cells = overrides.get(id(config))
+    function intent(key: string) {
+      const value = cells?.[key]?.intent ?? product.columns?.[key]?.intent ?? product.default
+      return value === 'undecided' ? undefined : value
+    }
+    return {
+      intent,
+      expected: (key: string) => cells?.[key]?.expected ?? product.columns?.[key]?.expected,
+      required: () =>
+        !cells ? !!defaults.size : [...columns].some((c) => intent(c) === 'required'),
+    }
+  }
+  return { row, columns, defaults, axes }
+}
 
 export function pageRows(page: MatrixPage): MatrixVariant[] {
   return page.rows.map(({ config, cells }) => {

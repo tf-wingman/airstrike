@@ -1,6 +1,7 @@
 import type { Coverage, Definition, Labels, LaunchScope, Plan } from '../../generated'
 import type { Selection } from '../../workspace'
 import { matchesFilters } from '../matrix/case-link'
+import { productLookup } from '../matrix/product'
 import { rowKey } from '../matrix/sheet'
 
 export const maxNumber = 4294967295
@@ -38,18 +39,19 @@ function invalidMatrix(scope: LaunchScope, definition: Definition, variant?: Lab
 
   // A changed axis must never turn a previously exact row into a broader filter.
   const key = rowKey(matrix.dimensions, variant)
+  const virtual = productLookup(definition, matrix)?.row(variant)
   const row =
     key !== undefined &&
     matrix.variants.find((item) => rowKey(matrix.dimensions, item.config) === key)
   if (
-    !row ||
+    (!row && !virtual) ||
     scope.slice ||
     Object.keys(scope.when).length !== matrix.dimensions.length ||
     matrix.dimensions.some((d) => scope.when[d]?.length !== 1 || scope.when[d][0] !== variant[d]) ||
     (variant.host !== undefined && scope.host !== variant.host)
   )
     return 'The selected row changed. Reopen the saved matrix and choose a row again.'
-  if (!Object.values(row.cells).includes('required'))
+  if (!(virtual ? virtual.required() : row && Object.values(row.cells).includes('required')))
     return 'This row has no ticked cells. Tick at least one cell and save the matrix.'
   return ''
 }
@@ -95,6 +97,7 @@ export function verifyPreview(draft: LaunchScope, plan: Plan, variant?: Labels) 
   if (issue) throw new Error(issue)
   const matrix = plan.definition.matrices?.find((m) => m.key === draft.matrix)
   if (matrix) {
+    const product = productLookup(plan.definition, matrix)
     const rows = new Set(
       matrix.variants
         .filter((row) => Object.values(row.cells).includes('required'))
@@ -105,7 +108,7 @@ export function verifyPreview(draft: LaunchScope, plan: Plan, variant?: Labels) 
       const host = draft.host || job.config.host
       if (
         key === undefined ||
-        !rows.has(key) ||
+        !(product ? product.row(job.config)?.required() : rows.has(key)) ||
         !matchesFilters(draft.when, job.config) ||
         (host && job.config.host && job.config.host !== host) ||
         (host && job.hosts.some((candidate) => candidate !== host))

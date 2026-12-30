@@ -43,6 +43,29 @@ it('locks the matrix and every selected dimension even if the response echoes a 
   expect(() => verifyPreview(scope, plan, variant)).toThrow('outside')
 })
 
+it('launches exact product coordinates and rejects excluded or unticked assignments', () => {
+  const { plan, scope, variant, matrix } = selectedRow()
+  plan.definition.dimensions = [
+    { key: 'mode', name: 'Mode', values: ['safe', 'fast', 'invalid', 'extra'] },
+  ]
+  matrix.variants = []
+  matrix.profiles = [{ name: 'Review', when: { mode: ['safe', 'fast', 'invalid'] } }]
+  matrix.product = {
+    default: 'required',
+    overrides: [{ config: { mode: 'fast' }, cells: { 'action:send': { intent: 'off' } } }],
+  }
+  plan.definition.exclusions = [
+    { key: 'x', when: { mode: ['invalid'] }, invalid: true, reason: 'Unsupported' },
+  ]
+  expect(invalidScope(scope, plan.definition, variant)).toBe('')
+  expect(verifyPreview(scope, plan, variant)).toBe(plan)
+  plan.scope = { ...scope, when: {} }
+  for (const mode of ['invalid', 'extra', 'missing', 'fast']) {
+    plan.assignments[0].config = { mode }
+    expect(() => verifyPreview(plan.scope, plan)).toThrow('outside')
+  }
+})
+
 it('rejects a retired matrix, a changed row or a lost filter before preview and start', () => {
   const { plan, variant, scope, matrix } = selectedRow()
   const { definition } = plan

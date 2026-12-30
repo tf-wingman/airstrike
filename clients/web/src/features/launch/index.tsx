@@ -4,6 +4,7 @@ import type { Coverage, Definition, Labels, LaunchScope, Plan, SpecMatrix } from
 import { Button, Dialog, Field, Notice, errorMessage } from '../../ui'
 import { useMatrixDrafts } from '../matrix/drafts'
 import { matchesCase, matchesFilters } from '../matrix/case-link'
+import { matchesExpectation, productLookup } from '../matrix/product'
 import { useWorkspace, type Selection } from '../../workspace'
 import { sliceLabel } from '../execution/summary'
 import { Selection as Filter } from '../resources/editor'
@@ -15,7 +16,7 @@ import './launch.css'
 
 const policies = Object.keys(policyNames) as Coverage[]
 
-// Only offer choices from this matrix's ticked rows. The server still
+// Products expose the selected domains without expanding them. The server
 // resolves compatibility, dependencies and placement for the final scope.
 function choices(definition: Definition, matrix?: SpecMatrix, variant?: Labels) {
   const enabled = definition.cases.filter((item) => !item.disabled)
@@ -32,6 +33,23 @@ function choices(definition: Definition, matrix?: SpecMatrix, variant?: Labels) 
   const columns = new Set<string>()
   const values = new Map(matrix.dimensions.map((key) => [key, new Set<string>()]))
   let ticked = 0
+  const product = productLookup(definition, matrix)
+  const selected = variant && product?.row(variant)
+  if (product) {
+    for (const key of product.columns) {
+      if (!variant || selected?.intent(key) === 'required') columns.add(key)
+    }
+    if (variant && selected) {
+      for (const [key, domain] of values) domain.add(variant[key])
+    } else if (product.defaults.size) {
+      for (const axis of product.axes) values.set(axis.key, axis.values)
+    } else {
+      for (const row of matrix.product?.overrides ?? []) {
+        if (!Object.values(row.cells).some((cell) => cell.intent === 'required')) continue
+        for (const [key, domain] of values) domain.add(row.config[key])
+      }
+    }
+  }
   for (const row of matrix.variants) {
     if (variant && !matrix.dimensions.every((d) => row.config[d] === variant[d])) continue
     const required = Object.keys(row.cells).filter((column) => row.cells[column] === 'required')
@@ -44,11 +62,14 @@ function choices(definition: Definition, matrix?: SpecMatrix, variant?: Labels) 
     const item = definition.dimensions.find((d) => d.key === key)
     return item ? [{ ...item, values: item.values.filter((v) => values.get(key)?.has(v)) }] : []
   })
-  const behaviors = definition.behaviors.filter(
-    (b) =>
+  const behaviors = definition.behaviors.filter((b) => {
+    const expected = selected?.expected('action:' + b.action)
+    return (
       (columns.has('behavior:' + b.key) || columns.has('action:' + b.action)) &&
-      (!variant || matchesFilters(b.when, variant)),
-  )
+      (!variant || matchesFilters(b.when, variant)) &&
+      (!expected || matchesExpectation(expected, b.key))
+    )
+  })
   const keys = new Set(behaviors.map((b) => b.key))
   const cases = enabled.filter(
     (c) =>
@@ -104,10 +125,12 @@ function Filters({
             <span className="small-text muted">
               {variant
                 ? 'One saved row'
-                : ticked.toLocaleString() +
-                  ' of ' +
-                  matrix.variants.length.toLocaleString() +
-                  ' rows ticked'}
+                : matrix.product
+                  ? 'Ticked combinations'
+                  : ticked.toLocaleString() +
+                    ' of ' +
+                    matrix.variants.length.toLocaleString() +
+                    ' rows ticked'}
             </span>
           </div>
           {variant && dimensions.length > 0 && (
@@ -191,9 +214,11 @@ function Filters({
           <p className="muted small-text">
             {variant
               ? 'Filters can narrow the assertions for this configuration.'
-              : matrix
-                ? 'Only values from ticked rows in this matrix are shown.'
-                : 'These filters narrow this run. The saved Campaign stays unchanged.'}
+              : matrix?.product
+                ? 'The preview resolves supported combinations and per-cell exceptions.'
+                : matrix
+                  ? 'Only values from ticked rows in this matrix are shown.'
+                  : 'These filters narrow this run. The saved Campaign stays unchanged.'}
           </p>
           <div className="inventory-fields">
             <Filter

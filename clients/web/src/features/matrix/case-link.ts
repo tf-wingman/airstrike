@@ -2,13 +2,14 @@ import type {
   Assignment,
   CommandRoute,
   Definition,
-  Filters,
   Labels,
   Run,
   SpecMatrix,
   TestCase,
 } from '../../generated'
 import { keyPattern } from './declarations'
+import { matchesFilters } from './product'
+export { matchesFilters } from './product'
 
 // A case can have several jobs in a single run. Resolve the exact assignment
 // when following a check, while keeping ordinary run links short and valid.
@@ -60,12 +61,6 @@ export function readCaseFilter(raw: string): CaseFilter | null {
   } catch {
     return null
   }
-}
-
-export function matchesFilters(when: Filters, config: Labels) {
-  return Object.entries(when).every(
-    ([key, values]) => Object.hasOwn(config, key) && values.includes(config[key]),
-  )
 }
 
 // Preview the same single fixed binding the planner requires. Never use
