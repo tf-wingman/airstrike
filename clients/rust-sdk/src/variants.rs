@@ -45,7 +45,8 @@ pub fn generate_variants(
         let values = matrix.values.get(key).unwrap_or(&domain.values);
         let shared = domain.values.iter().map(String::as_str).collect();
         validate_values(key, values, &shared)?;
-        if domains.insert(key, shared).is_some() {
+        let order: BTreeMap<_, _> = values.iter().enumerate().map(|(i, v)| (v, i)).collect();
+        if domains.insert(key, (shared, order)).is_some() {
             return Err(format!("Duplicate dimension '{key}'"));
         }
         axes.push((key.as_str(), values.as_slice()));
@@ -53,13 +54,26 @@ pub fn generate_variants(
     if matrix.values.keys().any(|key| !domains.contains_key(key)) {
         return Err("Subset refers to an unused dimension".into());
     }
+    // Index each profile's local choices in matrix order. Once an earlier
+    // axis picks a single profile, skip scanning every unrelated value.
+    let mut choices = Vec::new();
     for profile in &matrix.profiles {
+        let mut selected = BTreeMap::new();
         for (key, values) in &profile.when {
-            let shared = domains
+            let (shared, order) = domains
                 .get(key)
                 .ok_or_else(|| format!("Profile refers to unused dimension '{key}'"))?;
             validate_values(key, values, shared)?;
+            let mut indices: Vec<_> = values
+                .iter()
+                .filter_map(|v| order.get(v).copied())
+                .collect();
+            if indices.len() < order.len() {
+                indices.sort_unstable();
+                selected.insert(key.as_str(), indices);
+            }
         }
+        choices.push(selected);
     }
     let profiles = MatrixProfiles::new(&matrix.profiles)?;
     if matrix
@@ -90,6 +104,7 @@ pub fn generate_variants(
     let mut generator = Generator {
         axes,
         profiles,
+        choices: &choices,
         constraints,
         prior: matrix.variants.iter().map(|v| &v.config).collect(),
         cells: default
@@ -113,6 +128,7 @@ pub fn generate_variants(
 struct Generator<'a> {
     axes: Vec<(&'a str, &'a [String])>,
     profiles: MatrixProfiles<'a>,
+    choices: &'a [BTreeMap<&'a str, Vec<usize>>],
     constraints: Vec<Vec<&'a Filters>>,
     prior: BTreeSet<&'a Labels>,
     cells: BTreeMap<String, CellIntent>,
@@ -142,8 +158,13 @@ impl Generator<'_> {
         if let Some(&(dim, values)) = self.axes.get(depth) {
             // Count rejected candidates too. A wide domain might yield no
             // rows even after millions of profile or constraint checks.
-            self.work = self.work.checked_sub(values.len()).ok_or(LIMIT)?;
-            for value in values {
+            let choices = candidates
+                .single_index()
+                .and_then(|i| self.choices.get(i)?.get(dim));
+            let width = choices.map_or(values.len(), Vec::len);
+            self.work = self.work.checked_sub(width).ok_or(LIMIT)?;
+            for i in 0..width {
+                let value = &values[choices.map_or(i, |positions| positions[i])];
                 let supported = self.profiles.narrow(candidates, dim, value);
                 if supported.is_empty() {
                     continue;
@@ -284,6 +305,42 @@ mod tests {
         matrix.profiles[0].when.retain(|key, _| key == "d47");
         matrix.values.insert("d47".into(), vec!["zero".into()]);
         assert_eq!(generate_variants(&mut def, "bare", None).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_billion_candidates_collapse_to_the_supported_rows_in_matrix_order() {
+        let mut def = fixture();
+        let matrix = &mut def.matrices[1];
+        let values: Vec<_> = (0..limits::MATRIX_PROFILES)
+            .map(|i| i.to_string())
+            .collect();
+        for key in ["machine", "os-version", "package"] {
+            matrix.dimensions.push(key.into());
+            def.dimensions.push(Dimension {
+                key: key.into(),
+                values: values.clone(),
+                ..Default::default()
+            });
+        }
+        for v in values.iter().rev() {
+            matrix.profiles.push(MatrixProfile {
+                when: [
+                    ("machine".into(), vec![v.clone()]),
+                    ("os-version".into(), vec![v.clone()]),
+                    ("package".into(), vec!["2".into(), "1".into()]),
+                ]
+                .into(),
+                ..Default::default()
+            });
+        }
+        let added = generate_variants(&mut def, "bare", None).unwrap();
+        assert_eq!(added, 2 * values.len());
+        for (id, pair) in values.iter().zip(def.matrices[1].variants.chunks_exact(2)) {
+            assert_eq!(&pair[0].config["machine"], id);
+            assert_eq!(&pair[0].config["os-version"], id);
+            assert_eq!(pair[0].config["package"], "1");
+            assert_eq!(pair[1].config["package"], "2");
+        }
     }
 
     #[test]

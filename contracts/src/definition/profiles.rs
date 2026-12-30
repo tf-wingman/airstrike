@@ -15,6 +15,21 @@ impl ProfileMatches {
     pub fn is_empty(self) -> bool {
         self.0.iter().all(|&word| word == 0)
     }
+
+    /// When only one profile remains, generation can use its filtered values
+    /// directly. The unrestricted domain also has a single slot at index zero.
+    pub fn single_index(self) -> Option<usize> {
+        let mut result = None;
+        for (i, &word) in self.0.iter().enumerate() {
+            if word != 0 {
+                if result.is_some() || !word.is_power_of_two() {
+                    return None;
+                }
+                result = Some(64 * i + word.trailing_zeros() as usize);
+            }
+        }
+        result
+    }
 }
 
 #[derive(Default)]
@@ -160,9 +175,19 @@ mod tests {
             })
             .collect();
         let index = MatrixProfiles::new(&profiles).unwrap();
+        assert_eq!(index.all().single_index(), None);
         for i in 0..MATRIX_PROFILES {
             assert!(index.matches(&Labels::from([("v".into(), i.to_string())])));
+            assert_eq!(
+                index
+                    .narrow(index.all(), "v", &i.to_string())
+                    .single_index(),
+                Some(i)
+            );
         }
+        let pair = index.narrow_to_any(index.all(), "v", &["0".into(), "64".into()]);
+        assert_eq!(pair.single_index(), None);
+        assert_eq!(index.narrow(pair, "v", "1").single_index(), None);
         assert!(!index.matches(&Labels::from([("v".into(), "other".into())])));
     }
 }
