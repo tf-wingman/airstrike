@@ -335,9 +335,13 @@ mod tests {
         }
         let added = generate_variants(&mut def, "bare", None).unwrap();
         assert_eq!(added, 2 * values.len());
-        for (id, pair) in values.iter().zip(def.matrices[1].variants.chunks_exact(2)) {
-            assert_eq!(&pair[0].config["machine"], id);
-            assert_eq!(&pair[0].config["os-version"], id);
+        let (pairs, rest) = def.matrices[1].variants.as_chunks::<2>();
+        assert!(rest.is_empty());
+        for (id, pair) in values.iter().zip(pairs) {
+            for row in pair {
+                assert_eq!(&row.config["machine"], id);
+                assert_eq!(&row.config["os-version"], id);
+            }
             assert_eq!(pair[0].config["package"], "1");
             assert_eq!(pair[1].config["package"], "2");
         }
