@@ -86,21 +86,22 @@ impl Pending {
                     "Select the control and confirm the exact change with the Coordinator.".into(),
                 ));
             }
-            // A selected tick has a narrower scope than any authoring or
-            // launch command. Never let it fall through to a Target-wide edit.
-            if mode != Mode::Review
-                && let Some(view) = &input.view
-                && (view.dirty
-                    || view.run_id.is_some()
-                    || view.kind == "revision"
-                    || matches!(view.kind.as_str(), "cell" | "row"))
-            {
-                return Err(Error::Invalid(
-                    "Use a saved working view without a row or cell selection for a Target-wide command.".into(),
-                ));
-            }
             None
         };
+        // An endorsement is a deterministic change even though its mode is
+        // Chat. Only a validated control action can write from a selected tick.
+        let writes = direct.is_some() || !matches!(mode, Mode::Chat | Mode::Review);
+        if writes
+            && input.action.is_none()
+            && let Some(view) = &input.view
+            && (view.dirty
+                || view.run_id.is_some()
+                || matches!(view.kind.as_str(), "revision" | "cell" | "row"))
+        {
+            return Err(Error::Invalid(
+                "Use a saved working view without a row or cell selection for a Target-wide command.".into(),
+            ));
+        }
         let mut content = sanitize(&input.content);
         if content != input.content && (mode != Mode::Chat || direct.is_some()) {
             return Err(Error::Invalid(
@@ -322,6 +323,7 @@ mod tests {
             )
         };
         assert!(send("/edit Update the suite", &current).is_ok());
+        assert!(send("/approve action save @7", &current).is_ok());
         assert!(
             send(
                 "/edit Turn this on\n\nAirStrike context (reference only)\nX",
@@ -354,6 +356,7 @@ mod tests {
             for command in ["/edit", "/discover", "/run", "/iterate"] {
                 assert!(send(&format!("{command} Change the suite"), &selected).is_err());
             }
+            assert!(send("/approve action save @7", &selected).is_err());
             assert!(send("/review Explain this", &selected).is_ok());
             assert!(send("What is this?", &selected).is_ok());
         }
