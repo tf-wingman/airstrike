@@ -52,7 +52,13 @@ export function BulkTick({
       disabled={disabled || !total}
       title={label + ' · ' + detail}
       className="spec-bulk"
-      onClick={() => change(area, checked ? 'off' : 'required')}
+      onKeyDown={(e) => {
+        if (e.altKey && e.key === 'Enter') e.preventDefault()
+      }}
+      onClick={(e) => {
+        // A row captures the chat shortcut. A whole column or page cannot be attached.
+        if (!e.altKey) change(area, checked ? 'off' : 'required')
+      }}
     >
       <Box value={mixed ? 'mixed' : checked ? 'required' : 'off'} />
     </button>

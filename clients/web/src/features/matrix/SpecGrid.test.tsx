@@ -120,6 +120,24 @@ it('uses the saved cell for Alt shortcuts and keeps ordinary edits separate', as
   expect(view.change).toHaveBeenCalledOnce()
 })
 
+it('reserves chat shortcuts on bulk controls without ticking a column or all rows', async () => {
+  const user = userEvent.setup()
+  const view = props(matrix)
+  render(<WithChat {...view} />)
+  const column = screen.getByRole('checkbox', { name: /Denies access for all/ })
+  fireEvent.click(column, { altKey: true })
+  const all = screen.getByRole('checkbox', { name: 'All matching variants' })
+  all.focus()
+  await user.keyboard('{Alt>}{Enter}{/Alt}')
+  expect(screen.queryByLabelText('Chat selection')?.textContent).toBeFalsy()
+  screen.getByRole('checkbox', { name: /All columns for mode=safe/ }).focus()
+  await user.keyboard('{Alt>}{Enter}{/Alt}')
+  expect(selection()).toMatchObject({ kind: 'row', config: { mode: 'safe' } })
+  expect(view.change).not.toHaveBeenCalled()
+  await user.click(column)
+  expect(view.change).toHaveBeenCalledOnce()
+})
+
 it('selects inapplicable and frozen cells for reference and cancels without changing the pin', async () => {
   const user = userEvent.setup()
   const view = props({
