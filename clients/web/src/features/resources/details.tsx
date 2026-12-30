@@ -258,7 +258,7 @@ function HostInfo({ host, activity, probes }: { host: Host; activity: Activity; 
         </dd>
         {Object.keys(host.labels).length > 0 && (
           <>
-            <dt>Labels</dt>
+            <dt>Capabilities</dt>
             <dd>
               <code>
                 {Object.entries(host.labels)

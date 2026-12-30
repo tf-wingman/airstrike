@@ -52,7 +52,7 @@ export function Attributes({
             value={key}
             required
             aria-label={title + ' key ' + (i + 1)}
-            placeholder={numeric ? 'Resource key' : 'Label key'}
+            placeholder={numeric ? 'Resource key' : 'Capability key'}
             ref={(el) => {
               const duplicate = rows.some(([k], index) => index !== i && k === key)
               el?.setCustomValidity(duplicate ? 'Each key must be unique.' : '')
@@ -76,7 +76,7 @@ export function Attributes({
         </div>
       ))}
       <Button small icon={Plus} onClick={() => update([...rows, ['', numeric ? '1' : '']])}>
-        {addLabel ?? (numeric ? 'Add capacity' : 'Add label')}
+        {addLabel ?? (numeric ? 'Add capacity' : 'Add capability')}
       </Button>
     </fieldset>
   )
@@ -231,7 +231,7 @@ export function HostEditor({ value, onClose, onSaved }: Props<Host>) {
             </div>
             {conflict && <Notice tone="warning">{conflict}</Notice>}
             <Attributes
-              title="Labels"
+              title="Capabilities"
               values={host.labels}
               onChange={(rows) => patch({ labels: Object.fromEntries(rows) })}
             />
