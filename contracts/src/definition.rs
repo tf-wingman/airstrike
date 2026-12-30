@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 mod decode;
+mod product;
 mod profiles;
 pub use profiles::{MatrixProfiles, ProfileMatches};
 
@@ -24,7 +25,7 @@ macro_rules! declaration {
     (required $name:ident { $($fields:tt)* }) => {
         declaration!(@decode [] $name { $($fields)* });
     };
-    (@decode [$($origin:ident)?] $(#[$attr:meta])* $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
+    (@decode [$($origin:ident)?] $(#[$attr:meta])* $name:ident { $($(#[serde($($field_attr:tt)*)])* $(#[ts($($ts_attr:tt)*)])? $field:ident: $ty:ty),* $(,)? }) => {
         #[derive(Debug, Clone, Default, Serialize, PartialEq, TS)]
         pub struct $name {
             $(
@@ -33,7 +34,7 @@ macro_rules! declaration {
                 #[ts(optional)]
                 pub $origin: Option<Origin>,
             )?
-            $($(#[$field_attr])* pub $field: $ty),*
+            $($(#[serde($($field_attr)*)])* $(#[ts($($ts_attr)*)])? pub $field: $ty),*
         }
 
         impl<'de> Deserialize<'de> for $name {
@@ -43,7 +44,7 @@ macro_rules! declaration {
                 $(#[$attr])*
                 struct Fields {
                     $($origin: Option<Origin>,)?
-                    $($(#[$field_attr])* $field: $ty),*
+                    $($(#[serde($($field_attr)*)])* $field: $ty),*
                 }
                 let Fields { $($origin,)? $($field),* } = decode::object(input)?;
                 Ok(Self { $($origin,)? $($field),* })
@@ -258,6 +259,42 @@ declaration!(MatrixVariant {
     // Missing cells are undecided. An explicit Off is a durable decision.
     #[serde(deserialize_with = "decode::map::<_, _, MATRIX_COLUMNS>")]
     cells: BTreeMap<String, CellIntent>
+});
+
+// In an explicit row an absent cell means undecided. Product cells need
+// to distinguish an explicit undecided decision from inheriting a default.
+choice!(ProductIntent {
+    Undecided,
+    Required,
+    Off,
+    NotApplicable
+});
+declaration!(CellExpectation {
+    text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "decode::list::<_, _, BEHAVIORS>")]
+    behaviors: Vec<String>
+});
+declaration!(ProductCell {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    intent: Option<ProductIntent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    expected: Option<CellExpectation>
+});
+declaration!(required ProductRow {
+    #[serde(deserialize_with = "decode::map::<_, _, DIMENSIONS>")]
+    config: Labels,
+    #[serde(deserialize_with = "decode::map::<_, _, MATRIX_COLUMNS>")]
+    cells: BTreeMap<String, ProductCell>
+});
+declaration!(required MatrixProduct {
+    default: ProductIntent,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "decode::map::<_, _, MATRIX_COLUMNS>")]
+    columns: BTreeMap<String, ProductCell>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "product::read", serialize_with = "product::write")]
+    #[ts(as = "Vec<ProductRow>")]
+    overrides: BTreeMap<Labels, BTreeMap<String, ProductCell>>
 });
 declaration!(Exclusion {
     key: String,
