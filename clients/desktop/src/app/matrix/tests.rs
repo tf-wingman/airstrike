@@ -201,6 +201,51 @@ fn gaps_lead_to_the_specific_missing_rule_or_case() {
     assert_eq!(case.steps[0].behaviors, ["public"]);
 }
 
+fn visible_reference(ctx: &Context, app: &mut Session, current: &TargetDetail) -> String {
+    let mut frame = ctx.run_ui(Default::default(), |ui| app.chat(ui, current));
+    frame.textures_delta.clear();
+    frame
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with("matrix · r7") => {
+                Some(t.galley.text().into())
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[tokio::test]
+async fn selecting_a_filtered_row_or_cell_for_chat_does_not_change_ticks() {
+    let ctx = Context::default();
+    let (mut app, mut current) = fixture(&ctx, "http://127.0.0.1:0", Access::Owner);
+    current.definition.agents = serde_json::from_value(json!([
+        {"key":"guide","name":"Guide","role":"coordinator"}
+    ]))
+    .unwrap();
+    app.work.detail = Some(Arc::new(current.clone()));
+    screen(&ctx, &mut app, &current);
+    app.work.matrix.board.filter = "PDF Windows".into();
+    for (label, selection) in [("windows", "row basic"), ("?", "cell basic")] {
+        click(&ctx, "Select for chat", |ui| app.matrix(ui, &current));
+        assert!(app.work.matrix.board.page.picking);
+        let text = screen(&ctx, &mut app, &current);
+        assert!(!text.iter().any(|s| s == "Tick matches"));
+        click(&ctx, "Open document", |ui| app.matrix(ui, &current));
+        click(&ctx, label, |ui| app.matrix(ui, &current));
+        assert!(!app.work.matrix.board.page.picking, "missed {label}");
+        assert!(!app.work.matrix.pending());
+        assert!(app.work.chat.open);
+        assert!(app.net.write_key().is_none());
+        let attached = visible_reference(&ctx, &mut app, &current);
+        for value in [selection, "windows", "pdf"] {
+            assert!(attached.contains(value), "{attached}");
+        }
+        assert_eq!(attached.contains("behavior:public"), label == "?");
+    }
+}
+
 #[tokio::test]
 async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
     let ctx = Context::default();
@@ -227,18 +272,7 @@ async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
     assert!(app.work.chat.open);
     assert_eq!(app.work.chat.agent, "guide");
     assert!(app.net.write_key().is_none());
-    let mut frame = ctx.run_ui(Default::default(), |ui| app.chat(ui, &current));
-    frame.textures_delta.clear();
-    let reference = frame
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("matrix · r7") => {
-                Some(t.galley.text())
-            }
-            _ => None,
-        })
-        .unwrap();
+    let reference = visible_reference(&ctx, &mut app, &current);
     for value in ["basic", "behavior:public", "windows", "pdf"] {
         assert!(reference.contains(value), "{reference}");
     }

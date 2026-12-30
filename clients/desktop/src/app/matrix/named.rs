@@ -251,6 +251,9 @@ impl Session {
         let mut discard = false;
         let mut edit_table = false;
         let mut ask = false;
+        if pending && !frozen || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            board.page.picking = false;
+        }
         ui.horizontal_wrapped(|ui| {
             if !frozen {
                 ui.set_min_height(32.);
@@ -276,9 +279,19 @@ impl Session {
                         pending_write.then_some("Wait for the pending request."),
                     );
                 } else {
-                    edit_table = action(ui, "Edit matrix", edit_denial);
-                    ask = ui.button("Ask Coordinator").clicked();
+                    let picking = board
+                        .page
+                        .picking
+                        .then_some("Select a row or cell, or press Esc.");
+                    edit_table = action(ui, "Edit matrix", edit_denial.or(picking));
+                    ask = action(ui, "Ask Coordinator", picking);
                 }
+            }
+            if (!pending || frozen) && !m.variants.is_empty() && !m.columns.is_empty() {
+                ui.toggle_value(&mut board.page.picking, "Select for chat")
+                    .on_hover_text(
+                        "Attach a row or cell to the Coordinator draft without editing any ticks.",
+                    );
             }
         });
         if !m.description.is_empty() {
@@ -312,6 +325,28 @@ impl Session {
             update: &board.update,
         }
         .show(ui, &mut board.filter, &mut board.page);
+        if let Some(table::Gesture::Pick(r, c)) = outcome {
+            board.page.picking = false;
+            board.selected = None;
+            let row = &m.variants[r];
+            let config = row.config.clone();
+            let cell = c.map(|c| (m.columns[c].clone(), row.cells.get(&m.columns[c]).copied()));
+            let mut view = self.work.chat_view(current);
+            if view.kind != "matrix" || view.key != key {
+                self.notice = Some("Reopen the matrix and select again.".into());
+                return;
+            }
+            view.config = config;
+            if let Some((column, from)) = cell {
+                view.kind = "cell".into();
+                view.column = column;
+                view.from = from;
+            } else {
+                view.kind = "row".into();
+            }
+            self.ask_about(view);
+            return;
+        }
         if let Some(table::Gesture::Inspect(r, c)) = outcome {
             board.selected = Some((m.variants[r].config.clone(), m.columns[c].clone()));
         }

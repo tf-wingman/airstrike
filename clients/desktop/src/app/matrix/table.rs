@@ -14,11 +14,13 @@ pub(super) struct Page {
     rows: usize,
     columns: usize,
     dimensions: usize,
+    pub picking: bool,
 }
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Gesture {
     Inspect(usize, usize),
+    Pick(usize, Option<usize>),
     Edit(Vec<usize>, Vec<usize>, bool),
 }
 
@@ -236,6 +238,7 @@ impl Table<'_> {
             return None;
         }
         let mut event = None;
+        let picking = page.picking;
         let width = ui.available_width().max(275.);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -254,7 +257,8 @@ impl Table<'_> {
             }
             if !self.execution {
                 ui.weak("? Undecided   ·   — Inapplicable");
-                if let Some(&(r, c)) = self.gaps.first()
+                if !picking
+                    && let Some(&(r, c)) = self.gaps.first()
                     && ui
                         .button(format!("Review {}", quantity(self.gaps.len(), "gap")))
                         .on_hover_text(
@@ -286,7 +290,11 @@ impl Table<'_> {
         let room = ui.clip_rect().height()
             - (ui.cursor().top() - ui.min_rect().top())
             - HEADER
-            - if self.editable() { controls } else { 0. };
+            - if self.editable() || picking {
+                controls
+            } else {
+                0.
+            };
         let fit = |height: f32| ((height / ROW) as usize).clamp(2, PAGE_ROWS);
         let paged = rows.len() > fit(room)
             || m.columns.len() > col_size
@@ -309,7 +317,10 @@ impl Table<'_> {
                 }
             });
         } else {
-            *page = Page::default();
+            *page = Page {
+                picking,
+                ..Page::default()
+            };
         }
         let visible = &rows[(page.rows * row_size)..((page.rows + 1) * row_size).min(rows.len())];
         let dimensions: Vec<_> = m
@@ -324,7 +335,12 @@ impl Table<'_> {
         let dim_width = (fixed - row_toggle) / dimensions.len().max(1) as f32;
         let col_width = (width - fixed) / columns.len() as f32;
         let all_cols = || (0..m.columns.len()).collect::<Vec<_>>();
-        if self.editable() {
+        if picking {
+            ui.colored_label(
+                ui.visuals().hyperlink_color,
+                "Choose a cell or row label for chat. Esc cancels.",
+            );
+        } else if self.editable() {
             ui.horizontal_wrapped(|ui| {
                 let scope = if filter.is_empty() { "all" } else { "matches" };
                 for (name, selection) in [("page", visible), (scope, rows.as_slice())] {
@@ -384,7 +400,7 @@ impl Table<'_> {
             .collect::<Vec<_>>();
         for (i, &c) in columns.iter().enumerate() {
             let rect = column_rect(header, i);
-            if self.editable() {
+            if !picking && self.editable() {
                 let set = group_state(m, rows.iter().copied(), std::iter::once(c));
                 if self.group(ui, rect, id.with(("col", c)), &labels[i], set) {
                     event = Some(Gesture::Edit(rows.clone(), vec![c], !set.all));
@@ -408,7 +424,18 @@ impl Table<'_> {
                 .hline(rect.x_range(), rect.top(), Stroke::new(1., rgb(p.border)));
             let config = super::super::plan::configuration(&row.config);
             let row_id = id.with(("row", r));
-            if self.editable() {
+            if picking {
+                let left = Rect::from_min_size(rect.min, vec2(fixed, rect.height()));
+                if hit(
+                    ui,
+                    left,
+                    row_id.with("chat"),
+                    &format!("Select row · {config}"),
+                    None,
+                ) {
+                    event = Some(Gesture::Pick(r, None));
+                }
+            } else if self.editable() {
                 let state = group_state(m, std::iter::once(r), 0..m.columns.len());
                 let toggle = Rect::from_min_size(rect.min, vec2(row_toggle, rect.height()));
                 if self.group(ui, toggle, row_id, &config, state) {
@@ -422,8 +449,10 @@ impl Table<'_> {
                     .map_or("Base", String::as_str);
                 let dim = dimension_rect(rect, i);
                 label(ui, dim, val, rgb(p.text), false);
-                ui.interact(dim, row_id.with(("dimension", i)), Sense::hover())
-                    .on_hover_text(&config);
+                if !picking {
+                    ui.interact(dim, row_id.with(("dimension", i)), Sense::hover())
+                        .on_hover_text(&config);
+                }
             }
             for (i, &c) in columns.iter().enumerate() {
                 let col = column_rect(rect, i);
@@ -450,7 +479,22 @@ impl Table<'_> {
                     display_text(&status)
                 );
                 let id = row_id.with(c);
-                if self.execution {
+                if picking {
+                    if hit(
+                        ui,
+                        col,
+                        id.with("chat"),
+                        &format!("Select cell · {detail}"),
+                        None,
+                    ) {
+                        event = Some(Gesture::Pick(r, Some(c)));
+                    }
+                    if self.execution {
+                        light_cell(ui, col, p, cell);
+                    } else {
+                        checkbox(ui, col, p, intent);
+                    }
+                } else if self.execution {
                     if hit(ui, col, id, &detail, None) {
                         event = Some(Gesture::Inspect(r, c));
                     }
