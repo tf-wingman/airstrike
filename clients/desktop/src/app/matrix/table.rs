@@ -11,11 +11,13 @@ const ROW: f32 = 32.;
 
 #[derive(Default)]
 pub(super) struct Page {
+    // Store an item index on each axis. A page number changes when opening
+    // chat or while a write temporarily hides the bulk-edit toolbar.
     rows: usize,
     columns: usize,
     dimensions: usize,
     pub picking: bool,
-    pinned_page: Option<(usize, Option<usize>)>,
+    pinned_item: Option<(usize, Option<usize>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -55,32 +57,33 @@ fn filter_rows(m: &SpecMatrix, query: &str) -> Vec<usize> {
         .collect()
 }
 
-fn pages(ui: &mut Ui, label: &str, index: &mut usize, total: usize, size: usize) {
+fn pages(ui: &mut Ui, label: &str, anchor: &mut usize, total: usize, size: usize) {
     let last = total.saturating_sub(1) / size;
-    *index = (*index).min(last);
+    *anchor = (*anchor).min(total.saturating_sub(1));
     if last == 0 {
         return;
     }
+    let index = *anchor / size;
     ui.push_id(label, |ui| {
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(*index > 0, Button::new("‹"))
+                .add_enabled(index > 0, Button::new("‹"))
                 .on_hover_text(format!("Previous {label}"))
                 .clicked()
             {
-                *index -= 1;
+                *anchor = (index - 1) * size;
             }
             ui.label(format!(
                 "{label} {}–{} of {total}",
-                *index * size + 1,
-                ((*index + 1) * size).min(total)
+                index * size + 1,
+                ((index + 1) * size).min(total)
             ));
             if ui
-                .add_enabled(*index < last, Button::new("›"))
+                .add_enabled(index < last, Button::new("›"))
                 .on_hover_text(format!("Next {label}"))
                 .clicked()
             {
-                *index += 1;
+                *anchor = (index + 1) * size;
             }
         });
     });
@@ -306,16 +309,16 @@ impl Table<'_> {
         if paged {
             // Opening chat changes the number of rows and columns that fit.
             // Follow the selection on reflow, then let the user page freely.
-            let pinned_page = self.pinned.and_then(|v| {
+            let pinned_item = self.pinned.and_then(|v| {
                 let r = rows
                     .iter()
                     .position(|&r| m.variants[r].config == v.config)?;
                 let col = m.columns.iter().position(|c| c == &v.column);
-                Some((r / row_size, col.map(|c| c / col_size)))
+                Some((r, col))
             });
-            if page.pinned_page != pinned_page {
-                page.pinned_page = pinned_page;
-                if let Some((row, column)) = pinned_page {
+            if page.pinned_item != pinned_item {
+                page.pinned_item = pinned_item;
+                if let Some((row, column)) = pinned_item {
                     page.rows = row;
                     if let Some(column) = column {
                         page.columns = column;
@@ -342,16 +345,17 @@ impl Table<'_> {
                 ..Page::default()
             };
         }
-        let visible = &rows[(page.rows * row_size)..((page.rows + 1) * row_size).min(rows.len())];
+        let first = |anchor: usize, size: usize| anchor / size * size;
+        let row_start = first(page.rows, row_size);
+        let col_start = first(page.columns, col_size);
+        let visible = &rows[row_start..(row_start + row_size).min(rows.len())];
         let dimensions: Vec<_> = m
             .dimensions
             .iter()
-            .skip(page.dimensions * dim_size)
+            .skip(first(page.dimensions, dim_size))
             .take(dim_size)
             .collect();
-        let columns: Vec<_> = (page.columns * col_size
-            ..((page.columns + 1) * col_size).min(m.columns.len()))
-            .collect();
+        let columns: Vec<_> = (col_start..(col_start + col_size).min(m.columns.len())).collect();
         let dim_width = (fixed - row_toggle) / dimensions.len().max(1) as f32;
         let col_width = (width - fixed) / columns.len() as f32;
         let all_cols = || (0..m.columns.len()).collect::<Vec<_>>();

@@ -397,6 +397,35 @@ mod tests {
                 assert!(visible, "Missing or clipped {label} at {size:?}");
             }
         }
+        // While saving, the table temporarily loses its edit controls and
+        // has room for more rows. The receipt then clears the chat draft.
+        for saving in [true, false] {
+            app.stale = saving;
+            if !saving {
+                app.work.chat.drafts.clear();
+            }
+            let mut frame = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        if saving {
+                            egui::vec2(1220., 710.)
+                        } else {
+                            egui::vec2(850., 580.)
+                        },
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.render(ui, &mut appearance, "Test"),
+            );
+            frame.textures_delta.clear();
+            assert!(
+                frame.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text() == "windows"
+                )),
+                "Lost focused row while saving={saving}"
+            );
+        }
     }
 
     #[test]
