@@ -23,10 +23,10 @@ A tick can require a specific refusal.
 | FreeBSD | GELI | UFS2 | ☑ | ☑ | ☑ | ☑ | ☑ |
 | OpenBSD | VeraCrypt | ext4 | ☑ | ☑ | ☑ | ☑ | ☑ |
 
-Generate variants from the selected values and platform constraints.
+Generate configurations from the selected values and platform constraints.
 Keep the encryption method (for example, LUKS2) separate from an optional
-cipher dimension (for example, AES). Choose a compatible Host at execution
-time. Another eligible Linux Host leaves the number of variants unchanged.
+cipher parameter (for example, AES). Choose a compatible Host at execution
+time. Another eligible Linux Host leaves the number of configurations unchanged.
 
 For a writable vault, create it, open it, write known bytes, close it,
 reopen it and compare the bytes. Read and Write exercise the mounted
@@ -34,10 +34,10 @@ filesystem. The Case Author decides step order and repetition.
 
 ### OpenBSD reader
 
-The OpenBSD row covers a compatible VeraCrypt/ext4 image. All five actions
+The OpenBSD row covers a compatible VeraCrypt/ext4 image. All five operations
 are ticked. Expand the cells to see why two require refusal.
 
-| Initial state | Action | Expected behavior | Required evidence |
+| Initial state | Operation | Expected behavior | Required evidence |
 | --- | --- | --- | --- |
 | Empty destination | Create | Refuse unsupported creation | Intended reason and absence of a newly published object |
 | Verified existing image | Open | Allow a read-only session | Identity of the image and native access mode |
@@ -52,7 +52,7 @@ very use the product supports.
 
 Within the second case, order read before write. Both need the session created
 by open. A failed byte comparison need not block close. A failed open blocks
-session actions. A wrong credential that prevents opening supplies no evidence
+session operations. A wrong credential that prevents opening supplies no evidence
 for refusal of a write. A successful forbidden write fails even if cleanup
 restores the original image. Executor cleanup must still run after a failed
 product close.
@@ -72,7 +72,7 @@ product close.
 These sample rows show a subset of credential choices. Bind each column
 to the actual operation and its observable behavior.
 
-| Matrix action | Lurker operation | What to verify |
+| Matrix operation | Lurker command or API | What to verify |
 | --- | --- | --- |
 | Create Key | `generatePassphrase` or `generateKeyFile` | Generate a credential independently of vault creation or enrollment. A new keyfile is private and contains 32 bytes |
 | Add Key | `addKey` | The additional credential and original credential each grant access |
@@ -84,11 +84,13 @@ Use Linux privileged mode for LUKS slot management. Apple disk images
 support passphrase replacement. Apple's separate Test Key operation applies
 to APFS devices. Keep that distinction if device testing enters scope.
 
-### Expand one variant by initial key state
+<a id="expand-one-variant-by-initial-key-state"></a>
+
+### Expand one configuration by initial key state
 
 For Linux LUKS2, add **Initial key state** when it changes the expected
 outcome. The following is a focused selection of the same matrix. Two of the rows
-leave some applicable actions unticked.
+leave some applicable operations unticked.
 
 | Initial key state | Add Key | Replace Key | Remove Key | Expected behavior |
 | --- | :---: | :---: | :---: | --- |

@@ -8,8 +8,8 @@ or journey, name its **Spec Matrix** and describe what it covers. Record
 sources and mark inferred requirements. People can create and edit the
 list manually, ask the Coordinator in chat or combine both approaches.
 
-Each matrix owns its column order, dimensions, value sets, constraints and
-requirements. Reuse a Target's dimensions, actions and behaviors by reference.
+Each matrix owns its column order, parameters, value sets, constraints and
+requirements. Reuse a Target's parameters, operations and expected behaviors by reference.
 For example, Editing might use Platform, Role and Document state. Export
 could reuse Platform and add Format and Page size. A change to Export's
 allowed formats leaves Editing alone. Preview the affected matrices before
@@ -17,10 +17,10 @@ changing a shared definition.
 
 ## Design the table
 
-Add one leading column per dimension in the order a reviewer chooses.
-Add atomic Action or Behavior columns to the right. An action can group
-several observable behaviors. Expand it to review or change individual
-requirements. A matrix without varying dimensions has one base variant.
+Add one leading column per parameter in the order a reviewer chooses.
+Add atomic Operation or Expected Behavior columns to the right. An operation can group
+several expected behaviors. Expand it to review or change individual
+requirements. A matrix without varying parameters has one base configuration.
 
 Here are four sample rows from a document editor's **Editing** matrix.
 
@@ -36,11 +36,13 @@ attempt must be refused and the original bytes preserved. Restore applies
 only to archived documents. The unticked cells leave applicable operations
 outside this matrix's requested coverage.
 
-## Generate variants
+<a id="generate-variants"></a>
 
-1. Choose all shared values or a subset for each dimension. Changing
+## Generate configurations
+
+1. Choose all shared values or a subset for each parameter. Changing
    those selections, including **Use all values**, immediately previews the
-   resulting rows. **Pick rows** and **Add variant** let a person or Agent
+   resulting rows. **Pick rows** and **Add configuration** let a person or Agent
    keep a handpicked list instead. Opening an existing table preserves
    that list until the author requests generation or changes the selection.
 2. Two platforms × two roles × two document states give eight candidate
@@ -49,10 +51,10 @@ outside this matrix's requested coverage.
    profiles contribute each row once. Without profiles, consider all
    combinations. Apply shared invalidity rules in either case. A missing
    Host can block execution of a valid row. Keep that row in the matrix.
-3. Merge by stable dimension and value identities within the matrix.
+3. Merge by stable parameter and value identities within the matrix.
    Generating twice, sorting columns or renaming a label preserves ticks,
    exceptions and links. Show additions, removals and conflicting decisions
-   when dimensions change or rows split or merge.
+   when parameters change or rows split or merge.
 4. Default newly generated cells in an expanded matrix to unticked. Allow
    an explicit choice of ticked, unticked or undecided for new cells.
    Preserve prior decisions, including undecided cells. Require review
@@ -63,7 +65,7 @@ outside this matrix's requested coverage.
 
 | Specification cell | Meaning |
 | --- | --- |
-| ☑ Ticked | Require this action or behavior for this variant. Show the expectation, source, case mappings and any missing evidence or implementation |
+| ☑ Ticked | Require this operation or expected behavior for this configuration. Show the expectation, source, case mappings and any missing evidence or implementation |
 | ☐ Unticked | A deliberate decision to leave this cell outside the matrix's scope. Keep the decision on regeneration |
 | — Inapplicable | No meaningful operation in this context. Explain the rule and skip the cell during bulk edits |
 | ? Undecided | Scope has yet to be defined. Keep the gap visible |
@@ -72,19 +74,19 @@ The user and Coordinator can tick or untick one cell, a row, a column or
 a filtered selection. A group with some requirements ticked shows a mixed
 state. Distinguish the current page from all matching rows. Show the
 affected count and skipped cells. Apply the edit to that selection at the
-reviewed revision. Extending it to future variants requires a default rule.
+reviewed revision. Extending it to future configurations requires a default rule.
 Record who changed what and preserve the previous revision.
 
 Ticking establishes intent even when the expected behavior or Test Case
 is missing. Surface the gap for the Specification Agent or Case Author.
 Column order does not prescribe a sequence. A case can cover multiple
-cells, and several checks may be needed for one cell. Count a shared
+cells, and several assertions may be needed for one cell. Count a shared
 obligation once while retaining links to every matrix that requires it.
 Unticking one reference leaves the others intact.
 
 A run selects from the saved requirements. **Run matrix** starts with all
 ticked requirements in that matrix, including rows outside the current
-view. A row's run control selects its precise dimension values and honors
+view. A row's run control selects its precise parameter values and honors
 its Host. Scope to the requested matrix before merging shared obligations.
 Filtering a view or narrowing a Campaign leaves the ticks unchanged.
 Freeze the selected matrices and their rules with the plan.
@@ -97,36 +99,36 @@ has yet to run. An unticked cell has no verdict.
 | Declaration | What to record |
 | --- | --- |
 | Subject | Stable identity of a feature, component, endpoint or user journey |
-| Dimension | Type, permitted values or explicit partitions, units and boundary values |
+| Parameter | Type, permitted values or explicit partitions, units and boundary values |
 | Constraint | Which combinations have meaning and why others are invalid |
 | Profile | Shared expectations assigned to subjects or configurations |
-| Action | Named operation, parameters, preconditions and possible state transitions |
-| Behavior | One observable postcondition, side effect or invariant, including how to observe it |
+| Operation | Name, inputs, preconditions and possible state transitions |
+| Expected Behavior | One observable postcondition, side effect or invariant, including how to observe it |
 | Applicability rule | Subject, configuration and state predicate, expectation, source and rationale |
 | Exception | Explicitly overridden rule, narrower scope, reason and author |
 | Fixture | Starting state, creation or retrieval method, version, digest and validation |
 | Workflow | Ordered steps with stable occurrence IDs, branches, necessary outputs and witnesses |
 
-Actions describe what to do. Behaviors describe what to prove. For an edit,
+Operations describe what to do. Expected behaviors describe what to prove. For an edit,
 distinguish acceptance, immediate visibility, persistence after restart and
-isolation from another account. One check for a successful response cannot
+isolation from another account. One assertion for a successful response cannot
 stand in for all four.
 
 A valid context can require success, a specific refusal, or another stated
-outcome with observable conditions. Mark a meaningless behavior
+outcome with observable conditions. Mark an irrelevant expected behavior
 `not_applicable` with its reason. An unmatched valid context is `unspecified`
 and needs a decision. Reject ambiguous matches, invalid values, contradictory
 exceptions and unreachable requirements before acceptance. File order and
 model confidence cannot settle a conflict.
 
 The [OpenBSD reader example](LURKER.md#openbsd-reader) shows how five
-requirements on one variant lead to two cases with different starting states.
+requirements on one configuration lead to two cases with different starting states.
 
 ## Maintain cases at scenario granularity
 
 A Test Case is a versioned Target definition. An authoring Agent takes
 working obligations and the coverage gaps as input. It first looks for
-a suitable existing case, reusable action implementation, observer or fixture.
+a suitable existing case, reusable operation implementation, observer or fixture.
 Show the proposed change in coverage and resource demand. Prefer one
 parameterized case to copies per environment.
 
@@ -138,8 +140,8 @@ requirements for the Executor. If installation itself is under test, the
 case exercises installation through a granted interface in a prepared
 environment. The Executor still owns isolation and restoration.
 
-Each check links to its step occurrence, comparator and one or more obligations.
-Each obligation names the checks jointly required to establish it. Resolve
+Each assertion links to its step occurrence, comparator and one or more obligations.
+Each obligation names the assertions jointly required to establish it. Resolve
 alternative implementations in planning. Never choose the most favorable
 result afterward. A shared observation can support multiple comparisons.
 Attach invariants wherever applicable and require any needed witness. Proving
@@ -151,7 +153,7 @@ that a second session survives requires a real second session.
    important boundaries. Generate valid contexts after constraints. Show
    rejected combinations and the rules responsible.
 2. Resolve expectations and expand obligations **before** looking at available
-   hosts or cases. Report unspecified contexts and inapplicable behaviors
+   hosts or cases. Report unspecified contexts and inapplicable expected behaviors
    separately. Show promises lacking an implementation or fixture.
 3. Apply the requested policies. Support exhaustive, boundary, interaction,
    change-based, risk-based and regression selections. Combine by union and
@@ -159,7 +161,7 @@ that a second session survives requires a real second session.
    author and date separate from ordinary unselected work.
 4. Expand required prerequisites and witnesses. Expose any extra work and
    resource demand. A dependency conflicting with an exclusion needs resolution.
-   Reject selected checks with no valid implementation. A well-defined case
+   Reject selected assertions with no valid implementation. A well-defined case
    missing a live resource can still be planned and blocked.
 5. Estimate placements, peak demand, critical dependencies, elapsed time,
    trials and evidence volume. Identify each high-impact gap requiring an
@@ -168,7 +170,7 @@ that a second session survives requires a real second session.
    for this round. Record its scope, selection reason and any unknown totals.
    Never present a partial run as exhaustive.
 
-For interaction coverage, state the dimensions, strength and feasible tuples.
+For interaction coverage, state the parameters, strength and feasible tuples.
 For three independent Boolean flags, the four rows `000, 011, 101, 110` cover
 all four values of every pair, but only four of eight triples. Recompute
 coverage after constraints, exclusions and dependency expansion. Report
@@ -187,7 +189,7 @@ constraint or scope requires a new plan.
 
 A preview compares working revisions with the previous plan. Group added,
 changed, removed and uncovered obligations by shared cause. Highlight changed
-expectations, weaker checks, new privileges, increased demand and loss of a
+expectations, weaker assertions, new privileges, increased demand and loss of a
 previous regression case. A Coordinator can accept a valid plan automatically.
 If working revisions change before dispatch authorization, regenerate the
 preview against the new revisions. An open preview screen is never required.
@@ -200,9 +202,9 @@ recipe and inputs, then attach a verified build receipt and digest before any
 dependent case starts. Record actual placements and observations separately.
 
 - Give each obligation a stable Target-local key using subject, configuration,
-  state and behavior identities. Use stable action occurrences where distinct
+  state and expected behavior identities. Use stable operation occurrences where distinct
   uses matter. Renaming a label cannot change the key.
-- Give each planned check a logical key including case, configuration, step
+- Give each planned assertion a logical key including case, configuration, step
   occurrence and comparison identity. Preserve one identity across matrix
   views. Keep the mapping to obligations explicit.
 - Hash canonical content separately from those keys. Changing a comparator
