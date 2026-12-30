@@ -120,18 +120,20 @@ impl Composer {
         };
         Intent {
             label,
-            hint,
+            hint: hint.into(),
             denial,
             shortcut: !command.starts_with('/') || command == "/review",
+            action: None,
         }
     }
 }
 
 struct Intent {
     label: &'static str,
-    hint: &'static str,
+    hint: String,
     denial: Option<&'static str>,
     shortcut: bool,
+    action: Option<ChatAction>,
 }
 
 #[derive(Default)]
@@ -253,8 +255,13 @@ impl Session {
         }
         if let Some(context) = reference {
             let draft = self.work.chat.drafts.entry(selected).or_default();
-            draft.context = context;
-            draft.pinned = None;
+            if draft.text.is_empty() && draft.context.is_empty() {
+                draft.context = context;
+                draft.pinned = None;
+            } else {
+                self.notice =
+                    Some("Finish or clear the existing draft before attaching a reference.".into());
+            }
         }
         self.refresh_messages();
         if self.work.providers.is_empty() {
@@ -417,7 +424,11 @@ impl Session {
         );
         let shortcut = input.has_focus()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-        let intent = draft.intent(agent.role);
+        // Keep the original selection through navigation and refreshes while typing.
+        if !draft.text.trim().is_empty() && draft.pinned.is_none() {
+            draft.pinned = Some(view.clone());
+        }
+        let intent = draft.for_view(current, agent, &view, &here);
         let approval_denial = draft.approval_denial(current.target.access, current.target.revision);
         let denial = no_rights
             .or(agent.disabled.then_some("The Agent is disabled."))
@@ -430,22 +441,23 @@ impl Session {
                 current.target.revision
             ));
             ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), dimension, matrix, campaign (not retired) or program (inactive copy).");
-            if let Some(reason) = denial {
-                ui.colored_label(ui.visuals().warn_fg_color, reason);
-            }
         }
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
             send =
                 call(ui, intent.label, denial) || (shortcut && denial.is_none() && intent.shortcut);
-            ui.weak(intent.hint);
+            if let Some(reason) = denial.filter(|_| !draft.text.trim().is_empty()) {
+                ui.colored_label(ui.visuals().warn_fg_color, reason);
+            } else {
+                ui.weak(intent.hint);
+            }
         });
         if send {
             let request = SendMessage {
                 agent: selected.clone(),
                 content: draft.body(current.target.revision),
                 view: Some(view),
-                ..Default::default()
+                action: intent.action,
             };
             let original = draft.clone();
             self.net.submit(

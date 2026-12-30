@@ -102,9 +102,13 @@ session. Ctrl+Q or Command+Q closes the window.
    case. Use the **Review** button to step through gaps. **+ Test case**
    prefills the configuration and behavior. Choose a task and supply a
    unique case key before saving.
-5. **Ask about cell** opens Coordinator chat with the matrix, column,
-   variant, tick state and revision attached. A frozen cell also includes
-   its run ID. Enter a question or an explicit `/edit` request before sending.
+5. Choose **Select for chat** and click a cell or row label. This attaches
+   the exact variant and revision to the Coordinator draft. Esc cancels.
+   **Ask about cell** in the inspector also attaches the selected cell.
+   Ask a question or type “turn on this button in this matrix”. Review the
+   proposed change and choose **Apply change**. The server updates the
+   saved tick without a model call or a test run. Frozen evidence, unsaved
+   edits and approved entries are read-only for these controls.
 
 Once a Target has named matrices, only ticked requirements contribute
 work. A shared requirement stays in scope while any table requires it.
@@ -140,7 +144,10 @@ a linked run for its exact configuration and prerequisites.
   Target page to toggle the right panel. Drag its left edge to resize.
   Switching pages or collapsing the panel keeps your draft for each Agent.
   Changing Targets or signing out clears drafts.
-  Ctrl+Enter or Command+Enter sends read-only messages. Plain conversation and
+  **Ask Coordinator** attaches the selected item. **Use current view**
+  replaces an attachment. Direct requests such as “disable this case”
+  require **Apply change**. Ctrl+Enter or Command+Enter sends read-only
+  messages. Ordinary questions and
   `/review` request read-only analysis. Depending on the role, `/discover`
   and `/edit` can change the definition, and a Coordinator's `/run` can
   create work and launch one run. For fixtures that are safe to repeat,

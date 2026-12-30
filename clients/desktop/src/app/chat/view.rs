@@ -89,7 +89,7 @@ impl Session {
         }
         let chat = &mut self.work.chat;
         let draft = chat.drafts.entry(chat.agent.clone()).or_default();
-        if !draft.text.is_empty() || !draft.context.is_empty() {
+        if !draft.context.is_empty() || draft.text.split_whitespace().next() == Some("/approve") {
             self.notice = Some(
                 "Finish or clear the existing draft before attaching another selection.".into(),
             );
@@ -112,6 +112,59 @@ impl Session {
 }
 
 impl Composer {
+    fn preview(
+        &self,
+        current: &TargetDetail,
+        agent: &Agent,
+        view: &ChatView,
+        here: &ChatView,
+    ) -> Result<(ChatAction, String), &'static str> {
+        if !self.context.is_empty() {
+            return Err("Detach the text reference and select the control first.");
+        }
+        let action = ChatAction::for_view(&self.text, &view.kind)
+            .ok_or("Select the matching item. In a matrix, use Select for chat.")?;
+        if here.dirty {
+            return Err("Save or discard pending changes before editing in chat.");
+        }
+        let visible = match view.kind.as_str() {
+            "agent" | "program" | "resource" => here.kind.is_empty(),
+            "cell" | "row" => here.kind == "matrix" && here.key == view.key,
+            _ => false,
+        };
+        if here != view && (!visible || here.page != view.page || here.run_id != view.run_id) {
+            return Err("Return to the selected item or choose a new one.");
+        }
+        let preview = airstrike_sdk::control_preview(current, &agent.key, view, action)?;
+        Ok((action, preview))
+    }
+
+    pub(super) fn for_view(
+        &self,
+        current: &TargetDetail,
+        agent: &Agent,
+        view: &ChatView,
+        here: &ChatView,
+    ) -> Intent {
+        let mut intent = self.intent(agent.role);
+        // Match only the complete human request. The view and any other
+        // attachments can never request a change or trigger a keyboard send.
+        if ChatAction::from_request(&self.text).is_some() {
+            intent.label = "Apply change";
+            intent.shortcut = false;
+            match self.preview(current, agent, view, here) {
+                Ok((action, preview)) => {
+                    intent.action = Some(action);
+                    intent.hint = preview;
+                }
+                Err(reason) => intent.denial = Some(reason),
+            }
+        } else if view.target_id != current.target.id || view.revision != current.target.revision {
+            intent.denial = Some("The selection changed. Use current view or select again.");
+        }
+        intent
+    }
+
     pub(super) fn show_view(&mut self, ui: &mut Ui, here: &ChatView) -> ChatView {
         let view = self.pinned.as_ref().unwrap_or(here);
         let mut label = format!("{} · r{}", view.page, view.revision);
@@ -154,7 +207,136 @@ impl Composer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::testing::{click, exchange};
     use serde_json::json;
+    use tokio::net::TcpListener;
+
+    fn selected_cell() -> (TargetDetail, ChatView) {
+        let detail: TargetDetail = serde_json::from_value(json!({
+            "target":{"id":Uuid::new_v4(), "revision":13, "access":"owner"},
+            "definition":{
+                "agents":[{"key":"guide", "role":"coordinator"}, {"key":"review","role":"analyst"}],
+                "matrices":[{"key":"basic","dimensions":["os","format"],"columns":["action:save"],
+                    "variants":[{"config":{"os":"windows","format":"pdf"},"cells":{"action:save":"off"}}]}]
+            }
+        })).unwrap();
+        let view = ChatView {
+            target_id: detail.target.id,
+            revision: 13,
+            page: "matrix".into(),
+            key: "basic".into(),
+            kind: "cell".into(),
+            column: "action:save".into(),
+            config: detail.definition.matrices[0].variants[0].config.clone(),
+            from: Some(CellIntent::Off),
+            ..Default::default()
+        };
+        (detail, view)
+    }
+
+    #[test]
+    fn only_a_direct_request_for_a_current_control_can_offer_a_change() {
+        let (detail, view) = selected_cell();
+        let agent = &detail.definition.agents[0];
+        let mut draft = Composer {
+            text: "Turn on this button in this matrix".into(),
+            ..Default::default()
+        };
+        let intent = draft.for_view(&detail, agent, &view, &view);
+        assert_eq!(intent.action, Some(ChatAction::Enable));
+        assert!(intent.denial.is_none() && !intent.shortcut);
+        assert!(intent.hint.contains("Tick this cell"));
+        for changed in [
+            ChatView {
+                page: "cases".into(),
+                ..view.clone()
+            },
+            ChatView {
+                dirty: true,
+                ..view.clone()
+            },
+            ChatView {
+                run_id: Some(Uuid::new_v4()),
+                ..view.clone()
+            },
+            ChatView {
+                revision: 12,
+                ..view.clone()
+            },
+            ChatView {
+                column: "action:open".into(),
+                ..view.clone()
+            },
+        ] {
+            let intent = draft.for_view(&detail, agent, &view, &changed);
+            assert!(intent.denial.is_some() && intent.action.is_none());
+            let intent = draft.for_view(&detail, agent, &changed, &changed);
+            assert!(intent.denial.is_some() && intent.action.is_none());
+        }
+        let other = &detail.definition.agents[1];
+        assert!(
+            draft
+                .for_view(&detail, other, &view, &view)
+                .denial
+                .is_some()
+        );
+        draft.text = "/edit disable this host".into();
+        assert!(
+            draft
+                .for_view(&detail, agent, &view, &view)
+                .denial
+                .is_some()
+        );
+        draft.context = "Turn this on".into();
+        draft.text = "What does this button do?".into();
+        let intent = draft.for_view(&detail, agent, &view, &view);
+        assert!(intent.shortcut && intent.action.is_none() && intent.denial.is_none());
+        draft.text = "Turn this off".into();
+        assert!(
+            draft
+                .for_view(&detail, agent, &view, &view)
+                .denial
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn applying_a_change_submits_the_reviewed_cell_and_user_request_together() {
+        let ctx = Context::default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::new(
+            &format!("http://{}", listener.local_addr().unwrap()),
+            "test-only",
+        )
+        .unwrap();
+        let mut app = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+        let (current, view) = selected_cell();
+        app.selected = Some(current.target.id);
+        app.work.detail = Some(Arc::new(current.clone()));
+        app.work.page = Page::Matrix;
+        app.work.matrix.select_table("basic".into());
+        app.work.chat.agent = "guide".into();
+        let text = "Turn on this button in this matrix";
+        let draft = app.work.chat.drafts.entry("guide".into()).or_default();
+        draft.text = text.into();
+        draft.pinned = Some(view.clone());
+        click(&ctx, "Apply change", |ui| app.chat(ui, &current));
+        let receipt = Message {
+            agent: "guide".into(),
+            target_id: current.target.id,
+            ..Default::default()
+        };
+        exchange(
+            &mut app,
+            &listener,
+            &format!("POST /api/v1/targets/{}/messages", current.target.id),
+            Some(json!({"agent":"guide","content":text,"action":"enable","view":view})),
+            &receipt,
+        )
+        .await;
+        assert!(app.work.chat.drafts["guide"].text.is_empty());
+        assert!(app.work.chat.drafts["guide"].pinned.is_none());
+    }
 
     #[test]
     fn each_workspace_sends_only_its_own_selection_and_no_form_data() {
