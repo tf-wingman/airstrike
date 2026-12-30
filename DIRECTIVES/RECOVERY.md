@@ -63,7 +63,7 @@ with new evidence is legitimate.
 
 The controller writes an append-only timeline. The Solver supplies a concise
 case note with links to the timeline. Include symptoms, version and environment,
-first failure, causal links, affected checks, ownership evidence, procedures
+first failure, causal links, affected assertions, ownership evidence, procedures
 tried, reasoning for proposed actions, decisions and approvers, actual effects,
 verification, unresolved risks and a reproducible remedy if known. Separate
 observations, hypotheses and confirmed causes. Redact protected data.

@@ -16,7 +16,7 @@ quota or spending threshold to make this choice.
 3. **Who can verify success?** Prefer a direct observation, reference answer,
    state comparison, invariant or property check. Use a calibrated judge
    for the remaining semantic question. An Agent driver can finish with
-   entirely deterministic checks. A fixed script can require an Agent judge.
+   entirely deterministic assertions. A fixed script can require an Agent judge.
 
 | Promise | Exercise | Decide |
 | --- | --- | --- |
@@ -39,19 +39,19 @@ blind spot and evidence the Agent can add. Reuse this rationale across a
 profile. The Coordinator can apply this choice during autonomous rounds.
 Group the reasons and representative examples for later inspection.
 
-Run exact checks on all applicable cases. If an exact observation settles a
+Run exact assertions on all applicable cases. If an exact observation settles a
 particular obligation, avoid a redundant judge. A correct tool call may
-still need a separate check for a misleading explanation. When a judge sees
+still need a separate assertion for a misleading explanation. When a judge sees
 only a selected subset, define the selection rule in advance and report the
 scope. Agreement on difficult cases alone cannot describe the entire suite.
 
 Let an exploratory Agent pursue an unexpected path within its role. Label
-new findings as leads until mapped to a declared check or validated through
+new findings as leads until mapped to a declared assertion or validated through
 a follow-up experiment. Preserve useful input sequences, minimal fixtures
 and state changes. Try a deterministic regression on future builds. Keep the
 Agent where fixed steps would lose the essential variation. Compare the two
 on known successes, failures and difficult counterexamples before retiring
-either. A scripted check that misses the important defect is a poor substitute.
+either. A scripted assertion that misses the important defect is a poor substitute.
 
 ## Freeze the experiment
 
@@ -114,7 +114,7 @@ For pairwise judgments, vary presentation order and inspect reversals.
 Record human adjudication separately with authority and reason. Recompute a
 new assessment using that record only when permitted by the declared rule.
 Preserve the original result. A judge outage leaves the affected requirement
-unverified while exact checks stand.
+unverified while exact assertions stand.
 
 The distinction between trials, trajectories and real outcomes draws on
 Anthropic's guide at https://www.anthropic.com/research/demystifying-evals-for-ai-agents

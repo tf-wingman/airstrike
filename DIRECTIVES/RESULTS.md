@@ -3,7 +3,7 @@
 The expected matrix exists before any worker runs. Results attach to that
 matrix by identity. A missing report cannot make a planned obligation vanish.
 
-Keep each check's outcome separate from the source and review status of its
+Keep each assertion's outcome separate from the source and review status of its
 expectation. An inferred requirement can pass or fail before a user has seen
 it. Surface provisional judgments and changes in expectations across rounds.
 Later approval, correction or removal leaves the original result intact.
@@ -16,7 +16,7 @@ Later approval, correction or removal leaves the original result intact.
 | Collect | Collectors retrieve required and supplemental evidence from authorized sources | Manifest with checksums, origin, completeness and transfer status |
 | Parse | Pinned parsers validate and normalize the payload | Typed observations linked to raw evidence and parser revision |
 | Grade | A declared observer, comparator or judge evaluates its assigned question | Measured value or grade with method, calibration status, evidence and uncertainty |
-| Decide | Core applies the accepted comparison and aggregation rules | Versioned check results and obligation decisions |
+| Decide | Core applies the accepted comparison and aggregation rules | Versioned assertion results and obligation decisions |
 | Present | Matrix views, templates and optional Agent analyses consume the decisions | Reports, explanations, reproductions and linked investigations |
 
 Each observation identifies Target, run, assignment, trial, attempt, step,
@@ -31,7 +31,9 @@ Quarantine conflicting evidence. Preserve the cause of missing evidence.
 A command's exit, collector success, parser outcome, assertion, cleanup and
 host restoration each answer different questions.
 
-## Check results
+<a id="check-results"></a>
+
+## Assertion results
 
 | Label | Meaning |
 | --- | --- |
@@ -47,7 +49,7 @@ The [client status lights](CLIENTS.md) summarize these states. Preserve the
 exact result and cause even when several states share a color. An observer
 error and a failed product assertion must remain distinguishable.
 
-For an interrupted step preserve completed checks. Classify an interrupted
+For an interrupted step preserve completed assertions. Classify an interrupted
 observation with unusable evidence as ERROR with the interruption reason.
 A missed product deadline is FAIL when the declared requirement is a response
 within that time and the observer reliably measured its absence. A broken
@@ -98,7 +100,7 @@ records. Two host operations bring accounting to **164/164**. The 157
 applicable product assignments give **41/157 evaluated (26.1%)** and
 **41/41 passed among evaluated (100%)**. Label this imported unit as
 assignments. There is insufficient evidence to infer counts for every
-individual behavior. The command exited successfully, but the observer could
+individual expected behavior. The command exited successfully, but the observer could
 not prove process exit. Keep the restoration failure and successful report
 transfer visible too.
 

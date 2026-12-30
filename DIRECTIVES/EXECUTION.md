@@ -74,11 +74,11 @@ and expected outcomes. Accidental overlap proves nothing about a race.
   and check the initial state. Separate build, install and fixture receipts.
   A shared build failure blocks dependent cases once per affected identity.
 - **Bind.** Give the runner an isolated workspace, approved handles, fixture
-  identity, selected inputs, step and check IDs, deadline, cancellation signal
+  identity, selected inputs, step and assertion IDs, deadline, cancellation signal
   and evidence channel. Resolve secrets only at the authorized operation.
   Prepare each independent trial from its declared starting state.
 - **Exercise.** Record intent, validation, dispatch, start, observations and
-  exit as separate events. The case performs scenario actions. Resource
+  exit as separate events. The case performs scenario operations. Resource
   changes caused by the product are observed and attributed to this attempt.
   A case cannot allocate hosts, change grants or certify its own cleanup.
 - **Collect.** Persist evidence as it becomes available. Validate the final
