@@ -14,18 +14,19 @@ together.
 
 ## Plan a large suite
 
-[Named Spec Matrices](definitions.md#spec-matrices) store only the variants
-you declare. One table can have up to 16,384 rows and 16,384 columns within
-the definition byte limit. A Target can have up to 4,096 tables. Identical
-configurations across tables count once in a numbered slice. A row with
-no required cells can occupy a position without creating a job.
+[Named Spec Matrices](definitions.md#spec-matrices) store only the
+configurations you declare. Each table allows up to 16,384 rows and
+16,384 columns within the definition byte limit. A Target can have up to
+4,096 tables. Identical configurations across tables count once in a
+numbered slice. A row with no required cells can occupy a position
+without creating a job.
 
 - [Preview a Campaign](definitions.md#campaign-selection-and-limits). The
   [planner](../backend/core/src/planner/limits.rs) caps each launch at
   2,048 assignments, 4,096 trials, 8,192 steps,
-  8,192 checks and 16,384 obligations. Compact JSON must fit within 4 MiB for
+  8,192 assertions and 16,384 obligations. Compact JSON must fit within 4 MiB for
   the definition and 10 MiB for the plan.
-- For a truncated preview, narrow dimensions with `when`, select a numbered
+- For a truncated preview, filter parameters with `when`, select a numbered
   slice or reduce the number of cases. The planner rejects incomplete
   launches. A valid plan can still have unknown global coverage totals.
 - Start with one slot per Host. Increase `parallelism` only after verifying
@@ -63,8 +64,8 @@ slice and replays the resulting single job. The JSON report preserves
 tools can distinguish a partial result from a whole-grid run. Text and
 HTML reports show the selected rows in the plan warnings.
 
-- Campaign, Host and dimension filters apply first. Dimensions are ordered
-  by key. Values retain their declared order. The last dimension changes
+- Campaign, Host and parameter filters apply first. Parameters are ordered
+  by key. Values retain their declared order. The last parameter changes
   fastest. Keep filters, Host, policy, slice size and Target revision fixed
   when stepping through a series.
 - Choose 1 to 16,384 rows per slice. The planner can address up to
@@ -74,10 +75,10 @@ HTML reports show the selected rows in the plan warnings.
 - **Pairwise** requires a single view of the interactions being sampled.
   Use a smaller Campaign with that policy. Exhaustive, boundary, risk,
   change and regression selections can be sliced.
-- Each launch records a separate Run. Check and obligation keys stay
+- Each launch records a separate run. Assertion and obligation keys stay
   stable across slices of the same definition. Prerequisites stay with
   their configuration. A single-job rerun keeps only that job and its
-  prerequisites. Review repeated checks separately when combining results.
+  prerequisites. Review repeated assertions separately when combining results.
 
 These row counts measure the filtered grid before exclusions. Use
 the actual per-Run counts for evaluated coverage. A single slice never
@@ -90,11 +91,12 @@ cargo run --locked --release -p airstrike-core --example scale
 ```
 
 The [benchmark](../backend/core/examples/scale.rs) uses distinct one-step
-cases, each with one behavior and trial, on a single synthetic Host slot. It
-admits one job, checks that two more scans respect the occupied slot and
-supplies one synthetic receipt. All remaining jobs stay queued. The figures
-cover in-memory operations only. Worker execution, database writes, network
-transfers and model calls are outside the measurement.
+cases on a single synthetic Host slot. Each case has one expected behavior
+and one trial. The benchmark admits one job, checks that two more scans
+respect the occupied slot and supplies one synthetic receipt. All remaining
+jobs stay queued. The figures cover in-memory operations only. Worker
+execution, database writes, network transfers and model calls are outside
+the measurement.
 
 Sample from commit `67a5103` on Linux x86-64, AMD Ryzen 9 3950X, Rust
 1.99.1. Times are median milliseconds across seven samples after one warm-up
@@ -132,7 +134,7 @@ The argument selects the largest run in the sequence below
 and defaults to 128. Each CLI call has a 180-second timeout.
 
 One Target uses a single local Host with eight slots. Each distinct case has
-one trial, one Echo step with zero requested delay and one stdout check.
+one trial, one Echo step with zero requested delay and one stdout assertion.
 Every row requires a passing run, one receipt per job and an identical
 assessment on replay. Build, setup, import, preview and replay are untimed.
 
@@ -176,12 +178,12 @@ sizes, and filesystem latency affects both PostgreSQL commits and
 For example, to demonstrate two million simultaneous tests, show two million
 distinct cases with worker-confirmed execution overlapping the same interval
 in one Target. Publish the workload, interval, hardware and trace of starts
-and finishes. Report configuration variants, queued work and retries
+and finishes. Report configurations, queued work and retries
 separately. Show that no worker exceeded its grants and that every accepted
-check can be reconciled to its evidence after a worker interruption.
+assertion can be reconciled to its evidence after a worker interruption.
 
 Reaching that goal requires changes to the current engine. Partition frozen
-plans into bounded batches with stable check identities. Schedule independent
+plans into bounded batches with stable assertion IDs. Schedule independent
 batches against shared, fenced resource claims. Update affected verdicts as
 receipts arrive, verify them against offline replay and page the results. Test
 each increase in concurrency against completion latency, memory consumption
