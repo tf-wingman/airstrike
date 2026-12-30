@@ -131,7 +131,7 @@ export function SpecGrid({
       })),
     [definition, matrix, dims],
   )
-  const primary = axes.length ? axes : [{ key: '', label: 'Variant', values: [] }]
+  const primary = axes.length ? axes : [{ key: '', label: 'Configuration', values: [] }]
   const display = (key: string, value: string) =>
     !key ? 'Base' : key === 'host' ? (hosts.get(value) ?? value) : value
   const matches = useMemo(() => {
@@ -190,7 +190,7 @@ export function SpecGrid({
     >
       {frozen && !runRows.size && (
         <Notice>
-          This run selected no checks from this matrix.{' '}
+          This run selected no requirements from this matrix.{' '}
           {showSpecification && (
             <Button small onClick={showSpecification}>
               View specification
@@ -201,8 +201,8 @@ export function SpecGrid({
       <div className="spec-grid-bar">
         <div className="toolbar">
           <Search
-            label="Filter variants"
-            placeholder="Filter variants…"
+            label="Filter configurations"
+            placeholder="Filter configurations…"
             value={query}
             onChange={(text) => {
               setQuery(text)
@@ -235,7 +235,7 @@ export function SpecGrid({
           {partial && (
             <Button
               aria-pressed={runOnly}
-              title={count(runRows.size, 'variant') + ' selected by this run'}
+              title={count(runRows.size, 'configuration') + ' selected by this run'}
               onClick={() => {
                 setRunOnly(!runOnly)
                 setPage(0)
@@ -333,11 +333,13 @@ export function SpecGrid({
       )}
       {rows.length === 0 || !columns.length ? (
         <Empty
-          title={matrix.variants.length && columns.length ? 'No matching variants' : 'No cells yet'}
+          title={
+            matrix.variants.length && columns.length ? 'No matching configurations' : 'No cells yet'
+          }
           description={
             matrix.variants.length && columns.length
               ? 'Adjust or clear the filters.'
-              : 'Edit the matrix to add columns and generate variants.'
+              : 'Edit the matrix to add columns and generate configurations.'
           }
           action={
             !!(query || light || filterCount) && <Button onClick={reset}>Clear filters</Button>
@@ -351,12 +353,12 @@ export function SpecGrid({
                 <span>
                   <BulkTick
                     matrix={matrix}
-                    label="All matching variants across pages"
+                    label="All matching rows across pages"
                     area={filtered}
                     change={change}
                     disabled={disabled || picking}
                   />
-                  All {count(rows.length, 'matching variant')} · {bounds.skipped} skipped
+                  All {count(rows.length, 'matching row')} · {bounds.skipped} skipped
                   {rows.length > pageSize && <span>Column ticks apply to all matching rows.</span>}
                 </span>
               )}
@@ -364,7 +366,7 @@ export function SpecGrid({
                 page={rowPage}
                 total={rows.length}
                 size={pageSize}
-                unit="variants"
+                unit="configurations"
                 onChange={setPage}
               />
               <Pager
@@ -386,7 +388,7 @@ export function SpecGrid({
                         {editable && i === 0 && (
                           <BulkTick
                             matrix={matrix}
-                            label={paged ? 'This page only' : 'All matching variants'}
+                            label={paged ? 'This page only' : 'All matching rows'}
                             area={{ rows: visible, columns: shown.map((c) => c.column) }}
                             change={change}
                             disabled={disabled || picking}
@@ -406,7 +408,7 @@ export function SpecGrid({
                           aria-expanded={allDimensions}
                           onClick={() => setAllDimensions(!allDimensions)}
                         >
-                          {allDimensions ? 'Collapse' : dims.length + ' dimensions'}
+                          {allDimensions ? 'Collapse' : dims.length + ' parameters'}
                         </button>
                       )}
                     </th>
@@ -425,7 +427,7 @@ export function SpecGrid({
                         {editable && (
                           <BulkTick
                             matrix={matrix}
-                            label={name + ' for all ' + count(rows.length, 'matching variant')}
+                            label={name + ' for all ' + count(rows.length, 'matching row')}
                             area={{ rows, columns: [column] }}
                             change={change}
                             disabled={disabled || picking}
@@ -504,8 +506,8 @@ export function SpecGrid({
                                     className="spec-launch-row"
                                     small
                                     icon={Play}
-                                    label={'Run variant · ' + description}
-                                    title="Preview this row’s ticked checks"
+                                    label={'Run configuration · ' + description}
+                                    title="Preview this row’s ticked requirements"
                                     onClick={() => launchRow(config)}
                                   />
                                 )}
@@ -539,13 +541,14 @@ export function SpecGrid({
           <div className="spec-foot">
             <span>
               {rows.length !== matrix.variants.length ? rows.length + ' of ' : ''}
-              {count(matrix.variants.length, 'variant')} · {count(matrix.columns.length, 'column')}
+              {count(matrix.variants.length, 'configuration')} ·{' '}
+              {count(matrix.columns.length, 'column')}
             </span>
             <span>
               {picking
                 ? 'Arrow keys move between cells. Enter or Space selects.'
                 : frozen
-                  ? 'Select a light for checks and logs. A dash has no verdict.'
+                  ? 'Select a light for assertions and logs. A dash has no verdict.'
                   : editable
                     ? 'Space toggles a cell. Enter opens the details. Bulk changes skip N/A.'
                     : 'Select a cell to inspect its rules and cases.'}

@@ -183,7 +183,14 @@ export function columnsFor(definition: Definition, axis: Axis): Column[] {
     const columns = byAction.get(item.key)
     return columns
       ? columns.map((column) => ({ ...column, group }))
-      : [{ key: gapKey(item.key), name: 'No behavior', group, selection: { action: item.key } }]
+      : [
+          {
+            key: gapKey(item.key),
+            name: 'No expected behavior',
+            group,
+            selection: { action: item.key },
+          },
+        ]
   })
 }
 

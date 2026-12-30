@@ -103,7 +103,7 @@ it('explains an unselected sheet and keeps the working link at the same matrix',
   const sub = JSON.stringify({ matrix: 'outside' })
   workspace.route = { id: run.id, sub }
   render(<MatrixPage />)
-  expect(screen.getByText(/no checks from this matrix/)).toBeTruthy()
+  expect(screen.getByText(/no requirements from this matrix/)).toBeTruthy()
   expect(screen.getByText('2 matrices')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'View specification' }))
   expect(workspace.navigate).toHaveBeenCalledWith('matrix', undefined, sub)
@@ -134,13 +134,13 @@ it('opens a preview for this matrix or one exact saved row and never runs an uns
   const button = await screen.findByRole('button', { name: 'Run matrix' })
   await user.click(button)
   expect(workspace.launch).toHaveBeenCalledWith({ matrix_id: 'reader' })
-  await user.click(screen.getByRole('button', { name: /Run variant · mode=safe/ }))
+  await user.click(screen.getByRole('button', { name: /Run configuration · mode=safe/ }))
   expect(workspace.launch).toHaveBeenLastCalledWith({
     matrix_id: 'reader',
     variant: { mode: 'safe' },
   })
   await user.click(screen.getByRole('checkbox', { name: /Denies access · mode=safe/ }))
-  expect(screen.queryByRole('button', { name: /Run variant/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Run configuration/ })).toBeNull()
   expect(button.hasAttribute('disabled')).toBe(true)
   await user.click(button)
   expect(workspace.launch).toHaveBeenCalledTimes(2)
@@ -181,15 +181,15 @@ it('opens a row run on its selected checks even when that row is on a later page
   }
   try {
     render(<MatrixPage />)
-    expect(screen.getByText(/1 of 41 variants/)).toBeTruthy()
+    expect(screen.getByText(/1 of 41 configurations/)).toBeTruthy()
     expect(screen.getByRole('button', { name: /Denies access · mode=safe · Pass/ })).toBeTruthy()
     expect(screen.queryByText('other-0')).toBeNull()
     const toggle = screen.getByRole('button', { name: 'This run only', pressed: true })
     await user.click(toggle)
     expect(screen.getByText('other-0')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Next variants' }))
+    await user.click(screen.getByRole('button', { name: 'Next configurations' }))
     await user.click(toggle)
-    expect(screen.getByText(/1 of 41 variants/)).toBeTruthy()
+    expect(screen.getByText(/1 of 41 configurations/)).toBeTruthy()
     expect(workspace.api.preview).not.toHaveBeenCalled()
   } finally {
     workspace.latestRun = previous
@@ -218,7 +218,7 @@ it('keeps a stale draft visible and never applies its decisions to a new revisio
   const user = userEvent.setup()
   workspace.route = { sub: key }
   const view = render(<MatrixPage />)
-  await user.click(await screen.findByRole('checkbox', { name: /All matching variants/ }))
+  await user.click(await screen.findByRole('checkbox', { name: /All matching rows/ }))
   workspace.revision++
   view.rerender(<MatrixPage />)
   expect(screen.getByText(/draft is still visible/i)).toBeTruthy()

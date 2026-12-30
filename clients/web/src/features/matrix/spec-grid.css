@@ -22,7 +22,7 @@
   justify-content: space-between;
 }
 .spec-grid-bar .search-field {
-  width: clamp(160px, 17vw, 245px);
+  width: clamp(212px, 17vw, 245px);
   max-width: 100%;
 }
 .spec-grid-bar .btn[aria-pressed='true'],

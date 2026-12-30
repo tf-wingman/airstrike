@@ -147,7 +147,9 @@ it('keeps explicit action gaps visible after expanding the behavior axis', async
     />,
   )
   await user.selectOptions(screen.getByLabelText('Group columns'), 'behavior')
-  const gap = screen.getByRole('button', { name: /Write · No behavior · Default · Unspecified/ })
+  const gap = screen.getByRole('button', {
+    name: /Write · No expected behavior · Default · Unspecified/,
+  })
   expect(within(gap).getByText('–')).toBeTruthy()
   await user.click(gap)
   expect(inspect).toHaveBeenCalledWith({
@@ -156,6 +158,6 @@ it('keeps explicit action gaps visible after expanding the behavior axis', async
     view: expect.objectContaining({ axis: 'behavior' }),
   })
   expect(
-    screen.getByRole('button', { name: /Read · No behavior · Default · Unspecified/ }),
+    screen.getByRole('button', { name: /Read · No expected behavior · Default · Unspecified/ }),
   ).toBeTruthy()
 })

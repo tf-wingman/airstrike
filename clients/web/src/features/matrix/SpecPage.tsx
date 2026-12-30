@@ -60,7 +60,7 @@ function Decision({
   const { index, column } = cell
   return (
     <label className="spec-decision">
-      {column.startsWith('action:') ? 'Action coverage' : 'Coverage'}
+      {column.startsWith('action:') ? 'Operation coverage' : 'Coverage'}
       <select
         value={matrix.variants[index].cells[column] ?? ''}
         onChange={(e) =>
@@ -193,7 +193,7 @@ export function SpecPage({
             >
               {matrices.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {m.name || m.key} · {count(m.variants.length, 'variant')}
+                  {m.name || m.key} · {count(m.variants.length, 'configuration')}
                 </option>
               ))}
             </select>
@@ -339,7 +339,7 @@ export function SpecPage({
       )}
       {plan?.truncated && (
         <Notice tone="warning">
-          The plan is partial. Only checks included in the plan can show evidence.
+          The plan is partial. Only requirements included in the plan can show evidence.
         </Notice>
       )}
       <SpecGrid

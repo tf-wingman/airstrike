@@ -120,12 +120,12 @@ export function ScopeButton({ scope }: { scope?: Scope }) {
                 empty="No enabled cases"
               />
               <Selection
-                label="Behaviors"
+                label="Expected behaviors"
                 items={definition.behaviors}
                 selected={draft.behaviors}
                 onChange={(behaviors) => setDraft({ ...draft, behaviors })}
-                all="All behaviors"
-                empty="No behaviors"
+                all="All expected behaviors"
+                empty="No expected behaviors"
               />
             </div>
           </div>

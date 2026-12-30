@@ -70,7 +70,7 @@ it('picks one exact cell or row through filters without ticking, inspecting or l
   const column = screen.getByRole('checkbox', { name: /Denies access for all/ })
   expect(column.hasAttribute('disabled')).toBe(true)
   await user.click(column)
-  expect(screen.queryByRole('button', { name: /Run variant/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Run configuration/ })).toBeNull()
   const cell = screen.getByRole('button', { name: /Select cell for chat · Denies access/ })
   const reveal = vi.fn()
   cell.closest('td')!.scrollIntoView = reveal
@@ -145,7 +145,7 @@ it('reserves chat shortcuts on bulk controls without ticking a column or all row
   render(<WithChat {...view} />)
   const column = screen.getByRole('checkbox', { name: /Denies access for all/ })
   fireEvent.click(column, { altKey: true })
-  const all = screen.getByRole('checkbox', { name: 'All matching variants' })
+  const all = screen.getByRole('checkbox', { name: 'All matching rows' })
   all.focus()
   await user.keyboard('{Alt>}{Enter}{/Alt}')
   expect(screen.queryByLabelText('Chat selection')?.textContent).toBeFalsy()
@@ -204,7 +204,7 @@ it('shows the five execution lights and opens only the selected row regardless o
   expect(view.change).not.toHaveBeenCalled()
 })
 
-it('pins distinct dimensions before the tick columns and targets a page or every matching variant', async () => {
+it('pins distinct parameters before the tick columns and targets a page or every matching row', async () => {
   const user = userEvent.setup(),
     view = props({
       ...matrix,
@@ -223,21 +223,19 @@ it('pins distinct dimensions before the tick columns and targets a page or every
   expect(headers.slice(1).map((h) => h.textContent)).toEqual(['Mode', 'Denies access'])
   await user.click(screen.getByRole('button', { name: 'Filters' }))
   await user.selectOptions(screen.getByLabelText('Mode'), 'safe')
-  await user.click(screen.getByRole('button', { name: 'Next variants' }))
+  await user.click(screen.getByRole('button', { name: 'Next configurations' }))
   await user.click(screen.getByRole('checkbox', { name: 'This page only' }))
   expect(view.change).toHaveBeenLastCalledWith(
     { rows: [64, 66, 68], columns: matrix.columns },
     'required',
   )
-  await user.click(screen.getByRole('checkbox', { name: 'All matching variants across pages' }))
+  await user.click(screen.getByRole('checkbox', { name: 'All matching rows across pages' }))
   expect(view.change).toHaveBeenLastCalledWith(
     { rows: Array.from({ length: 35 }, (_, i) => i * 2), columns: matrix.columns },
     'required',
   )
   await user.type(screen.getByRole('searchbox'), 'rack-68')
-  await user.click(
-    screen.getByRole('checkbox', { name: 'Denies access for all 1 matching variant' }),
-  )
+  await user.click(screen.getByRole('checkbox', { name: 'Denies access for all 1 matching row' }))
   expect(view.change).toHaveBeenLastCalledWith({ rows: [68], columns: matrix.columns }, 'required')
 })
 
@@ -258,14 +256,14 @@ it('keeps repeated row labels distinct in compact mode and lets readers expand e
       .getAllByRole('rowheader')
       .map((h) => h.querySelector('small')?.textContent),
   ).toEqual(entries)
-  const button = screen.getByRole('button', { name: '3 dimensions' })
+  const button = screen.getByRole('button', { name: '3 parameters' })
   expect(button.getAttribute('aria-expanded')).toBe('false')
   await userEvent.click(button)
   expect(button.getAttribute('aria-expanded')).toBe('true')
   expect(screen.getByRole('columnheader', { name: 'shape' })).toBeTruthy()
 })
 
-it('keeps a dimensionless base variant and viewers can inspect without toggling', async () => {
+it('keeps a base configuration with no parameters and viewers can inspect without toggling', async () => {
   const view = props({ ...matrix, dimensions: [], variants: [{ config: {}, cells: {} }] })
   render(<SpecGrid {...view} disabled />)
   expect(screen.getByText('Base')).toBeTruthy()

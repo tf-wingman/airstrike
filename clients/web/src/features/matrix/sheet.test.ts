@@ -108,6 +108,15 @@ it('isolates overlapping sheets, partial configurations and unticked decisions',
   ).toBeUndefined()
 })
 
+it('displays assertion terminology for historical results without rewriting evidence', () => {
+  const result = { ...run.assessment.cells[0], reason: 'Missing or conflicting planned checks' }
+  const record = sheetResults(definition, matrix, [{ ...facts[0], result }], true)
+  expect(record.get(0)?.get(behavior)?.detail).toContain(
+    'Missing or conflicting planned assertions',
+  )
+  expect(result.reason).toBe('Missing or conflicting planned checks')
+})
+
 it('keeps grouping honest about blockers, running checks, failures and rule gaps', () => {
   const group: SpecMatrix = {
     ...matrix,

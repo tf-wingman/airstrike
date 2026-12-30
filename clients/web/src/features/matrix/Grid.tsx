@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronLeft, ChevronRight, Link2 } from 'lucide-react'
 import type { Definition } from '../../generated'
+import { displayReason } from '../../terms'
 import { Button, Empty, IconButton, Search, Status } from '../../ui'
 import { displayOutput } from '../execution/output'
 import { count } from '../resources/shared'
@@ -213,7 +214,7 @@ export function MatrixGrid({
     inspect(changed ? { ...selection, view } : selection)
   }
   return (
-    <section className="matrix-grid" aria-label="Action matrix">
+    <section className="matrix-grid" aria-label="Operation matrix">
       <div className="toolbar matrix-controls">
         <Search
           value={query}
@@ -231,8 +232,8 @@ export function MatrixGrid({
             setColumnPage(0)
           }}
         >
-          <option value="action">By action</option>
-          <option value="behavior">By behavior</option>
+          <option value="action">By operation</option>
+          <option value="behavior">By expected behavior</option>
         </select>
         {definition.dimensions.length > 1 && (
           <select
@@ -348,7 +349,7 @@ export function MatrixGrid({
                         markerLabels[summary.state],
                         summary.active && summary.state === 'fail' && 'Still running',
                         items.length > 1 && summary.breakdown,
-                        displayOutput(hint),
+                        displayOutput(displayReason(hint)),
                       ]
                         .filter(Boolean)
                         .join(' · ')

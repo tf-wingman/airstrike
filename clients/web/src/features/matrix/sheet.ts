@@ -1,4 +1,5 @@
 import type { Behavior, CellIntent, Definition, Labels, SpecMatrix } from '../../generated'
+import { displayReason } from '../../terms'
 import { matchesFilters } from './case-link'
 import { disabledCaseLookup } from './disabled'
 import { summarize, type Fact, type Selection } from './projection'
@@ -88,7 +89,7 @@ export function sheetResults(
         active,
         gap,
         disabled: disabled > 0 || undefined,
-        detail: [breakdown, disabled && disabled + ' with disabled cases', reason]
+        detail: [breakdown, disabled && disabled + ' with disabled cases', displayReason(reason)]
           .filter(Boolean)
           .join(' · '),
       })
