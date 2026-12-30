@@ -84,7 +84,7 @@ it('shows working coverage and switches to the selected frozen run without relab
   view.rerender(<MatrixPage />)
   expect(screen.getByRole('dialog', { name: 'Denies access' })).toBeTruthy()
   expect(screen.getByText('Pass · Verified refusal')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Add action' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add operation' })).toBeNull()
   expect(workspace.api.preview).toHaveBeenCalledTimes(1)
   expect(workspace.api.run).not.toHaveBeenCalled()
 })
@@ -109,25 +109,37 @@ it('keeps all rules inspectable with authoring disabled for viewers', async () =
   const user = userEvent.setup()
   workspace.canWrite = false
   render(<MatrixPage />)
-  await user.click(screen.getByRole('button', { name: /Behaviors 1/ }))
+  await user.click(screen.getByRole('button', { name: /Expected behaviors 1/ }))
   expect(screen.getByText('Denies access')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Edit Denies access' })).toBeNull()
-  expect((screen.getByRole('button', { name: 'Add behavior' }) as HTMLButtonElement).disabled).toBe(
-    true,
-  )
+  expect(
+    (screen.getByRole('button', { name: 'Add expected behavior' }) as HTMLButtonElement).disabled,
+  ).toBe(true)
   expect(screen.getByText(/operator access/)).toBeTruthy()
+})
+
+it('names shared rules consistently in tabs, tables and filters', async () => {
+  const user = userEvent.setup()
+  render(<MatrixPage />)
+  expect(screen.getByRole('heading', { name: 'Spec Matrices' })).toBeTruthy()
+  for (const label of ['Operations', 'Parameters', 'Expected behaviors']) {
+    await user.click(screen.getByRole('button', { name: label + ' 1' }))
+    expect(screen.getByRole('table', { name: label })).toBeTruthy()
+    await user.type(screen.getByPlaceholderText('Filter ' + label.toLowerCase() + '…'), 'absent')
+    expect(screen.getByText('No matching ' + label.toLowerCase())).toBeTruthy()
+  }
 })
 
 it('starts from an empty declaration without requesting a plan', async () => {
   const user = userEvent.setup()
   workspace.snapshot.definition = { ...run.plan.definition, actions: [], behaviors: [], cases: [] }
   render(<MatrixPage />)
-  await user.click(screen.getByRole('button', { name: 'Add action' }))
-  expect(screen.getByRole('dialog', { name: 'Add action' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Add operation' }))
+  expect(screen.getByRole('dialog', { name: 'Add operation' })).toBeTruthy()
   expect(workspace.api.preview).not.toHaveBeenCalled()
 })
 
-it('previews actions without rules and offers an editor for the exact gap', async () => {
+it('previews operations without rules and offers an editor for the exact gap', async () => {
   const user = userEvent.setup()
   const definition = { ...run.plan.definition, behaviors: [], cases: [] }
   workspace.snapshot.definition = definition
@@ -151,7 +163,7 @@ it('previews actions without rules and offers an editor for the exact gap', asyn
   await user.click(
     await screen.findByRole('button', { name: 'Add behavior for this configuration' }),
   )
-  expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('read')
+  expect((screen.getByLabelText('Operation') as HTMLSelectElement).value).toBe('read')
   expect((screen.getByLabelText('safe') as HTMLInputElement).checked).toBe(true)
 })
 

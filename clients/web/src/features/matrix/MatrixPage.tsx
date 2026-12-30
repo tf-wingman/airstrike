@@ -167,11 +167,11 @@ function RuleCatalog({
     : !canWrite
       ? 'Editing requires operator access on an active target.'
       : ''
-  const blocked = next === 'behaviors' && !hasAction ? 'Add an action first.' : reason
+  const blocked = next === 'behaviors' && !hasAction ? 'Add an operation first.' : reason
   return (
     <>
       <PageHeader
-        title={rules ? 'Shared rules' : 'Spec matrices'}
+        title={rules ? 'Shared rules' : 'Spec Matrices'}
         description={
           <span className="toolbar">
             {source}
@@ -259,7 +259,7 @@ function RuleCatalog({
                   if (selection) closeSelection()
                 }}
               >
-                {humanize(item)}{' '}
+                {item === 'matrix' ? 'Matrix' : humanize(sections[item] + 's')}{' '}
                 {item !== 'matrix' && (
                   <span className="inventory-count">{definition[item].length}</span>
                 )}
@@ -279,7 +279,7 @@ function RuleCatalog({
               />
             ) : (
               <Empty
-                title={`No ${activeTab} yet`}
+                title={`No ${sections[activeTab]}s yet`}
                 description={ruleHints[activeTab]}
                 action={
                   editable && (
@@ -289,7 +289,10 @@ function RuleCatalog({
                       }
                       icon={Plus}
                     >
-                      Add {activeTab === 'behaviors' && !hasAction ? 'action' : sections[activeTab]}
+                      Add{' '}
+                      {activeTab === 'behaviors' && !hasAction
+                        ? sections.actions
+                        : sections[activeTab]}
                     </Button>
                   )
                 }
@@ -333,16 +336,16 @@ function RuleCatalog({
                 <Empty
                   icon={Grid2X2}
                   title="Create the first Spec Matrix"
-                  description="Pick a workflow, add the dimensions and checks, then tick what each variant should cover."
+                  description="Choose a workflow, add parameters and operations, then tick what each configuration should cover."
                   action={
                     editable && (
                       <>
                         <Button icon={Plus} onClick={() => create('actions')}>
-                          Add action
+                          Add operation
                         </Button>
                         <Button
                           icon={MessageSquare}
-                          onClick={() => ask('Spec matrices · Working revision ' + revision)}
+                          onClick={() => ask('Spec Matrices · Working revision ' + revision)}
                         >
                           Ask in chat
                         </Button>
@@ -355,7 +358,7 @@ function RuleCatalog({
               ) : !facts.length ? (
                 <Empty
                   title="No obligations in scope"
-                  description="Check the behavior filters, dimensions and exclusions for this revision."
+                  description="Review the filters for expected behaviors, parameters and exclusions in this revision."
                 />
               ) : (
                 <MatrixGrid

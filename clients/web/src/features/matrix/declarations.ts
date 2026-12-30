@@ -1,9 +1,9 @@
 import type { Behavior, Definition, Step, Task, TestCase } from '../../generated'
 
 export const sections = {
-  actions: 'action',
-  behaviors: 'behavior',
-  dimensions: 'dimension',
+  actions: 'operation',
+  behaviors: 'expected behavior',
+  dimensions: 'parameter',
   exclusions: 'exclusion',
   cases: 'test case',
 } as const
@@ -44,13 +44,13 @@ export function references(definition: Definition, section: Section, key: string
   const { behaviors, exclusions, cases, campaigns } = definition
   if (section === 'actions') {
     for (const behavior of behaviors)
-      if (behavior.action === key) links.push(`Behavior · ${behavior.name}`)
+      if (behavior.action === key) links.push(`Expected behavior · ${behavior.name}`)
   }
   if (section === 'dimensions') {
     for (const exclusion of exclusions)
       if (Object.hasOwn(exclusion.when, key)) links.push(`Exclusion · ${exclusion.key}`)
     for (const behavior of behaviors)
-      if (Object.hasOwn(behavior.when, key)) links.push(`Behavior · ${behavior.name}`)
+      if (Object.hasOwn(behavior.when, key)) links.push(`Expected behavior · ${behavior.name}`)
   }
   for (const test of cases) {
     if (

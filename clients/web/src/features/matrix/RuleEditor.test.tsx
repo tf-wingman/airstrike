@@ -35,7 +35,7 @@ describe('matrix editor', () => {
   it('explains when a direct edit resets the origin and respects an explicit change', async () => {
     const user = userEvent.setup()
     render(open({ section: 'actions', value: { ...action, origin: 'inferred' } }))
-    expect(screen.getByText(/Inferred action. Saving edits/)).toBeTruthy()
+    expect(screen.getByText(/Inferred operation. Saving edits/)).toBeTruthy()
     await user.selectOptions(screen.getByLabelText('Origin'), 'approved')
     expect(screen.queryByText(/Saving edits/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -43,26 +43,26 @@ describe('matrix editor', () => {
   })
 
   it.each(['inferred', 'approved'] as const)(
-    'explains how direct edits affect an %s dimension',
+    'explains how direct edits affect the %s parameter',
     async (origin) => {
       const user = userEvent.setup()
       const dimension = { ...definition.dimensions[0], origin }
       render(open({ section: 'dimensions', value: dimension }))
       expect(
-        screen.getByText(/dimension\. Editing it here changes its origin to Manual/),
+        screen.getByText(/parameter\. Editing it here changes its origin to Manual/),
       ).toBeTruthy()
       expect(screen.queryByLabelText('Source')).toBeNull()
       expect(screen.queryByLabelText('Origin')).toBeNull()
       await user.click(screen.getByRole('button', { name: 'JSON' }))
       expect(
-        JSON.parse((screen.getByLabelText('Dimension JSON') as HTMLTextAreaElement).value),
+        JSON.parse((screen.getByLabelText('Parameter JSON') as HTMLTextAreaElement).value),
       ).toEqual(dimension)
-      const edit = screen.getByLabelText('Dimension JSON')
+      const edit = screen.getByLabelText('Parameter JSON')
       fireEvent.change(edit, {
         target: { value: JSON.stringify({ ...dimension, origin: 'manual' }) },
       })
       await user.click(screen.getByRole('button', { name: 'Form' }))
-      expect(screen.getByRole('alert').textContent).toContain('Keep the dimension origin unchanged')
+      expect(screen.getByRole('alert').textContent).toContain('Keep the parameter origin unchanged')
       fireEvent.change(edit, { target: { value: JSON.stringify(definition.dimensions[0]) } })
       await user.click(screen.getByRole('button', { name: 'Form' }))
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -77,8 +77,8 @@ describe('matrix editor', () => {
     expect(
       screen.getByText(/Completed observations can include failed browser assertions/),
     ).toBeTruthy()
-    await user.click(screen.getByLabelText('Critical behavior'))
-    expect(screen.getByText(/Every trial must pass/)).toBeTruthy()
+    await user.click(screen.getByLabelText('Critical expected behavior'))
+    expect(screen.getByText(/Every trial must satisfy/)).toBeTruthy()
     await user.selectOptions(screen.getByLabelText('Observe'), 'exit_code')
     expect(screen.queryByText(/Completed observations/)).toBeNull()
     expect((screen.getByLabelText('Expected value') as HTMLTextAreaElement).value).toBe('0')
@@ -93,7 +93,7 @@ describe('matrix editor', () => {
     await user.clear(expected)
     await user.type(expected, '403')
     await user.click(screen.getByLabelText('linux'))
-    await user.click(screen.getByRole('button', { name: 'Add behavior' }))
+    await user.click(screen.getByRole('button', { name: 'Add expected behavior' }))
     expect(workspace.saveDefinition).toHaveBeenCalledWith(
       {
         ...definition,
@@ -113,7 +113,7 @@ describe('matrix editor', () => {
           }),
         ],
       },
-      'Add behavior refuse-access',
+      'Add expected behavior refuse-access',
       3,
     )
   })
@@ -122,7 +122,7 @@ describe('matrix editor', () => {
     const request: RuleEdit = { section: 'dimensions', value: definition.dimensions[0] }
     const view = render(open(request))
     await user.click(screen.getByRole('button', { name: 'JSON' }))
-    const edit = screen.getByLabelText('Dimension JSON')
+    const edit = screen.getByLabelText('Parameter JSON')
     const replace = (values: unknown) =>
       fireEvent.change(edit, { target: { value: JSON.stringify({ ...request.value, values }) } })
     replace(1)
@@ -141,8 +141,8 @@ describe('matrix editor', () => {
     const user = userEvent.setup()
     render(open({ section: 'actions', value: action }))
     await user.click(screen.getByRole('button', { name: 'Remove' }))
-    expect(screen.getByText('Behavior · File found')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Remove action' }))
+    expect(screen.getByText('Expected behavior · File found')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Remove operation' }))
     expect(workspace.saveDefinition).not.toHaveBeenCalled()
   })
 })

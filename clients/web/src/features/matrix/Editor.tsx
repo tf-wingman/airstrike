@@ -137,7 +137,7 @@ export function Editor<T extends Entry>({
     const parsed: unknown = JSON.parse(json)
     if (section === 'dimensions' && object(parsed)) {
       if (Object.hasOwn(parsed, 'origin') && parsed.origin !== dimensionOrigin)
-        throw new Error('Keep the dimension origin unchanged.')
+        throw new Error('Keep the parameter origin unchanged.')
       if (dimensionOrigin) parsed.origin = dimensionOrigin
     }
     if (!hasShape(parsed, base.value))
@@ -253,7 +253,7 @@ export function Editor<T extends Entry>({
       <form ref={form} id={id} className="stack inventory-form" onSubmit={submit}>
         {!removing && dimensionOrigin && dimensionOrigin !== 'manual' && (
           <Notice>
-            {humanize(dimensionOrigin)} dimension. Editing it here changes its origin to Manual.
+            {humanize(dimensionOrigin)} parameter. Editing it here changes its origin to Manual.
           </Notice>
         )}
         {!creating &&

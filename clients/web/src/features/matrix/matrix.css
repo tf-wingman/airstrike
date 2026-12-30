@@ -29,6 +29,13 @@
   max-width: 32rem;
   overflow-wrap: anywhere;
 }
+@container inventory (max-width: 480px) {
+  .matrix-view .inventory-row-actions .btn:not(.icon) {
+    max-width: 112px;
+    white-space: normal;
+    line-height: 1.3;
+  }
+}
 .toolbar > select.matrix-source {
   max-width: min(100%, 260px);
 }

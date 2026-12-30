@@ -61,7 +61,7 @@ describe('editing a working declaration', () => {
       ],
     }
     expect(references(definition, 'actions', 'read')).toEqual([
-      'Behavior · Can read',
+      'Expected behavior · Can read',
       'Case · Read an item',
     ])
     expect(references(definition, 'behaviors', read.key)).toEqual([

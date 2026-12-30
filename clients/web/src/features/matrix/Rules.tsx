@@ -4,14 +4,14 @@ import type { Definition, Filters } from '../../generated'
 import { Button, Empty, IconButton, Search, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { count, search } from '../resources/shared'
-import { newBehavior, requiresCheck } from './declarations'
+import { newBehavior, requiresCheck, sections } from './declarations'
 import { expected, type RuleEdit } from './RuleEditor'
 import type { Selection } from './projection'
 
 export const ruleHints = {
   actions: 'Describe the operations a test case can perform and their preconditions.',
-  behaviors: 'Connect an observable outcome and a check to an action.',
-  dimensions: 'Define the possible values for each configuration variable.',
+  behaviors: 'Define the outcome of an operation and the assertion that verifies it.',
+  dimensions: 'Define the possible values of each parameter.',
   exclusions: 'Identify combinations to skip or mark as invalid and record why.',
 }
 
@@ -59,13 +59,14 @@ export function Rules({
   const rows = rowsFor(section, definition).filter(
     ({ value }) => !query.trim() || search(query, JSON.stringify(value)),
   )
-  const caption = humanize(section)
+  const plural = sections[section] + 's'
+  const caption = humanize(plural)
   return (
     <div className="inventory-view">
       <div className="toolbar">
         <Search
           value={query}
-          placeholder={'Filter ' + section + '…'}
+          placeholder={'Filter ' + plural + '…'}
           onChange={(q) => {
             setQuery(q)
             setLimit(50)
@@ -77,7 +78,7 @@ export function Rules({
       </div>
       {!rows.length ? (
         <Empty
-          title={`No matching ${section}`}
+          title={`No matching ${plural}`}
           action={<Button onClick={() => setQuery('')}>Clear filters</Button>}
         />
       ) : (
@@ -133,7 +134,7 @@ export function Rules({
                       ? count(value.values.length, 'value')
                       : 'when' in value
                         ? filterText(value.when)
-                        : count(counts.get(value.key) ?? 0, 'behavior')
+                        : count(counts.get(value.key) ?? 0, sections.behaviors)
                   const selection =
                     request.section === 'actions'
                       ? { action: value.key }
@@ -187,7 +188,7 @@ export function Rules({
                                   })
                                 }
                               >
-                                Behavior
+                                Expected behavior
                               </Button>
                             )}
                             {request.section === 'behaviors' && requiresCheck(request.value) && (
@@ -216,7 +217,7 @@ export function Rules({
           </div>
           {rows.length > limit && (
             <Button small onClick={() => setLimit(limit + 50)}>
-              Show more {section}
+              Show more {plural}
             </Button>
           )}
         </>

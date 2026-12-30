@@ -135,7 +135,7 @@ function CheckFields({
       {value.field === 'grade' ? (
         <Field
           label="Rubric"
-          hint="Describe the decision a deterministic check cannot make, including grounds for abstention."
+          hint="Describe the decision a deterministic assertion cannot make, including grounds for abstention."
         >
           <textarea
             required
@@ -169,7 +169,7 @@ export function RuleEditor({ request, ...actions }: EditActions & { request: Rul
       return (
         <Editor {...actions} {...request}>
           {(draft, patch) => (
-            <Field label="Precondition" hint="What must be true before this action starts?">
+            <Field label="Precondition" hint="What must be true before this operation starts?">
               <textarea
                 rows={2}
                 value={draft.precondition}
@@ -224,7 +224,7 @@ export function RuleEditor({ request, ...actions }: EditActions & { request: Rul
               />
               {!Object.keys(draft.when).length && (
                 <Notice tone="warning">
-                  This rule affects every configuration. Choose dimension values to narrow it.
+                  This rule affects every configuration. Choose parameter values to narrow it.
                 </Notice>
               )}
             </>
@@ -237,13 +237,13 @@ export function RuleEditor({ request, ...actions }: EditActions & { request: Rul
           {(draft, patch, definition) => (
             <>
               <div className="inventory-fields">
-                <Field label="Action">
+                <Field label="Operation">
                   <select
                     value={draft.action}
                     required
                     onChange={(e) => patch({ action: e.target.value })}
                   >
-                    <option value="">Select an action</option>
+                    <option value="">Select an operation</option>
                     {definition.actions.map((item) => (
                       <option value={item.key} key={item.key}>
                         {item.name}
@@ -266,9 +266,7 @@ export function RuleEditor({ request, ...actions }: EditActions & { request: Rul
                 </Field>
               </div>
               {draft.expectation === 'refuse' && (
-                <Notice>
-                  Check for the intended refusal. A matching observation passes the check.
-                </Notice>
+                <Notice>A refusal passes when the observed result matches the assertion.</Notice>
               )}
               {requiresCheck(draft) && (
                 <CheckFields
@@ -283,11 +281,12 @@ export function RuleEditor({ request, ...actions }: EditActions & { request: Rul
                   checked={draft.critical}
                   onChange={(e) => patch({ critical: e.target.checked })}
                 />
-                Critical behavior
+                Critical expected behavior
               </label>
               {draft.critical && (
                 <span className="muted small-text">
-                  Every trial must pass this behavior, even if the case permits fewer passes.
+                  Every trial must satisfy this expected behavior, even if the case permits fewer
+                  passes.
                 </span>
               )}
               <Filters
