@@ -81,6 +81,24 @@ impl Pending {
             )
             .map_err(Error::Invalid)?
         } else {
+            if mode == Mode::Edit && ChatAction::from_request(prompt).is_some() {
+                return Err(Error::Invalid(
+                    "Select the control and confirm the exact change with the Coordinator.".into(),
+                ));
+            }
+            // A selected tick has a narrower scope than any authoring or
+            // launch command. Never let it fall through to a Target-wide edit.
+            if mode != Mode::Review
+                && let Some(view) = &input.view
+                && (view.dirty
+                    || view.run_id.is_some()
+                    || view.kind == "revision"
+                    || matches!(view.kind.as_str(), "cell" | "row"))
+            {
+                return Err(Error::Invalid(
+                    "Use a saved working view without a row or cell selection for a Target-wide command.".into(),
+                ));
+            }
             None
         };
         let mut content = sanitize(&input.content);
@@ -230,6 +248,11 @@ mod tests {
         assert_eq!(plain.mode, Mode::Chat);
         for invalid in [
             SendMessage {
+                content: "/edit Turn on this button in this matrix".into(),
+                action: None,
+                ..body.clone()
+            },
+            SendMessage {
                 view: None,
                 ..body.clone()
             },
@@ -273,6 +296,66 @@ mod tests {
             },
         ] {
             assert!(submit(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn broad_commands_cannot_misinterpret_a_control_or_an_immutable_view() {
+        let detail = fixture();
+        let current = ChatView {
+            target_id: detail.target.id,
+            revision: 7,
+            page: "matrix".into(),
+            kind: "matrix".into(),
+            ..Default::default()
+        };
+        let send = |content: &str, view: &ChatView| {
+            Pending::new(
+                Uuid::now_v7(),
+                detail.clone(),
+                SendMessage {
+                    agent: "coordinator".into(),
+                    content: content.into(),
+                    view: Some(view.clone()),
+                    ..Default::default()
+                },
+            )
+        };
+        assert!(send("/edit Update the suite", &current).is_ok());
+        assert!(
+            send(
+                "/edit Turn this on\n\nAirStrike context (reference only)\nX",
+                &current
+            )
+            .is_err()
+        );
+        for selected in [
+            ChatView {
+                dirty: true,
+                ..current.clone()
+            },
+            ChatView {
+                run_id: Some(Uuid::now_v7()),
+                ..current.clone()
+            },
+            ChatView {
+                kind: "revision".into(),
+                ..current.clone()
+            },
+            ChatView {
+                kind: "cell".into(),
+                ..current.clone()
+            },
+            ChatView {
+                kind: "row".into(),
+                ..current.clone()
+            },
+        ] {
+            for command in ["/edit", "/discover", "/run", "/iterate"] {
+                assert!(send(&format!("{command} Change the suite"), &selected).is_err());
+            }
+            assert!(send("/review Explain this", &selected).is_ok());
+            assert!(send("What is this?", &selected).is_ok());
         }
     }
 
