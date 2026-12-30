@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 /// Resolved selectors. An empty set here means that the intersection is empty.
 pub struct Selection<'a> {
+    pub matrix: Option<&'a str>,
     pub cases: BTreeSet<&'a str>,
     pub behaviors: BTreeSet<&'a str>,
     pub when: Filters,
@@ -48,6 +49,17 @@ pub fn resolve_scope<'a>(
     scope: &LaunchScope,
 ) -> Result<Selection<'a>, String> {
     validation::validate_filters(&def.dimensions, &scope.when)?;
+    let matrix = scope
+        .matrix
+        .as_deref()
+        .map(|key| {
+            def.matrices
+                .iter()
+                .find(|m| m.key == key)
+                .map(|m| m.key.as_str())
+                .ok_or("Unknown launch matrix")
+        })
+        .transpose()?;
     let host = if scope.host.is_empty() {
         None
     } else {
@@ -102,6 +114,7 @@ pub fn resolve_scope<'a>(
         return Err("Pairwise selection needs the whole grid. Remove the slice or select a different coverage policy".into());
     }
     Ok(Selection {
+        matrix,
         policy,
         slice: scope.slice.clone(),
         when,

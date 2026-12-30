@@ -34,6 +34,11 @@ fn rows<'a>(def: &'a Definition, selection: &Selection, narrow: bool) -> Vec<Row
         .collect();
     let mut rows = BTreeMap::new();
     for matrix in &def.matrices {
+        // Filter before deduplicating rows. A matching configuration on
+        // another sheet cannot supply a tick, a boundary or a prerequisite.
+        if selection.matrix.is_some_and(|key| key != matrix.key) {
+            continue;
+        }
         let mut edges = BTreeMap::new();
         if selection.policy == Coverage::Boundary {
             for dim in &matrix.dimensions {

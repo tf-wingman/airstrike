@@ -75,6 +75,10 @@ record!(
 record!(LaunchScope {
     campaign: String, host: String, cases: Vec<String>, behaviors: Vec<String>,
     when: Filters, policy: Option<Coverage>, seed: u32,
+    // A missing key requests the union of all matrices, as in older plans.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    matrix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     slice: Option<ConfigurationSlice>
@@ -242,6 +246,25 @@ impl From<&Run> for RunSummary {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn matrix_selector_round_trips_without_changing_legacy_scope_digests() {
+        let prior = serde_json::json!({
+            "campaign":"all", "host":"", "cases":[], "behaviors":[],
+            "when":{}, "policy":null, "seed":0
+        });
+        let mut scope: LaunchScope = serde_json::from_value(prior.clone()).unwrap();
+        assert_eq!(scope.matrix, None);
+        assert_eq!(digest(&prior), digest(&scope));
+        scope.matrix = Some("editing".into());
+        assert_ne!(digest(&prior), digest(&scope));
+        let encoded = serde_json::to_value(&scope).unwrap();
+        assert_eq!(encoded["matrix"], "editing");
+        assert_eq!(
+            serde_json::from_value::<LaunchScope>(encoded).unwrap(),
+            scope
+        );
+    }
 
     #[test]
     fn new_cutoffs_round_trip_without_changing_existing_job_digests() {

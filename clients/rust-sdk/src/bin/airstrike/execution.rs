@@ -131,6 +131,7 @@ impl From<Selection> for LaunchScope {
         Self {
             host: selection.host.unwrap_or_default(),
             campaign: selection.campaign.unwrap_or_default(),
+            matrix: None,
             cases: selection.cases,
             behaviors: selection.behaviors,
             when,

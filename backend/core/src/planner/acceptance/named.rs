@@ -49,6 +49,126 @@ fn union_ticked_actions_and_behaviors_once_and_keep_the_authored_snapshot() {
 }
 
 #[test]
+fn matrix_scope_preserves_only_local_ticks_on_shared_rows() {
+    let mut detail = editing();
+    let scope = LaunchScope {
+        matrix: Some("permissions".into()),
+        ..Default::default()
+    };
+    let plan = compile(&detail, &scope).unwrap();
+    assert_eq!(plan.definition, detail.definition);
+    assert_eq!(plan.scope, scope);
+    assert_eq!(plan.obligations.len(), 1);
+    assert_eq!(plan.assignments.len(), 1);
+    let job = &plan.assignments[0];
+    assert_eq!(job.checks.len(), 1);
+    assert_eq!(job.checks[0].behavior, "deny");
+    assert_eq!(subset(&plan, &job.key).unwrap().scope.matrix, scope.matrix);
+
+    // The other matrix still requires both behaviors for this exact row.
+    detail.definition.matrices[1].variants[0]
+        .cells
+        .insert("behavior:deny".into(), CellIntent::Off);
+    let empty = compile(&detail, &scope).unwrap();
+    assert!(empty.assignments.is_empty() && empty.obligations.is_empty());
+    let union = compile(&detail, &Default::default()).unwrap();
+    assert_eq!(count(&union, Disposition::Selected), 3);
+
+    // Even when the work coincides, the reviewed scope is part of the plan.
+    let same = compile(
+        &detail,
+        &LaunchScope {
+            matrix: Some("editing".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(same.assignments, union.assignments);
+    assert_ne!(same.digest, union.digest);
+}
+
+#[test]
+fn unknown_and_empty_matrix_keys_cannot_launch_the_entire_target() {
+    for detail in [editing(), documents()] {
+        for key in ["", "missing", "Editing", " editing "] {
+            let scope = LaunchScope {
+                matrix: Some(key.into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                compile(&detail, &scope).unwrap_err(),
+                "Unknown launch matrix"
+            );
+        }
+    }
+}
+
+#[test]
+fn numbered_slices_and_other_selectors_intersect_the_selected_matrix() {
+    let detail = editing();
+    let mut scope = LaunchScope {
+        matrix: Some("permissions".into()),
+        slice: Some(ConfigurationSlice { number: 1, rows: 1 }),
+        ..Default::default()
+    };
+    let plan = compile(&detail, &scope).unwrap();
+    assert_eq!(plan.configuration_range.unwrap().total, 1);
+    assert_eq!(plan.assignments[0].config["role"], "viewer");
+    scope.slice.as_mut().unwrap().number = 2;
+    assert!(
+        compile(&detail, &scope)
+            .unwrap_err()
+            .contains("between 1 and 1")
+    );
+    scope.matrix = Some("editing".into());
+    scope.campaign = "viewer".into();
+    scope.slice.as_mut().unwrap().number = 1;
+    let viewer = compile(&detail, &scope).unwrap();
+    assert_eq!(viewer.configuration_range.unwrap().total, 2);
+    assert_eq!(viewer.assignments[0].config["role"], "viewer");
+    scope.host = "linux-b".into();
+    let pinned = compile(&detail, &scope).unwrap();
+    assert_eq!(pinned.configuration_range.unwrap().total, 1);
+    assert_eq!(pinned.assignments[0].hosts, ["linux-b"]);
+    scope.slice = None;
+    scope.when.insert("role".into(), vec!["editor".into()]);
+    assert!(compile(&detail, &scope).unwrap().assignments.is_empty());
+    scope.when.clear();
+    scope.policy = Some(Coverage::Regression);
+    assert!(compile(&detail, &scope).unwrap().assignments.is_empty());
+}
+
+#[test]
+fn prerequisites_cannot_borrow_ticks_from_another_matrix() {
+    let mut detail = editing();
+    let scope = LaunchScope {
+        matrix: Some("permissions".into()),
+        ..Default::default()
+    };
+    let cells = &mut detail.definition.matrices[1].variants[0].cells;
+    cells.insert("behavior:deny".into(), CellIntent::Off);
+    cells.insert("behavior:preserved".into(), CellIntent::Required);
+    detail.definition.cases[0].steps[1]
+        .requires
+        .push("decision".into());
+    compile(&detail, &Default::default()).unwrap();
+    let error = compile(&detail, &scope).unwrap_err();
+    assert!(error.contains("decision") && error.contains("ticked"));
+
+    detail.definition.cases[0].steps[1].requires.clear();
+    let mut prepare = detail.definition.cases[0].clone();
+    prepare.key = "prepare".into();
+    prepare.steps.truncate(1);
+    detail.definition.cases[0]
+        .requires
+        .push(prepare.key.clone());
+    detail.definition.cases.push(prepare);
+    compile(&detail, &Default::default()).unwrap();
+    let error = compile(&detail, &scope).unwrap_err();
+    assert!(error.contains("prerequisite") && error.contains("prepare"));
+}
+
+#[test]
 fn independent_tables_keep_their_axes_placements_and_coverage_gaps() {
     let mut detail = editing();
     let export: airstrike_model::Definition = serde_json::from_value(json!({
