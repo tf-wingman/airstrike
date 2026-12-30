@@ -48,7 +48,9 @@ session. Ctrl+Q or Command+Q closes the window.
    drafts and selections.
 2. In **Resources**, owners can declare dedicated Hosts and attach
    resources. Use **Bindings** to inspect the available local and SSH
-   connections. Select a Host and choose **Probe** to check its availability.
+   connections. **Capabilities** describes what a Host provides. A test
+   case can require matching capabilities. Select a Host and choose **Probe**
+   to check its availability.
 3. In **Spec Matrices**, define what each configuration must do. **Test Cases**
    holds the steps and checks that implement those requirements. A case
    can cover several cells. For a **Browser** task, enter the

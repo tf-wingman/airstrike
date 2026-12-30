@@ -31,7 +31,8 @@ pub(super) fn case(
         &mut case.hosts,
         d.hosts.iter().map(|item| item.key.as_str()),
     );
-    ui.collapsing("Resources, labels & provenance", |ui| {
+    ui.collapsing("Resources, capabilities & provenance", |ui| {
+        ui.weak("The test Host must provide each required capability.");
         labels(ui, &mut case.labels, &mut scratch[0]);
         quantities(ui, "Resource claims", &mut case.claims, &mut scratch[1]);
         strings(ui, "Requirements", &mut case.requires);

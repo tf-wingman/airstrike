@@ -308,7 +308,10 @@ impl Session {
             ui.label(format!("{name}    {amount}"));
         }
         if !host.labels.is_empty() {
-            ui.weak(super::plan::configuration(&host.labels));
+            ui.label(format!(
+                "Capabilities   {}",
+                super::plan::configuration(&host.labels)
+            ));
         }
         section(ui, "Attached resources");
         let attached_resources: Vec<_> = current
@@ -385,6 +388,22 @@ fn matches_host(host: &Host, needle: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_capabilities_use_the_saved_labels() {
+        let ctx = Context::default();
+        let client = Client::new("http://127.0.0.1:0", "test-only").unwrap();
+        let mut app = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+        let current: TargetDetail = serde_json::from_value(serde_json::json!({
+            "definition": {"hosts":[{"key":"worker","labels":{"gpu":"yes"}}]}
+        }))
+        .unwrap();
+        let mut frame = ctx.run_ui(Default::default(), |ui| app.hosts(ui, &current));
+        frame.textures_delta.clear();
+        assert!(frame.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Text(t) if t.galley.text().starts_with("Capabilities") && t.galley.text().contains("gpu=yes")
+        )));
+    }
 
     #[test]
     fn a_reused_host_key_cannot_inherit_a_previous_revisions_probe() {

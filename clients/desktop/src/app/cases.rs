@@ -138,6 +138,12 @@ impl Session {
         if !case.build.is_empty() {
             ui.label(format!("Build   {}", case.build));
         }
+        if !case.labels.is_empty() {
+            ui.label(format!(
+                "Required capabilities   {}",
+                plan::configuration(&case.labels)
+            ));
+        }
         if !case.requires.is_empty() {
             ui.label(format!("Prerequisites   {}", case.requires.join(", ")));
         }

@@ -207,7 +207,7 @@ fn pairs<T: Default>(
 }
 
 pub fn labels(ui: &mut Ui, entries: &mut Labels, scratch: &mut String) {
-    pairs(ui, "Labels", entries, scratch, |ui, value| {
+    pairs(ui, "Capabilities", entries, scratch, |ui, value| {
         ui.text_edit_singleline(value);
     });
 }
