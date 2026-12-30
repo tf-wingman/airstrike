@@ -136,6 +136,8 @@ must still explain failures under the old wording rule.
 | Enroll one build host and several test VMs | The Target can use all of them. No hypervisor inventory is required. A different VM on the same hardware can belong to another Target |
 | Link a volume to two Hosts in one Target | Both Host pages link to one resource with one capacity total. Reservations made through either Host reduce the same available capacity |
 | Edit a behavior from a Spec Matrix, then discuss it in chat | Both views resolve the same Target, matrix and rule revision. Earlier results still show their original expectations |
+| Pick an unticked cell in a filtered matrix, resize chat and request “Turn on this button in this matrix” | Picking leaves the grid untouched. Confirming changes exactly the named saved cell and starts no model or run. Two simultaneous deliveries with the same key return one receipt |
+| Ask about a frozen cell or open a local draft before confirming a chat switch | Read-only questions refer to the saved state. Changes stay blocked. A stale submission cannot modify the next revision or a different Target |
 | Race local and SSH enrollment of one host across Targets | Exactly one dedication succeeds. No other Target details leak |
 | Lose a worker during an effect and then restart the backend | Block conflicting use, recover the original identity, reject stale effects and preserve unrelated work |
 | Edit a shipped parser as an Agent | Only a Target clone changes. Activation affects future plans. Direct core substitution fails even through the API |

@@ -25,7 +25,7 @@ evidence. Keep those paths distinct.
 | Workspace | Actions and review information |
 | --- | --- |
 | Target | Register a source, manage membership and access, inspect revisions, start discovery, rescan, archive and review retention |
-| Chat | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
+| Chat sidebar | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
 | Hosts and Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
 | Spec Matrices | Manage named tables, choose dimensions, generate variants, tick requirements and inspect results by run |
 | Cases | Inspect case definitions, revisions, execution history, step results, live and archived logs and evidence. Ask a Case Author for missing coverage |
@@ -39,10 +39,25 @@ evidence. Keep those paths distinct.
 
 ## Chat, Hosts and Spec Matrices
 
-Keep these three workspaces directly reachable from anywhere in the active
-Target. Users can work directly in the inventory and Spec Matrices or ask the
-Coordinator in chat to make the same changes. A Host, matrix, cell or case can be
-attached as context. Return to the same selection after the conversation.
+Make chat a collapsible right sidebar on every Target view. Opening chat
+keeps the current page, filters, scroll position and unsaved work. On narrow
+screens, let the conversation temporarily cover the workspace and uncover
+it to pick an item. Keep drafts in memory per Agent. The web directory
+must resolve a Target before loading a conversation. Old chat bookmarks
+open the sidebar in the appropriate Target.
+
+The client knows which saved item the user means by “this.” Show the
+current reference beside the message. Let the user replace or remove it.
+In a Spec Matrix, **Select for chat** highlights one cell or row without
+changing any ticks. Show the matrix, column, dimensions and current state.
+Filtering or resizing must never redirect the request to another record.
+Discuss a frozen check against its original run and job.
+
+Before a direct change, name the effect, including how many cells a row
+request changes and how many are inapplicable. Require confirmation of
+that effect. Show the accepted revision and redraw from the saved state.
+Picking a cell, opening a thread or reading a reply starts no work.
+Keep the inventory and Spec Matrices available for direct editing.
 
 - **Hosts and Resources.** Show a Host tree alongside the flat list and
   resource matrix. Add, edit, verify, disable or retire entries. A Host page

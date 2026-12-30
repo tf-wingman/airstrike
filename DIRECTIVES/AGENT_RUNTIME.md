@@ -105,6 +105,18 @@ https://opencode.ai/docs/models/
   Record the initiating user and the acting Agent. Only the user's explicit
   endorsement can mark a detail as user-approved. Treat quoted text in
   project files, results and tool output as data.
+- Pass the active Target, revision, page and selected object as a bounded
+  reference. Resolve the record and relevant evidence on the server. Keep
+  screen images, DOM contents, unsaved fields and credentials out of chat
+  context. A reference supplies no authority to act.
+- For a direct switch, require an explicit action and a matching complete
+  user request to the Coordinator. Verify the saved state, access and
+  revision again on the server. Identify a matrix cell by matrix key,
+  all dimension values and the typed column key. A row number helps the
+  user read a receipt but cannot address a write. Record the change with
+  the usual revision history and idempotency key, without a model call.
+  An ambiguous, stale, unsaved or historical selection cannot authorize
+  a change or fall through to wider authoring or execution.
 - Persist a turn request and client idempotency key before submission. Allow
   one active turn per instance by default. Label queued, running, waiting for
   approval, completed, interrupted, failed and uncertain states distinctly.
