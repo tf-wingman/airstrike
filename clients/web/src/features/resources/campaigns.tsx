@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, Pencil, Play, Plus } from 'lucide-react'
 import type { Campaign, Plan, RunSummary } from '../../generated'
+import { displayReason } from '../../terms'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
@@ -135,7 +136,9 @@ function summarize(plan: Plan) {
   for (const item of plan.obligations) {
     checks.set(item.disposition, (checks.get(item.disposition) ?? 0) + 1)
     if (item.disposition !== 'selected') {
-      const reason = [humanize(item.disposition), item.reason].filter(Boolean).join(' · ')
+      const reason = [humanize(item.disposition), displayReason(item.reason)]
+        .filter(Boolean)
+        .join(' · ')
       omissions.set(reason, (omissions.get(reason) ?? 0) + 1)
     }
   }

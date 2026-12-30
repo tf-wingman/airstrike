@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeft, FileCode2, ListOrdered, Logs } from 'lucide-react'
 import type { Assignment, Attempt, Job, Run, TestCase, Trial } from '../../generated'
+import { displayReason } from '../../terms'
 import { pathFor } from '../../routes'
 import { Button, Empty, Notice, PageHeader, Status, humanize, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -260,7 +261,9 @@ export function JobDetail({
               {(assignment.blocked || assignment.reasons.length > 0) && (
                 <pre>
                   <Output
-                    text={[assignment.blocked, ...assignment.reasons].filter(Boolean).join('\n')}
+                    text={[assignment.blocked, ...assignment.reasons.map(displayReason)]
+                      .filter(Boolean)
+                      .join('\n')}
                   />
                 </pre>
               )}

@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Logs } from 'lucide-react'
 import type { Observation, Run } from '../../generated'
+import { displayReason } from '../../terms'
 import { Button, Status } from '../../ui'
 import { type JudgeCheck } from './calibration'
 import { Evidence, RunLogs } from './evidence'
@@ -90,7 +91,7 @@ export function JudgeEvidence({
             ))
           ) : (
             <p>
-              <Output text={check.reason} />
+              <Output text={displayReason(check.reason)} />
             </p>
           )}
         </div>

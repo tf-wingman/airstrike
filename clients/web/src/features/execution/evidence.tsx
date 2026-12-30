@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Image, Logs } from 'lucide-react'
 import type { Artifact, CheckResult, Job, Observation, Run } from '../../generated'
+import { displayReason } from '../../terms'
 import { Button, Notice, Status, duration, errorMessage, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { terminal } from './controls'
@@ -177,7 +178,7 @@ export function Check({ result, run, job }: { result: CheckResult; run: Run; job
       </div>
       {result.reason && (
         <p>
-          <Output text={result.reason} />
+          <Output text={displayReason(result.reason)} />
         </p>
       )}
       <dl className="execution-values">

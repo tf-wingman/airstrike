@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Assignment, Plan, Task, TestCase } from '../../generated'
+import { displayReason } from '../../terms'
 import { Button, Notice, Status, humanize } from '../../ui'
 import { activeSteps } from '../execution/steps'
 import { sliceRange } from '../execution/summary'
@@ -171,7 +172,7 @@ function PlanDetails({
       {assignment.reasons.length > 0 && (
         <>
           <dt>Placement notes</dt>
-          <dd>{assignment.reasons.join(' · ')}</dd>
+          <dd>{assignment.reasons.map(displayReason).join(' · ')}</dd>
         </>
       )}
     </dl>
@@ -299,7 +300,7 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
                 <strong>{entry.behavior || entry.action}</strong>
                 {entry.disposition !== 'missing' && ' · ' + humanize(entry.disposition)}
                 <div className="muted">
-                  {[pairs(entry.config), entry.reason].filter(Boolean).join(' · ')}
+                  {[pairs(entry.config), displayReason(entry.reason)].filter(Boolean).join(' · ')}
                 </div>
               </div>
             )}

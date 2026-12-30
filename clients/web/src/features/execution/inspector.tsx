@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Grid2X2 } from 'lucide-react'
 import type { Run } from '../../generated'
+import { displayReason } from '../../terms'
 import { pathFor } from '../../routes'
 import { Button, Drawer, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -111,7 +112,7 @@ function Checks({ run, contribution }: { run: Run; contribution: Contribution })
 function Details({ run, result }: { run: Run; result: Result }) {
   const [limit, setLimit] = useState(8)
   const { fact, behavior, contributions } = result
-  const reason = fact.result?.reason || fact.reason
+  const reason = displayReason(fact.result?.reason || fact.reason)
   return (
     <div className="stack">
       <div className="toolbar">

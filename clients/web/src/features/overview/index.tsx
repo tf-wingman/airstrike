@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { Incident, Run, RunSummary } from '../../generated'
+import { displayReason } from '../../terms'
 import { pathFor, type Page } from '../../routes'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
@@ -390,7 +391,7 @@ function Attention({ run }: { run: Run }) {
             <span className="muted small-text">
               {config}
               {(fact.result?.reason || fact.reason) &&
-                ' · ' + displayOutput(fact.result?.reason || fact.reason)}
+                ' · ' + displayOutput(displayReason(fact.result?.reason || fact.reason))}
             </span>
           </span>
           <ChevronRight size={15} aria-hidden />

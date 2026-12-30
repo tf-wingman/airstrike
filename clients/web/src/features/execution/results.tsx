@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowRightLeft, ChartNoAxesCombined, Grid2X2, ListChecks, RefreshCw } from 'lucide-react'
 import type { Run, RunSummary } from '../../generated'
+import { displayReason } from '../../terms'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
@@ -99,6 +100,7 @@ function ResultTable({ run, baseline }: { run: Run; baseline?: Run }) {
             item.config,
             item.fact.reason,
             item.fact.result?.reason,
+            displayReason(item.fact.result?.reason || item.fact.reason),
             ...item.contributions.flatMap((link) => [
               link.assignment.case,
               link.job?.host,
@@ -223,7 +225,7 @@ function DecisionRow({
   comparing: boolean
 }) {
   const result = (row.current ?? row.prior)!
-  const reason = result.fact.result?.reason || result.fact.reason
+  const reason = displayReason(result.fact.result?.reason || result.fact.reason)
   return (
     <tr>
       <th scope="row">
