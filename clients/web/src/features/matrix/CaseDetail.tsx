@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeft, Copy, MessageSquare, Pencil, Play, ScrollText } from 'lucide-react'
+import { ArrowLeft, Copy, Pencil, Play, ScrollText } from 'lucide-react'
 import type { Definition, Run, RunSummary, TestCase } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
@@ -14,6 +14,7 @@ import {
   timestamp,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from '../agents/AskInChat'
 import { Check, RunLogs } from '../execution/evidence'
 import { Output } from '../execution/output'
 import { activeSteps } from '../execution/steps'
@@ -486,12 +487,18 @@ function caseHistory(key: string, runs: RunSummary[], run?: Run) {
 }
 
 function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draft) => void }) {
-  const { runs, hasOlderRuns, navigate, launch, canWrite, ask, revision, snapshot, stale } =
+  const { runs, hasOlderRuns, navigate, launch, canWrite, revision, snapshot, stale } =
     useWorkspace()
   const definition = run?.plan.definition ?? snapshot.definition
   const links = useMemo(() => caseMatrixIndex(definition)(test), [definition, test])
-  const assigned = run?.plan.assignments.some((item) => item.case === test.key)
+  const assigned = run?.plan.assignments.find(
+    (item) => item.case === test.key && (!assignment || item.key === assignment),
+  )
   const [view, setView] = useState(assigned || assignment ? 'Execution' : 'Definition')
+  const job =
+    view === 'Execution' && assigned
+      ? run?.jobs.find((item) => item.assignment_key === assigned.key)
+      : undefined
   const history = caseHistory(test.key, runs, run)
   const reason = stale
     ? 'Reconnect to make changes.'
@@ -521,12 +528,16 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
         description={source + ' · ' + test.key + (test.disabled ? ' · Disabled' : '')}
         actions={
           <>
-            <Button
-              icon={MessageSquare}
-              onClick={() => ask(`Test case ${test.key} · ${run ? 'Run ' + run.id : source}`)}
-            >
-              Ask in chat
-            </Button>
+            <AskInChat
+              focus={{
+                page: 'cases',
+                kind: 'case',
+                key: test.key,
+                enabled: !test.disabled,
+                run_id: run?.id,
+                job_id: job?.id,
+              }}
+            />
             {run ? (
               <>
                 <Button

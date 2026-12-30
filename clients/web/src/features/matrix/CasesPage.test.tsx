@@ -27,6 +27,8 @@ const workspace = {
   api: { logs: vi.fn(), run: vi.fn() },
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 beforeEach(() => {
   workspace.route = {}
   workspace.hasOlderRuns = false
@@ -167,6 +169,41 @@ it('returns from an executable step to its exact working requirement', async () 
     undefined,
     JSON.stringify({ matrix: 'reading', behavior: 'denied', configuration: { mode: 'safe' } }),
   )
+})
+
+it('selects the working case or its frozen job in chat without leaving the page', async () => {
+  const user = userEvent.setup()
+  workspace.snapshot.definition.cases[0].disabled = true
+  workspace.route = { id: 'private' }
+  const view = render(<CasesPage />)
+  const ask = () => user.click(screen.getByRole('button', { name: 'Ask in chat' }))
+  const reference = {
+    target_id: 'target',
+    revision: 2,
+    page: 'cases',
+    kind: 'case',
+    key: 'private',
+    enabled: false,
+    column: '',
+    config: {},
+    dirty: false,
+  }
+  await ask()
+  expect(pick).toHaveBeenCalledWith(reference)
+  workspace.route = { id: 'private', sub: 'record' }
+  view.rerender(<CasesPage />)
+  await ask()
+  expect(pick).toHaveBeenLastCalledWith({
+    ...reference,
+    enabled: true,
+    run_id: 'record',
+    job_id: 'job',
+  })
+  await user.click(screen.getByRole('button', { name: 'Definition' }))
+  await ask()
+  expect(pick).toHaveBeenLastCalledWith({ ...reference, enabled: true, run_id: 'record' })
+  expect(workspace.navigate).not.toHaveBeenCalled()
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
 })
 
 it('shows the intent of each check and keeps its exact rule with technical inputs', async () => {
