@@ -49,7 +49,7 @@ export function Difference({ changes, ...labels }: { changes: Change[] } & Label
   const needle = query.trim().toLowerCase()
   const visible = needle
     ? changes.filter((change) =>
-        [change.key, change.kind, sections[change.section]].some((field) =>
+        [change.key, change.kind, change.section, sections[change.section]].some((field) =>
           field.toLowerCase().includes(needle),
         ),
       )
