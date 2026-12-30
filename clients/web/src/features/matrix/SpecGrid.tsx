@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MousePointerClick, Play, SlidersHorizontal, X } from 'lucide-react'
-import type { Definition, Labels, SpecMatrix } from '../../generated'
+import type { Definition, Labels, MatrixCellEdit, SpecMatrix } from '../../generated'
+import { sameConfig } from './product'
 import { useChatDock } from '../../shell/chatDock'
 import { Button, Empty, IconButton, Notice, Search, Status } from '../../ui'
 import { count } from '../resources/shared'
@@ -32,6 +33,7 @@ function qualifiers({ dimensions, variants }: SpecMatrix) {
 
 export function SpecGrid({
   navigation,
+  expectations,
   launchRow,
   showSpecification,
   definition,
@@ -45,6 +47,7 @@ export function SpecGrid({
   change,
 }: {
   navigation?: ProductNavigation
+  expectations?: MatrixCellEdit[]
   launchRow?: (variant: Labels) => void
   showSpecification?: () => void
   definition: Definition
@@ -550,7 +553,12 @@ export function SpecGrid({
                           label={name + ' · ' + description}
                           result={results.get(index)?.get(column)}
                           intent={cells[column]}
-                          changed={base.variants[index].cells[column] !== cells[column]}
+                          changed={
+                            base.variants[index].cells[column] !== cells[column] ||
+                            !!expectations?.some(
+                              (e) => e.column === column && sameConfig(e.config, config),
+                            )
+                          }
                           frozen={frozen}
                           disabled={disabled}
                           picking={picking}

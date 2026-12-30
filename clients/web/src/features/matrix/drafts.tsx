@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { Definition, SpecMatrix } from '../../generated'
+import type { Definition, MatrixCellEdit, SpecMatrix } from '../../generated'
 
 export type MatrixDraft = {
   base: SpecMatrix
   next: SpecMatrix
   revision: number
   definition: Definition
+  expectations?: MatrixCellEdit[]
 }
 type Drafts = Map<string, Map<string, MatrixDraft>>
 function useStore() {

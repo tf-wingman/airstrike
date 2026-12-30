@@ -17,6 +17,7 @@ import { useWorkspace } from '../../workspace'
 import { scopeLabel } from '../execution/summary'
 import { count, OriginLabel } from '../resources/shared'
 import { caseMatrixIndex } from './case-link'
+import { CellExpectation } from './CellExpectation'
 import { updateEntries } from './declarations'
 import type { MatrixDraft } from './drafts'
 import { Inspector } from './Inspector'
@@ -132,6 +133,8 @@ export function SpecPage({
   const base = draft?.base ?? navigation?.view ?? saved
   const matrix = draft?.next ?? base
   const delta = changes(base, matrix)
+  const edits = draft && saved.product ? matrixEdits(base, matrix, draft.expectations) : []
+  const changed = saved.product ? edits.length : delta.changed
   const currentItem = snapshot.definition.matrices?.find((m) => m.key === matrix.key)
   const conflict = !!draft && draft.revision !== revision
   const disabled = busy || conflict || !canWrite || stale
@@ -162,7 +165,11 @@ export function SpecPage({
     try {
       const next = setIntent(matrix, area, intent, individual)
       setFailure('')
-      setDraft(changes(base, next).changed ? { base, next, revision, definition } : undefined)
+      setDraft(
+        changes(base, next).changed || draft?.expectations?.length
+          ? { base, next, revision, definition, expectations: draft?.expectations }
+          : undefined,
+      )
     } catch (error) {
       setFailure(errorMessage(error))
     }
@@ -176,7 +183,7 @@ export function SpecPage({
         'Update ' +
         matrix.key +
         ' · ' +
-        count(delta.changed, 'cell') +
+        count(changed, 'cell') +
         ' changed · ' +
         delta.added +
         ' ticked · ' +
@@ -186,7 +193,7 @@ export function SpecPage({
         await api.saveMatrixCells({
           revision: draft.revision,
           reason,
-          edits: matrixEdits(draft.base, draft.next),
+          edits,
         })
         await refresh()
       } else {
@@ -194,7 +201,7 @@ export function SpecPage({
         await saveDefinition({ ...definition, matrices: next }, reason, draft.revision)
       }
       setDraft(undefined)
-      notice(count(delta.changed, 'decision') + ' saved.')
+      notice(count(changed, 'decision') + ' saved.')
     } catch (error) {
       setFailure(errorMessage(error))
     } finally {
@@ -321,7 +328,7 @@ export function SpecPage({
         ) : draft ? (
           <div className="toolbar">
             <span className="spec-source" role="status">
-              {count(delta.changed, 'change')} · {delta.added} ticked · {delta.removed} unticked
+              {count(changed, 'change')} · {delta.added} ticked · {delta.removed} unticked
             </span>
             <Button
               disabled={busy}
@@ -379,6 +386,7 @@ export function SpecPage({
       )}
       <SpecGrid
         navigation={navigation}
+        expectations={draft?.expectations}
         launchRow={canLaunch ? (variant) => launch({ matrix_id: matrix.key, variant }) : undefined}
         showSpecification={run && currentItem ? working : undefined}
         matrix={matrix}
@@ -404,15 +412,32 @@ export function SpecPage({
           edit={setEdit}
           readOnly={disabled || !!draft}
           decision={
-            !run &&
-            !disabled && (
-              <Decision
-                matrix={matrix}
+            <>
+              {!run && !disabled && (
+                <Decision
+                  matrix={matrix}
+                  definition={definition}
+                  selection={selection}
+                  change={change}
+                />
+              )}
+              <CellExpectation
+                base={base}
                 definition={definition}
                 selection={selection}
-                change={change}
+                pending={draft?.expectations}
+                change={
+                  run || disabled
+                    ? undefined
+                    : (expectations) =>
+                        setDraft(
+                          expectations.length || delta.changed
+                            ? { base, next: matrix, revision, definition, expectations }
+                            : undefined,
+                        )
+                }
               />
-            )
+            </>
           }
         />
       )}
