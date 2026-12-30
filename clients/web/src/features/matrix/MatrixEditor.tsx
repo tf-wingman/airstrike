@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Archive } from 'lucide-react'
-import type { MatrixVariant, SpecMatrix } from '../../generated'
+import type { MatrixVariant, ProductIntent, SpecMatrix } from '../../generated'
 import { Button, Dialog, Field, Notice, errorMessage, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { count } from '../resources/shared'
@@ -14,6 +14,7 @@ import {
 } from './MatrixEditorColumns'
 import { MatrixEditorPreview } from './MatrixEditorPreview'
 import { MatrixProfiles } from './MatrixProfiles'
+import { ProductPreview, useProductPreview } from './ProductPreview'
 
 const empty: SpecMatrix = {
   key: '',
@@ -42,7 +43,11 @@ export function MatrixEditor({
   const [key, setKey] = useState(original?.key)
   const [description, setDescription] = useState(original?.description ?? '')
   const [adding, setAdding] = useState<ColumnKind>()
-  const [auto, setAuto] = useState(!original)
+  const [auto, setAuto] = useState(!original || !!original.product)
+  const product = auto && (!original || !!original.product)
+  const [defaultIntent, setDefaultIntent] = useState<ProductIntent>(
+    original?.product?.default ?? 'undecided',
+  )
   const [rows, setRows] = useState<MatrixVariant['config'][]>(
     () => original?.variants.map((v) => v.config) ?? [],
   )
@@ -69,7 +74,24 @@ export function MatrixEditor({
         ? 'This target changed. Reopen the latest revision before saving.'
         : ''
 
+  const proposed = useMemo<SpecMatrix | undefined>(
+    () =>
+      product
+        ? {
+            ...draft.matrix,
+            name: name.trim(),
+            key: key ?? suggestKey(name),
+            description,
+            product: { ...draft.matrix.product, default: defaultIntent },
+            variants: [],
+            origin: 'manual',
+          }
+        : undefined,
+    [product, draft.matrix, name, key, description, defaultIntent],
+  )
+  const compact = useProductPreview(base.definition, base.revision, original, draft, proposed)
   const result = useMemo(() => {
+    if (product) return {}
     try {
       return {
         preview: generateVariants(
@@ -84,10 +106,10 @@ export function MatrixEditor({
     } catch (err) {
       return { failure: errorMessage(err) }
     }
-  }, [draft, original, auto, rows, fill])
+  }, [draft, original, auto, rows, fill, product])
   const preview = result.preview
   const lossy = preview && !!(preview.removed || preview.removedDecisions || preview.conflicts)
-  const invalid = !preview || !!preview.unresolved.size
+  const invalid = product ? !compact.page?.total : !preview || !!preview.unresolved.size
   const review = invalid || (lossy && confirmed !== preview)
   const blocked = unavailable || (retiring ? lastWithCases && !disableCases : !!adding || review)
 
@@ -95,7 +117,7 @@ export function MatrixEditor({
     setDraft(next)
     setAuto(true)
     // A broader dimension selection should never opt new rows into a run.
-    if (selectedFill === undefined) setFill('off')
+    if (!product && selectedFill === undefined) setFill('off')
   }
 
   function pick(configs: MatrixVariant['config'][]) {
@@ -129,6 +151,13 @@ export function MatrixEditor({
           base.revision,
         )
         if (editor.current?.isConnected) onSaved('')
+      } else if (proposed && compact.definition) {
+        await saveDefinition(
+          compact.definition,
+          (original ? 'Edit' : 'Create') + ' matrix ' + proposed.key,
+          base.revision,
+        )
+        if (editor.current?.isConnected) onSaved(proposed.key)
       } else if (preview) {
         if (!name.trim()) throw new Error('Enter a matrix name.')
         const item: SpecMatrix = {
@@ -219,8 +248,10 @@ export function MatrixEditor({
           <form className="stack" id={formId} onSubmit={save}>
             <p>
               Remove <strong>{original.name || original.key}</strong> and its{' '}
-              {count(original.variants.length, 'configuration')} from this target? Earlier revisions
-              and results remain available.
+              {original.product
+                ? 'combination rules and cell overrides'
+                : count(original.variants.length, 'configuration')}{' '}
+              from this target? Earlier revisions and results remain available.
             </p>
             {lastWithCases && (
               <>
@@ -287,7 +318,8 @@ export function MatrixEditor({
               onChange={setDraft}
               regenerate={regenerate}
               picked={!auto}
-              rowCount={preview?.variants.length}
+              product={product}
+              rowCount={compact.page?.total ?? preview?.variants.length}
               adding={adding}
               setAdding={setAdding}
             />
@@ -312,27 +344,50 @@ export function MatrixEditor({
                   aria-label="Configuration source"
                 >
                   <Button small aria-pressed={auto} onClick={() => setAuto(true)}>
-                    Generate configurations
+                    {original && !original.product ? 'Generate configurations' : 'All combinations'}
                   </Button>
-                  <Button
-                    small
-                    aria-pressed={!auto}
-                    onClick={() => {
-                      if (auto) pick(preview?.variants.map((v) => v.config) ?? rows)
-                    }}
-                  >
-                    Pick rows
-                  </Button>
+                  {!original?.product && (
+                    <Button
+                      small
+                      aria-pressed={!auto}
+                      onClick={() => {
+                        if (auto) pick(preview?.variants.map((v) => v.config) ?? rows)
+                      }}
+                    >
+                      Pick rows
+                    </Button>
+                  )}
                 </div>
-                <label className="row small-text">
-                  New cells
-                  <select value={fill} onChange={(e) => setFill(e.target.value as Fill)}>
-                    <option value="undecided">Undecided</option>
-                    <option value="required">Ticked</option>
-                    <option value="off">Unticked</option>
-                  </select>
-                </label>
+                {product ? (
+                  <label className="row small-text">
+                    Default coverage
+                    <select
+                      value={defaultIntent}
+                      onChange={(e) => setDefaultIntent(e.target.value as ProductIntent)}
+                    >
+                      <option value="undecided">Undecided</option>
+                      <option value="required">Ticked</option>
+                      <option value="off">Unticked</option>
+                      <option value="not_applicable">Not applicable</option>
+                    </select>
+                  </label>
+                ) : (
+                  <label className="row small-text">
+                    New cells
+                    <select value={fill} onChange={(e) => setFill(e.target.value as Fill)}>
+                      <option value="undecided">Undecided</option>
+                      <option value="required">Ticked</option>
+                      <option value="off">Unticked</option>
+                    </select>
+                  </label>
+                )}
               </div>
+              {product && (
+                <p className="muted small-text">
+                  All supported combinations inherit the default. Column and cell overrides take
+                  precedence.
+                </p>
+              )}
               {original &&
                 auto &&
                 preview &&
@@ -348,7 +403,9 @@ export function MatrixEditor({
                   No supported combinations match these values. Try a different selection.
                 </Notice>
               )}
-              {preview ? (
+              {product ? (
+                <ProductPreview draft={draft} result={compact} />
+              ) : preview ? (
                 <MatrixEditorPreview draft={draft} preview={preview} manual={!auto} choose={pick} />
               ) : (
                 <>

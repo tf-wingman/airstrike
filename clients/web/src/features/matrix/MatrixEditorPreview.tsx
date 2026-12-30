@@ -13,7 +13,7 @@ const labels = {
   not_applicable: 'Inapplicable',
 }
 
-function Decision({ intent }: { intent?: CellIntent }) {
+export function Decision({ intent }: { intent?: CellIntent }) {
   const label = intent ? labels[intent] : 'Undecided'
   return (
     <span className="matrix-preview-mark" title={label}>

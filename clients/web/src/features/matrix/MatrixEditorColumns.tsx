@@ -306,6 +306,7 @@ export function MatrixEditorColumns({
   onChange,
   regenerate,
   picked = false,
+  product = false,
   rowCount,
   adding,
   setAdding,
@@ -314,6 +315,7 @@ export function MatrixEditorColumns({
   onChange: (draft: Draft) => void
   regenerate?: (draft: Draft) => void
   picked?: boolean
+  product?: boolean
   rowCount?: number
   adding?: ColumnKind
   setAdding: (kind?: ColumnKind) => void
@@ -334,6 +336,13 @@ export function MatrixEditorColumns({
   }
   function check(key: string, label: string) {
     const group = groups.get(key)
+    if (product && group)
+      return (
+        <span>
+          {label}{' '}
+          <span className="muted small-text">{count(group.length, columnLabel.behavior)}</span>
+        </span>
+      )
     const active = draft.expanded?.has(key)
     if (!group)
       return (
@@ -402,7 +411,10 @@ export function MatrixEditorColumns({
         {isAxis && visible.length > 0 && regenerate && (
           <p className="matrix-row-count small-text" role="status">
             <strong>{rowCount === undefined ? 'Check selection' : count(rowCount, 'row')}</strong>
-            {' · '}Changing values rebuilds the rows and keeps matching ticks.
+            {' · '}
+            {product
+              ? 'Values update every combination.'
+              : 'Changing values rebuilds the rows and keeps matching ticks.'}
           </p>
         )}
         {!visible.length && (

@@ -43,6 +43,7 @@ const workspace = {
   stale: false,
   snapshot: { definition: definition() },
   saveDefinition: vi.fn(),
+  api: { previewMatrix: vi.fn() },
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 beforeEach(() => {
@@ -51,6 +52,7 @@ beforeEach(() => {
   workspace.canWrite = true
   workspace.snapshot.definition = definition()
   workspace.saveDefinition.mockReset()
+  workspace.api.previewMatrix.mockReset()
 })
 afterEach(cleanup)
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
@@ -171,6 +173,14 @@ it('defines a compatibility profile independently of the selected local values',
 
 it('creates visible configurations, shared declarations and the matrix in one revision', async () => {
   delete workspace.snapshot.definition.matrices
+  workspace.api.previewMatrix.mockImplementation(async ({ definition, query }) => ({
+    ...query,
+    total: 2,
+    rows: ['Text', 'Image'].map((format) => ({
+      config: { format },
+      cells: { 'action:read': { intent: definition.matrices[0].product.default } },
+    })),
+  }))
   const { user, click, choose, onSaved } = editor(true)
   expect(screen.getByText(/first matrix is saved/)).toBeTruthy()
   await user.type(screen.getByLabelText('Matrix name'), 'Opening files')
@@ -183,8 +193,10 @@ it('creates visible configurations, shared declarations and the matrix in one re
   await click('Add operation')
   await choose('Choose operation', 'read')
   await click('Add to matrix')
+  await screen.findByRole('table', { name: 'Configuration preview' })
   expect(preview().getAllByText('Undecided')).toHaveLength(2)
-  await choose('New cells', 'required')
+  await choose('Default coverage', 'required')
+  await screen.findByRole('table', { name: 'Configuration preview' })
   expect(preview().getAllByText('Ticked')).toHaveLength(2)
   expect(workspace.saveDefinition).not.toHaveBeenCalled()
   await click('Create matrix')
@@ -204,10 +216,8 @@ it('creates visible configurations, shared declarations and the matrix in one re
           columns: ['action:read'],
           dimensions: ['format'],
           values: {},
-          variants: ['Text', 'Image'].map((format) => ({
-            config: { format },
-            cells: { 'action:read': 'required' },
-          })),
+          product: { default: 'required' },
+          variants: [],
         },
       ],
     },
@@ -215,6 +225,41 @@ it('creates visible configurations, shared declarations and the matrix in one re
     5,
   )
   expect(onSaved).toHaveBeenCalledWith('opening-files')
+})
+
+it('uses the exact reviewed product, never its sample rows, when widening a parameter', async () => {
+  const current: SpecMatrix = {
+    ...matrix,
+    values: { os: ['A'] },
+    variants: [],
+    product: {
+      default: 'required',
+      overrides: [
+        {
+          config: { os: 'A', role: 'Viewer' },
+          cells: { 'action:read': { intent: 'off', expected: { text: 'Refuse' } } },
+        },
+      ],
+    },
+  }
+  workspace.snapshot.definition.matrices = [current]
+  workspace.api.previewMatrix.mockImplementation(async ({ definition, query }) => ({
+    ...query,
+    total: definition.matrices[0].values.os ? 2 : 1_000_000,
+    rows: [
+      { config: { os: 'A', role: 'Editor' }, cells: { 'action:read': { intent: 'required' } } },
+    ],
+  }))
+  const { user, click } = editor(false, current)
+  await screen.findByText('2 rows')
+  const axis = screen.getByText('OS', { selector: 'summary' })
+  await user.click(axis)
+  await user.click(within(axis.closest('details')!).getByRole('button', { name: 'Use all values' }))
+  expect(button('Save changes').disabled).toBe(true)
+  await screen.findByText(/1,000,000 rows/)
+  await click('Save changes')
+  expect(saved().matrices![0]).toMatchObject({ values: {}, variants: [], product: current.product })
+  expect(workspace.api.previewMatrix.mock.lastCall![0].definition).toEqual(saved())
 })
 
 it('retains the exact sparse selection when editing metadata and adding manual rows', async () => {
