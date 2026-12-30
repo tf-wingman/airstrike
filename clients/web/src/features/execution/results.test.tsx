@@ -5,6 +5,9 @@ import { WorkspaceContext } from '../../workspace'
 import { ResultsPage } from './index'
 import { sample, summary, workspace } from './tests/sample'
 
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
+
 afterEach(cleanup)
 
 it('keeps an explicitly linked older assessment selected as comparison history expands', async () => {
@@ -83,6 +86,41 @@ it('shows baseline-specific evidence and preserves both run IDs when switching d
   fireEvent.click(drawer.getByRole('button', { name: 'Done' }))
   fireEvent.click(screen.getByRole('button', { name: 'Swap runs' }))
   expect(ctx.navigate).toHaveBeenCalledWith('results', baseline.id, current.id)
+})
+
+it('attaches only the selected baseline result identifiers and closes the evidence drawer', async () => {
+  const current = sample()
+  const baseline = sample('baseline')
+  baseline.jobs[0].id = 'older-job'
+  const ctx = workspace(current, {
+    revision: 8,
+    route: { page: 'results', targetId: current.target_id, id: current.id, sub: baseline.id },
+    runs: [summary(current), summary(baseline)],
+  })
+  ctx.api.run = vi.fn().mockResolvedValue(baseline)
+  render(
+    <WorkspaceContext.Provider value={ctx}>
+      <ResultsPage />
+    </WorkspaceContext.Provider>,
+  )
+  await screen.findByLabelText('Filter by change')
+  fireEvent.click(screen.getByRole('button', { name: /Acknowledge request/ }))
+  const drawer = within(screen.getByRole('dialog'))
+  fireEvent.click(drawer.getByRole('button', { name: 'Baseline' }))
+  fireEvent.click(drawer.getByRole('button', { name: 'Ask in chat' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(pick).toHaveBeenCalledExactlyOnceWith({
+    target_id: current.target_id,
+    revision: 8,
+    page: 'results',
+    kind: 'result',
+    key: baseline.plan.obligations[0].key,
+    run_id: baseline.id,
+    job_id: 'older-job',
+    config: {},
+    column: '',
+    dirty: false,
+  })
 })
 
 it('does not manufacture a verdict for missing coverage', () => {

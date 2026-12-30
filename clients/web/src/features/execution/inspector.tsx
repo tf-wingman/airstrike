@@ -4,6 +4,7 @@ import type { Run } from '../../generated'
 import { pathFor } from '../../routes'
 import { Button, Drawer, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from '../agents/AskInChat'
 import { caseLink } from '../matrix/case-link'
 import { expected } from '../matrix/RuleEditor'
 import { markerLabels } from '../matrix/projection'
@@ -184,6 +185,7 @@ export function ResultDrawer({
   const [prior, setPrior] = useState(!row.current)
   const result = ((prior && row.prior) || row.current || row.prior)!
   const selectedRun = result === row.prior && baseline ? baseline : run
+  const jobs = new Set(result.contributions.map((entry) => entry.job?.id))
   const { behavior, action, config } = result.fact
   const cell = JSON.stringify({ ...(behavior ? { behavior } : { action }), configuration: config })
   return (
@@ -194,6 +196,16 @@ export function ResultDrawer({
       onClose={close}
       footer={
         <>
+          <AskInChat
+            focus={{
+              page: 'results',
+              kind: 'result',
+              key: result.key,
+              run_id: selectedRun.id,
+              job_id: jobs.size === 1 ? result.contributions[0].job?.id : undefined,
+            }}
+            close={close}
+          />
           <Button icon={Grid2X2} onClick={() => navigate('matrix', selectedRun.id, cell)}>
             Matrix cell
           </Button>
