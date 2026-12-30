@@ -215,7 +215,12 @@ async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
     let board = &mut app.work.matrix.board;
     board.choose("basic".into());
     let config = current.definition.matrices[0].variants[1].config.clone();
-    board.selected = Some((config, "behavior:public".into()));
+    board.selected = Some((config.clone(), "behavior:public".into()));
+    let focus = app.work.chat_view(&current);
+    assert_eq!(focus.config, config);
+    assert_eq!(focus.kind, "cell");
+    assert_eq!(focus.key, "basic");
+    assert!(focus.from.is_none() && focus.run_id.is_none());
     screen(&ctx, &mut app, &current);
     click(&ctx, "Ask about cell", |ui| app.matrix(ui, &current));
     assert_eq!(app.work.page, Page::Matrix);
@@ -228,20 +233,13 @@ async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("Attached") => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("matrix · r7") => {
                 Some(t.galley.text())
             }
             _ => None,
         })
         .unwrap();
-    for value in [
-        "basic",
-        "behavior:public",
-        "windows",
-        "pdf",
-        r#""intent":null"#,
-        r#""revision":7"#,
-    ] {
+    for value in ["basic", "behavior:public", "windows", "pdf"] {
         assert!(reference.contains(value), "{reference}");
     }
 }

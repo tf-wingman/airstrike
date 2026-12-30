@@ -10,6 +10,14 @@ pub(super) struct Incidents {
     closed: bool,
 }
 
+impl Incidents {
+    pub(super) fn visible_incident(&self) -> Option<&Incident> {
+        self.items
+            .iter()
+            .find(|item| Some(item.id) == self.selected && (self.closed || !closed(item)))
+    }
+}
+
 fn allowed(command: IncidentCommand, state: IncidentStatus) -> bool {
     use IncidentCommand::*;
     match command {
@@ -117,10 +125,7 @@ impl Session {
                 self.open_run(entry.run_id, entry.job_id);
             }
             if ui.link("Ask Coordinator").clicked() {
-                self.ask_coordinator(Some(format!(
-                    "Incident {} revision {} • run {}",
-                    entry.id, entry.revision, entry.run_id
-                )));
+                self.ask_about(self.work.chat_view(current));
             }
         });
         ui.label(display_text(&entry.detail));

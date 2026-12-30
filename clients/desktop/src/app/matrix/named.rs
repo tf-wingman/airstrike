@@ -104,6 +104,45 @@ impl Board {
     }
 }
 
+impl Matrix {
+    pub(in crate::app) fn pending(&self) -> bool {
+        self.board.pending()
+    }
+
+    pub(in crate::app) fn describe(
+        &self,
+        view: &mut ChatView,
+        def: &Definition,
+        run: Option<&Run>,
+    ) {
+        if self.rules {
+            return;
+        }
+        let def = if self.frozen {
+            let Some(run) = run else { return };
+            view.run_id = Some(run.id);
+            &run.plan.definition
+        } else {
+            def
+        };
+        let board = &self.board;
+        let Some(table) = def.matrices.iter().find(|m| m.key == board.key) else {
+            return;
+        };
+        view.kind = "matrix".into();
+        view.key.clone_from(&table.key);
+        if let Some((config, column)) = &board.selected
+            && table.columns.contains(column)
+            && let Some(row) = table.variants.iter().find(|v| v.config == *config)
+        {
+            view.kind = "cell".into();
+            view.column.clone_from(column);
+            view.config.clone_from(config);
+            view.from = row.cells.get(column).copied();
+        }
+    }
+}
+
 fn stats(m: &SpecMatrix) -> (usize, usize) {
     let required = m
         .variants
@@ -308,16 +347,9 @@ impl Session {
                             ui,
                             "Ask about cell",
                             (pending && !frozen).then_some("Save or discard pending ticks first."),
-                        ) && let Some((config, column)) = &self.work.matrix.board.selected {
-                            let reference = serde_json::json!({
-                                "matrix": key,
-                                "column": column,
-                                "config": config,
-                                "intent": intent,
-                                "revision": run.map_or(current.target.revision, |r| r.plan.revision),
-                                "run": run.map(|r| r.id)
-                            });
-                            self.ask_coordinator(Some(format!("Spec Matrix cell {reference}")));
+                        ) {
+                            self.ask_about(self.work.chat_view(current));
+                            ui.close();
                         }
                         if gaps.len() > 1
                             && let Ok(index) = gaps.binary_search(&(r, c))
@@ -365,10 +397,7 @@ impl Session {
         } else if edit_table && let Some(editor) = Editor::existing(current, Kind::Matrix, &key) {
             self.edit(editor);
         } else if ask {
-            self.ask_coordinator(Some(format!(
-                "Spec Matrix {key} at working revision {}",
-                current.target.revision
-            )));
+            self.ask_about(self.work.chat_view(current));
         }
     }
 

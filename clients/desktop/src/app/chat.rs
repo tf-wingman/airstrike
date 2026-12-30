@@ -3,15 +3,18 @@
 use super::{widgets::*, *};
 use std::collections::BTreeMap;
 
+mod view;
+
 #[derive(Default, Clone, PartialEq)]
 struct Composer {
     text: String,
     context: String,
+    pinned: Option<ChatView>,
 }
 
 impl Composer {
     fn stage_approval(&mut self, kind: Kind, key: &str, revision: i32) -> bool {
-        if !self.text.is_empty() || !self.context.is_empty() {
+        if !self.text.is_empty() || !self.context.is_empty() || self.pinned.is_some() {
             return false;
         }
         self.text = format!(
@@ -251,6 +254,7 @@ impl Session {
         if let Some(context) = reference {
             let draft = self.work.chat.drafts.entry(selected).or_default();
             draft.context = context;
+            draft.pinned = None;
         }
         self.refresh_messages();
         if self.work.providers.is_empty() {
@@ -342,7 +346,9 @@ impl Session {
                 }
             });
         }
+        let here = self.work.chat_view(current);
         let draft = self.work.chat.drafts.entry(agent.key.clone()).or_default();
+        let view = draft.show_view(ui, &here);
         if !draft.context.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(format!("Attached    {}", draft.context));
@@ -438,6 +444,7 @@ impl Session {
             let request = SendMessage {
                 agent: selected.clone(),
                 content: draft.body(current.target.revision),
+                view: Some(view),
                 ..Default::default()
             };
             let original = draft.clone();
@@ -447,8 +454,7 @@ impl Session {
                     if let Some(draft) = app.work.chat.drafts.get_mut(&selected)
                         && draft == &original
                     {
-                        draft.text.clear();
-                        draft.context.clear();
+                        *draft = Composer::default();
                     }
                     if receipt.agent == app.work.chat.agent {
                         app.refresh_messages();
@@ -548,6 +554,7 @@ mod tests {
         let mut draft = Composer {
             context: "/iterate".into(),
             text: "Give me a summary".into(),
+            ..Default::default()
         };
         assert!(draft.intent(AgentRole::Coordinator).shortcut);
         for request in [
@@ -620,6 +627,7 @@ mod tests {
         let draft = Composer {
             text: "/approve action save".into(),
             context: "/run elsewhere".into(),
+            ..Default::default()
         };
         assert_eq!(
             draft.body(23),

@@ -141,6 +141,9 @@ impl Session {
                             }
                         }
                         self.edit_button(ui, current, Kind::Agent, &item.key);
+                        if ui.button("Ask Coordinator").clicked() {
+                            self.ask_about_item(current, "agent", &item.key, !item.disabled);
+                        }
                         if chat::conversational(role) && ui.button("Thread").clicked() {
                             self.conversation(Some(&item.key), None);
                         }
@@ -209,6 +212,9 @@ impl Session {
                         program.parent
                     ));
                     self.edit_button(ui, current, Kind::Program, &program.key);
+                    if ui.button("Ask Coordinator").clicked() {
+                        self.ask_about_item(current, "program", &program.key, program.active);
+                    }
                     self.duplicate_button(ui, current, Kind::Program, &program.key);
                 });
                 ui.collapsing(format!("Inspect {}", program.key), |ui| {

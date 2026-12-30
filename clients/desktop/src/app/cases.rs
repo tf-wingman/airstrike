@@ -83,6 +83,7 @@ impl Session {
             .or_else(|| visible.first())
             .copied()
         else {
+            self.work.library.case.clear();
             ui.weak(if d.cases.is_empty() {
                 "Add a case to exercise one or more behaviors."
             } else {
@@ -102,10 +103,7 @@ impl Session {
             self.entry_origin(ui, case.origin, Kind::Case, &case.key, true);
             self.edit_button(ui, current, Kind::Case, &case.key);
             if ui.button("Ask Coordinator").clicked() {
-                self.ask_coordinator(Some(format!(
-                    "Case {} at revision {}",
-                    case.key, current.target.revision
-                )));
+                self.ask_about(self.work.chat_view(current));
             }
             self.duplicate_button(ui, current, Kind::Case, &case.key);
             if call(
@@ -317,6 +315,9 @@ impl Session {
                 ui.weak("Retired");
             }
             self.edit_button(ui, current, Kind::Campaign, &campaign.key);
+            if ui.button("Ask Coordinator").clicked() {
+                self.ask_about(self.work.chat_view(current));
+            }
             self.duplicate_button(ui, current, Kind::Campaign, &campaign.key);
             if call(
                 ui,

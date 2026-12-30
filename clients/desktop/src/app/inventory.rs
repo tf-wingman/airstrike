@@ -10,6 +10,16 @@ pub(super) struct Inventory {
 }
 
 impl Inventory {
+    pub(super) fn visible_host<'a>(&self, def: &'a Definition) -> Option<&'a Host> {
+        if self.tab != Tab::Hosts {
+            return None;
+        }
+        let needle = self.filter.to_lowercase();
+        def.hosts
+            .iter()
+            .find(|host| host.key == self.host && matches_host(host, &needle))
+    }
+
     fn probe_for(&self, host: &str, revision: i32) -> Option<&ProbeResult> {
         self.probes
             .get(host)
@@ -222,10 +232,7 @@ impl Session {
             self.entry_origin(ui, host.origin, Kind::Host, key, host.binding.is_empty());
             self.edit_button(ui, current, Kind::Host, key);
             if ui.button("Ask Coordinator").clicked() {
-                self.ask_coordinator(Some(format!(
-                    "Host {key} at revision {}",
-                    current.target.revision
-                )));
+                self.ask_about(self.work.chat_view(current));
             }
             if action(ui, "Probe", denial) {
                 let request = ProbeRequest { host: key.clone() };
@@ -348,6 +355,9 @@ impl Session {
                 ui.weak("Disabled");
             }
             self.edit_button(ui, current, Kind::Resource, &r.key);
+            if ui.button("Ask Coordinator").clicked() {
+                self.ask_about_item(current, "resource", &r.key, !r.disabled);
+            }
         });
         if !r.notes.is_empty() {
             ui.label(&r.notes);
