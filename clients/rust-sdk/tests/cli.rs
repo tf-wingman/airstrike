@@ -186,18 +186,27 @@ async fn matrix_edit_respects_explicit_scope_and_replays_against_the_reviewed_re
             assert_eq!(body["revision"], 9);
             assert_eq!(body["reason"], "Review scope");
             assert_eq!(body["definition"]["matrices"][0]["profiles"], profiles);
-            body["definition"]["matrices"][0]["variants"].clone()
+            body["definition"]["matrices"][0].clone()
         })
         .into();
-    assert_eq!(edits[0][1]["cells"]["action:restore"], "not_applicable");
-    assert_eq!(edits[0][1]["cells"]["action:save"], "required");
-    assert_eq!(edits[1][0]["cells"]["action:save"], "off");
-    assert_eq!(edits[2][2]["config"]["role"], "owner");
-    assert_eq!(edits[2][2]["cells"]["action:restore"], "required");
+    assert_eq!(
+        edits[0]["variants"][1]["cells"]["action:restore"],
+        "not_applicable"
+    );
+    assert_eq!(edits[0]["variants"][1]["cells"]["action:save"], "required");
+    assert_eq!(edits[1]["variants"][0]["cells"]["action:save"], "off");
+    assert_eq!(edits[2]["product"]["default"], "required");
+    assert_eq!(edits[2]["variants"], serde_json::json!([]));
+    let overrides = edits[2]["product"]["overrides"].as_array().unwrap();
+    assert_eq!(overrides.len(), 2);
+    assert_eq!(
+        overrides[1]["cells"]["action:restore"]["intent"],
+        "not_applicable"
+    );
 }
 
 #[tokio::test]
-async fn generation_counts_only_the_new_explicit_decisions_in_previews_and_saves() {
+async fn generation_counts_new_decisions_and_preserves_unset_cells_as_exceptions() {
     let target = Uuid::new_v4().to_string();
     let base = ok(r#"{
         "dimensions":[{"key":"role","values":["viewer","editor","owner"]}],
@@ -239,19 +248,77 @@ async fn generation_counts_only_the_new_explicit_decisions_in_previews_and_saves
         let calls = requests.await.unwrap();
         assert!(calls[1].line.starts_with("GET "));
         let body: serde_json::Value = serde_json::from_str(&calls[2].body).unwrap();
-        let rows = body["definition"]["matrices"][0]["variants"]
-            .as_array()
-            .unwrap();
+        let matrix: airstrike_sdk::model::SpecMatrix =
+            serde_json::from_value(body["definition"]["matrices"][0].clone()).unwrap();
+        assert!(matrix.variants.is_empty());
+        let product = matrix.product.as_ref().unwrap();
+        let picked = product.variant([("role".into(), "editor".into())].into(), &matrix.columns);
         assert_eq!(
-            rows[0]["cells"],
-            serde_json::json!({"action:save": "required"})
+            serde_json::json!(picked.cells),
+            serde_json::json!({"action:save":"required"})
         );
-        for row in &rows[1..] {
-            let cells = row["cells"].as_object().unwrap();
-            assert_eq!(cells.len(), expected / 2);
-            assert!(cells.values().all(|value| value == fill));
-        }
+        assert_eq!(serde_json::json!(product.default), fill);
     }
+}
+
+#[tokio::test]
+async fn products_can_be_paged_and_ticked_without_saving_virtual_rows() {
+    let target = Uuid::new_v4().to_string();
+    let base = ok(r#"{
+        "dimensions":[{"key":"os","values":["mac","linux"]}],
+        "matrices":[{"key":"edit","dimensions":["os"],"columns":["action:save"],"product":{"default":"off"}}]
+    }"#);
+    let (url, requests) = server([
+        ok(r#"{"matrix":"edit","revision":2,"total":1,"rows":[{"config":{"os":"linux"},"cells":{"action:save":{"intent":"off"}}}]}"#),
+        base,
+        ok(r#"{"target":{"revision":3}}"#)
+    ]).await;
+    for flags in [
+        vec![
+            "page",
+            "edit",
+            "--revision",
+            "2",
+            "--when",
+            "os=linux",
+            "--limit",
+            "1",
+        ],
+        vec![
+            "tick",
+            "edit",
+            "--revision",
+            "2",
+            "--when",
+            "os=linux",
+            "--all-columns",
+            "--reason",
+            "Enable Linux",
+        ],
+    ] {
+        let output = cli(&url)
+            .args(["matrix", &target])
+            .args(flags)
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let calls = requests.await.unwrap();
+    assert_eq!(
+        calls[0].line,
+        format!("POST /api/v1/targets/{target}/matrix/page HTTP/1.1")
+    );
+    let page: serde_json::Value = serde_json::from_str(&calls[0].body).unwrap();
+    assert_eq!(page["when"]["os"][0], "linux");
+    let body: serde_json::Value = serde_json::from_str(&calls[2].body).unwrap();
+    let matrix = &body["definition"]["matrices"][0];
+    assert_eq!(matrix["variants"], serde_json::json!([]));
+    assert_eq!(matrix["product"]["overrides"][0]["config"]["os"], "linux");
+    assert_eq!(
+        matrix["product"]["overrides"][0]["cells"]["action:save"]["intent"],
+        "required"
+    );
 }
 
 #[tokio::test]

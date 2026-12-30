@@ -1,5 +1,8 @@
 use super::{emit, execution::parse_filter};
-use airstrike_sdk::{Client, MatrixEdit, SpecGrid, generate_variants, model::*, set_requirements};
+use airstrike_sdk::{
+    Client, MatrixEdit, SpecGrid, generate_product, model::*, set_product_requirements,
+    set_requirements,
+};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -20,11 +23,25 @@ enum Command {
         #[arg(long)]
         run: Option<Uuid>,
     },
+    /// Resolve one page of configurations with effective decisions and expectations.
+    Page {
+        key: String,
+        #[arg(long, value_parser=clap::value_parser!(i32).range(1..))]
+        revision: i32,
+        #[arg(long, default_value_t = 0)]
+        offset: u64,
+        #[arg(long,default_value_t = 64,value_parser=clap::value_parser!(u32).range(1..=512))]
+        limit: u32,
+        #[arg(long, value_name="PARAMETER=VALUE", value_parser=parse_filter)]
+        when: Vec<(String, String)>,
+        #[arg(long = "column")]
+        columns: Vec<String>,
+    },
     /// Require the selected applicable cells.
     Tick(Selection),
     /// Leave the selected applicable cells outside this matrix's scope.
     Untick(Selection),
-    /// Add supported Configurations and preserve existing decisions.
+    /// Use a Cartesian product, preserving all decisions on existing configurations.
     Generate {
         #[command(flatten)]
         edit: Edit,
@@ -80,7 +97,12 @@ struct Selection {
 }
 
 impl Selection {
-    fn apply(&self, matrix: &mut SpecMatrix, required: bool) -> Result<MatrixEdit> {
+    fn apply(&self, def: &mut Definition, required: bool) -> Result<MatrixEdit> {
+        let matrix = def
+            .matrices
+            .iter_mut()
+            .find(|m| m.key == self.edit.key)
+            .context("Unknown Spec Matrix in this revision")?;
         let mut filters = Filters::new();
         for (dim, value) in &self.when {
             ensure!(
@@ -88,13 +110,23 @@ impl Selection {
                 "Unknown parameter '{dim}' in this matrix"
             );
             ensure!(
-                matrix
-                    .variants
-                    .iter()
-                    .any(|row| row.config.get(dim) == Some(value)),
+                matrix.product.is_some()
+                    || matrix
+                        .variants
+                        .iter()
+                        .any(|row| row.config.get(dim) == Some(value)),
                 "No configuration has that value for '{dim}'"
             );
             filters.entry(dim.clone()).or_default().push(value.clone());
+        }
+        if matrix.product.is_some() {
+            let columns = if self.all_columns {
+                matrix.columns.clone()
+            } else {
+                self.columns.clone()
+            };
+            return set_product_requirements(def, &self.edit.key, &filters, &columns, required)
+                .map_err(anyhow::Error::msg);
         }
         let rows: Vec<_> = matrix
             .variants
@@ -137,8 +169,10 @@ impl Edit {
         // Reconstruct a replay from the exact base revision even if an
         // earlier delivery succeeded and advanced the working definition.
         let mut definition = client.revision(target, self.revision).await?;
+        let handpicked = find(&definition, &self.key)?.product.is_none();
         let (cells, added) = change(&mut definition)?;
-        let save = !self.dry_run && (added > 0 || cells.changed > 0);
+        let generated = handpicked && find(&definition, &self.key)?.product.is_some();
+        let save = !self.dry_run && (generated || cells.changed > 0);
         let mut revision = self.revision;
         if save {
             let body = SaveDefinition {
@@ -156,26 +190,14 @@ impl Edit {
     }
 }
 
-fn summary(matrix: &SpecMatrix) -> Result<Value> {
-    let mut required = 0;
-    let mut off = 0;
-    let mut inapplicable = 0;
-    for intent in matrix.variants.iter().flat_map(|v| v.cells.values()) {
-        match intent {
-            CellIntent::Required => required += 1,
-            CellIntent::Off => off += 1,
-            CellIntent::NotApplicable => inapplicable += 1,
-        }
-    }
-    let total = matrix.variants.len() * matrix.columns.len();
-    let undecided = total
-        .checked_sub(required + off + inapplicable)
-        .context("Matrix contains more cell decisions than declared cells")?;
+fn summary(def: &Definition, matrix: &SpecMatrix) -> Result<Value> {
+    let totals = matrix.totals(def).map_err(anyhow::Error::msg)?;
     Ok(json!({
         "key": matrix.key, "name": matrix.name, "description": matrix.description,
         "dimensions": matrix.dimensions, "columns": matrix.columns.len(),
-        "variants": matrix.variants.len(), "required": required, "off": off,
-        "not_applicable": inapplicable, "undecided": undecided,
+        "variants": totals.rows, "required": totals.required, "off": totals.off,
+        "not_applicable": totals.not_applicable, "undecided": totals.undecided,
+        "product": matrix.product.is_some(),
     }))
 }
 
@@ -197,7 +219,7 @@ impl MatrixArgs {
                     .definition
                     .matrices
                     .iter()
-                    .map(summary)
+                    .map(|m| summary(&detail.definition, m))
                     .collect::<Result<Vec<_>>>()?;
                 emit(
                     &json!({"target":target, "revision":detail.target.revision, "matrices":tables}),
@@ -225,16 +247,39 @@ impl MatrixArgs {
                     "matrix":table,"results":results,"truncated":run.plan.truncated}),
                 )
             }
+            Some(Command::Page {
+                key,
+                revision,
+                offset,
+                limit,
+                when,
+                columns,
+            }) => {
+                let mut filters = Filters::new();
+                for (key, value) in when {
+                    filters.entry(key).or_default().push(value);
+                }
+                let page = client
+                    .matrix_page(
+                        target,
+                        &MatrixPageRequest {
+                            matrix: key,
+                            revision,
+                            offset,
+                            limit,
+                            when: filters,
+                            columns,
+                            focus: None,
+                        },
+                    )
+                    .await?;
+                emit(&page)
+            }
             Some(Command::Tick(selection) | Command::Untick(selection)) => {
                 selection
                     .edit
                     .apply(client, target, |def| {
-                        let matrix = def
-                            .matrices
-                            .iter_mut()
-                            .find(|m| m.key == selection.edit.key)
-                            .context("Unknown Spec Matrix in this revision")?;
-                        Ok((selection.apply(matrix, required)?, 0))
+                        Ok((selection.apply(def, required)?, 0))
                     })
                     .await
             }
@@ -246,14 +291,14 @@ impl MatrixArgs {
                 };
                 edit.apply(client, target, |def| {
                     let added =
-                        generate_variants(def, &edit.key, default).map_err(anyhow::Error::msg)?;
-                    let changed = find(def, &edit.key)?
-                        .variants
-                        .iter()
-                        .rev()
-                        .take(added)
-                        .map(|row| row.cells.len())
-                        .sum();
+                        generate_product(def, &edit.key, default).map_err(anyhow::Error::msg)?;
+                    let changed = if default.is_some() {
+                        added
+                            .checked_mul(find(def, &edit.key)?.columns.len())
+                            .context("Too many cells")?
+                    } else {
+                        0
+                    };
                     Ok((
                         MatrixEdit {
                             changed,
