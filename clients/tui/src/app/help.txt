@@ -25,17 +25,18 @@ T or Ctrl+T         Cycle and remember the theme
 q                   Quit. Accepted work continues
 
 Spec Matrices
-a adds a matrix. e edits its layout. G generates missing variants.
-In a table, a adds a single variant from the allowed values.
-D in the matrix list reviews retirement and the impact on cases.
-A, B, X and Z open shared actions, behaviors, dimensions and exclusions.
-Enter opens a table. ↑ ↓ select a variant and ← → a requirement.
-Use / to filter by dimension values. g lists the other tables.
+a adds a matrix. e edits its layout. G generates missing configurations.
+In a table, a adds one configuration from the allowed values.
+D in the matrix list reviews retirement and the impact on test cases.
+A opens Operations. B opens Expected Behaviors.
+X opens Parameters. Z opens Exclusions.
+Enter opens a table. ↑ ↓ select a configuration and ← → a requirement.
+Use / to filter by parameter values. g lists the other tables.
 x ticks or unticks a working requirement. b opens bulk edits.
 v sets a cell state, including undecided and inapplicable.
 Review row, column or filtered changes with F2. y confirms.
 M shows the latest execution, w returns to the working table.
-Enter opens the selected checks and cases. l shows the job log.
+Enter opens the selected assertions and test cases. l shows the job log.
 C drafts a question about a matrix or the selected cell.
 
 Edit
@@ -43,7 +44,7 @@ a Add    e Edit    E Edit JSON    y Duplicate    D Remove
 Tab and Shift+Tab change fields. Use ← → or Space in a choice.
 Ctrl+A selects the field. F2 or Ctrl+S submits. Esc cancels.
 On Overview, u opens the whole definition. z shows revisions.
-In a case, a adds a step. Select a step for w Edit or X Remove.
+In a test case, a adds a step. Select a step for w Edit or X Remove.
 Choose the driver with ← →, then press Enter for its inputs.
 
 Run
@@ -81,8 +82,8 @@ use evidence to add checks and repeat the steps once. Choose
 fixtures safe to run twice. x interrupts the current Agent turn.
 Accepted runs continue until stopped in Runs.
 /approve behavior KEY endorses one behavior via the Coordinator.
-Actions and cases also support approval. Owners can approve
-inferred unbound Hosts, disabled resources, dimensions, matrices, active
+Operations and test cases also support approval. Owners can approve
+inferred unbound Hosts, disabled resources, parameters, matrices, active
 Campaign selections and inactive Program clones.
 U in entry detail drafts approval pinned to the displayed revision.
 In chat, append @REVISION to pin a manually typed approval.

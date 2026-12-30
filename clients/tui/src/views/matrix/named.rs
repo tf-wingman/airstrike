@@ -18,7 +18,7 @@ fn totals(matrix: &SpecMatrix) -> String {
     }
     format!(
         "{} · {required} required · {undecided} undecided",
-        quantity(matrix.variants.len(), "variant")
+        quantity(matrix.variants.len(), "configuration")
     )
 }
 
@@ -63,7 +63,7 @@ impl Context<'_> {
             )),
             self.operator(Button::new(
                 'G',
-                "Generate variants",
+                "Generate configurations",
                 Cmd::Design(MatrixDraft::Generate(key.into())),
             )),
         ]
@@ -78,9 +78,9 @@ impl Context<'_> {
 
     pub(super) fn spec_list(&self, mut page: Sheet, source: Matrix, def: &Definition) -> Sheet {
         page.subtitle = if source == Matrix::Working {
-            "Open a table to choose the requirements. Cases implement them.".into()
+            "Open a table to choose the requirements. Test cases implement them.".into()
         } else {
-            "Open a table to inspect checks, cases and jobs.".into()
+            "Open a table to inspect assertions, test cases and jobs.".into()
         };
         page.legend.clear();
         let context = self.matrix_context(source);
@@ -96,9 +96,9 @@ impl Context<'_> {
                 inventory::provenance(matrix.origin, totals(matrix)),
             )
             .detail(format!(
-                "{}\n\nDimensions\n{}\n\nColumns\n{}\n\nKey  {}",
+                "{}\n\nParameters\n{}\n\nColumns\n{}\n\nKey  {}",
                 matrix.description,
-                join(&matrix.dimensions, "Base variant"),
+                join(&matrix.dimensions, "Base configuration"),
                 join(&columns, "No columns yet"),
                 matrix.key
             ))
@@ -178,7 +178,7 @@ impl Context<'_> {
             page.actions.splice(1..1, self.design_tools(key));
             page.actions.push(self.operator(Button::new(
                 'a',
-                "Add variant",
+                "Add configuration",
                 Cmd::Design(MatrixDraft::OneVariant(key.into())),
             )));
         }
@@ -207,7 +207,7 @@ impl Context<'_> {
         );
         if matrix.columns.is_empty() || matrix.variants.is_empty() {
             page.empty = if source == Matrix::Working {
-                "No cells yet. Press e for columns, a for one variant or G to generate combinations."
+                "No cells yet. Press e for columns, a for one configuration or G to generate combinations."
             } else {
                 "No cells yet in this revision."
             }
@@ -308,7 +308,7 @@ impl Context<'_> {
                 "Required".into()
             };
             let prompt = format!(
-                "Review Spec Matrix {key} in {context}. Variant {title}. Requirement {column}. Status {status}. "
+                "Review Spec Matrix {key} in {context}. Configuration {title}. Requirement {column}. Status {status}. "
             );
             let mut row = Row::new(&id, title, format!("{} {label} · {status}", marker.symbol));
             row.tone = marker.tone;
@@ -327,7 +327,7 @@ impl Context<'_> {
             }
             if let Some(cell) = cell {
                 row = row.detail(cell_detail(cell, frozen)).open(
-                    "Checks",
+                    "Assertions",
                     Cmd::Go(Page::SpecCell(source, key.into(), id, column.clone())),
                 );
                 if let (Matrix::Frozen(run), [job]) = (source, cell.jobs.as_slice()) {
@@ -354,7 +354,7 @@ impl Context<'_> {
     }
 
     pub fn spec_cell(&self, source: Matrix, key: &str, row: &str, column: &str) -> Sheet {
-        let absent = || Sheet::new("Checks", "", "The cell is absent from this plan.");
+        let absent = || Sheet::new("Assertions", "", "The cell is absent from this plan.");
         let Some(plan) = self.store.plan(source) else {
             return absent();
         };

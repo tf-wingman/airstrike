@@ -352,7 +352,7 @@ impl App {
         } else if self.work.sheet.table.is_some() {
             (
                 Tone::Muted,
-                "↑ ↓ variant   ← → column   / filter   i inspect   Esc back   m matrices",
+                "↑ ↓ configuration   ← → column   / filter   i inspect   Esc back   m matrices",
             )
         } else if self.work.store.detail.is_some() {
             (

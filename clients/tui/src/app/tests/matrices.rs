@@ -411,7 +411,7 @@ fn manual_rows_and_layout_edits_cannot_bypass_profiles() {
     key(&mut app, KeyCode::Tab);
     replace(&mut app, "os");
     key(&mut app, KeyCode::F(2));
-    assert!(render(&mut app, 100, 20).contains("Keep the dimension role"));
+    assert!(render(&mut app, 100, 20).contains("Keep the parameter role"));
     assert!(!app.work.queue.busy());
 }
 
@@ -441,7 +441,7 @@ fn retiring_a_table_leaves_its_siblings_and_cases_unchanged() {
     press(&mut app, 'g');
     press(&mut app, 'D');
     assert!(!app.work.queue.busy());
-    assert!(render(&mut app, 92, 20).contains("Cases keep their current settings"));
+    assert!(render(&mut app, 92, 20).contains("Test cases keep their current settings"));
     press(&mut app, 'y');
     let mut expected = example();
     expected.matrices.remove(0);
@@ -469,7 +469,7 @@ fn final_matrix_retirement_requires_explicit_case_deactivation_in_the_same_revis
     assert!(!app.work.queue.busy() && app.overlay.is_none());
     press(&mut app, ' ');
     key(&mut app, KeyCode::F(2));
-    assert!(render(&mut app, 95, 20).contains("Also disable 1 case"));
+    assert!(render(&mut app, 95, 20).contains("Also disable 1 test case"));
     press(&mut app, 'y');
     let write = definition_write(app.work.queue.outgoing.back().unwrap());
     assert_eq!(write.revision, 7);

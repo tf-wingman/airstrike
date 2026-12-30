@@ -53,12 +53,12 @@ impl App {
             .work
             .sheet
             .selected(&position.cursor)
-            .context("Choose a variant")?;
+            .context("Choose a configuration")?;
         let row = matrix
             .variants
             .iter()
             .position(|v| digest(&v.config) == selected.id)
-            .context("Variant no longer available")?;
+            .context("Configuration no longer available")?;
         let column = matrix
             .columns
             .iter()
@@ -89,7 +89,7 @@ impl App {
         .map_err(anyhow::Error::msg)?;
         ensure!(edit.changed == 1, "This requirement is inapplicable");
         body.reason = format!(
-            "{} {} in {} · variant {}",
+            "{} {} in {} · configuration {}",
             if required { "Tick" } else { "Untick" },
             matrix.columns[column],
             matrix.key,
@@ -159,7 +159,7 @@ impl App {
         }
         draft.origin = Some(airstrike_model::Origin::Manual);
         body.reason = format!(
-            "Set {column} to {label} in {} · variant {}",
+            "Set {column} to {label} in {} · configuration {}",
             matrix.key,
             row + 1
         );

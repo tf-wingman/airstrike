@@ -1,4 +1,4 @@
-//! Matrix layout and variant generation. Match decisions by dimension values
+//! Matrix layout and configuration generation. Match decisions by parameter values
 //! and column references. A split or merge never guesses which ticks to copy.
 use super::*;
 use crate::{
@@ -31,8 +31,8 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
                 .find(|m| &m.key == key)
                 .context("Matrix no longer available")?;
             let verb = match mode {
-                MatrixDraft::Generate(_) => "Generate variants",
-                MatrixDraft::OneVariant(_) => "Add variant",
+                MatrixDraft::Generate(_) => "Generate configurations",
+                MatrixDraft::OneVariant(_) => "Add configuration",
                 _ => "Edit matrix",
             };
             let layout = SpecMatrix {
@@ -64,16 +64,16 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
         fields.extend([
             Entry::new("layout.name", "Display name", Kind::Text).required(),
             Entry::new("layout.description", "Purpose", Kind::Multiline),
-            Entry::new("layout.dimensions", "Dimensions", Kind::List).help(format!(
+            Entry::new("layout.dimensions", "Parameters", Kind::List).help(format!(
                 "Blank for one base row. Available  {}",
                 dimensions.join(", ")
             )),
             Entry::new("layout.columns", "Columns", Kind::List).help(format!(
-                "Use actions or individual behaviors. Available  {}",
+                "Choose operations or individual expected behaviors. Available  {}",
                 columns.join(", ")
             )),
             Entry::new("layout.values", "Value subsets", Kind::Json)
-                .help(r#"{} includes all values. To narrow one dimension use {"os":["Linux"]}."#),
+                .help(r#"{} includes all values. To narrow one parameter use {"os":["Linux"]}."#),
         ]);
         if matches!(mode, MatrixDraft::Edit(_)) {
             fills.splice(0..0, [AUTO, KEEP]);
@@ -88,20 +88,20 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
                 .dimensions
                 .iter()
                 .find(|d| d.key == *key)
-                .context("Unknown dimension")?;
+                .context("Unknown parameter")?;
             let choices = matrix.values.get(key).unwrap_or(&axis.values);
-            // Use local field IDs. Dimension keys may themselves contain dots.
+            // Use local field IDs. Parameter keys may themselves contain dots.
             let path = format!("d{i}");
-            data[&path] = json!(choices.first().context("No dimension values available")?);
+            data[&path] = json!(choices.first().context("No parameter values available")?);
             fields.push(Entry::new(path, key, Kind::choices(choices)).help(&axis.name));
         }
-        "Add one row. The defaults apply only to this variant."
+        "Add one row. The defaults apply only to this configuration."
     } else if matches!(mode, MatrixDraft::Edit(_)) {
         "Changing value subsets adds supported rows unticked. Review removals before saving."
     } else {
         "Generate supported combinations. Existing decisions stay with exact matches."
     };
-    fields.push(Entry::new("fill", "New variants", Kind::choices(&fills)).help(hint));
+    fields.push(Entry::new("fill", "New configurations", Kind::choices(&fills)).help(hint));
     Ok(Form::new(format!("{title} · r{revision}"), data, fields).submit_label("Review"))
 }
 
@@ -116,10 +116,10 @@ fn check_columns(def: &Definition, columns: &[String]) -> Result<()> {
                     .behaviors
                     .iter()
                     .find(|b| b.key == key)
-                    .with_context(|| format!("Unknown behavior {key}"))?;
+                    .with_context(|| format!("Unknown expected behavior {key}"))?;
                 ensure!(
                     !columns.contains(&format!("action:{}", behavior.action)),
-                    "Choose action {} or its individual behaviors.",
+                    "Choose operation {} or its individual expected behaviors.",
                     behavior.action
                 );
             }
@@ -205,9 +205,9 @@ impl App {
             Form::new(
                 format!("Retire final matrix · {key} · r{revision}"),
                 json!({"disable":false}),
-                vec![Entry::new("disable", "Disable active cases", Kind::Toggle).help(format!(
-                    "Removing the final matrix would permit {} to run across all shared dimensions.",
-                    quantity(active, "case")
+                vec![Entry::new("disable", "Disable test cases", Kind::Toggle).help(format!(
+                    "Removing the final matrix would permit {} to run across all shared parameters.",
+                    quantity(active, "test case")
                 ))],
             ).submit_label("Review"),
         );
@@ -233,14 +233,14 @@ impl App {
             .position(|m| m.key == key)
             .context("Matrix no longer available")?;
         let matrix = def.matrices.remove(i);
-        let mut impact = "Cases keep their current settings.".to_owned();
+        let mut impact = "Test cases keep their current settings.".to_owned();
         body.reason = format!("Retire Spec Matrix {key}");
         if def.matrices.is_empty() {
             let mut count = 0;
             for case in def.cases.iter_mut().filter(|c| !c.disabled) {
                 ensure!(
                     disable,
-                    "Choose to disable active cases or cancel retirement."
+                    "Choose to disable active test cases or cancel retirement."
                 );
                 case.disabled = true;
                 case.origin = Origin::Manual;
@@ -249,16 +249,16 @@ impl App {
             if count > 0 {
                 impact = format!(
                     "Also disable {} to prevent implicit coverage.",
-                    quantity(count, "case")
+                    quantity(count, "test case")
                 );
-                body.reason.push_str(" and disable active cases");
+                body.reason.push_str(" and disable active test cases");
             }
         }
         self.confirm(
             format!("Retire matrix · {key} · r{revision}"),
             format!(
                 "{impact}\n\nRemove {} and {} from the working definition.\nExisting runs and prior revisions remain available.",
-                quantity(matrix.variants.len(), "variant"),
+                quantity(matrix.variants.len(), "configuration"),
                 quantity(ticks(&matrix), "tick")
             ),
             Change::Definition(Box::new(body)),
@@ -302,7 +302,7 @@ impl App {
             for key in profile.when.keys() {
                 ensure!(
                     layout.dimensions.contains(key),
-                    "Keep the dimension {key} used by the matrix profiles."
+                    "Keep the parameter {key} used by the matrix profiles."
                 );
             }
         }
@@ -323,7 +323,7 @@ impl App {
                     ON => Some(CellIntent::Required),
                     OFF | AUTO => Some(CellIntent::Off),
                     UNDECIDED => None,
-                    _ => bail!("Select the default for new variants."),
+                    _ => bail!("Select the default for new configurations."),
                 };
                 if matches!(mode, MatrixDraft::OneVariant(_)) {
                     generate_one(def, index, &value, default)?
@@ -331,7 +331,7 @@ impl App {
                     generate_variants(def, &key, default).map_err(anyhow::Error::msg)?
                 }
             }
-            None => bail!("Choose how to handle new variants."),
+            None => bail!("Choose how to handle new configurations."),
         };
         ensure!(
             changed || added > 0,
@@ -341,7 +341,13 @@ impl App {
         let row = if matches!(mode, MatrixDraft::OneVariant(_)) {
             format!(
                 "\n{}",
-                crate::views::labels(&matrix.variants.last().context("No new variant")?.config)
+                crate::views::labels(
+                    &matrix
+                        .variants
+                        .last()
+                        .context("No new configuration")?
+                        .config
+                )
             )
         } else {
             String::new()
@@ -353,11 +359,11 @@ impl App {
         } else {
             "Existing plans keep their requirements."
         };
-        body.reason = format!("{verb} Spec Matrix {key} · +{added} / −{removed} variants");
+        body.reason = format!("{verb} Spec Matrix {key} · +{added} / −{removed} configurations");
         self.confirm(
             format!("{verb} matrix · {key} · r{revision}"),
             format!(
-                "{}{row}\n{} × {}\nVariants  +{added} / −{removed}\nRequired  {before} → {}\nDecisions removed  {lost}\n\n{warning}",
+                "{}{row}\n{} × {}\nConfigurations  +{added} / −{removed}\nRequired  {before} → {}\nDecisions removed  {lost}\n\n{warning}",
                 matrix.name, quantity(matrix.variants.len(), "row"), quantity(matrix.columns.len(), "column"), ticks(matrix)
             ),
             Change::Definition(Box::new(body)),
@@ -382,7 +388,7 @@ fn generate_one(
     for (i, dim) in matrix.dimensions.iter().enumerate() {
         let choice = values[format!("d{i}")]
             .as_str()
-            .context("Choose a dimension value")?
+            .context("Choose a parameter value")?
             .to_owned();
         if let Some(allowed) = matrix.values.get(dim) {
             ensure!(
@@ -403,7 +409,7 @@ fn generate_one(
     let count = result.map_err(anyhow::Error::msg)?;
     ensure!(
         count == 1,
-        "This variant already exists or an invalid-combination rule excludes it."
+        "This configuration already exists or an invalid-combination rule excludes it."
     );
     Ok(count)
 }
