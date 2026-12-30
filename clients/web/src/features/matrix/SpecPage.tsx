@@ -97,8 +97,18 @@ export function SpecPage({
   stale: boolean
   editMatrix: (matrix?: SpecMatrix) => void
 }) {
-  const { snapshot, revision, runs, navigate, notice, canWrite, saveDefinition, route, launch } =
-    useWorkspace()
+  const {
+    snapshot,
+    target,
+    revision,
+    runs,
+    navigate,
+    notice,
+    canWrite,
+    saveDefinition,
+    route,
+    launch,
+  } = useWorkspace()
   const [edit, setEdit] = useState<RuleEdit>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -339,7 +349,7 @@ export function SpecPage({
         base={base}
         definition={definition}
         facts={facts}
-        frozen={!!run}
+        source={{ target_id: target.id, revision, run_id: run?.id, dirty: !!draft }}
         focusRun={run?.plan.scope.matrix === matrix.key}
         disabled={disabled}
         change={change}

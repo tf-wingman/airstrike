@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ComponentProps } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SpecMatrix } from '../../generated'
+import { ChatDockContext, useDockState } from '../../shell/chatDock'
 import { preparedRun } from './__tests__/run'
 import { SpecGrid } from './SpecGrid'
 import { attachResults } from './projection'
@@ -10,8 +12,11 @@ import { attachResults } from './projection'
 afterEach(cleanup)
 const run = preparedRun()
 const definition = run.plan.definition
+const source = { target_id: run.target_id, revision: 10, dirty: false }
+const frozen = { ...source, run_id: run.id }
 function props(matrix: SpecMatrix) {
   return {
+    source,
     definition,
     matrix,
     base: matrix,
@@ -35,10 +40,117 @@ const matrix: SpecMatrix = {
   ],
 }
 
+function WithChat(props: ComponentProps<typeof SpecGrid>) {
+  const dock = useDockState(props.source.target_id, 'matrix')
+  return (
+    <ChatDockContext.Provider value={dock}>
+      <SpecGrid {...props} />
+      {dock.open && <output aria-label="Chat selection">{JSON.stringify(dock.selected)}</output>}
+    </ChatDockContext.Provider>
+  )
+}
+
+const selection = () => JSON.parse(screen.getByLabelText('Chat selection').textContent!)
+
+it('picks one exact cell or row through filters without ticking, inspecting or launching', async () => {
+  const user = userEvent.setup()
+  const view = props({
+    ...matrix,
+    dimensions: ['host', 'mode'],
+    variants: Array.from({ length: 40 }, (_, i) => ({
+      config: { host: 'runner', mode: 'variant-' + i },
+      cells: { 'behavior:denied': 'required' },
+    })),
+  })
+  const launchRow = vi.fn()
+  render(<WithChat {...view} launchRow={launchRow} />)
+  const start = () => user.click(screen.getByRole('button', { name: 'Select for chat' }))
+  await user.type(screen.getByRole('searchbox'), 'variant-39')
+  await start()
+  const column = screen.getByRole('checkbox', { name: /Denies access for all/ })
+  expect(column.hasAttribute('disabled')).toBe(true)
+  await user.click(column)
+  expect(screen.queryByRole('button', { name: /Run variant/ })).toBeNull()
+  await user.click(screen.getByRole('button', { name: /Select cell for chat · Denies access/ }))
+  const row = {
+    ...source,
+    page: 'matrix',
+    key: 'reader',
+    kind: 'row',
+    config: { host: 'runner', mode: 'variant-39' },
+    column: '',
+  }
+  expect(selection()).toEqual({ ...row, kind: 'cell', column: 'behavior:denied', from: 'required' })
+  expect(
+    screen.getByRole('checkbox', { name: /Selected for chat/ }).getAttribute('aria-checked'),
+  ).toBe('true')
+  await start()
+  await user.click(screen.getByRole('button', { name: /Select row for chat · host=runner/ }))
+  expect(selection()).toEqual(row)
+  expect(screen.getByRole('rowheader').closest('tr')?.hasAttribute('data-chat-selected')).toBe(true)
+  expect(view.change).not.toHaveBeenCalled()
+  expect(view.inspect).not.toHaveBeenCalled()
+  expect(launchRow).not.toHaveBeenCalled()
+})
+
+it('uses the saved cell for Alt shortcuts and keeps ordinary edits separate', async () => {
+  const user = userEvent.setup()
+  const view = props(matrix)
+  const saved = { ...matrix, variants: matrix.variants.map((v) => ({ ...v, cells: {} })) }
+  render(<WithChat {...view} base={saved} source={{ ...source, dirty: true }} />)
+  const checkbox = screen.getByRole('checkbox', { name: /Denies access · mode=safe/ })
+  fireEvent.click(checkbox, { altKey: true })
+  expect(selection()).toEqual({
+    ...source,
+    page: 'matrix',
+    kind: 'cell',
+    key: 'reader',
+    column: 'behavior:denied',
+    config: { mode: 'safe' },
+    dirty: true,
+  })
+  fireEvent.click(screen.getByText('free'), { altKey: true })
+  expect(selection()).toMatchObject({ kind: 'row', config: { mode: 'free' } })
+  checkbox.focus()
+  await user.keyboard('{ArrowDown}{Alt>}{Enter}{/Alt}')
+  expect(selection()).toMatchObject({ kind: 'cell', config: { mode: 'free' } })
+  expect(view.change).not.toHaveBeenCalled()
+  expect(view.inspect).not.toHaveBeenCalled()
+  await user.click(checkbox)
+  expect(view.change).toHaveBeenCalledOnce()
+})
+
+it('selects inapplicable and frozen cells for reference and cancels without changing the pin', async () => {
+  const user = userEvent.setup()
+  const view = props({
+    ...matrix,
+    variants: [{ config: { mode: 'safe' }, cells: { 'behavior:denied': 'not_applicable' } }],
+  })
+  const ui = render(<WithChat {...view} disabled />)
+  const start = () => user.click(screen.getByRole('button', { name: 'Select for chat' }))
+  await start()
+  await user.click(screen.getByRole('button', { name: /Select cell for chat .*Not applicable/ }))
+  expect(selection()).toMatchObject({ kind: 'cell', from: 'not_applicable' })
+  ui.rerender(<WithChat {...view} source={frozen} />)
+  expect(screen.queryByRole('button', { name: /Selected for chat/ })).toBeNull()
+  await start()
+  const cell = screen.getByRole('button', { name: /Select cell for chat/ })
+  cell.focus()
+  await user.keyboard('{Enter}')
+  expect(selection()).toMatchObject({ kind: 'cell', run_id: run.id })
+  await start()
+  await user.keyboard('{Escape}')
+  await start()
+  await user.click(screen.getByRole('button', { name: 'Cancel selection' }))
+  expect(selection()).toMatchObject({ kind: 'cell', run_id: run.id })
+  expect(view.change).not.toHaveBeenCalled()
+  expect(view.inspect).not.toHaveBeenCalled()
+})
+
 it('shows the five execution lights and opens only the selected row regardless of other cell intent', async () => {
   const user = userEvent.setup(),
     view = props(matrix)
-  render(<SpecGrid {...view} frozen />)
+  render(<SpecGrid {...view} source={frozen} />)
   const table = screen.getByRole('table', { name: 'Reader execution' })
   expect(within(table).queryByRole('checkbox')).toBeNull()
   expect(within(table).getAllByRole('row')).toHaveLength(3)
@@ -65,7 +177,7 @@ it('pins distinct dimensions before the tick columns and targets a page or every
         cells: { 'behavior:denied': 'off' },
       })),
     })
-  render(<SpecGrid {...view} frozen={false} />)
+  render(<SpecGrid {...view} />)
   const table = screen.getByRole('table', { name: 'Reader specification' })
   const headers = within(table).getAllByRole('columnheader')
   expect(headers).toHaveLength(3)
@@ -102,7 +214,7 @@ it('keeps repeated row labels distinct in compact mode and lets readers expand e
       cells: {},
     })),
   })
-  render(<SpecGrid {...view} frozen />)
+  render(<SpecGrid {...view} source={frozen} />)
   const table = screen.getByRole('table')
   expect(
     within(table)
@@ -118,7 +230,7 @@ it('keeps repeated row labels distinct in compact mode and lets readers expand e
 
 it('keeps a dimensionless base variant and viewers can inspect without toggling', async () => {
   const view = props({ ...matrix, dimensions: [], variants: [{ config: {}, cells: {} }] })
-  render(<SpecGrid {...view} frozen={false} disabled />)
+  render(<SpecGrid {...view} disabled />)
   expect(screen.getByText('Base')).toBeTruthy()
   expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
   await userEvent.click(screen.getByRole('button', { name: /Denies access · Default · Undecided/ }))

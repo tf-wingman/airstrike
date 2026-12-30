@@ -69,6 +69,9 @@ export function SpecCell({
   inspect,
   change,
   disabled,
+  picking,
+  selected,
+  pick,
 }: {
   label: string
   result?: SheetResult
@@ -79,6 +82,9 @@ export function SpecCell({
   inspect: () => void
   change: (intent: CellIntent) => void
   disabled: boolean
+  picking?: boolean
+  selected?: boolean
+  pick?: () => void
 }) {
   const light = result?.light
   const required = intent === 'required'
@@ -89,17 +95,29 @@ export function SpecCell({
       : intent === 'not_applicable'
         ? 'Not applicable'
         : 'Undecided'
-  const editable = !frozen && !disabled && intent !== 'not_applicable'
+  const editable = !picking && !frozen && !disabled && intent !== 'not_applicable'
   const description = [
+    picking ? 'Select cell for chat' : '',
     label,
     frozen && required ? (light ? lights[light] : 'Outside this run') : choice,
     result?.detail,
     changed ? 'Unsaved change' : '',
+    selected ? 'Selected for chat' : '',
   ]
     .filter(Boolean)
     .join(' · ')
   return (
-    <td className="spec-cell" data-changed={changed || undefined}>
+    <td
+      className="spec-cell"
+      data-changed={changed || undefined}
+      data-chat-selected={selected || undefined}
+      onClickCapture={(event) => {
+        if (!pick || (!picking && !event.altKey)) return
+        event.preventDefault()
+        event.stopPropagation()
+        pick()
+      }}
+    >
       <button
         className="spec-primary"
         type="button"
@@ -107,8 +125,14 @@ export function SpecCell({
         role={editable ? 'checkbox' : undefined}
         aria-checked={editable ? required : undefined}
         aria-label={description}
+        aria-keyshortcuts={pick ? 'Alt+Enter' : undefined}
         title={description}
         onKeyDown={(e) => {
+          if (e.key === 'Enter' && e.altKey && pick) {
+            e.preventDefault()
+            pick()
+            return
+          }
           if (e.key === 'Enter' && editable) {
             e.preventDefault()
             inspect()

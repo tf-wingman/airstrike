@@ -62,6 +62,29 @@
 .spec-missing {
   color: var(--warning);
 }
+.spec-pick-hint {
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.spec-grid[data-picking] tbody :is(.spec-cell, .spec-axis, button) {
+  cursor: crosshair;
+}
+.spec-grid[data-picking] tbody :is(.spec-cell, .spec-axis):is(:hover, :focus-within) {
+  background: var(--accent-soft);
+  outline: 1px dashed var(--accent);
+  outline-offset: -3px;
+}
+.spec-scroll tbody tr[data-chat-selected] {
+  --row-color: var(--accent-soft);
+}
+.spec-scroll tr[data-chat-selected] > th {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.spec-scroll .spec-cell[data-chat-selected] {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .spec-filter {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));

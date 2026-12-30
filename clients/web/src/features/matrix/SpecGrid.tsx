@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
-import { Play, SlidersHorizontal } from 'lucide-react'
+import { MousePointerClick, Play, SlidersHorizontal, X } from 'lucide-react'
 import type { Definition, Labels, SpecMatrix } from '../../generated'
+import { useChatDock } from '../../shell/chatDock'
 import { Button, Empty, IconButton, Notice, Search, Status } from '../../ui'
 import { count } from '../resources/shared'
+import { matrixSelection, type MatrixSource } from './chatSelection'
 import { Pager } from './Grid'
 import { type Fact, type Selection, configLabel } from './projection'
 import { Box, BulkTick, SpecCell, type SetArea } from './SpecCell'
-import { lights, sheetColumns, sheetResults, tally, type Light } from './sheet'
+import { lights, rowKey, sheetColumns, sheetResults, tally, type Light } from './sheet'
 import './spec-grid.css'
 
 const pageSize = 32
@@ -34,7 +36,7 @@ export function SpecGrid({
   matrix,
   base,
   facts,
-  frozen,
+  source,
   focusRun = false,
   disabled,
   inspect,
@@ -46,12 +48,25 @@ export function SpecGrid({
   matrix: SpecMatrix
   base: SpecMatrix
   facts: Fact[]
-  frozen: boolean
+  source: MatrixSource
   focusRun?: boolean
   disabled: boolean
   inspect: (s: Selection) => void
   change: SetArea
 }) {
+  const frozen = !!source.run_id
+  const { picking, pick, selected, startPicking, cancelPicking } = useChatDock()
+  const pinned =
+    selected?.page === 'matrix' &&
+    selected.target_id === source.target_id &&
+    selected.revision === source.revision &&
+    selected.run_id === source.run_id &&
+    selected.key === matrix.key
+      ? selected
+      : undefined
+  const pinnedKey = pinned && rowKey(matrix.dimensions, pinned.config)
+  const attach = (index: number, column?: string) =>
+    pick(matrixSelection(source, base, index, column))
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Labels>({})
   const [runOnly, setRunOnly] = useState(focusRun)
@@ -149,6 +164,7 @@ export function SpecGrid({
     <section
       className="spec-grid"
       data-compact={!allDimensions || undefined}
+      data-picking={picking || undefined}
       aria-label={matrix.name + ' grid'}
     >
       {frozen && !runRows.size && (
@@ -182,6 +198,19 @@ export function SpecGrid({
               Filters{filterCount ? ' (' + filterCount + ')' : ''}
             </Button>
           )}
+          <Button
+            variant="quiet"
+            icon={picking ? X : MousePointerClick}
+            aria-pressed={picking}
+            title={
+              picking
+                ? 'Cancel selection (Escape)'
+                : 'Select a cell or row for chat (Alt+click or Alt+Enter)'
+            }
+            onClick={picking ? cancelPicking : startPicking}
+          >
+            {picking ? 'Cancel selection' : 'Select for chat'}
+          </Button>
           {partial && (
             <Button
               aria-pressed={runOnly}
@@ -251,6 +280,11 @@ export function SpecGrid({
           </div>
         )}
       </div>
+      {picking && (
+        <div className="spec-pick-hint" role="status">
+          Select a cell or row for chat. Ticks stay unchanged. Press Escape to cancel.
+        </div>
+      )}
       {expanded && (
         <div className="spec-filter">
           {axes.map(({ key, label, values }) => (
@@ -299,7 +333,7 @@ export function SpecGrid({
                     label="All matching variants across pages"
                     area={filtered}
                     change={change}
-                    disabled={disabled}
+                    disabled={disabled || picking}
                   />
                   All {count(rows.length, 'matching variant')} · {bounds.skipped} skipped
                   {rows.length > pageSize && <span>Column ticks apply to all matching rows.</span>}
@@ -334,7 +368,7 @@ export function SpecGrid({
                             label={paged ? 'This page only' : 'All matching variants'}
                             area={{ rows: visible, columns: shown.map((c) => c.column) }}
                             change={change}
-                            disabled={disabled}
+                            disabled={disabled || picking}
                           />
                         )}
                         <span>
@@ -362,6 +396,7 @@ export function SpecGrid({
                         <button
                           type="button"
                           title={'Inspect ' + name}
+                          disabled={picking}
                           onClick={() => inspect(selection)}
                         >
                           {name}
@@ -372,7 +407,7 @@ export function SpecGrid({
                             label={name + ' for all ' + count(rows.length, 'matching variant')}
                             area={{ rows, columns: [column] }}
                             change={change}
-                            disabled={disabled}
+                            disabled={disabled || picking}
                           />
                         )}
                       </div>
@@ -384,8 +419,12 @@ export function SpecGrid({
                 {visible.map((index, j) => {
                   const { config, cells } = matrix.variants[index]
                   const description = configLabel(config)
+                  const pin =
+                    pinnedKey !== undefined && rowKey(dims, config) === pinnedKey
+                      ? pinned
+                      : undefined
                   return (
-                    <tr key={index}>
+                    <tr key={index} data-chat-selected={pin?.kind === 'row' || undefined}>
                       {primary.map(({ key }, i) => {
                         const As = i === 0 ? 'th' : 'td'
                         return (
@@ -393,10 +432,29 @@ export function SpecGrid({
                             key={key}
                             scope={i === 0 ? 'row' : undefined}
                             className="spec-axis"
-                            title={config[key]}
+                            title={picking ? 'Select row for chat · ' + description : config[key]}
+                            onClickCapture={(event) => {
+                              if (!picking && !event.altKey) return
+                              event.preventDefault()
+                              event.stopPropagation()
+                              attach(index)
+                            }}
+                            onKeyDownCapture={(event) => {
+                              if (event.altKey && event.key === 'Enter') {
+                                event.preventDefault()
+                                attach(index)
+                              }
+                            }}
                           >
                             <div>
-                              {editable && i === 0 && (
+                              {picking && i === 0 && (
+                                <IconButton
+                                  small
+                                  icon={MousePointerClick}
+                                  label={'Select row for chat · ' + description}
+                                />
+                              )}
+                              {editable && !picking && i === 0 && (
                                 <BulkTick
                                   matrix={matrix}
                                   label={'All columns for ' + description}
@@ -418,6 +476,7 @@ export function SpecGrid({
                               </span>
                               {i === 0 &&
                                 editable &&
+                                !picking &&
                                 launchRow &&
                                 Object.values(cells).includes('required') && (
                                   <IconButton
@@ -442,6 +501,9 @@ export function SpecGrid({
                           changed={base.variants[index].cells[column] !== cells[column]}
                           frozen={frozen}
                           disabled={disabled}
+                          picking={picking}
+                          selected={pin?.kind === 'cell' && pin.column === column}
+                          pick={() => attach(index, column)}
                           focusable={j === 0 && k === 0}
                           change={(value) => change({ rows: [index], columns: [column] }, value)}
                           inspect={() => inspect({ ...selection, configuration: config })}
@@ -459,11 +521,13 @@ export function SpecGrid({
               {count(matrix.variants.length, 'variant')} · {count(matrix.columns.length, 'column')}
             </span>
             <span>
-              {frozen
-                ? 'Select a light for checks and logs. A dash has no verdict.'
-                : editable
-                  ? 'Space toggles a cell. Enter opens the details. Bulk changes skip N/A.'
-                  : 'Select a cell to inspect its rules and cases.'}
+              {picking
+                ? 'Select a cell or row to attach it to chat.'
+                : frozen
+                  ? 'Select a light for checks and logs. A dash has no verdict.'
+                  : editable
+                    ? 'Space toggles a cell. Enter opens the details. Bulk changes skip N/A.'
+                    : 'Select a cell to inspect its rules and cases.'}
             </span>
           </div>
         </>
