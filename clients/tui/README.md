@@ -81,9 +81,11 @@ Each named Spec Matrix defines the requirements for one capability. Test cases i
 
 Press `a` in the list to create a matrix or `e` to rename it and edit its layout. Enter parameter keys in the order you want them displayed. Use `action:save` for a whole operation or `behavior:persists` for an individual expected behavior. Select one level per operation. The value subsets field defaults to all parameter values. A subset such as `{"role":["Viewer"]}` narrows just this table.
 
-Editing a matrix's value subsets adds supported combinations unticked. Select **Keep existing rows only** to preserve a sparse selection. When the matrix has profiles, every new row must match at least one complete profile.
+New tables default to an undecided [Cartesian product](../../docs/matrix.md). A change to the matrix default affects all cells inheriting that decision. A change to the value subsets updates the available combinations. When profiles exist, each configuration must match at least one whole profile.
 
-Inside a table press `a` to choose one configuration or `G` to generate all missing configurations. Choose whether new rows start undecided, ticked or unticked. Reordering columns preserves existing decisions. Removing columns or changing parameters can drop decisions without matching rows and columns. Review the counts with F2 before confirming. Creating the first matrix limits future plans to ticked requirements. Test cases remain separate and reusable.
+Use `[` and `]` for previous and next blocks of a large product. Search and filtered bulk edits operate on the loaded block. A whole-column edit changes the default across the product and preserves inapplicable cells. Inspect a cell with `i` to see its effective expectation.
+
+Choose **Keep existing rows only** for a handpicked list. Inside a handpicked table press `a` to add one configuration or `G` to convert to all combinations. Choose whether new rows start undecided, ticked or unticked. Reordering columns preserves decisions. Removing columns or changing parameters can drop exceptions. Review the counts with F2 before confirming. Creating the first matrix limits future plans to ticked requirements. Test cases remain separate and reusable.
 
 Press `D` on a matrix in the list to retire it. Earlier results and revisions stay available. Removing the last matrix restores implicit coverage across shared parameters. If any test cases are active, choose whether to disable them in the same edit or cancel retirement.
 

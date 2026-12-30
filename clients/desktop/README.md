@@ -96,17 +96,22 @@ to manage the current Target.
    editor might use Platform and Format as its first two columns.
 2. Select an operation such as Open to group its expected behaviors, or
    expand **Expected behaviors** to choose them individually. Changing
-   **Parameter values** adds supported configurations to the draft, unticked
-   by default. Each new row must match a complete profile when profiles exist.
-   **Generate configurations** fills missing combinations and preserves existing
-   decisions. Review removals, then select **Save revision** to open the table.
+   **Parameter values** updates the supported configurations. A new matrix
+   uses a [Cartesian product](../../docs/matrix.md). Coverage starts undecided.
+   **All combinations · default** changes every inherited decision, including
+   future rows. When profiles exist, each row must match a complete profile.
+   On a handpicked table, **Use all combinations** converts it to a product
+   and preserves decisions on existing rows. Review any removed exceptions
+   before choosing **Save revision**.
 3. Under **Specification**, tick required cells. An empty box means
    deliberately off, `?` means undecided and `—` means inapplicable.
    The left checkbox toggles a row. A column header toggles all matching
    rows for that column. **Tick page** affects the visible rows across
-   every column. **Tick matches** includes filtered rows on other pages.
-   Bulk edits skip inapplicable cells. Review the counts and save or
-   discard the draft. A newer revision requires a fresh edit.
+   every column. **Tick matches** includes matching rows on other pages
+   of the loaded block. In a product, **Previous rows**, **Next rows** and
+   **Go to row** load another block. Filters and bulk edits stay within
+   the block. Bulk edits skip inapplicable cells. Save or discard the draft
+   before changing blocks. A newer revision requires a fresh edit.
 4. Select `›` to inspect a mapping. The `!` flags a missing expected behavior
    or test case. Use the **Review** button to step through gaps. **+ Test case**
    prefills the configuration and expected behavior. Choose a task and supply a
