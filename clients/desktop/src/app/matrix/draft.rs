@@ -38,23 +38,27 @@ impl Draft {
             .find(|t| t.key == self.table.key)
     }
 
-    pub fn changed(&self, current: &TargetDetail) -> Option<usize> {
-        let base = self.base(current)?;
-        // A draft never adds or drops rows or columns. A missing decision
-        // may become "off" or "required", but editing cannot remove a key.
-        Some(
-            self.table
-                .variants
-                .iter()
-                .zip(&base.variants)
-                .map(|(row, old)| {
-                    row.cells
-                        .iter()
-                        .filter(|(k, v)| old.cells.get(*k) != Some(*v))
-                        .count()
+    fn changes<'a>(
+        &'a self,
+        base: &'a SpecMatrix,
+    ) -> impl Iterator<Item = (&'a Labels, &'a String, CellIntent)> {
+        self.table
+            .variants
+            .iter()
+            .enumerate()
+            .flat_map(move |(i, row)| {
+                row.cells.iter().filter_map(move |(key, &value)| {
+                    let old = match &base.product {
+                        Some(p) => p.cell(&row.config, key).0.into(),
+                        None => base.variants[i].cells.get(key).copied(),
+                    };
+                    (old != Some(value)).then_some((&row.config, key, value))
                 })
-                .sum(),
-        )
+            })
+    }
+
+    pub fn changed(&self, current: &TargetDetail) -> Option<usize> {
+        Some(self.changes(self.base(current)?).count())
     }
 
     pub fn save(&self, current: &TargetDetail) -> Option<SaveDefinition> {
@@ -67,7 +71,14 @@ impl Draft {
             .matrices
             .iter_mut()
             .find(|m| m.key == self.table.key)?;
-        *matrix = self.table.clone();
+        if let Some(product) = &mut matrix.product {
+            for (config, key, intent) in self.changes(self.base(current)?) {
+                product.set_intent(config, key, Some(intent));
+            }
+            matrix.origin = Some(Origin::Manual);
+        } else {
+            *matrix = self.table.clone();
+        }
         Some(SaveDefinition {
             revision: self.revision,
             definition,
@@ -128,6 +139,34 @@ mod tests {
             detail.definition.matrices[1].variants[1].cells["action:read"],
             CellIntent::Off
         );
+    }
+
+    #[test]
+    fn product_drafts_write_only_changed_coordinates_and_keep_local_expectations() {
+        let mut detail = target();
+        let matrix = &mut detail.definition.matrices[1];
+        let mut window = matrix.clone();
+        window.variants.remove(0);
+        matrix.variants.clear();
+        matrix.product = Some(serde_json::from_value(serde_json::json!({
+            "default":"undecided",
+            "overrides":[
+                {"config":{"role":"editor"},"cells":{"action:read":{"intent":"off","expected":{"text":"Public"}}}},
+                {"config":{"role":"viewer"},"cells":{"action:publish":{"intent":"not_applicable"}}}
+            ]
+        })).unwrap());
+        let mut draft = Draft::begin(&detail.target, &window);
+        assert!(draft.save(&detail).is_none());
+        draft.edit(&[0], &[0], true).unwrap();
+        assert_eq!(draft.changed(&detail), Some(1));
+        let saved = draft.save(&detail).unwrap();
+        let matrix = &saved.definition.matrices[1];
+        assert!(matrix.variants.is_empty());
+        let product = matrix.product.as_ref().unwrap();
+        assert_eq!(product.overrides.len(), 2);
+        let (intent, expected) = product.cell(&window.variants[0].config, "action:read");
+        assert_eq!(intent, ProductIntent::Required);
+        assert_eq!(expected.unwrap().text, "Public");
     }
 
     #[test]
