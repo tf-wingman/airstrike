@@ -51,29 +51,30 @@ session. Ctrl+Q or Command+Q closes the window.
    connections. **Capabilities** describes what a Host provides. A test
    case can require matching capabilities. Select a Host and choose **Probe**
    to check its availability.
-3. In **Spec Matrices**, define what each configuration must do. **Test Cases**
-   holds the steps and checks that implement those requirements. A case
-   can cover several cells. For a **Browser** task, enter the
-   starting URL and add operations in order. Use role, label, text, test ID,
-   placeholder or CSS locators. Uploads refer to operator-staged files on
-   the worker. **Campaigns** groups the work.
-4. In **Runs**, open **Plan a run** or use **Start run** from Overview, a Host, case or
-   Campaign. The preview shows the intersection of your filters, assignments
-   and blockers. Review the current revision before pressing **Start run** on
-   the plan. The accepted run keeps its own frozen definition.
+3. In **Spec Matrices**, define what each configuration must do. In
+   **Test Cases**, add steps that exercise operations and assertions that
+   verify expected behaviors. One test case can cover several cells. For a
+   **Browser** task, enter the starting URL and add browser interactions in
+   order. Use role, label, text, test ID, placeholder or CSS locators. Uploads
+   refer to operator-staged files on the worker. **Campaigns** groups the work.
+4. In **Runs**, open **Plan a run** or use **Start run** from Overview, a
+   Host, test case or Campaign. The preview shows how the filters combine,
+   which jobs would run and what would block them. Review the current revision
+   before pressing **Start run** on the plan. The accepted run keeps its own
+   frozen definition.
 5. In **Runs**, choose a whole run or an individual job. Hover over a
    disabled control to see why it is unavailable. Open a specific attempt or
-   click **Log context** beside a check. This finds and holds the first page
+   click **Log context** beside an assertion. This finds and holds the first page
    for the exact step. Choose **Follow** for live output. **Pause follow**
    pauses the view while execution continues.
 6. In **Spec Matrices** select **Execution**, choose a run and click a light
-   to inspect checks and jobs. Green means pass, red means fail, yellow needs
+   to inspect assertions and jobs. Green means pass, red means fail, yellow needs
    attention, white means no execution yet and blue means running. A dash
    carries a planning or selection label. **Results** offers reports, exports
    and assessment replay. Exports require a new destination path.
 7. If a finished run includes provisional Judge decisions, select **Review
-   Judge decisions** in **Results**. Compare counts by behavior and inspect
-   the current reference or up to 100 past decisions for a trial. Operators
+   Judge decisions** in **Results**. Compare counts by expected behavior.
+   Inspect the current reference or up to 100 past decisions for a trial. Operators
    and owners can add a reference or correct one on an active Target.
    Choose pass, fail or inconclusive, explain why in up to 1024 UTF-8 bytes
    and press the save button. A correction appends a decision. It preserves
@@ -154,7 +155,7 @@ a linked run for its exact configuration and prerequisites.
   and `/edit` can change the definition, and a Coordinator's `/run` can
   create work and launch one run. For fixtures that are safe to repeat,
   `/iterate` with an optional goal authorizes a first run, an evidence review
-  and up to one additional run with new checks. Interrupting the Agent stops
+  and up to one additional run with new assertions. Interrupting the Agent stops
   iteration. Use **Runs** for work the server already accepted.
   Changes and launches require the explicit button in the composer.
 - Select **Draft approval** on an inferred entry to prepare a Coordinator
@@ -178,7 +179,7 @@ a linked run for its exact configuration and prerequisites.
 ## Limits and recovery
 
 - Opening a Target loads its latest 50 run summaries and all unfinished
-  runs. **Load older runs** extends the shared history used by Hosts, cases,
+  runs. **Load older runs** extends the shared history used by Hosts, test cases,
   Campaigns and reports. Search and comparisons use the loaded records.
   In **Runs**, paste a full run UUID and select **Open by ID** to
   open it directly within this Target.

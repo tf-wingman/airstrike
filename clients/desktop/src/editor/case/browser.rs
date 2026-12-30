@@ -174,7 +174,7 @@ fn operation(ui: &mut Ui, entry: &mut Value) {
 pub(super) fn operations(ui: &mut Ui, steps: &mut Vec<Value>) {
     ui.strong("Browser operations");
     if steps.is_empty() {
-        ui.weak("The worker opens the initial URL first. Add actions and checks in order.");
+        ui.weak("The worker opens the initial URL first. Add browser interactions and assertions in order.");
     }
     let len = steps.len();
     let mut swap = None;

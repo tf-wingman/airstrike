@@ -43,10 +43,10 @@ impl Session {
                 self.working_matrix();
             }
         });
-        ui.weak("Each case runs steps and checks requirements from Spec Matrices.");
+        ui.weak("Each test case runs steps and evaluates assertions for the expected behaviors in Spec Matrices.");
         ui.add(
             TextEdit::singleline(&mut self.work.library.filter)
-                .hint_text("Find case by name, key or tag")
+                .hint_text("Find a test case by name, key or tag")
                 .desired_width(290.),
         );
         let query = self.work.library.filter.trim().to_lowercase();
@@ -85,9 +85,9 @@ impl Session {
         else {
             self.work.library.case.clear();
             ui.weak(if d.cases.is_empty() {
-                "Add a case to exercise one or more behaviors."
+                "Add a test case to cover one or more expected behaviors."
             } else {
-                "No cases match the search."
+                "No test cases match the search."
             });
             return;
         };
@@ -110,7 +110,7 @@ impl Session {
                 ui,
                 "Start run",
                 self.denial(false)
-                    .or(case.disabled.then_some("This case is disabled.")),
+                    .or(case.disabled.then_some("This test case is disabled.")),
             ) {
                 self.plan(LaunchScope {
                     cases: vec![case.key.clone()],
@@ -154,7 +154,7 @@ impl Session {
                         "{}. {}   ·   {}",
                         i + 1,
                         details([step.name.as_str(), step.action.as_str()]),
-                        quantity(step.behaviors.len(), "check")
+                        quantity(step.behaviors.len(), "assertion")
                     ),
                     |ui| {
                         if let Some(a) = d.actions.iter().find(|a| a.key == step.action) {
@@ -203,7 +203,7 @@ impl Session {
             .filter(|r| r.cases.contains(&case.key))
             .collect();
         if history.is_empty() {
-            ui.weak("No runs for this case in the loaded history.");
+            ui.weak("No runs for this test case in the loaded history.");
         }
         for summary in history {
             ui.horizontal_wrapped(|ui| {
@@ -303,7 +303,9 @@ impl Session {
             }
         });
         let Some(campaign) = d.campaigns.iter().find(|c| &c.key == selection) else {
-            ui.weak("Create a reusable selection of cases, behaviors and configurations.");
+            ui.weak(
+                "Create a reusable selection of test cases, expected behaviors and configurations.",
+            );
             return;
         };
         section(ui, &campaign.name);
@@ -341,9 +343,9 @@ impl Session {
         if !campaign.description.is_empty() {
             ui.label(&campaign.description);
         }
-        ui.strong("Case selector");
+        ui.strong("Test case selector");
         if campaign.cases.is_empty() {
-            ui.weak("All cases matching the other selectors.");
+            ui.weak("All test cases matching the other selectors.");
         }
         ui.horizontal_wrapped(|ui| {
             for key in &campaign.cases {
@@ -353,12 +355,15 @@ impl Session {
             }
         });
         if !campaign.behaviors.is_empty() {
-            ui.label(format!("Behaviors    {}", campaign.behaviors.join(", ")));
+            ui.label(format!(
+                "Expected behaviors    {}",
+                campaign.behaviors.join(", ")
+            ));
         }
         for (key, values) in &campaign.when {
             ui.label(format!("{key}    {}", values.join(", ")));
         }
-        ui.weak("Preview the campaign to see resolved cases, placements and exclusions.");
+        ui.weak("Preview the campaign to see selected test cases, placements and exclusions.");
         section(ui, "Campaign history");
         self.history_controls(ui);
         let runs = self.work.history.rows.clone();

@@ -327,13 +327,13 @@ impl Editor {
                 ui.weak("Leave a selector empty to include all matching work.");
                 multiple(
                     ui,
-                    "Cases",
+                    "Test cases",
                     &mut item.cases,
                     d.cases.iter().map(|c| c.key.as_str()),
                 );
                 multiple(
                     ui,
-                    "Behaviors",
+                    "Expected behaviors",
                     &mut item.behaviors,
                     d.behaviors.iter().map(|b| b.key.as_str()),
                 );

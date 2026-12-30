@@ -69,14 +69,14 @@ pub(super) fn case(
             field(ui, "Step name", &mut step.name);
             select(
                 ui,
-                "Action",
+                "Operation",
                 &mut step.action,
                 d.actions.iter().map(|a| a.key.as_str()),
-                "Choose an action",
+                "Choose an operation",
             );
             multiple(
                 ui,
-                "Check behaviors",
+                "Expected behaviors",
                 &mut step.behaviors,
                 d.behaviors
                     .iter()
@@ -127,6 +127,8 @@ fn command_binding(ui: &mut Ui, command: &mut String, bindings: &[Binding]) {
     select(ui, "Bound command", command, commands, "Choose a command");
 }
 
+const COMMAND_BY_CONFIGURATION: &str = "Command by configuration";
+
 fn task(
     ui: &mut Ui,
     task: &mut Task,
@@ -137,7 +139,7 @@ fn task(
     let kind = match task {
         Task::Echo { .. } => "Echo",
         Task::Command { .. } => "Command",
-        Task::CommandMap { .. } => "Command by variant",
+        Task::CommandMap { .. } => COMMAND_BY_CONFIGURATION,
         Task::Http { .. } => "HTTP",
         Task::Browser { .. } => "Browser",
         Task::Script { .. } => "Sandboxed script",
@@ -150,7 +152,7 @@ fn task(
             for label in [
                 "Echo",
                 "Command",
-                "Command by variant",
+                COMMAND_BY_CONFIGURATION,
                 "HTTP",
                 "Browser",
                 "Sandboxed script",
@@ -164,7 +166,7 @@ fn task(
             "Command" => Task::Command {
                 command: String::new(),
             },
-            "Command by variant" => Task::CommandMap {
+            COMMAND_BY_CONFIGURATION => Task::CommandMap {
                 routes: vec![CommandRoute::default()],
             },
             "HTTP" => Task::Http {
@@ -198,7 +200,7 @@ fn task(
             ui.weak("Only operator-approved commands can run on an eligible Host.");
         }
         Task::CommandMap { routes } => {
-            ui.weak("Exactly one command must match each selected variant.");
+            ui.weak("Exactly one command must match each selected configuration.");
             let mut remove = None;
             for (index, route) in routes.iter_mut().enumerate() {
                 egui::CollapsingHeader::new(format!("{}. {}", index + 1, route.command))
@@ -254,7 +256,27 @@ fn task(
                 "Choose a test driver",
             );
             multiline(ui, "Goal", goal, 3);
-            multiline(ui, "Why does this case need an Agent?", rationale, 2);
+            multiline(ui, "Why does this test case need an Agent?", rationale, 2);
         }
     }
+}
+
+#[test]
+fn configuration_command_label_keeps_the_route_and_task_type() {
+    let mut mapped = Task::CommandMap {
+        routes: vec![CommandRoute {
+            command: "build".into(),
+            ..Default::default()
+        }],
+    };
+    let saved = mapped.clone();
+    let ctx = egui::Context::default();
+    let mut frame = ctx.run_ui(Default::default(), |ui| {
+        task(ui, &mut mapped, &[], &[], &[])
+    });
+    frame.textures_delta.clear();
+    assert!(frame.shapes.iter().any(|s| matches!(
+        &s.shape, egui::Shape::Text(t) if t.galley.text() == "Command by configuration"
+    )));
+    assert_eq!(mapped, saved);
 }
