@@ -84,7 +84,7 @@ fn parse(content: &str, kind: Option<&str>) -> Option<ChatAction> {
         "" | "one" | "button" | "control" | "setting" | "option" | "toggle" | "switch" | "box"
         | "checkbox" | "check box" | "tick box" => None,
         "cell" | "matrix cell" => Some("cell"),
-        "row" | "variant" => Some("row"),
+        "row" | "configuration" | "variant" => Some("row"),
         "case" | "test case" => Some("case"),
         "host" | "resource" | "agent" | "campaign" | "program" => Some(noun),
         _ => return None,

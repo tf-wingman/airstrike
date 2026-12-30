@@ -47,7 +47,7 @@ export function controlRequest(content: string, kind?: string): ChatAction | und
   if (noun === undefined) return
   let required: string | undefined
   if (noun === 'matrix cell') required = 'cell'
-  else if (noun === 'variant') required = 'row'
+  else if (noun === 'configuration' || noun === 'variant') required = 'row'
   else if (noun === 'test case') required = 'case'
   else if (controls.includes(noun)) required = noun
   else if (
