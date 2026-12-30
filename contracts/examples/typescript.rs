@@ -64,6 +64,8 @@ fn generate() -> String {
         ProductCell,
         ProductRow,
         MatrixProduct,
+        MatrixPageRequest,
+        MatrixPage,
         Exclusion,
         Action,
         Behavior,

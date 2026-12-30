@@ -7,6 +7,7 @@ use uuid::Uuid;
 mod coordinates;
 pub use coordinates::{CoordinateBuilder, CoordinateIndex};
 mod decode;
+mod pages;
 mod product;
 mod profiles;
 pub use profiles::{MatrixProfiles, ProfileMatches};
@@ -301,6 +302,27 @@ declaration!(required MatrixProduct {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "product::read", serialize_with = "product::write")]
     #[ts(as = "Vec<ProductRow>")]
     overrides: BTreeMap<Labels, BTreeMap<String, ProductCell>>
+});
+declaration!(required MatrixPageRequest {
+    revision: i32,
+    matrix: String,
+    offset: u64,
+    limit: u32,
+    #[serde(default, deserialize_with = "decode::filters")]
+    when: Filters,
+    #[serde(default, deserialize_with = "decode::list::<_, _, MATRIX_COLUMNS>")]
+    columns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "decode::present")]
+    #[ts(optional)]
+    focus: Option<Labels>
+});
+record!(MatrixPage {
+    revision: i32,
+    matrix: String,
+    offset: u64,
+    total: u64,
+    columns: Vec<String>,
+    rows: Vec<ProductRow>
 });
 declaration!(Exclusion {
     key: String,
