@@ -6,13 +6,15 @@ approval is pending. A Judge passes the response. A reviewer marks it
 AirStrike records a **false acceptance** against this Judge and rubric.
 
 Try the [support example](../examples/refund-reply.md) or open a completed
-Run with provisional grades. A review uses saved evidence. It spends no
-model calls, starts no jobs and posts nothing to chat.
+run with provisional grades in **Test Execution → Results**. Expand **Judge
+calibration**. A review uses saved evidence. It calls no model, starts no
+jobs and posts nothing to chat.
 
 ## Review a trial
 
-1. Select the behavior, configuration and trial. Read the frozen rubric
-   and the observation from that attempt. Inspect any cited evidence.
+1. Find the expected behavior, configuration and trial. Choose **Review
+   grade**. Read the frozen rubric and the observation from that attempt.
+   Inspect any cited evidence.
 2. Decide whether the response meets the rubric. Choose **Pass** or
    **Fail**. Choose **Inconclusive** when the evidence cannot support
    either decision. Record a short reason, up to 1,024 UTF-8 bytes.
@@ -22,16 +24,16 @@ model calls, starts no jobs and posts nothing to chat.
 
 Owners and operators can submit references on active Targets. Anyone with
 read access can inspect comparisons and the latest 100 entries per trial
-and check, including after archiving. Reasons are shared with the Target.
+and assertion, including after archiving. Reasons are shared with the Target.
 Keep credentials and personal data out of them. Use the
 [CLI form](../clients/rust-sdk/README.md#judge-calibration) for file-based review.
 
 ## Read a comparison
 
-Each group covers one behavior in a single frozen Run. Inspect the Judge,
-provider, model, effort and rubric before comparing groups. A planned
-check can recur across trials. Only the most recent reference for that
-exact check, trial, attempt and assessment contributes to the counts.
+Each group covers one expected behavior in a single frozen run. Inspect the
+Judge, provider, model, effort and rubric before comparing groups. A planned
+assertion can recur across trials. Only the most recent reference for that
+exact assertion, trial, attempt and assessment contributes to the counts.
 
 | Measure | Numerator | Denominator |
 | --- | --- | --- |
@@ -45,7 +47,7 @@ Report counts beside rates. Leave a rate undefined when its denominator
 is zero. A human **Inconclusive** counts toward review coverage. It supplies
 no positive or negative reference. `reviewed_abstentions` counts Judge
 abstentions where a human made a definite decision. Blocked or errored
-checks appear separately as unavailable. Scripted checks have no Judge.
+assertions appear separately as unavailable. Scripted assertions have no Judge.
 
 For example, a reviewer labels ten answers. Four should pass and five
 should fail. One remains ambiguous. If the Judge accepts two of the five
@@ -64,4 +66,4 @@ change to the inputs.
 References never change the original verdict or qualify a Judge
 automatically. The [CI check](../clients/rust-sdk/README.md#launch-and-inspect)
 still flags provisional decisions. If a repeated error has an exact test,
-add that check to a future plan and preserve this Run for comparison.
+add that assertion to a future plan and preserve this run for comparison.

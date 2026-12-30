@@ -1,7 +1,7 @@
 # Investigate a blocked job and improve future runs
 
-Open **Incidents** for one Target. Follow the run and job IDs to the step,
-attempt and log. A failed product assertion is a result. Look for an incident
+Open **Test Execution → Incidents** for one Target. Follow the run and job
+IDs to the step, attempt and log. A failed product assertion is a result. Look for an incident
 when execution could not finish or the worker might still be holding a resource.
 
 For example, a lookup can fail because the worker could not establish a
@@ -12,7 +12,7 @@ delivery uncertain. Those three symptoms need different recovery decisions.
 
 | Evidence | Next step |
 | --- | --- |
-| A product response contradicts the expected behavior | Read the failed check and its evidence. The assertion alone never triggers a Solver. |
+| A product response contradicts the expected behavior | Read the failed assertion and its evidence in **Results**. The assertion alone never triggers a Solver. |
 | A known worker problem prevented a request | Inspect the recorded attempts and any deterministic retries. Review a recurring blocker for a potential procedure. |
 | The original work might still be running | Keep the resource quarantined. Confirm the exact Host, session and workspace before release. |
 | A significant blocker survives the known procedures | Select **Ask Solver to investigate** or handle it directly as the Target owner. |
@@ -40,8 +40,8 @@ incident for later findings. The timeline stays separate from chat.
 and add `auto_investigate = true` to the Target's existing `[[targets]]` table
 in the [server configuration](../backend/server/README.md). Check the
 configuration and restart the server. Enable the Solver and choose its model
-in **Agents**. If several Solvers exist, assign the key `solver` to the one to
-use. Disabling that instance prevents fallback to another model.
+in **Automation → Agents**. If several Solvers exist, assign the key
+`solver` to the one to use. Disabling that instance prevents fallback to another model.
 
 The Executor considers a newly opened incident after a job ends in quarantine
 or ends in error or blockage after a failed retry. A single ordinary worker
@@ -96,7 +96,7 @@ Only an owner can resolve or dismiss an incident. Dismissal requires a
 reason and cannot release quarantined work. A closed incident still accepts
 notes and independent review.
 
-## Turn a recurring blocker into a deterministic check
+## Turn a recurring blocker into a deterministic assertion
 
 Choose **Request incident review**. AirStrike records measurements first.
 A separate Incident Reviewer can assess impact, confidence, maintenance
@@ -153,7 +153,7 @@ airstrike import "$target" proposed.json --revision "$target_revision" \
   --reason "Stage the inactive recovery draft from incident $incident"
 ```
 
-4. Activate the clone in **Programs** after independent review. Preview
-   a new plan and compare its attempts with the original incident. Disable
+4. After independent review, activate the clone in **Automation → Programs**.
+   Preview a new plan and compare its attempts with the original incident. Disable
    the clone in another revision to roll back. The original run and the
    shipped Program remain intact.
