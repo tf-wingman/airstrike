@@ -91,3 +91,55 @@ fn agent_picker_and_narrow_panel_preserve_the_selected_workspace() {
     assert_eq!(app.work.chat.agent, "lead");
     assert_eq!(app.work.route.page, Page::root(Workspace::Agents));
 }
+
+#[test]
+fn host_question_sends_only_the_observed_selection_and_user_text() {
+    let mut app = ready(Access::Owner);
+    press(&mut app, 'h');
+    let expected = app.chat_view().unwrap();
+    assert_eq!(expected.page, "hosts");
+    assert_eq!(expected.kind, "host");
+    assert_eq!(expected.key, "primary");
+    assert_eq!(expected.enabled, Some(true));
+    assert_eq!(expected.revision, 7);
+    assert_eq!(expected.target_id, app.work.queue.target().unwrap());
+    press(&mut app, 'c');
+    press(&mut app, 'a');
+    let text = "What would happen if I said ‘disable this host’?";
+    app.paste(text);
+    app.key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE));
+    let Operation::Write(write) = &app.work.queue.outgoing.back().unwrap().operation else {
+        panic!()
+    };
+    let Change::Message(body) = &write.change else {
+        panic!()
+    };
+    assert_eq!(body.view.as_ref(), Some(&expected));
+    assert_eq!(body.content, text);
+    assert!(body.action.is_none());
+}
+
+#[test]
+fn inventory_context_skips_synthetic_rows_and_distinguishes_jobs_and_runs() {
+    let mut app = ready(Access::Owner);
+    press(&mut app, '8');
+    assert_eq!(app.chat_view().unwrap().key, "coordinator");
+    press(&mut app, 'j');
+    let view = app.chat_view().unwrap();
+    assert_eq!(view.page, "agents");
+    assert!(view.kind.is_empty() && view.key.is_empty() && view.enabled.is_none());
+    let run = Uuid::new_v4();
+    let job = Uuid::new_v4();
+    app.work.open(Page::Job(run, job));
+    let view = app.chat_view().unwrap();
+    assert_eq!(view.kind, "job");
+    assert_eq!(view.key, job.to_string());
+    assert_eq!(view.job_id, Some(job));
+    assert_eq!(view.run_id, Some(run));
+    app.work.open(Page::Replay(run));
+    let view = app.chat_view().unwrap();
+    assert_eq!(view.page, "results");
+    assert_eq!(view.key, run.to_string());
+    assert_eq!(view.kind, "run");
+    assert!(view.job_id.is_none());
+}

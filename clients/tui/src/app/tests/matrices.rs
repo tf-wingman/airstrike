@@ -499,7 +499,9 @@ fn cell_questions_pin_the_frozen_run_variant_and_column_without_sending() {
     press(&mut app, 'M');
     press(&mut app, 'C');
     let dialog = app.dialog.as_mut().unwrap();
-    assert!(matches!(&dialog.purpose, Purpose::Chat(agent) if agent == "lead"));
+    assert!(
+        matches!(&dialog.purpose, Purpose::Chat(agent, view) if agent == "lead" && view.run_id == Some(run) && view.revision == 7 && view.column == "behavior:bytes")
+    );
     let message = dialog.form.values().unwrap();
     for term in [
         "editing",
@@ -608,4 +610,31 @@ fn explicit_cell_state_edit_can_reopen_an_inapplicable_cell_as_undecided() {
     m.origin = Some(airstrike_model::Origin::Manual);
     m.variants[1].cells.remove("behavior:bytes");
     assert_eq!(body.definition, expected);
+}
+
+#[test]
+fn chat_uses_semantic_column_and_complete_variant_even_after_filtering() {
+    let mut app = open(Access::Owner);
+    app.work.route.position.search("BSD".into());
+    app.work.rebuild();
+    let view = app.chat_view().unwrap();
+    assert_eq!(view.page, "matrix");
+    assert_eq!(view.kind, "cell");
+    assert_eq!(view.key, "editing");
+    assert_eq!(view.column, "behavior:response");
+    assert_eq!(view.from, Some(airstrike_model::CellIntent::Off));
+    assert_eq!(view.config, example().matrices[0].variants[1].config);
+    assert_eq!(view.enabled, None);
+    assert!(!view.dirty);
+    key(&mut app, KeyCode::Right);
+    assert_eq!(
+        app.chat_view().unwrap().from,
+        Some(airstrike_model::CellIntent::NotApplicable)
+    );
+    app.work.route.position.column = Some("action:missing".into());
+    let view = app.chat_view().unwrap();
+    assert_eq!(view.kind, "matrix");
+    assert!(view.column.is_empty() && view.config.is_empty());
+    app.work.open(Page::Matrix(Matrix::Preview));
+    assert!(app.chat_view().unwrap().dirty);
 }

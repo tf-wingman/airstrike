@@ -1,0 +1,169 @@
+//! Pin the workspace selection when a message starts. Only structural fields
+//! go to chat, never screen text, log output or unsaved form contents.
+use super::*;
+use crate::{draft::Section, state::Matrix};
+use airstrike_model::{ChatView, Definition, digest};
+use anyhow::Result;
+
+fn page_name(page: &Page) -> &'static str {
+    match page {
+        Page::Revisions | Page::Revision(_) | Page::Members => "settings",
+        Page::Report(..) | Page::Replay(_) | Page::Calibration(_) | Page::ReferenceHistory(_) => {
+            "results"
+        }
+        _ => match page.workspace() {
+            Workspace::Overview => "overview",
+            Workspace::Matrix => "matrix",
+            Workspace::Hosts => "hosts",
+            Workspace::Cases => "cases",
+            Workspace::Agents => "agents",
+            Workspace::Campaigns => "campaigns",
+            Workspace::Runs => "runs",
+            Workspace::Programs => "programs",
+            Workspace::Incidents => "incidents",
+        },
+    }
+}
+
+fn inventory(view: &mut ChatView, def: &Definition, section: Section, key: &str) {
+    let enabled = match section {
+        Section::Hosts => def.hosts.iter().find(|h| h.key == key).map(|h| !h.disabled),
+        Section::Resources => def
+            .resources
+            .iter()
+            .find(|r| r.key == key)
+            .map(|r| !r.disabled),
+        Section::Cases => def.cases.iter().find(|c| c.key == key).map(|c| !c.disabled),
+        Section::Agents => def
+            .agents
+            .iter()
+            .find(|a| a.key == key)
+            .map(|a| !a.disabled),
+        Section::Programs => def.programs.iter().find(|p| p.key == key).map(|p| p.active),
+        Section::Campaigns => def
+            .campaigns
+            .iter()
+            .find(|c| c.key == key)
+            .map(|c| !c.retired),
+        _ => None,
+    };
+    if enabled.is_some() {
+        view.key = key.into();
+        view.kind = section.label().to_ascii_lowercase();
+        view.enabled = enabled;
+    }
+}
+
+impl App {
+    pub(super) fn chat_view(&self) -> Result<ChatView> {
+        let detail = self.detail()?;
+        let page = &self.work.route.page;
+        let pos = &self.work.route.position;
+        let row = self.work.sheet.selected(&pos.cursor);
+        let id = row.map(|r| r.id.as_str());
+        let mut view = ChatView {
+            target_id: detail.target.id,
+            revision: detail.target.revision,
+            page: page_name(page).into(),
+            run_id: page.run_id(),
+            dirty: matches!(
+                page,
+                Page::Revision(_)
+                    | Page::Plan(None)
+                    | Page::Grid(Matrix::Preview)
+                    | Page::Configuration(Matrix::Preview, _)
+                    | Page::Cell(Matrix::Preview, _)
+            ),
+            ..Default::default()
+        };
+        let def = &detail.definition;
+        match page {
+            Page::Collection(section) => {
+                // Synthetic rows (catalog entries, Agent roles) have no record binding.
+                if let Some(key) = row.and_then(|r| {
+                    r.actions.iter().find_map(|button| match &button.action {
+                        Command::Edit(s, key, _) if s == section => Some(key),
+                        _ => None,
+                    })
+                }) {
+                    inventory(&mut view, def, *section, key);
+                }
+            }
+            Page::Detail(section, key) => inventory(&mut view, def, *section, key),
+            Page::Models(Some(key)) => inventory(&mut view, def, Section::Agents, key),
+            Page::Matrix(source) => self.matrix_view(&mut view, *source, id, None, None),
+            Page::Spec(source, key) => {
+                self.matrix_view(&mut view, *source, Some(key), id, pos.column.as_deref())
+            }
+            Page::SpecCell(source, key, row, column) => {
+                self.matrix_view(&mut view, *source, Some(key), Some(row), Some(column))
+            }
+            Page::Incidents => {
+                if let Some(incident) = id.and_then(|s| s.parse::<Uuid>().ok()) {
+                    view.kind = "incident".into();
+                    view.key = incident.to_string();
+                }
+            }
+            Page::Incident(incident) => {
+                view.kind = "incident".into();
+                view.key = incident.to_string();
+            }
+            Page::Runs => view.run_id = id.and_then(|s| s.parse().ok()),
+            Page::Run(run) => {
+                view.job_id = row.and_then(|r| {
+                    r.actions.iter().find_map(|button| match &button.action {
+                        Command::Go(Page::Job(id, job)) if id == run => Some(*job),
+                        _ => None,
+                    })
+                });
+            }
+            Page::Job(_, job) | Page::Attempt(_, job, _) => view.job_id = Some(*job),
+            Page::Logs(scope) => view.job_id = scope.job,
+            _ => {}
+        }
+        if let Some(run) = view.run_id
+            && view.kind.is_empty()
+        {
+            view.kind = if view.job_id.is_some() { "job" } else { "run" }.into();
+            view.key = view.job_id.unwrap_or(run).to_string();
+        }
+        Ok(view)
+    }
+
+    fn matrix_view(
+        &self,
+        view: &mut ChatView,
+        source: Matrix,
+        key: Option<&str>,
+        row: Option<&str>,
+        column: Option<&str>,
+    ) {
+        view.dirty = source == Matrix::Preview;
+        let def = match source {
+            Matrix::Working => self.work.store.detail.as_ref().map(|d| &d.definition),
+            _ => self.work.store.plan(source).map(|p| &p.definition),
+        };
+        let Some(matrix) =
+            def.and_then(|d| d.matrices.iter().find(|m| Some(m.key.as_str()) == key))
+        else {
+            return;
+        };
+        view.kind = "matrix".into();
+        view.key = matrix.key.clone();
+        let Some(row) = row.and_then(|id| matrix.variants.iter().find(|v| digest(&v.config) == id))
+        else {
+            return;
+        };
+        if let Some(column) = column {
+            if !matrix.columns.iter().any(|c| c == column) {
+                return;
+            }
+            view.kind = "cell".into();
+            view.column = column.into();
+            view.from = row.cells.get(column).copied();
+        } else {
+            view.kind = "row".into();
+        }
+        view.config = row.config.clone();
+    }
+}

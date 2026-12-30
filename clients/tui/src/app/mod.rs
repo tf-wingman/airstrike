@@ -1,6 +1,7 @@
 //! Input controller. Every operation is derived from the selected row or
 //! active page. Remote writes change the workspace only after acknowledgment.
 
+mod chat;
 mod commands;
 mod design;
 mod matrices;
@@ -41,7 +42,7 @@ enum Purpose {
     Member,
     Scope,
     FindRun,
-    Chat(String),
+    Chat(String, Box<airstrike_model::ChatView>),
     Incident(Box<Incident>, IncidentCommand),
     Review(Box<crate::review::Subject>),
     ExportReport(Uuid, ReportFormat),

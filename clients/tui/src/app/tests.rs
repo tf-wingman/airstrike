@@ -371,7 +371,7 @@ fn modal_keys_only_edit_text_and_esc_restores_the_same_workspace() {
     assert!(app.dialog.is_none());
     press(&mut app, 'C');
     assert!(
-        matches!(app.dialog.as_ref().map(|d|&d.purpose),Some(Purpose::Chat(key)) if key=="coordinator")
+        matches!(app.dialog.as_ref().map(|d|&d.purpose),Some(Purpose::Chat(key, _)) if key=="coordinator")
     );
     press(&mut app, '\u{1b}');
     press(&mut app, '\u{1b}');

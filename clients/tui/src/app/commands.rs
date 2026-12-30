@@ -382,7 +382,7 @@ impl App {
                     form.paste(&prefill);
                 }
                 self.work.show_chat(Some(agent.clone()));
-                self.edit(Purpose::Chat(agent), form);
+                self.edit(Purpose::Chat(agent, Box::new(self.chat_view()?)), form);
             }
             Command::Interrupt(agent) => {
                 let active = self
@@ -526,11 +526,12 @@ impl App {
                 self.work.queue.read(Fetch::FindRun(id));
                 return Ok(());
             }
-            Purpose::Chat(agent) => {
+            Purpose::Chat(agent, view) => {
                 let content = text()?.trim().to_owned();
                 let body = SendMessage {
                     agent: agent.clone(),
                     content: content.clone(),
+                    view: Some(*view.clone()),
                     ..Default::default()
                 };
                 let mut words = content.split_whitespace();
