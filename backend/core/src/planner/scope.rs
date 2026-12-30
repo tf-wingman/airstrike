@@ -16,6 +16,12 @@ pub struct Selection<'a> {
 }
 
 impl Selection<'_> {
+    pub(super) fn permits_axes(&self, dimensions: &[String]) -> bool {
+        self.when
+            .keys()
+            .all(|key| dimensions.contains(key) || self.host_only.contains(key.as_str()))
+    }
+
     pub fn filters_columns(&self, def: &Definition) -> bool {
         self.cases_restricted || self.behaviors.len() < def.behaviors.len()
     }

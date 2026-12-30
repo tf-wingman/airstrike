@@ -2,20 +2,28 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_model::{Action, Behavior, MatrixProfiles, SpecMatrix};
+use airstrike_model::{Action, Behavior, Definition, MatrixProfiles, SpecMatrix};
+
+mod product;
 
 use super::{filters::Domains, index, limits, valid_key};
 
 pub(super) fn check(
-    matrices: &[SpecMatrix],
+    def: &Definition,
     domains: &Domains<'_>,
     actions: &BTreeMap<&str, &Action>,
     behaviors: &BTreeMap<&str, &Behavior>,
 ) -> Result<(), String> {
-    index("matrix", matrices, limits::MATRICES, |m| &m.key)?;
-    for matrix in matrices {
+    index("matrix", &def.matrices, limits::MATRICES, |m| &m.key)?;
+    for matrix in &def.matrices {
         columns(matrix, actions, behaviors)
-            .and_then(|columns| variants(matrix, domains, columns))
+            .and_then(|columns| {
+                variants(matrix, domains, &columns)?;
+                if let Some(product) = &matrix.product {
+                    product::check(def, matrix, product, &columns, behaviors)?;
+                }
+                Ok(())
+            })
             .map_err(|e| format!("{e} in matrix '{}'", matrix.key))?;
     }
     Ok(())
@@ -72,7 +80,7 @@ fn columns<'m>(
 fn variants(
     matrix: &SpecMatrix,
     domains: &Domains<'_>,
-    columns: BTreeSet<&str>,
+    columns: &BTreeSet<&str>,
 ) -> Result<(), String> {
     if matrix.variants.len() > limits::MATRIX_VARIANTS {
         return Err(format!(

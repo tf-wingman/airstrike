@@ -246,6 +246,10 @@ declaration!(attributed SpecMatrix {
     profiles: Vec<MatrixProfile>,
     #[serde(deserialize_with = "decode::list::<_, _, MATRIX_COLUMNS>")]
     columns: Vec<String>,
+    // Omission retains the historical, handpicked row semantics.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "decode::present")]
+    #[ts(optional)]
+    product: Option<MatrixProduct>,
     #[serde(deserialize_with = "decode::list::<_, _, MATRIX_VARIANTS>")]
     variants: Vec<MatrixVariant>
 });
@@ -277,10 +281,10 @@ declaration!(CellExpectation {
     behaviors: Vec<String>
 });
 declaration!(ProductCell {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "decode::present")]
     #[ts(optional)]
     intent: Option<ProductIntent>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "decode::present")]
     #[ts(optional)]
     expected: Option<CellExpectation>
 });

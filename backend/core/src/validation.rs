@@ -59,7 +59,7 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
         ));
     }
     let domains = filters::Domains::new(&definition.dimensions)?;
-    matrices::check(&definition.matrices, &domains, &actions, &behaviors)?;
+    matrices::check(definition, &domains, &actions, &behaviors)?;
     // Check placeholder names and grammar without enumerating the matrix.
     // The planner rechecks expansion with the actual values at selection.
     let sample: Labels = definition

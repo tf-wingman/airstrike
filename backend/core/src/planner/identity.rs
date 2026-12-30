@@ -37,6 +37,18 @@ pub(super) fn normalize(def: &mut Definition) {
     // Dimension values have an authored boundary order. Step occurrence order
     // is executable. Only unordered memberships within these records are sorted.
     for matrix in &mut def.matrices {
+        if let Some(product) = &mut matrix.product {
+            for cell in product.columns.values_mut().chain(
+                product
+                    .overrides
+                    .values_mut()
+                    .flat_map(|row| row.values_mut()),
+            ) {
+                if let Some(expected) = &mut cell.expected {
+                    expected.behaviors.sort_unstable();
+                }
+            }
+        }
         matrix.dimensions.sort_unstable();
         matrix.columns.sort_unstable();
         normalize_filters(&mut matrix.values);

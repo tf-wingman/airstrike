@@ -44,7 +44,7 @@ pub use subset::subset;
 /// Pin the compilation rules, evidence evaluator and immutable Programs.
 pub fn compiler() -> String {
     format!(
-        "airstrike-planner/v9+{}@{}",
+        "airstrike-planner/v10+{}@{}",
         crate::evaluator::VERSION,
         crate::programs::catalog_digest()
     )

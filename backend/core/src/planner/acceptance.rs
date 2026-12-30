@@ -41,6 +41,7 @@ fn count(plan: &Plan, status: Disposition) -> usize {
 }
 
 mod named;
+mod product;
 mod slices;
 
 #[test]

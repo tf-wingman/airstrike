@@ -3,7 +3,9 @@
 //! Profiles sharing a suffix reuse the same index node. Even a million-row
 //! regular grid needs just one node per dimension plus its terminal.
 
-use super::{Dimension, Exclusion, Filters, Labels, SpecMatrix, definition_limits as limits};
+use super::{
+    Definition, Dimension, Exclusion, Filters, Labels, SpecMatrix, definition_limits as limits,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[cfg(test)]
@@ -51,6 +53,24 @@ pub struct CoordinateIndex<'a> {
     root: usize,
 }
 
+impl SpecMatrix {
+    pub fn product_index<'a>(
+        &self,
+        def: &'a Definition,
+        filters: &Filters,
+    ) -> Result<CoordinateIndex<'a>, String> {
+        if self.product.is_none() {
+            return Err("This matrix contains handpicked configurations".into());
+        }
+        if filters.keys().any(|key| !self.dimensions.contains(key)) {
+            return Err("Filter refers to a parameter outside this matrix".into());
+        }
+        let mut builder = CoordinateBuilder::new(&def.dimensions)?;
+        builder.product(0, self, &def.exclusions, filters)?;
+        builder.finish()
+    }
+}
+
 impl CoordinateIndex<'_> {
     /// The caller can still read an early page when the exact size exceeds u64.
     /// Never advertise a saturated value as an exact count.
@@ -87,6 +107,15 @@ impl CoordinateIndex<'_> {
 
     /// Return None for a missing axis, extra axis, unknown value or unsupported row.
     pub fn position(&self, config: &Labels) -> Option<u64> {
+        self.rank(config).filter(|&n| n != u64::MAX)
+    }
+
+    /// Membership remains exact even for coordinates beyond a u64 ordinal.
+    pub fn contains(&self, config: &Labels) -> bool {
+        self.rank(config).is_some()
+    }
+
+    fn rank(&self, config: &Labels) -> Option<u64> {
         let mut node = &self.nodes[self.root];
         let mut position = 0u64;
         for (key, value) in config {
@@ -101,10 +130,10 @@ impl CoordinateIndex<'_> {
             } else {
                 node.edges[i - 1].end
             };
-            position = position.checked_add(start)?;
+            position = position.saturating_add(start);
             node = &self.nodes[node.edges[i].child];
         }
-        (!node.sources.is_empty() && position != u64::MAX).then_some(position)
+        (!node.sources.is_empty()).then_some(position)
     }
 }
 

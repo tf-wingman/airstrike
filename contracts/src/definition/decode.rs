@@ -9,6 +9,13 @@ use super::{
     definition_limits::{DIMENSION_VALUES, DIMENSIONS},
 };
 
+/// For fields where omission means inheritance, an explicit null is ambiguous.
+pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
 /// Serde's derived struct visitor accepts a map or a positional sequence.
 /// Pass only the map through, retaining duplicate and unknown field checks.
 pub(super) fn object<'de, D, T>(input: D) -> Result<T, D::Error>

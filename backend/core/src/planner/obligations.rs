@@ -1,7 +1,7 @@
 use super::{Configurations, MAX_OBLIGATIONS, Selection, limits::Budget};
 use airstrike_model::{
-    Behavior, ConfigurationRange, Definition, Disposition, Expectation, Filters, Labels,
-    Obligation, digest,
+    Behavior, CellExpectation, ConfigurationRange, Definition, Disposition, Expectation, Filters,
+    Labels, Obligation, digest,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -119,7 +119,13 @@ impl Matrix {
         let mut budget = Budget::new();
         budget.account(def)?;
         for config in rows {
-            if !result.append_row(def, selection, &config, &columns, &mut budget) {
+            if !result.append_row(
+                def,
+                selection,
+                &config,
+                columns.iter().map(|c| (c, None)),
+                &mut budget,
+            ) {
                 break;
             }
         }
@@ -133,7 +139,7 @@ impl Matrix {
         def: &Definition,
         selection: &Selection,
         config: &Labels,
-        columns: impl IntoIterator<Item = &'a Column<'a>>,
+        columns: impl IntoIterator<Item = (&'a Column<'a>, Option<&'a CellExpectation>)>,
         budget: &mut Budget,
     ) -> bool {
         let row = digest(config);
@@ -144,13 +150,26 @@ impl Matrix {
             .filter(|rule| matches(&rule.when, config))
             .max_by_key(|rule| rule.invalid);
         let in_scope = selection.matches(config);
-        for column in columns {
+        for (column, expected) in columns {
             let behavior = column.behavior.map(|b| b.key.as_str()).unwrap_or_default();
             let key = digest(&("obligation", column.action, behavior, &row));
-            let (disposition, reason) =
+            let (mut disposition, mut reason) =
                 classify(column.behavior, config, selection, in_scope, excluded);
+            if expected.is_some_and(|e| e.behaviors.is_empty())
+                && disposition != Disposition::Invalid
+            {
+                // Never reuse the old matcher after a free-text correction.
+                disposition = Disposition::Unspecified;
+                reason = "Map this cell's expected behavior to an assertion".into();
+            }
             let entry = Obligation {
-                digest: digest(&(&key, &column.revision)),
+                digest: match expected {
+                    None => digest(&(&key, &column.revision)),
+                    Some(e) => digest(&(&key, &column.revision, e)),
+                },
+                expected: expected
+                    .map(|e| e.text.clone())
+                    .filter(|text| !text.is_empty()),
                 key,
                 action: column.action.into(),
                 behavior: behavior.into(),

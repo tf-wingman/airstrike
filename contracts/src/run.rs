@@ -113,7 +113,10 @@ record!(PlannedCheck {
 });
 record!(Obligation {
     key: String, action: String, behavior: String, config: Labels, disposition: Disposition,
-    reason: String, checks: Vec<String>, digest: String
+    reason: String, checks: Vec<String>, digest: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    expected: Option<String>
 });
 
 record!(Run {
