@@ -101,11 +101,7 @@ impl Composer {
                 "Endorse this entry without calling a model or activating it.",
                 coordinator,
             ),
-            _ => (
-                "Send",
-                "Read-only request. Use /approve case KEY with the Coordinator to endorse a case.",
-                conversational(role),
-            ),
+            _ => ("Send", "Read-only request", conversational(role)),
         };
         let denial = if !allowed {
             Some("Select an Agent with authority for this command.")
@@ -125,6 +121,27 @@ impl Composer {
             shortcut: !command.starts_with('/') || command == "/review",
             action: None,
         }
+    }
+
+    fn starters(&mut self, ui: &mut Ui, role: AgentRole) {
+        let coordinator = role == AgentRole::Coordinator;
+        let empty = (!self.text.is_empty()).then_some("Clear the draft to choose a starter.");
+        ui.menu_button("Prompts", |ui| {
+            for (caption, prompt, allowed) in [
+                ("Summarize", "/review Summarize recent runs and identify the most consequential gaps.", true),
+                ("Review architecture", "/review Review our testing architecture and recommend improvements.", true),
+                ("Discover", "/discover Inspect the authorized project source and infer resources, actions and behaviors.", coordinator || role == AgentRole::Discovery),
+                ("Edit", "/edit ", role != AgentRole::Analyst),
+                ("Approve", "/approve ", coordinator),
+                ("Plan and run", "/run ", coordinator),
+                ("Iterate", "/iterate ", coordinator),
+            ] {
+                if allowed && action(ui, caption, empty) {
+                    self.text = prompt.into();
+                    ui.close();
+                }
+            }
+        });
     }
 }
 
@@ -278,19 +295,27 @@ impl Session {
     }
 
     pub(super) fn chat_panel(&mut self, ui: &mut Ui, current: &TargetDetail) {
-        let mut open = self.work.chat.open;
+        let was_open = self.work.chat.open;
+        let mut open = was_open;
         let max_width = (ui.available_width() - 470.).clamp(300., 560.);
         Panel::right("target-chat")
             .default_size(354.)
             .size_range(300. ..=max_width)
-            .frame(Frame::new().fill(ui.visuals().panel_fill).inner_margin(12))
+            .frame(
+                Frame::new()
+                    .fill(ui.visuals().faint_bg_color)
+                    .inner_margin(12),
+            )
             .show_collapsible(ui, &mut open, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.;
                 ScrollArea::vertical()
                     .id_salt("chat-panel")
                     .auto_shrink([false; 2])
                     .show(ui, |ui| self.chat(ui, current));
             });
-        if open != self.work.chat.open {
+        // The resize handle can open or close the panel independently of
+        // the close button in its contents.
+        if open != was_open && open != self.work.chat.open {
             self.toggle_chat();
         }
     }
@@ -299,20 +324,37 @@ impl Session {
         let target = current.target.id;
         let agents = &current.definition.agents;
         let mut selected = self.work.chat.agent.clone();
-        ui.horizontal_wrapped(|ui| {
-            title(ui, "Chat");
-            crate::inputs::select(
-                ui,
-                "Agent",
-                &mut selected,
-                agents
-                    .iter()
-                    .filter(|a| conversational(a.role))
-                    .map(|a| a.key.as_str()),
-                "Choose an Agent",
-            );
-            if ui.button("Refresh thread").clicked() {
+        ui.horizontal(|ui| {
+            let name = agents
+                .iter()
+                .find(|a| a.key == selected)
+                .map(|a| if a.name.is_empty() { &a.key } else { &a.name });
+            egui::ComboBox::from_id_salt("chat-agent")
+                .width((ui.available_width() - 114.).max(100.))
+                .truncate()
+                .selected_text(
+                    RichText::new(name.map(String::as_str).unwrap_or("Select Agent")).strong(),
+                )
+                .show_ui(ui, |ui| {
+                    for agent in agents.iter().filter(|a| conversational(a.role)) {
+                        ui.selectable_value(
+                            &mut selected,
+                            agent.key.clone(),
+                            details([&*agent.name, &*agent.key]),
+                        );
+                    }
+                })
+                .response
+                .on_hover_text("Choose an Agent");
+            if ui
+                .button("Reload")
+                .on_hover_text("Refresh thread")
+                .clicked()
+            {
                 self.refresh_messages();
+            }
+            if ui.button("×").on_hover_text("Close chat").clicked() {
+                self.work.chat.open = false;
             }
         });
         if selected != self.work.chat.agent {
@@ -325,10 +367,14 @@ impl Session {
             }
             return;
         };
-        ui.label(format!(
-            "{}   •   {}   •   {}   •   {}",
-            agent.name, agent.provider, agent.model, agent.effort
-        ));
+        let meta = details([
+            &*agent.key,
+            &agent.provider.to_string(),
+            &*agent.model,
+            &*agent.effort,
+        ]);
+        ui.add(egui::Label::new(RichText::new(&meta).weak()).truncate())
+            .on_hover_text(meta);
         if let Some(provider) = self
             .work
             .providers
@@ -365,9 +411,10 @@ impl Session {
             });
         }
         ui.separator();
+        let remaining = ui.clip_rect().height() - (ui.cursor().top() - ui.min_rect().top());
         ScrollArea::vertical()
-            .id_salt(("thread", &selected))
-            .max_height((ui.ctx().content_rect().height() - 410.).max(125.))
+            .id_salt(("thread", target, &selected))
+            .max_height((remaining - 157.).max(74.))
             .auto_shrink([false, false])
             .stick_to_bottom(true)
             .show(ui, |ui| {
@@ -376,7 +423,7 @@ impl Session {
                     ui.weak(if self.net.busy(Slot::Messages) {
                         "Loading thread…"
                     } else {
-                        "No messages in this thread. Reports are available when requested."
+                        "Ask about the selection above or choose a prompt."
                     });
                 }
                 for message in &self.work.chat.messages {
@@ -388,39 +435,39 @@ impl Session {
                         };
                         ui.strong(speaker);
                         ui.weak(format!(
-                            "{}    {}    {}    {}",
-                            message.created_at.format("%Y-%m-%d %H:%M UTC"),
-                            message.status,
-                            message.model,
-                            message.effort
+                            "{}  ·  {}",
+                            message.created_at.format("%H:%M UTC"),
+                            message.status
+                        ))
+                        .on_hover_text(format!(
+                            "{}  ·  {}  {}",
+                            message.created_at, message.model, message.effort
                         ));
                     });
-                    ui.label(display_text(&message.content));
+                    if message.role == MessageRole::User
+                        && let Some((body, reference)) = message
+                            .content
+                            .split_once("\n\nAirStrike context (reference only)\n")
+                    {
+                        ui.label(display_text(body));
+                        ui.push_id(message.id, |ui| {
+                            ui.collapsing("Reference", |ui| ui.weak(display_text(reference)))
+                        });
+                    } else {
+                        ui.label(display_text(&message.content));
+                    }
                     if !message.error.is_empty() {
                         ui.colored_label(ui.visuals().error_fg_color, display_text(&message.error));
                     }
                     ui.separator();
                 }
             });
-        ui.horizontal_wrapped(|ui| {
-            let empty = (!draft.text.is_empty()).then_some("Clear the draft to choose a starter.");
-            for (caption, prompt, allowed) in [
-                ("Summarize","/review Summarize recent runs and identify the most consequential gaps.",true),
-                ("Review architecture","/review Review our testing architecture and recommend improvements.",true),
-                ("Discover","/discover Inspect the authorized project source and infer resources, actions and behaviors.",matches!(agent.role,AgentRole::Coordinator|AgentRole::Discovery)),
-                ("Edit","/edit ",agent.role != AgentRole::Analyst),
-                ("Approve","/approve ",agent.role == AgentRole::Coordinator),
-                ("Plan and run","/run ",agent.role == AgentRole::Coordinator),
-                ("Iterate","/iterate ",agent.role == AgentRole::Coordinator),
-            ] {
-                if allowed && action(ui,caption,empty) { draft.text = prompt.to_string(); }
-            }
-        });
         let input = ui.add(
             TextEdit::multiline(&mut draft.text)
+                .id_salt(("chat-draft", target, &selected))
                 .desired_width(f32::INFINITY)
                 .desired_rows(3)
-                .hint_text("Ask about this Target. Use /edit for changes or /review for analysis."),
+                .hint_text("Ask about this view or type /edit for changes."),
         );
         let shortcut = input.has_focus()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
@@ -442,15 +489,18 @@ impl Session {
             ));
             ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), dimension, matrix, campaign (not retired) or program (inactive copy).");
         }
+        if let Some(reason) = denial.filter(|_| !draft.text.trim().is_empty()) {
+            ui.colored_label(ui.visuals().warn_fg_color, reason);
+        } else if intent.action.is_some() {
+            ui.strong(intent.hint);
+        } else {
+            ui.weak(intent.hint);
+        }
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
             send =
                 call(ui, intent.label, denial) || (shortcut && denial.is_none() && intent.shortcut);
-            if let Some(reason) = denial.filter(|_| !draft.text.trim().is_empty()) {
-                ui.colored_label(ui.visuals().warn_fg_color, reason);
-            } else {
-                ui.weak(intent.hint);
-            }
+            draft.starters(ui, agent.role);
         });
         if send {
             let request = SendMessage {
@@ -527,6 +577,8 @@ mod tests {
         assert_eq!(app.work.chat.agent, "audit");
         assert_eq!(app.work.page, Page::Hosts);
         assert!(app.work.chat.drafts["audit"].text.is_empty());
+        crate::app::testing::click(&ctx, "×", |ui| app.render(ui, &mut appearance, "Test"));
+        assert!(!app.work.chat.open);
         app.ask_coordinator(None);
         assert_eq!(app.work.chat.drafts["lead"].text, "Question");
         app.switch(Some(Uuid::new_v4()));

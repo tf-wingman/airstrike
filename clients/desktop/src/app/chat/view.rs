@@ -339,6 +339,51 @@ mod tests {
     }
 
     #[test]
+    fn the_matrix_and_action_preview_fit_beside_each_other_at_minimum_size() {
+        let ctx = Context::default();
+        let mut appearance = Appearance::read(None, &ctx);
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let client = Client::new("http://127.0.0.1:0", "test-only").unwrap();
+        let mut app = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+        let (mut current, view) = selected_cell();
+        current.definition.agents[0].name = "Coordinator".into();
+        current.definition.agents[0].model = "example-model".into();
+        app.selected = Some(current.target.id);
+        app.work.detail = Some(Arc::new(current));
+        app.work.page = Page::Matrix;
+        app.work.matrix.select_table("basic".into());
+        app.work.chat.agent = "guide".into();
+        app.work.chat.open = true;
+        let draft = app.work.chat.drafts.entry("guide".into()).or_default();
+        draft.text = "Turn on this button in this matrix".into();
+        draft.pinned = Some(view);
+        for size in [egui::vec2(850., 580.), egui::vec2(1220., 826.)] {
+            let mut frame = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| app.render(ui, &mut appearance, "Test"),
+            );
+            frame.textures_delta.clear();
+            for label in [
+                "Select for chat",
+                "matrix · r13",
+                "Tick this cell.",
+                "Apply change",
+            ] {
+                let visible = frame.shapes.iter().any(|s| match &s.shape {
+                    egui::Shape::Text(text) if text.galley.text().starts_with(label) => s
+                        .clip_rect
+                        .contains_rect(egui::Rect::from_min_size(text.pos, text.galley.size())),
+                    _ => false,
+                });
+                assert!(visible, "Missing or clipped {label} at {size:?}");
+            }
+        }
+    }
+
+    #[test]
     fn each_workspace_sends_only_its_own_selection_and_no_form_data() {
         let current: TargetDetail = serde_json::from_value(json!({
             "target":{"id":Uuid::new_v4(), "revision":19, "description":"PRIVATE"},
