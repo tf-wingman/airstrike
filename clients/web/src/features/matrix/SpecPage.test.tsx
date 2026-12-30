@@ -42,6 +42,7 @@ const workspace = {
     preview: vi.fn(),
     run: vi.fn(),
     matrixPage: vi.fn(),
+    previewProduct: vi.fn(),
     saveMatrixCells: vi.fn(),
   },
   refresh: vi.fn(),
@@ -67,6 +68,46 @@ afterEach(() => {
   vi.clearAllMocks()
   workspace.target.id = run.target_id
   workspace.snapshot.definition = definition
+})
+
+it('converts picked rows only after reviewing the selected default at the same revision', async () => {
+  const user = userEvent.setup()
+  workspace.route = { sub: key }
+  const converted = { ...matrix, product: { default: 'required' as const }, variants: [] }
+  workspace.api.previewProduct.mockImplementation(async (query) => ({
+    revision: 1,
+    matrix:
+      query.default === 'required'
+        ? converted
+        : {
+            ...converted,
+            product: {
+              default: query.default,
+              overrides: [
+                { config: { mode: 'safe' }, cells: { 'behavior:denied': { intent: 'required' } } },
+              ],
+            },
+          },
+    added: 1,
+    totals: { rows: 2, required: query.default === 'required' ? 2 : 1 },
+  }))
+  render(<MatrixPage />)
+  await user.click(await screen.findByRole('button', { name: 'Use all combinations' }))
+  await screen.findByText(/1 picked row kept/)
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await user.selectOptions(screen.getByLabelText('Default coverage'), 'required')
+  await screen.findByText('Every new combination will be ticked.')
+  expect(workspace.api.previewProduct.mock.lastCall![0]).toEqual({
+    revision: 1,
+    matrix: 'reader',
+    default: 'required',
+  })
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(workspace.saveDefinition).toHaveBeenCalledExactlyOnceWith(
+    { ...definition, matrices: [second, converted] },
+    expect.any(String),
+    1,
+  )
 })
 
 it('uses the whole matrix count when exceptions untick every required default', async () => {

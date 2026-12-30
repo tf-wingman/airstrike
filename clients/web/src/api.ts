@@ -16,6 +16,8 @@ import type {
   MatrixDraftPage,
   MatrixPage,
   MatrixPageRequest,
+  MatrixProductPreview,
+  MatrixProductRequest,
   Me,
   Member,
   Message,
@@ -135,6 +137,15 @@ export class TargetApi {
 
   previewMatrix(data: MatrixDraftPage, signal?: AbortSignal) {
     return this.#request<MatrixPage>('/matrix/preview', {
+      method: 'POST',
+      data,
+      signal,
+      readOnly: true,
+    })
+  }
+
+  previewProduct(data: MatrixProductRequest, signal?: AbortSignal) {
+    return this.#request<MatrixProductPreview>('/matrix/generate', {
       method: 'POST',
       data,
       signal,

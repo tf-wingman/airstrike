@@ -24,6 +24,7 @@ import type { MatrixDraft } from './drafts'
 import { Inspector } from './Inspector'
 import { resolveCell } from './links'
 import { matrixEdits } from './product'
+import { ProductConversion } from './ProductConversion'
 import { useProductPage } from './ProductPages'
 import { attachResults, type Selection } from './projection'
 import { RuleEditor, type RuleEdit } from './RuleEditor'
@@ -116,6 +117,7 @@ export function SpecPage({
     launch,
   } = useWorkspace()
   const [edit, setEdit] = useState<RuleEdit>()
+  const [converting, setConverting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const definition = draft?.definition ?? run?.plan.definition ?? snapshot.definition
@@ -358,6 +360,11 @@ export function SpecPage({
             >
               Shared rules
             </Button>
+            {canWrite && !saved.product && (
+              <Button disabled={disabled} onClick={() => setConverting(true)}>
+                Use all combinations
+              </Button>
+            )}
             {canWrite && (
               <Button icon={Pencil} disabled={disabled} onClick={() => editMatrix(saved)}>
                 Edit matrix
@@ -366,6 +373,7 @@ export function SpecPage({
           </div>
         )}
       </div>
+      {converting && <ProductConversion matrix={saved} close={() => setConverting(false)} />}
       {failure && <Notice tone="danger">{failure}</Notice>}
       {conflict && !busy && (
         <Notice tone="warning">
