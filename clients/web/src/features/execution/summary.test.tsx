@@ -7,6 +7,18 @@ import { sample } from './tests/sample'
 
 afterEach(cleanup)
 
+it('distinguishes matrix runs and their selected rows from the whole Target', () => {
+  const scope = { ...sample().plan.scope, campaign: '', matrix: 'permissions' }
+  expect(scopeLabel(scope)).toBe('Matrix permissions')
+  expect(scopeLabel({ ...scope, host: 'lab', when: { host: ['lab'], mode: ['safe'] } })).toBe(
+    'Matrix permissions · Host lab · mode=safe',
+  )
+  expect(
+    scopeLabel({ ...scope, when: { os: ['a', 'b'], mode: ['safe'], disk: ['c'], env: ['d'] } }),
+  ).toBe('Matrix permissions · os × 2 · mode=safe · disk=c · +1 more')
+  expect(scopeLabel({ ...scope, matrix: undefined })).toBe('Target')
+})
+
 it('identifies a partial final slice and keeps its row count separate from jobs', () => {
   const run = sample()
   run.plan.scope.host = 'lab'

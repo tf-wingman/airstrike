@@ -8,6 +8,33 @@ import { sample, summary, workspace } from './tests/sample'
 afterEach(cleanup)
 
 describe('Runs workspace', () => {
+  it('shows the matrix name saved with the run when the Target has changed', () => {
+    const run = sample()
+    run.plan.scope.matrix = 'requests'
+    run.plan.definition.matrices = [
+      {
+        key: 'requests',
+        name: 'Original request lifecycle',
+        description: '',
+        columns: ['action:send'],
+        dimensions: ['os'],
+        values: {},
+        variants: [{ config: { os: 'test' }, cells: { 'action:send': 'required' } }],
+      },
+    ]
+    const context = workspace(run)
+    context.snapshot.definition = { ...run.plan.definition, matrices: [] }
+    render(
+      <WorkspaceContext.Provider value={context}>
+        <RunsPage />
+      </WorkspaceContext.Provider>,
+    )
+    fireEvent.click(screen.getByText(/Frozen plan · revision/))
+    expect(screen.getByText('Spec matrix').nextElementSibling?.textContent).toBe(
+      'Original request lifecycle',
+    )
+  })
+
   it('limits search to loaded history while keeping older open runs reachable', () => {
     const run = sample()
     const context = workspace(run, {

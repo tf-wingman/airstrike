@@ -28,6 +28,7 @@ export function sliceLabel(slice: ConfigurationSlice) {
 
 export function scopeLabel(scope: LaunchScope) {
   const parts: string[] = []
+  if (scope.matrix) parts.push('Matrix ' + scope.matrix)
   if (scope.campaign) parts.push('Campaign ' + scope.campaign)
   if (scope.host) parts.push('Host ' + scope.host)
   if (scope.cases.length)
@@ -38,7 +39,16 @@ export function scopeLabel(scope: LaunchScope) {
         ? 'Behavior ' + scope.behaviors[0]
         : scope.behaviors.length + ' behaviors',
     )
-  if (Object.keys(scope.when).length) parts.push('Filtered')
+  if (scope.matrix) {
+    // History summaries have the frozen selectors but no matrix definition.
+    // Show the selected values without assuming the filters cover every axis.
+    const axes = Object.entries(scope.when).filter(
+      ([key, values]) => !(key === 'host' && values.length === 1 && values[0] === scope.host),
+    )
+    for (const [key, values] of axes.slice(0, 3))
+      parts.push(values.length === 1 ? key + '=' + values[0] : key + ' × ' + values.length)
+    if (axes.length > 3) parts.push('+' + (axes.length - 3) + ' more')
+  } else if (Object.keys(scope.when).length) parts.push('Filtered')
   if (!parts.length) parts.push('Target')
   if (scope.slice) parts.push(sliceLabel(scope.slice))
   return parts.join(' · ')

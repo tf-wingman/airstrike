@@ -342,6 +342,15 @@ function RunPlan({ run }: { run: Run }) {
           </dd>
           <dt>Seed</dt>
           <dd>{scope.seed}</dd>
+          {scope.matrix && (
+            <>
+              <dt>Spec matrix</dt>
+              <dd>
+                {plan.definition.matrices?.find((m) => m.key === scope.matrix)?.name ||
+                  scope.matrix}
+              </dd>
+            </>
+          )}
           {scope.slice && (
             <>
               <dt>Configuration slice</dt>
