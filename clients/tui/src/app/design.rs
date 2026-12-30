@@ -5,13 +5,14 @@ use crate::{
     state::{Matrix, MatrixDraft},
     views::quantity,
 };
-use airstrike_model::{CellIntent, Definition, Origin, SpecMatrix};
+use airstrike_model::{CellIntent, Definition, MatrixProfiles, Origin, SpecMatrix};
 use airstrike_sdk::generate_variants;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::collections::HashSet;
 
 const KEEP: &str = "Keep existing rows only";
+const AUTO: &str = "Update rows on value changes";
 const UNDECIDED: &str = "Generate undecided";
 const ON: &str = "Generate ticked";
 const OFF: &str = "Generate unticked";
@@ -40,6 +41,7 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
                 description: m.description.clone(),
                 dimensions: m.dimensions.clone(),
                 values: m.values.clone(),
+                profiles: m.profiles.clone(),
                 columns: m.columns.clone(),
                 ..Default::default()
             };
@@ -74,7 +76,7 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
                 .help(r#"{} includes all values. To narrow one dimension use {"os":["Linux"]}."#),
         ]);
         if matches!(mode, MatrixDraft::Edit(_)) {
-            fills.insert(0, KEEP);
+            fills.splice(0..0, [AUTO, KEEP]);
         } else {
             fills.push(KEEP);
         }
@@ -94,8 +96,10 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
             fields.push(Entry::new(path, key, Kind::choices(choices)).help(&axis.name));
         }
         "Add one row. The defaults apply only to this variant."
+    } else if matches!(mode, MatrixDraft::Edit(_)) {
+        "Changing value subsets adds supported rows unticked. Review removals before saving."
     } else {
-        "Generate missing combinations. Existing decisions stay with exact matches."
+        "Generate supported combinations. Existing decisions stay with exact matches."
     };
     fields.push(Entry::new("fill", "New variants", Kind::choices(&fills)).help(hint));
     Ok(Form::new(format!("{title} · r{revision}"), data, fields).submit_label("Review"))
@@ -294,6 +298,15 @@ impl App {
             }
         };
         let old = &def.matrices[index];
+        for profile in &layout.profiles {
+            for key in profile.when.keys() {
+                ensure!(
+                    layout.dimensions.contains(key),
+                    "Keep the dimension {key} used by the matrix profiles."
+                );
+            }
+        }
+        let values_changed = old.values != layout.values;
         retain_matches(&mut layout, old);
         let removed = old.variants.len() - layout.variants.len();
         let lost = decisions(old) - decisions(&layout);
@@ -304,10 +317,11 @@ impl App {
         def.matrices[index] = layout;
         let added = match value["fill"].as_str() {
             Some(KEEP) => 0,
+            Some(AUTO) if !values_changed => 0,
             Some(fill) => {
                 let default = match fill {
                     ON => Some(CellIntent::Required),
-                    OFF => Some(CellIntent::Off),
+                    OFF | AUTO => Some(CellIntent::Off),
                     UNDECIDED => None,
                     _ => bail!("Select the default for new variants."),
                 };
@@ -362,6 +376,8 @@ fn generate_one(
 ) -> Result<usize> {
     let matrix = &mut def.matrices[index];
     let key = matrix.key.clone();
+    let profiles = MatrixProfiles::new(&matrix.profiles).map_err(anyhow::Error::msg)?;
+    let mut candidates = profiles.all();
     let mut selected = airstrike_model::Filters::new();
     for (i, dim) in matrix.dimensions.iter().enumerate() {
         let choice = values[format!("d{i}")]
@@ -374,8 +390,13 @@ fn generate_one(
                 "Value outside the matrix subset."
             );
         }
+        candidates = profiles.narrow(candidates, dim, &choice);
         selected.insert(dim.clone(), vec![choice]);
     }
+    ensure!(
+        !candidates.is_empty(),
+        "No matrix profile supports this combination."
+    );
     let domains = std::mem::replace(&mut matrix.values, selected);
     let result = generate_variants(def, &key, default);
     def.matrices[index].values = domains;

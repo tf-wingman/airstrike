@@ -68,6 +68,8 @@ Each named Spec Matrix defines the requirements for one capability. Cases implem
 
 Press `a` in the list to create a matrix or `e` to rename it and edit its layout. Enter dimension keys in the order you want them displayed. Add columns such as `action:save` or `behavior:persists`. Choose either a whole action or individual behaviors belonging to it. The value subsets field defaults to all dimension values. A subset such as `{"role":["Viewer"]}` narrows just this table.
 
+Editing a matrix's value subsets adds supported combinations unticked. Select **Keep existing rows only** to preserve a sparse selection. When the matrix has profiles, every new row must match at least one complete profile.
+
 Inside a table press `a` to choose one variant or `G` to generate all missing variants. Choose whether new rows start undecided, ticked or unticked. Reordering columns preserves existing decisions. Removing columns or changing dimensions can drop decisions without matching rows and columns. Review the counts with F2 before confirming. Creating the first matrix limits future plans to ticked requirements. Cases remain separate and reusable.
 
 Press `D` on a matrix in the list to retire it. Earlier results and revisions stay available. Removing the last matrix restores implicit coverage across shared dimensions. If any cases are active, choose whether to disable them in the same edit or cancel retirement.

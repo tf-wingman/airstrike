@@ -348,6 +348,73 @@ fn layout_edits_preserve_identity_and_preview_dropped_decisions() {
     assert_eq!(saved, &expected);
 }
 
+fn profiled() -> App {
+    let mut app = open(Access::Operator);
+    let matrix = &mut app.work.store.detail.as_mut().unwrap().definition.matrices[0];
+    matrix.variants.truncate(1);
+    matrix.values.insert("os".into(), vec!["Linux".into()]);
+    matrix.profiles = serde_json::from_value(json!([
+        {"name":"Desktop", "when":{"os":["Linux"],"role":["Viewer"]}},
+        {"name":"Service", "when":{"os":["BSD"],"role":["Editor"]}}
+    ]))
+    .unwrap();
+    app.work.rebuild();
+    app
+}
+
+#[test]
+fn editing_subsets_generates_supported_unticked_rows_and_keeps_profiles() {
+    use airstrike_model::CellIntent;
+    let mut app = profiled();
+    let before = app.work.store.detail.as_ref().unwrap().definition.matrices[0].clone();
+    press(&mut app, 'g');
+    press(&mut app, 'e');
+    for _ in 0..4 {
+        key(&mut app, KeyCode::Tab);
+    }
+    replace(&mut app, "{}");
+    key(&mut app, KeyCode::F(2));
+    let review = render(&mut app, 100, 25);
+    assert!(
+        review.contains("+1") && review.contains("Required  2 → 2"),
+        "{review}"
+    );
+    press(&mut app, 'y');
+    let matrix = &definition_write(app.work.queue.outgoing.back().unwrap())
+        .definition
+        .matrices[0];
+    assert_eq!(matrix.profiles, before.profiles);
+    assert_eq!(matrix.variants[0], before.variants[0]);
+    assert!(matrix.values.is_empty());
+    assert_eq!(matrix.variants.len(), 2);
+    let new = &matrix.variants[1];
+    assert_eq!(new.config["os"], "BSD");
+    assert_eq!(new.config["role"], "Editor");
+    assert_eq!(new.cells.len(), 2);
+    assert!(new.cells.values().all(|&intent| intent == CellIntent::Off));
+}
+
+#[test]
+fn manual_rows_and_layout_edits_cannot_bypass_profiles() {
+    let mut app = profiled();
+    press(&mut app, 'a');
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 20).contains("No matrix profile"));
+    assert!(!app.work.queue.busy());
+
+    let mut app = profiled();
+    press(&mut app, 'g');
+    press(&mut app, 'e');
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Tab);
+    replace(&mut app, "os");
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 20).contains("Keep the dimension role"));
+    assert!(!app.work.queue.busy());
+}
+
 #[test]
 fn frozen_read_only_and_stale_drafts_cannot_generate_or_edit_matrices() {
     let mut app = open(Access::Viewer);
