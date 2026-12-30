@@ -45,7 +45,7 @@ When more_executor_events is true and missing evidence could change the diagnosi
 Alternatively, if a new manual action is essential, add a "proposal" object with five nonempty string fields "action", "effect", "risk", "rollback" and "verification". You cannot authorize or perform it. Never include shell code."#
     } else {
         "Review recurring symptoms for this Target. Count distinct runs and give the frequency among comparable frozen plans when available. Describe severity, duration and confidence in the cause. Similar symptoms alone cannot establish a shared cause.
-Assess any controller-tested draft and say whether the expected impact justifies maintaining it. If a case change would help instead, name the case, step and observable assertion. Include prerequisites, false positives, rollback and tests against the incident, near misses and healthy controls. Leave uncertain effects for independent verification. Return concise advisory prose only. You cannot activate or edit a Program."
+Assess any controller-tested draft and say whether the expected impact justifies maintaining it. If a test case needs a change, name the test case, step and observable assertion. Include prerequisites, false positives, rollback and tests against the incident, near misses and healthy controls. Leave uncertain effects for independent verification. Return concise advisory prose only. You cannot activate or edit a Program."
     }
 }
 

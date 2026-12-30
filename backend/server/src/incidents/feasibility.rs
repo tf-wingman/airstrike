@@ -46,7 +46,7 @@ fn candidate(incident: &Incident, run: &Run, revision: i32) -> Result<Program, &
         .iter()
         .find(|a| a.key == job.assignment_key)
         .and_then(|a| definition.cases.iter().find(|case| case.key == a.case))
-        .ok_or("Missing case identity.")?;
+        .ok_or("Missing test case identity.")?;
     let trial = job.trials.last().ok_or("No trial evidence.")?;
     let step = trial
         .attempts

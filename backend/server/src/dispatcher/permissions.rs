@@ -51,7 +51,7 @@ impl Request<'_> {
             })
             .any(|behavior| behavior.check.field == Field::Grade);
         if selected {
-            logs::status(scope, self.work, "Evaluating selected semantic checks").await?;
+            logs::status(scope, self.work, "Evaluating selected semantic assertions").await?;
             obs.grades = agents
                 .judge_leased(
                     self.plan,

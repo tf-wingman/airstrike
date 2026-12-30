@@ -44,7 +44,7 @@ pub(super) fn diagnosis(incident: &Incident, run: &Run) -> Result<String> {
         "No quarantine recorded at cutoff."
     };
     Ok(format!(
-        "Case {case}. Job {}. {checks} planned checks. Retries {retries}. Trials {}. Safe retry limit per trial {limit}. {release}",
+        "Test case {case}. Job {}. Planned assertions {checks}. Retries {retries}. Trials {}. Safe retry limit per trial {limit}. {release}",
         job.status,
         job.trials.len()
     ))
@@ -146,7 +146,7 @@ mod tests {
         assert!(!payload.contains("sensitive"));
         assert!(payload.contains("attempt opened"));
         let note = diagnosis(&incident, &run).unwrap();
-        assert!(note.contains("Case read"));
+        assert!(note.contains("Test case read") && note.contains("Planned assertions 0"));
         assert!(note.contains("Retries 1"));
         assert!(note.contains("Safe retry limit per trial 0"));
         assert_eq!(excerpt("😀abc", 3), "…");

@@ -187,7 +187,7 @@ impl Agents {
             return grade;
         };
         if check.rubric.trim().is_empty() {
-            grade.reason = "A semantic check requires a rubric".into();
+            grade.reason = "A semantic assertion requires a rubric".into();
             return grade;
         }
         let prompt = json!({"rubric": check.rubric, "evidence": evidence}).to_string();
