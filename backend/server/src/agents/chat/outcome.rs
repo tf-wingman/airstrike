@@ -24,7 +24,7 @@ impl Pending {
         cancel: &CancellationToken,
         prior: Option<&Run>,
     ) -> Result<Completion, Failure> {
-        let (outcome, model, effort) = match self.endorsement.take() {
+        let (outcome, model, effort) = match self.direct.take() {
             Some(action) => (action, String::new(), String::new()),
             None => {
                 let response = self.ask(service, scope, cancel, prior).await?;

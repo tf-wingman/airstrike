@@ -51,6 +51,7 @@ impl Pending {
         let save = if let Some(definition) = changes {
             let candidate = candidate.to_mut();
             let minimum = minimum_access(&candidate.definition, &definition);
+            let inventory_changed = candidate.definition.hosts != definition.hosts;
             if candidate.target.access < minimum {
                 return Err(Error::Forbidden);
             }
@@ -60,8 +61,18 @@ impl Pending {
                 .checked_add(1)
                 .ok_or_else(|| Error::Conflict("Target revision exhausted.".into()))?;
             candidate.definition = definition.clone();
+            if inventory_changed {
+                // A newly enabled Host must still have its operator grant.
+                // Storage rechecks its identity and dedication on save.
+                service.capabilities(candidate).map_err(Error::Invalid)?;
+            }
             let attribution = if reply.model.is_empty() {
-                format!("User endorsement in message {}", self.message.id)
+                let operation = if self.prompt.starts_with("/approve") {
+                    "endorsement"
+                } else {
+                    "control change"
+                };
+                format!("User {operation} in message {}", self.message.id)
             } else {
                 format!(
                     "Agent {} responding to message {}",

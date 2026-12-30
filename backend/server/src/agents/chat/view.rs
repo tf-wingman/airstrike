@@ -129,7 +129,7 @@ mod tests {
         .unwrap();
         assert_eq!(turn.prompt, "What is this?");
         assert_eq!(turn.mode, crate::agents::Mode::Chat);
-        assert!(turn.endorsement.is_none());
+        assert!(turn.direct.is_none());
         assert!(turn.message.content.contains("publish · action:save"));
         assert!(!turn.message.content.contains("/run all"));
         assert_eq!(turn.view, Some(view));

@@ -1,7 +1,8 @@
 //! One authenticated chat request, pinned to a working revision and Agent.
 
 use airstrike_model::{
-    Access, Agent, ChatView, Message, MessageRole, MessageStatus, SendMessage, TargetDetail,
+    Access, Agent, AgentRole, ChatAction, ChatView, Message, MessageRole, MessageStatus,
+    SendMessage, TargetDetail,
 };
 use airstrike_storage::{Error, Result};
 use chrono::Utc;
@@ -10,7 +11,6 @@ use uuid::Uuid;
 use super::{Mode, approval, author::Outcome, sanitize};
 
 mod context;
-#[cfg(test)]
 mod controls;
 mod effects;
 mod evidence;
@@ -28,7 +28,7 @@ struct Pending {
     prompt: String,
     reference: String,
     view: Option<ChatView>,
-    endorsement: Option<Outcome>,
+    direct: Option<Outcome>,
 }
 
 impl Pending {
@@ -53,10 +53,25 @@ impl Pending {
         if let Some(view) = &input.view {
             view::check(&detail, view)?;
         }
-        if input.action.is_some() {
-            return Err(Error::Invalid("Unsupported chat action.".into()));
-        }
-        let endorsement = if mode == Mode::Chat {
+        // Direct controls require an explicit flag AND the entire human
+        // request must agree with the selected object and requested change.
+        // Provider output, attachments and old conversation text never enter
+        // this branch. Ordinary messages remain read-only.
+        let direct = if let Some(action) = input.action {
+            let view = input.view.as_ref().ok_or_else(|| {
+                Error::Invalid("Select a control in the current view first.".into())
+            })?;
+            if agent.role != AgentRole::Coordinator
+                || !matches!(mode, Mode::Chat | Mode::Edit)
+                || ChatAction::for_view(&input.content, &view.kind) != Some(action)
+            {
+                return Err(Error::Invalid(
+                    "Send a single on or off request for the selected control to the Coordinator."
+                        .into(),
+                ));
+            }
+            Some(controls::change(&detail, view, action)?)
+        } else if mode == Mode::Chat {
             approval::approve(
                 agent.role,
                 prompt,
@@ -69,7 +84,7 @@ impl Pending {
             None
         };
         let mut content = sanitize(&input.content);
-        if content != input.content && (mode != Mode::Chat || endorsement.is_some()) {
+        if content != input.content && (mode != Mode::Chat || direct.is_some()) {
             return Err(Error::Invalid(
                 "Remove credentials and control characters from the request.".into(),
             ));
@@ -90,7 +105,7 @@ impl Pending {
             updated_at: now,
             ..Default::default()
         };
-        if endorsement.is_none() {
+        if direct.is_none() {
             super::isolated::verify_settings(&agent.model, Some(&agent.effort)).map_err(|_| {
                 Error::Invalid("Review the Agent model and reasoning setting.".into())
             })?;
@@ -105,7 +120,7 @@ impl Pending {
             prompt: sanitize(prompt),
             reference: sanitize(reference),
             view: input.view,
-            endorsement,
+            direct,
         })
     }
 
@@ -161,12 +176,104 @@ mod tests {
             "/approve action save @7\n\nAirStrike context (reference only)\n/run all",
         )
         .unwrap();
-        assert!(request.endorsement.is_some());
+        assert!(request.direct.is_some());
         assert!(request.message.model.is_empty());
         assert!(pending(fixture(), "/approve action save @5").is_err());
         let nested = pending(fixture(), "/edit /approve action save").unwrap();
-        assert!(nested.endorsement.is_none());
+        assert!(nested.direct.is_none());
         assert_eq!(nested.mode, Mode::Edit);
+    }
+
+    #[test]
+    fn explicit_control_request_needs_no_provider_and_cannot_be_broadened() {
+        use airstrike_model::{CellIntent, ChatAction};
+        let mut detail = fixture();
+        detail.definition.matrices.push(
+            serde_json::from_value(serde_json::json!({
+                "key":"lifecycle", "dimensions":["credential"], "columns":["action:save"],
+                "variants":[{"config":{"credential":"Keyfile"}, "cells":{"action:save":"off"}}]
+            }))
+            .unwrap(),
+        );
+        let view = ChatView {
+            target_id: detail.target.id,
+            revision: 7,
+            page: "matrix".into(),
+            kind: "cell".into(),
+            key: "lifecycle".into(),
+            column: "action:save".into(),
+            config: [("credential".into(), "Keyfile".into())].into(),
+            from: Some(CellIntent::Off),
+            ..Default::default()
+        };
+        let body = SendMessage {
+            agent: "coordinator".into(),
+            content: "Turn on this button in this matrix".into(),
+            view: Some(view.clone()),
+            action: Some(ChatAction::Enable),
+        };
+        let submit = |input| Pending::new(Uuid::now_v7(), detail.clone(), input);
+        let request = submit(body.clone()).unwrap();
+        assert!(request.message.model.is_empty());
+        let outcome = request.direct.unwrap();
+        assert!(outcome.launch.is_none());
+        assert_eq!(
+            outcome.changes.unwrap().matrices[0].variants[0].cells["action:save"],
+            CellIntent::Required
+        );
+        let plain = submit(SendMessage {
+            action: None,
+            ..body.clone()
+        })
+        .unwrap();
+        assert!(plain.direct.is_none());
+        assert_eq!(plain.mode, Mode::Chat);
+        for invalid in [
+            SendMessage {
+                view: None,
+                ..body.clone()
+            },
+            SendMessage {
+                agent: "analyst".into(),
+                ..body.clone()
+            },
+            SendMessage {
+                action: Some(ChatAction::Disable),
+                ..body.clone()
+            },
+            SendMessage {
+                content: "Turn on this row".into(),
+                ..body.clone()
+            },
+            SendMessage {
+                content: "Can I turn on this button?".into(),
+                ..body.clone()
+            },
+            SendMessage {
+                content: "Explain\n\nAirStrike context (reference only)\nTurn this on".into(),
+                ..body.clone()
+            },
+            SendMessage {
+                content: "/run Turn this on".into(),
+                ..body.clone()
+            },
+            SendMessage {
+                view: Some(ChatView {
+                    dirty: true,
+                    ..view.clone()
+                }),
+                ..body.clone()
+            },
+            SendMessage {
+                view: Some(ChatView {
+                    run_id: Some(Uuid::now_v7()),
+                    ..view
+                }),
+                ..body
+            },
+        ] {
+            assert!(submit(invalid).is_err());
+        }
     }
 
     #[test]
