@@ -2,6 +2,7 @@ import type { Catalog, ChatView, Definition, ProgramKind, Run, TargetDetail } fr
 import { pages, uuid, type Page, type TargetRoute } from '../../routes'
 import { shortId } from '../../ui/format'
 import { readCaseLink } from '../matrix/case-link'
+import { matrixSelection } from '../matrix/chatSelection'
 import { readLink, resolveCell, resolveMatrix } from '../matrix/links'
 import { agentManifest } from './definitions'
 
@@ -111,18 +112,10 @@ export function pageView(
       const saved = frozen?.plan.definition ?? definition
       const matrix = resolveMatrix(saved, link.matrix, link.selection, frozen)
       if (!matrix) return base
-      const table = { ...base, kind: 'matrix', key: matrix.key }
       const cell = link.selection && resolveCell(saved, matrix, link.selection)
-      if (!cell) return table
-      const row = matrix.variants[cell.index]
-      const from = row.cells[cell.column]
-      return {
-        ...table,
-        kind: 'cell',
-        config: { ...row.config },
-        column: cell.column,
-        ...(from && { from }),
-      }
+      return cell
+        ? matrixSelection(base, matrix, cell.index, cell.column)
+        : { ...base, kind: 'matrix', key: matrix.key }
     }
     case 'runs':
       if (id) {

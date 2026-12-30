@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import type { ProgramRole, Run, SpecMatrix, TargetDetail } from '../../generated'
 import type { Page } from '../../routes'
 import { preparedRun } from '../matrix/__tests__/run'
+import { matrixSelection } from '../matrix/chatSelection'
 import { newCampaign, newHost, newResource } from '../resources/records'
 import { fixture } from '../settings/fixture'
 import { describeView, pageView } from './chatView'
@@ -80,7 +81,17 @@ it('resolves a saved matrix cell with exact values and prior intent, including u
     JSON.stringify({ ...cell, configuration: { mode: 'guest' } }),
   )
   expect(guest.kind).toBe('cell')
-  expect(guest).not.toHaveProperty('from')
+  expect(guest.from).toBeUndefined()
+})
+
+it('labels a picked row by its full configuration without inventing a column', () => {
+  const { view, detail } = example()
+  const row = matrixSelection(view('matrix'), matrix, 1)
+  expect(describeView(row, detail.definition)).toEqual({
+    title: 'Read access · Row',
+    detail: 'Mode=guest',
+  })
+  expect(row.column).toBe('')
 })
 
 it('never guesses a checkbox for filtered, grouped, invalid or incomplete matrix links', () => {
