@@ -3,6 +3,8 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
+mod display;
+
 choice!(Disposition {
     Selected,
     Unselected,
