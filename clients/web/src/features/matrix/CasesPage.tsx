@@ -16,7 +16,8 @@ import {
 import { useWorkspace } from '../../workspace'
 import { useRun } from '../execution/run-data'
 import { count, search } from '../resources/shared'
-import { caseMatrixIndex, readCaseFilter, readCaseLink, type CaseFilter } from './case-link'
+import { useCaseLinks } from './useCaseLinks'
+import { readCaseFilter, readCaseLink, type CaseFilter } from './case-link'
 import { CaseDetail } from './CaseDetail'
 import { CaseEditor } from './CaseEditor'
 import { newCase, requiresCheck } from './declarations'
@@ -56,7 +57,11 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
   const { definition } = snapshot
   const { cases, matrices = [] } = definition
   const enabled = cases.filter((item) => !item.disabled).length
-  const lookup = useMemo(() => caseMatrixIndex(definition), [definition])
+  const {
+    lookup,
+    loading: linking,
+    error: linkError,
+  } = useCaseLinks(definition, revision, scope?.matrix, '', !!scope?.configuration)
   const matches = useMemo(() => {
     if (!definition.matrices?.length) return new Map<string, ReturnType<typeof lookup>>()
     return new Map(cases.map((item) => [item.key, lookup(item, scope)]))
@@ -127,6 +132,7 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
           </>
         }
       />
+      {linkError && <Notice tone="warning">Matrix links unavailable. {linkError}</Notice>}
       {reason && <p className="muted small-text">{reason}</p>}
       {!cases.length ? (
         <Empty
@@ -196,7 +202,13 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
               </Button>
             </div>
           )}
-          {!rows.length ? (
+          {!rows.length && scope && (linking || linkError) ? (
+            <p className="muted">
+              {linking
+                ? 'Finding linked cases…'
+                : 'Cannot filter by matrix while links are unavailable.'}
+            </p>
+          ) : !rows.length ? (
             <Empty
               title="No matching cases"
               action={
@@ -268,7 +280,9 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
                               </button>
                             ))
                           ) : (
-                            <span className="muted">Unlinked</span>
+                            <span className="muted">
+                              {linking ? 'Loading…' : linkError ? 'Unavailable' : 'Unlinked'}
+                            </span>
                           )}
                         </td>
                         <td className="case-last-run">

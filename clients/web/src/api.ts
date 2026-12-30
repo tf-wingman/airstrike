@@ -22,6 +22,8 @@ import type {
   Plan,
   ProbeRequest,
   ProbeResult,
+  ProductCaseQuery,
+  ProductCasePage,
   ProviderCatalog,
   ReferenceInput,
   Revision,
@@ -115,6 +117,15 @@ export class TargetApi {
 
   matrixPage(data: MatrixPageRequest, signal?: AbortSignal) {
     return this.#request<MatrixPage>('/matrix/page', {
+      method: 'POST',
+      data,
+      signal,
+      readOnly: true,
+    })
+  }
+
+  productCases(data: ProductCaseQuery, signal?: AbortSignal) {
+    return this.#request<ProductCasePage>('/matrix/cases', {
       method: 'POST',
       data,
       signal,

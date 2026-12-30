@@ -24,7 +24,7 @@ const workspace = {
   saveDefinition: vi.fn(),
   ask: vi.fn(),
   launch: vi.fn(),
-  api: { logs: vi.fn(), run: vi.fn() },
+  api: { logs: vi.fn(), run: vi.fn(), productCases: vi.fn() },
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
 const pick = vi.fn()
@@ -105,6 +105,54 @@ function namedPlan() {
   ]
   return definition
 }
+
+it.each([true, false])(
+  'pages product links and binds a specific cell only when unique (%s)',
+  async (unique) => {
+    workspace.api.productCases.mockClear()
+    const user = userEvent.setup()
+    const definition = namedPlan()
+    const matrix = definition.matrices![0]
+    matrix.product = { default: 'required' }
+    matrix.variants = []
+    workspace.snapshot.definition = definition
+    workspace.route = { sub: JSON.stringify({ matrix: 'reading' }) }
+    const link = {
+      matrix: 'reading',
+      case: 'private',
+      behavior: 'denied',
+      config: unique ? { mode: 'safe' } : undefined,
+    }
+    workspace.api.productCases
+      .mockResolvedValueOnce({ revision: 2, offset: 0, next_offset: 1, links: [] })
+      .mockResolvedValueOnce({ revision: 2, offset: 1, links: [link] })
+      .mockResolvedValueOnce({ revision: 2, offset: 0, links: [link] })
+    const view = render(<CasesPage />)
+    expect(await screen.findByRole('button', { name: 'Read permissions' })).toBeTruthy()
+    expect(workspace.api.productCases.mock.calls[1][0]).toEqual({
+      revision: 2,
+      matrix: 'reading',
+      case: '',
+      offset: 1,
+    })
+    workspace.route = { id: 'private' }
+    view.rerender(<CasesPage />)
+    await user.click(await screen.findByRole('button', { name: 'Denies access' }))
+    expect(workspace.api.productCases.mock.calls[2][0]).toEqual({
+      revision: 2,
+      matrix: '',
+      case: 'private',
+      offset: 0,
+    })
+    const [page, , linkText] = workspace.navigate.mock.lastCall!
+    expect(page).toBe('matrix')
+    expect(JSON.parse(linkText)).toEqual({
+      matrix: 'reading',
+      behavior: 'denied',
+      ...(unique ? { configuration: { mode: 'safe' } } : {}),
+    })
+  },
+)
 
 it('lists enabled cases first and filters by named matrix including disabled cases', async () => {
   const user = userEvent.setup()

@@ -36,7 +36,13 @@ const workspace = {
   latestRun: run,
   canWrite: true,
   stale: false,
-  api: { preview: vi.fn(), run: vi.fn(), matrixPage: vi.fn(), saveMatrixCells: vi.fn() },
+  api: {
+    productCases: vi.fn(),
+    preview: vi.fn(),
+    run: vi.fn(),
+    matrixPage: vi.fn(),
+    saveMatrixCells: vi.fn(),
+  },
   refresh: vi.fn(),
   notice: vi.fn(),
   navigate: vi.fn(),
@@ -48,6 +54,11 @@ beforeEach(() => {
   workspace.route = {}
   workspace.revision = 1
   workspace.canWrite = true
+  workspace.api.productCases.mockImplementation(async ({ revision, offset }) => ({
+    revision,
+    offset,
+    links: [],
+  }))
   workspace.api.preview.mockImplementation(async (scope) => ({ ...run.plan, scope }))
 })
 afterEach(() => {

@@ -22,6 +22,7 @@ import { activeSteps } from '../execution/steps'
 import { scopeLabel } from '../execution/summary'
 import { count } from '../resources/shared'
 import { caseLink, caseMatrixIndex, commandFor, type CaseMatrix } from './case-link'
+import { useCaseLinks } from './useCaseLinks'
 import { CaseEditor } from './CaseEditor'
 import { CommandRoutes } from './CommandRoutes'
 import { configLabel } from './projection'
@@ -66,6 +67,7 @@ function MatrixLinks({
 }
 
 function DefinitionView({
+  linkStatus,
   test,
   definition,
   run,
@@ -75,6 +77,7 @@ function DefinitionView({
   definition: Definition
   run?: Run
   links: CaseMatrix[]
+  linkStatus?: string
 }) {
   const { navigate } = useWorkspace()
   const actions = new Map(definition.actions.map((item) => [item.key, item]))
@@ -86,7 +89,11 @@ function DefinitionView({
       {!!definition.matrices?.length && (
         <div className="toolbar">
           <span className="muted">{links.length > 1 ? 'Spec Matrices' : 'Spec Matrix'}</span>
-          {links.length ? <MatrixLinks links={links} run={run} /> : 'No linked configurations'}
+          {links.length ? (
+            <MatrixLinks links={links} run={run} />
+          ) : (
+            (linkStatus ?? 'No linked configurations')
+          )}
         </div>
       )}
       <details>
@@ -210,7 +217,16 @@ function DefinitionView({
                   key={key}
                 >
                   {definition.matrices?.length ? (
-                    <MatrixLinks links={links} run={run} behavior={key} label={item?.name || key} />
+                    linkStatus ? (
+                      item?.name || key
+                    ) : (
+                      <MatrixLinks
+                        links={links}
+                        run={run}
+                        behavior={key}
+                        label={item?.name || key}
+                      />
+                    )
                   ) : (
                     <button
                       className="inventory-link"
@@ -502,7 +518,12 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
   const { runs, hasOlderRuns, navigate, launch, canWrite, revision, snapshot, stale } =
     useWorkspace()
   const definition = run?.plan.definition ?? snapshot.definition
-  const links = useMemo(() => caseMatrixIndex(definition)(test), [definition, test])
+  const {
+    lookup,
+    loading: linking,
+    error: linkError,
+  } = useCaseLinks(definition, run?.plan.revision ?? revision, '', test.key)
+  const links = useMemo(() => lookup(test), [lookup, test])
   const assigned = run?.plan.assignments.find(
     (item) => item.case === test.key && (!assignment || item.key === assignment),
   )
@@ -631,7 +652,22 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
         </nav>
         {view === 'Execution' && run && <Execution test={test} run={run} selected={assignment} />}
         {view === 'Definition' && (
-          <DefinitionView test={test} definition={definition} links={links} run={run} />
+          <>
+            {linkError && <Notice tone="warning">Matrix links unavailable. {linkError}</Notice>}
+            <DefinitionView
+              test={test}
+              definition={definition}
+              links={links}
+              run={run}
+              linkStatus={
+                linking
+                  ? 'Finding linked configurations…'
+                  : linkError
+                    ? 'Links unavailable'
+                    : undefined
+              }
+            />
+          </>
         )}
         {view === 'Compare' && run && <Compare test={test} run={run} />}
         {view === 'History' && <HistoryControl />}

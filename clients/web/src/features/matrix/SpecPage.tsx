@@ -16,7 +16,7 @@ import { Button, Notice, errorMessage, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { scopeLabel } from '../execution/summary'
 import { count, OriginLabel } from '../resources/shared'
-import { caseMatrixIndex } from './case-link'
+import { useCaseLinks } from './useCaseLinks'
 import { CellExpectation } from './CellExpectation'
 import { updateEntries } from './declarations'
 import type { MatrixDraft } from './drafts'
@@ -148,10 +148,15 @@ export function SpecPage({
         : attachResults(plan?.obligations ?? [], run?.assessment.cells),
     [plan, run, matrix.key],
   )
-  const cases = useMemo(() => {
-    const matches = caseMatrixIndex(definition)
-    return definition.cases.filter((test) => matches(test, { matrix: matrix.key }).length)
-  }, [definition, matrix.key])
+  const {
+    lookup,
+    loading: linking,
+    error: linkError,
+  } = useCaseLinks(snapshot.definition, revision, matrix.key)
+  const cases = useMemo(
+    () => snapshot.definition.cases.filter((test) => lookup(test, { matrix: matrix.key }).length),
+    [lookup, snapshot.definition, matrix.key],
+  )
   const latest = runs[0]
   const show = (key?: string, id?: string) =>
     navigate('matrix', id, key ? matrixLink(key) : undefined)
@@ -247,7 +252,9 @@ export function SpecPage({
             >
               {run && run.plan.revision !== revision
                 ? 'Current cases'
-                : count(cases.length, 'test case')}
+                : linking || linkError
+                  ? 'Test cases'
+                  : count(cases.length, 'test case')}
             </Button>
           )}
           {canWrite && (
