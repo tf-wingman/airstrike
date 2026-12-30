@@ -1,7 +1,7 @@
 //! Build a bounded view of the requested run from canonical results.
 //! The view contains no raw logs, attachments or private provider receipts.
 
-use airstrike_model::{ChatView, Run, Verdict};
+use airstrike_model::{ChatView, CheckResult, Run, Verdict};
 use airstrike_storage::{Error, Result, Scope};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -86,26 +86,10 @@ pub(super) fn report(run: &Run) -> Value {
 
 fn summarize(run: &Run, selection: Option<focus::Focus<'_>>) -> Value {
     let assessment = &run.assessment;
-    let mut details = Vec::new();
-    let (checks, summary) = match selection {
-        Some(focus) => (focus.checks, Some(focus.summary)),
-        None => (assessment.checks.iter().collect(), None),
+    let (details, summary) = match selection {
+        Some(focus) => (sample(focus.checks.iter().copied()), Some(focus.summary)),
+        None => (sample(assessment.checks.iter()), None),
     };
-    for passing in [false, true] {
-        for check in checks
-            .iter()
-            .filter(|c| (c.verdict == Verdict::Pass && !c.provisional) == passing)
-            .take(24 - details.len())
-        {
-            details.push(json!({
-                "key":check.key,"behavior":check.behavior,"step":check.step,
-                "assignment":check.assignment_key,"trial":check.trial_id,"attempt":check.attempt_id,
-                "verdict":check.verdict,"provisional":check.provisional,
-                "reason":excerpt(&check.reason),
-                "expected":excerpt(&check.expected),"actual":excerpt(&check.actual),
-            }));
-        }
-    }
     json!({
         "id":run.id,"status":run.status,"revision":run.revision,
         "target_revision":run.plan.revision,"digest":run.plan.digest,
@@ -118,10 +102,29 @@ fn summarize(run: &Run, selection: Option<focus::Focus<'_>>) -> Value {
     })
 }
 
+fn sample<'a>(checks: impl Iterator<Item = &'a CheckResult> + Clone) -> Vec<Value> {
+    let mut details = Vec::new();
+    for passing in [false, true] {
+        for check in checks
+            .clone()
+            .filter(|c| (c.verdict == Verdict::Pass && !c.provisional) == passing)
+            .take(24 - details.len())
+        {
+            details.push(json!({
+                "key":check.key,"behavior":check.behavior,"step":check.step,
+                "assignment":check.assignment_key,"trial":check.trial_id,"attempt":check.attempt_id,
+                "verdict":check.verdict,"provisional":check.provisional,
+                "reason":excerpt(&check.reason),
+                "expected":excerpt(&check.expected),"actual":excerpt(&check.actual),
+            }));
+        }
+    }
+    details
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_model::CheckResult;
 
     #[test]
     fn explicit_target_runs_precede_attached_client_references() {
