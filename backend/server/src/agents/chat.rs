@@ -28,6 +28,7 @@ struct Pending {
     prompt: String,
     reference: String,
     view: Option<ChatView>,
+    saved_row: Option<usize>,
     direct: Option<Outcome>,
 }
 
@@ -108,9 +109,13 @@ impl Pending {
                 "Remove credentials and control characters from the request.".into(),
             ));
         }
-        if let Some(view) = &input.view {
-            view::record(&mut content, view)?;
-        }
+        let saved_row = if let Some(view) = &input.view {
+            let row = view::saved_row(&detail, view);
+            view::record(&mut content, view, row)?;
+            row
+        } else {
+            None
+        };
         let now = Utc::now();
         let mut message = Message {
             id: Uuid::now_v7(),
@@ -139,6 +144,7 @@ impl Pending {
             prompt: sanitize(prompt),
             reference: sanitize(reference),
             view: input.view,
+            saved_row,
             direct,
         })
     }
@@ -233,6 +239,9 @@ mod tests {
         };
         let submit = |input| Pending::new(Uuid::now_v7(), detail.clone(), input);
         let request = submit(body.clone()).unwrap();
+        assert_eq!(request.saved_row, Some(1));
+        assert!(request.message.content.contains("saved row 1"));
+        assert!(!request.message.content.contains("Keyfile"));
         assert!(request.message.model.is_empty());
         let outcome = request.direct.unwrap();
         assert!(outcome.launch.is_none());

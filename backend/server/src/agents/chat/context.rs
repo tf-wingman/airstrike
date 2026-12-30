@@ -46,7 +46,7 @@ impl Pending {
             "user_request":self.prompt,
             "untrusted_context":{
                 "attachment":self.reference, "target":target,
-                "view":self.view,
+                "view":self.view, "saved_row":self.saved_row,
                 "working":snapshot(&self.detail.definition,&self.prompt,&focus),
                 "removals":removals,
                 "host_capabilities":capabilities,"history":history,"source":source,
