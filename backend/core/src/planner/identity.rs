@@ -40,6 +40,12 @@ pub(super) fn normalize(def: &mut Definition) {
         matrix.dimensions.sort_unstable();
         matrix.columns.sort_unstable();
         normalize_filters(&mut matrix.values);
+        for profile in &mut matrix.profiles {
+            normalize_filters(&mut profile.when);
+        }
+        matrix
+            .profiles
+            .sort_unstable_by(|a, b| a.when.cmp(&b.when).then_with(|| a.name.cmp(&b.name)));
         matrix
             .variants
             .sort_unstable_by(|a, b| a.config.cmp(&b.config));
@@ -74,6 +80,25 @@ pub(super) fn normalize(def: &mut Definition) {
 mod tests {
     use super::*;
     use airstrike_model::{Host, Step, TestCase};
+
+    #[test]
+    fn profile_union_and_value_order_are_independent_of_plan_identity() {
+        let mut plan = Plan::default();
+        plan.definition.matrices = serde_json::from_value(serde_json::json!([{
+            "key":"editing", "dimensions":["role","platform"], "profiles":[
+                {"when":{"platform":["linux"],"role":["editor","viewer"]}},
+                {"when":{"platform":["macos"],"role":["viewer"]}}
+            ]
+        }]))
+        .unwrap();
+        let digest = plan_digest(&plan);
+        let profiles = &mut plan.definition.matrices[0].profiles;
+        profiles[0].when.get_mut("role").unwrap().reverse();
+        profiles.reverse();
+        assert_eq!(plan_digest(&plan), digest);
+        plan.definition.matrices[0].profiles.pop();
+        assert_ne!(plan_digest(&plan), digest);
+    }
 
     #[test]
     fn distinguish_set_order_from_executable_order() {
