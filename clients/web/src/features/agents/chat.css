@@ -14,12 +14,21 @@
   padding: 10px 12px 10px 16px;
   border-bottom: 1px solid var(--line);
 }
-.agents-chat-header h2 {
+.agents-chat-title {
+  flex: 1;
+  min-width: 0;
+}
+.agents-chat-title h2 {
   font-size: 15px;
-  margin-right: auto;
+}
+.agents-chat-title .muted {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .agents-chat-header .agents-chat-selector {
-  max-width: 56%;
+  max-width: 48%;
   width: auto;
   min-width: 0;
   border-color: transparent;

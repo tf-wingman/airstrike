@@ -554,6 +554,7 @@ export function ChatPage() {
 
 function Chat() {
   const {
+    target,
     snapshot: {
       definition: { agents },
     },
@@ -573,7 +574,12 @@ function Chat() {
   return (
     <section className="agents-chat">
       <header className="agents-chat-header">
-        <h2>Chat</h2>
+        <div className="agents-chat-title">
+          <h2>Chat</h2>
+          <div className="muted" title={target.name}>
+            {target.name}
+          </div>
+        </div>
         {!!choices.length && (
           <select
             aria-label="Chat Agent"
