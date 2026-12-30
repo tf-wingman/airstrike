@@ -202,7 +202,10 @@ fn provenance(out: &mut impl Encoder, run: &Run) {
         fields.push([text("Case filter"), text(scope.cases.join(", "))]);
     }
     if !scope.behaviors.is_empty() {
-        fields.push([text("Behavior filter"), text(scope.behaviors.join(", "))]);
+        fields.push([
+            text("Expected behavior filter"),
+            text(scope.behaviors.join(", ")),
+        ]);
     }
     for (dimension, values) in &scope.when {
         fields.push([

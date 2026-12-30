@@ -28,7 +28,11 @@ struct Html {
 
 impl Encoder for Html {
     fn start(&mut self, section: &'static str, headers: &[&'static str]) {
-        let id = section.to_ascii_lowercase().replace(' ', "-");
+        // Existing report links address the assertions section by its original ID.
+        let id = match section {
+            "Assertions" => "checks".into(),
+            _ => section.to_ascii_lowercase().replace(' ', "-"),
+        };
         let heading = escape(section);
         write!(self.nav, "<a href=\"#{id}\">{heading}</a>").unwrap();
         write!(
@@ -162,6 +166,8 @@ mod tests {
         });
         let html = render(&run).unwrap();
         assert!(html.contains("No attempt"));
+        assert!(html.contains("href=\"#checks\">Assertions</a>"));
+        assert!(html.contains("id=\"checks\""));
         assert!(html.contains("href=\"#job-2\">Job 2 · trial 3</a>"));
         assert!(html.contains("id=\"job-2\""));
         assert!(!html.contains("href=\"#attempt-"));

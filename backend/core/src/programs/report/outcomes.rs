@@ -62,13 +62,13 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         out,
         "Obligations",
         [
-            "Action",
-            "Behavior",
+            "Operation",
+            "Expected behavior",
             "Configuration",
             "Rule",
             "Verdict",
             "Reason",
-            "Check outcomes",
+            "Assertion outcomes",
         ],
         selected.into_iter().map(|o| {
             let cell = cells.get(&o.key);
@@ -77,8 +77,8 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 format!("{} · {}{hard}", b.expectation, b.origin)
             });
             let reason = match cell {
-                Some(c) if c.active => format!("Still running. {}", c.reason),
-                Some(c) => c.reason.clone(),
+                Some(c) if c.active => format!("Still running. {}", c.display_reason()),
+                Some(c) => c.display_reason().to_owned(),
                 None => "No recorded decision".into(),
             };
             [
@@ -108,11 +108,11 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         .collect();
     table(
         out,
-        "Checks",
+        "Assertions",
         [
             "Case / step",
             "Job and trial",
-            "Behavior",
+            "Expected behavior",
             "Verdict",
             "Expected",
             "Observed",
@@ -135,7 +135,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 Field::Decision(c.verdict),
                 text(&c.expected),
                 text(&c.actual),
-                text(format!("{note}{}", c.reason)),
+                text(format!("{note}{}", c.display_reason())),
                 c.attempt_id
                     .map_or_else(|| text("No attempt"), Field::AttemptRef),
             ]
@@ -146,8 +146,8 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         out,
         "Gaps and omissions",
         [
-            "Action",
-            "Behavior",
+            "Operation",
+            "Expected behavior",
             "Configuration",
             "Disposition",
             "Reason",
@@ -158,7 +158,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
                 text(&o.behavior),
                 configuration(&o.config),
                 text(o.disposition.to_string().replace('_', " ")),
-                text(&o.reason),
+                text(o.display_reason()),
             ]
         }),
     );
@@ -186,9 +186,45 @@ mod tests {
         });
         for format in ["text", "html"] {
             let body = render(&run, format).unwrap();
-            assert!(body.contains("Check outcomes"));
+            assert!(body.contains("Assertion outcomes"));
             assert!(body.contains("18 passed · 1 failed · 1 inconclusive"));
         }
+    }
+
+    #[test]
+    fn render_qa_labels_without_rewriting_the_exported_evidence() {
+        let mut run = Run::default();
+        run.plan.scope.behaviors.push("check-action".into());
+        run.plan.obligations.push(Obligation {
+            action: "action".into(),
+            behavior: "check-action".into(),
+            disposition: Disposition::Missing,
+            reason: "No enabled case implements this behavior".into(),
+            ..Default::default()
+        });
+        run.assessment.checks.push(CheckResult {
+            actual: "Original check behavior".into(),
+            ..Default::default()
+        });
+        for format in ["text", "html"] {
+            let body = render(&run, format).unwrap();
+            assert!(body.contains("Operation"));
+            assert!(body.contains("Expected behavior filter"));
+            assert!(body.contains("No enabled case implements this expected behavior"));
+            assert!(body.contains("check-action"));
+            assert!(body.contains("Original check behavior"));
+        }
+        let json: serde_json::Value = serde_json::from_str(&render(&run, "json").unwrap()).unwrap();
+        assert_eq!(json["obligations"][0]["action"], "action");
+        assert_eq!(json["obligations"][0]["behavior"], "check-action");
+        assert_eq!(
+            json["obligations"][0]["reason"],
+            run.plan.obligations[0].reason
+        );
+        assert_eq!(
+            json["assessment"]["checks"][0]["actual"],
+            "Original check behavior"
+        );
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use super::document::{Encoder, Field, table, text};
 use super::outcomes::configuration;
 use airstrike_model::{Attempt, Job, Observation, Run, Trial};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 fn attempts(run: &Run) -> impl Iterator<Item = (&Job, &Trial, &Attempt)> {
@@ -47,13 +48,13 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
             let trials = assignment.map_or_else(|| text(j.trials.len()), |a| text(a.trials));
             let mut reasons = Vec::new();
             if !j.reason.is_empty() {
-                reasons.push(j.reason.as_str());
+                reasons.push(Cow::Borrowed(j.reason.as_str()));
             }
             if let Some(a) = assignment {
                 if !a.blocked.is_empty() && a.blocked != j.reason {
-                    reasons.push(&a.blocked);
+                    reasons.push(Cow::Borrowed(a.blocked.as_str()));
                 }
-                reasons.extend(a.reasons.iter().map(String::as_str));
+                reasons.extend(a.display_reasons());
             }
             [
                 Field::Job {
@@ -116,7 +117,7 @@ pub(super) fn write(out: &mut impl Encoder, run: &Run) {
         [
             "Attempt",
             "Step",
-            "Behavior",
+            "Expected behavior",
             "Judge",
             "Grade",
             "Reason",
