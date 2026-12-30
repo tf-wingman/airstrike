@@ -218,7 +218,8 @@ async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
     board.selected = Some((config, "behavior:public".into()));
     screen(&ctx, &mut app, &current);
     click(&ctx, "Ask about cell", |ui| app.matrix(ui, &current));
-    assert_eq!(app.work.page, Page::Chat);
+    assert_eq!(app.work.page, Page::Matrix);
+    assert!(app.work.chat.open);
     assert_eq!(app.work.chat.agent, "guide");
     assert!(app.net.write_key().is_none());
     let mut frame = ctx.run_ui(Default::default(), |ui| app.chat(ui, &current));

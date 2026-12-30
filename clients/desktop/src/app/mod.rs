@@ -423,7 +423,7 @@ impl Session {
                     if !app.net.busy(Slot::Incidents) {
                         app.load_incidents();
                     }
-                    if app.work.page == Page::Chat && !app.net.busy(Slot::Messages) {
+                    if app.work.chat.open && !app.net.busy(Slot::Messages) {
                         app.refresh_messages();
                     }
                     app.refresh_selected_run();
@@ -545,7 +545,6 @@ impl Session {
 
     fn route(&mut self, page: Page) {
         match page {
-            Page::Chat => self.conversation(None, None),
             Page::Matrix if !self.work.matrix.frozen => self.working_matrix(),
             Page::Matrix => self.frozen_matrix(),
             Page::Plan if self.work.launch.plan.is_none() => {
@@ -559,6 +558,18 @@ impl Session {
         self.theme = appearance.theme;
         let p = self.theme.palette();
         let detail = self.work.detail.clone();
+        if detail.is_some()
+            && self.work.editor.is_none()
+            && self.work.export.is_none()
+            && ui.input_mut(|i| {
+                i.consume_key(
+                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                    egui::Key::L,
+                )
+            })
+        {
+            self.toggle_chat();
+        }
         let frame = Frame::new()
             .fill(rgb(p.surface))
             .inner_margin(Margin::symmetric(18, 10));
@@ -579,7 +590,7 @@ impl Session {
                         if let Some(current) = detail.as_deref() {
                             let t = &current.target;
                             ui.allocate_ui_with_layout(
-                                egui::vec2((ui.available_width() - 342.).max(60.), 28.),
+                                egui::vec2((ui.available_width() - 409.).max(60.), 28.),
                                 Layout::left_to_right(Align::Center),
                                 |ui| {
                                     ui.add(
@@ -592,6 +603,14 @@ impl Session {
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.work.detail.is_some()
+                            && ui
+                                .selectable_label(self.work.chat.open, "Chat")
+                                .on_hover_text("Toggle chat panel (Ctrl / Command + Shift + L)")
+                                .clicked()
+                        {
+                            self.toggle_chat();
+                        }
                         if ui.button("Sign out").clicked() {
                             self.error = None;
                             self.signed_out = true;
@@ -660,11 +679,12 @@ impl Session {
                     });
                 });
         }
-        if self.work.detail.is_some() {
+        if let Some(current) = self.work.detail.clone() {
+            let compact = self.work.chat.open && ui.available_width() < 1110.;
             Panel::left("target-pages")
                 .resizable(false)
-                .exact_size(212.)
-                .frame(frame.inner_margin(Margin::symmetric(11, 5)))
+                .exact_size(if compact { 54. } else { 212. })
+                .frame(frame.inner_margin(Margin::symmetric(if compact { 7 } else { 11 }, 5)))
                 .show(ui, |ui| {
                     ScrollArea::vertical().id_salt("rail").show(ui, |ui| {
                         if let Some(page) = navigation::rail(ui, self.work.page) {
@@ -672,6 +692,7 @@ impl Session {
                         }
                     });
                 });
+            self.chat_panel(ui, &current);
         }
         CentralPanel::default()
             .frame(
@@ -693,7 +714,6 @@ impl Session {
                                         Page::Results => self.results(ui),
                                         Page::Agents => self.agents(ui, &current),
                                         Page::Programs => self.programs(ui, &current),
-                                        Page::Chat => self.chat(ui, &current),
                                         Page::Incidents => self.incidents(ui, &current),
                                         Page::Settings => self.settings(ui, &current),
                                         Page::Matrix => self.matrix(ui, &current),

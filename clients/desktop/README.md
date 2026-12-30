@@ -136,7 +136,10 @@ a linked run for its exact configuration and prerequisites.
   an eligible extension into the current Target before editing. Clones start
   inactive. Changes apply to future plans.
 - **Agents** shows provider availability, model choices and reasoning settings
-  supplied by the server. **Chat** opens the selected Agent's thread.
+  supplied by the server. Use **Chat** or Ctrl/Command+Shift+L on any
+  Target page to toggle the right panel. Drag its left edge to resize.
+  Switching pages or collapsing the panel keeps your draft for each Agent.
+  Changing Targets or signing out clears drafts.
   Ctrl+Enter or Command+Enter sends read-only messages. Plain conversation and
   `/review` request read-only analysis. Depending on the role, `/discover`
   and `/edit` can change the definition, and a Coordinator's `/run` can

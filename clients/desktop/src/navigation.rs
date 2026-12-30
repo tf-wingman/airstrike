@@ -1,4 +1,4 @@
-//! The rail keeps inventory, matrix and chat reachable from every Target page.
+//! Target workspaces remain accessible even with a narrow navigation rail.
 use crate::appearance::accent;
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Pos2, RichText, Role, Sense, Shape, Stroke, StrokeKind,
@@ -9,7 +9,6 @@ use eframe::egui::{
 pub enum Page {
     #[default]
     Overview,
-    Chat,
     Hosts,
     Matrix,
     Cases,
@@ -24,10 +23,7 @@ pub enum Page {
 }
 
 pub(crate) const GROUPS: &[(&str, &[Page])] = &[
-    (
-        "Workspace",
-        &[Page::Overview, Page::Chat, Page::Hosts, Page::Matrix],
-    ),
+    ("Workspace", &[Page::Overview, Page::Hosts, Page::Matrix]),
     (
         "Testing",
         &[
@@ -73,7 +69,6 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
-            Self::Chat => "Chat",
             Self::Hosts => "Hosts & resources",
             Self::Matrix => "Spec Matrices",
             Self::Cases => "Test cases",
@@ -115,11 +110,6 @@ impl Page {
                     path(&[(1, 10), (15, 10)]);
                     path(&[(10, 1), (10, 15)]);
                 }
-            }
-            Self::Chat => {
-                path(&[(2, 2), (14, 2), (14, 12), (7, 12), (2, 15), (2, 2)]);
-                path(&[(5, 6), (11, 6)]);
-                path(&[(5, 9), (9, 9)]);
             }
             Self::Hosts => {
                 for y in [2, 9] {
@@ -208,6 +198,10 @@ impl Page {
         } else {
             ui.visuals().text_color()
         };
+        if rect.width() < 110. {
+            self.draw(ui, rect.center(), color);
+            return response.on_hover_text(self.title()).clicked();
+        }
         self.draw(ui, rect.left_center() + vec2(19., 0.), color);
         paint.text(
             rect.left_center() + vec2(39., 0.),
@@ -226,10 +220,12 @@ pub fn rail(ui: &mut Ui, current: Page) -> Option<Page> {
         ui.spacing_mut().item_spacing.y = 2.;
         for &(name, pages) in GROUPS {
             ui.add_space(12.);
-            ui.horizontal(|ui| {
-                ui.add_space(10.);
-                ui.label(RichText::new(name.to_uppercase()).size(10.5).weak());
-            });
+            if ui.available_width() >= 110. {
+                ui.horizontal(|ui| {
+                    ui.add_space(10.);
+                    ui.label(RichText::new(name.to_uppercase()).size(10.5).weak());
+                });
+            }
             ui.add_space(4.);
             for &page in pages {
                 if page.button(ui, page == current) {

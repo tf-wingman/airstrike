@@ -7,11 +7,10 @@ use std::collections::BTreeMap;
 struct Composer {
     text: String,
     context: String,
-    back: Option<Page>,
 }
 
 impl Composer {
-    fn stage_approval(&mut self, kind: Kind, key: &str, revision: i32, from: Page) -> bool {
+    fn stage_approval(&mut self, kind: Kind, key: &str, revision: i32) -> bool {
         if !self.text.is_empty() || !self.context.is_empty() {
             return false;
         }
@@ -19,7 +18,6 @@ impl Composer {
             "/approve {} {key} @{revision}",
             kind.label().to_ascii_lowercase()
         );
-        self.back = Some(from);
         true
     }
 
@@ -135,6 +133,7 @@ struct Intent {
 
 #[derive(Default)]
 pub(super) struct Chat {
+    pub open: bool,
     pub agent: String,
     drafts: BTreeMap<String, Composer>,
     messages: Vec<Message>,
@@ -180,30 +179,28 @@ impl Session {
         let Some(revision) = self.work.detail.as_ref().map(|d| d.target.revision) else {
             return;
         };
-        let from = self.work.page;
-        self.ask_coordinator(None);
-        if self.work.page == Page::Chat {
+        if self.ask_coordinator(None) {
             let chat = &mut self.work.chat;
             let draft = chat.drafts.entry(chat.agent.clone()).or_default();
-            if !draft.stage_approval(kind, key, revision, from) {
+            if !draft.stage_approval(kind, key, revision) {
                 self.notice =
                     Some("Finish or clear the existing draft before preparing an approval.".into());
             }
         }
     }
 
-    pub(super) fn ask_coordinator(&mut self, reference: Option<String>) {
+    pub(super) fn ask_coordinator(&mut self, reference: Option<String>) -> bool {
         let Some(detail) = &self.work.detail else {
-            return;
+            return false;
         };
         let Some(agent) = coordinator(&detail.definition.agents, &self.work.chat.agent) else {
             self.notice =
                 Some("Add or enable a Coordinator for this Target to open its chat.".into());
-            self.navigate(Page::Agents);
-            return;
+            return false;
         };
         let key = agent.key.clone();
         self.conversation(Some(&key), reference);
+        true
     }
 
     pub(super) fn refresh_messages(&mut self) {
@@ -245,8 +242,7 @@ impl Session {
                     .map(|a| a.key.clone())
             })
             .unwrap_or_default();
-        let prior = self.work.page;
-        self.navigate(Page::Chat);
+        self.work.chat.open = true;
         if self.work.chat.agent != selected {
             self.work.chat.messages.clear();
             self.work.chat.agent.clone_from(&selected);
@@ -255,11 +251,36 @@ impl Session {
         if let Some(context) = reference {
             let draft = self.work.chat.drafts.entry(selected).or_default();
             draft.context = context;
-            draft.back = Some(prior);
         }
         self.refresh_messages();
         if self.work.providers.is_empty() {
             self.models();
+        }
+    }
+
+    pub(super) fn toggle_chat(&mut self) {
+        if self.work.chat.open {
+            self.work.chat.open = false;
+        } else {
+            self.conversation(None, None);
+        }
+    }
+
+    pub(super) fn chat_panel(&mut self, ui: &mut Ui, current: &TargetDetail) {
+        let mut open = self.work.chat.open;
+        let max_width = (ui.available_width() - 470.).clamp(300., 560.);
+        Panel::right("target-chat")
+            .default_size(354.)
+            .size_range(300. ..=max_width)
+            .frame(Frame::new().fill(ui.visuals().panel_fill).inner_margin(12))
+            .show_collapsible(ui, &mut open, |ui| {
+                ScrollArea::vertical()
+                    .id_salt("chat-panel")
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| self.chat(ui, current));
+            });
+        if open != self.work.chat.open {
+            self.toggle_chat();
         }
     }
 
@@ -322,19 +343,11 @@ impl Session {
             });
         }
         let draft = self.work.chat.drafts.entry(agent.key.clone()).or_default();
-        let mut back = None;
-        if draft.back.is_some() || !draft.context.is_empty() {
+        if !draft.context.is_empty() {
             ui.horizontal_wrapped(|ui| {
-                if !draft.context.is_empty() {
-                    ui.weak(format!("Attached    {}", draft.context));
-                    if ui.button("Detach").clicked() {
-                        draft.context.clear();
-                    }
-                }
-                if let Some(page) = draft.back
-                    && ui.button(format!("Return to {}", page.title())).clicked()
-                {
-                    back = Some(page);
+                ui.weak(format!("Attached    {}", draft.context));
+                if ui.button("Detach").clicked() {
+                    draft.context.clear();
                 }
             });
         }
@@ -444,15 +457,65 @@ impl Session {
                 },
             );
         }
-        if let Some(page) = back {
-            self.navigate(page);
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn toggling_chat_leaves_the_workspace_intact_and_drafts_stay_with_their_agent() {
+        let ctx = Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let client = Client::new("http://127.0.0.1:0", "test-only").unwrap();
+        let mut app = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+        let mut current = TargetDetail::default();
+        current.target.id = Uuid::new_v4();
+        current.definition.agents = serde_json::from_value(serde_json::json!([
+            {"key":"lead","role":"coordinator"},
+            {"key":"audit","role":"analyst"}
+        ]))
+        .unwrap();
+        app.selected = Some(current.target.id);
+        app.work.detail = Some(Arc::new(current));
+        app.work.page = Page::Cases;
+        app.toggle_chat();
+        assert!(app.work.chat.open);
+        assert_eq!(app.work.page, Page::Cases);
+        app.work.chat.drafts.entry("lead".into()).or_default().text = "Question".into();
+        app.conversation(Some("audit"), None);
+        app.navigate(Page::Hosts);
+        app.toggle_chat();
+        assert!(!app.work.chat.open);
+        let mut appearance = Appearance::read(None, &ctx);
+        let modifiers = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::L,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            },
+            |ui| app.render(ui, &mut appearance, "Test"),
+        )
+        .textures_delta
+        .clear();
+        assert!(app.work.chat.open);
+        assert_eq!(app.work.chat.agent, "audit");
+        assert_eq!(app.work.page, Page::Hosts);
+        assert!(app.work.chat.drafts["audit"].text.is_empty());
+        app.ask_coordinator(None);
+        assert_eq!(app.work.chat.drafts["lead"].text, "Question");
+        app.switch(Some(Uuid::new_v4()));
+        assert!(!app.work.chat.open);
+        assert!(app.work.chat.drafts.is_empty());
+        assert!(app.work.chat.agent.is_empty());
+    }
 
     #[test]
     fn asking_the_coordinator_never_reuses_an_unrelated_thread() {
@@ -485,7 +548,6 @@ mod tests {
         let mut draft = Composer {
             context: "/iterate".into(),
             text: "Give me a summary".into(),
-            ..Default::default()
         };
         assert!(draft.intent(AgentRole::Coordinator).shortcut);
         for request in [
@@ -507,16 +569,15 @@ mod tests {
     #[test]
     fn a_detail_shortcut_preserves_unsent_drafts_and_pins_the_reviewed_revision() {
         let mut draft = Composer::default();
-        assert!(draft.stage_approval(Kind::Host, "mac", 17, Page::Hosts));
+        assert!(draft.stage_approval(Kind::Host, "mac", 17));
         assert_eq!(draft.body(18), "/approve host mac @17");
-        assert_eq!(draft.back, Some(Page::Hosts));
         assert!(!draft.intent(AgentRole::Coordinator).shortcut);
         assert!(draft.approval_denial(Access::Owner, 18).is_some());
-        assert!(!draft.stage_approval(Kind::Program, "report", 18, Page::Programs));
+        assert!(!draft.stage_approval(Kind::Program, "report", 18));
         assert_eq!(draft.text, "/approve host mac @17");
         draft.text.clear();
         draft.context = "Run reference".into();
-        assert!(!draft.stage_approval(Kind::Case, "login", 18, Page::Cases));
+        assert!(!draft.stage_approval(Kind::Case, "login", 18));
         assert!(draft.text.is_empty());
         assert_eq!(draft.context, "Run reference");
     }
@@ -559,7 +620,6 @@ mod tests {
         let draft = Composer {
             text: "/approve action save".into(),
             context: "/run elsewhere".into(),
-            back: Some(Page::Matrix),
         };
         assert_eq!(
             draft.body(23),
