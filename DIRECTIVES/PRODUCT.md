@@ -48,8 +48,8 @@ each other's decisions.
 
 | What a person reviews | Question it answers | What a change means |
 | --- | --- | --- |
-| Resource Inventory | What can be provided, where, under which constraints and with whose authority? | Changes how work can be placed |
-| Spec Matrices | Which actions and observable behaviors does each capability require for each variant? | Changes the obligations we test |
+| Resources | What can be provided, where, under which constraints and with whose authority? | Changes how work can be placed |
+| Spec Matrices | Which operations and expected behaviors matter for each configuration? | Changes the obligations we test |
 | Plan preview | Which obligations will this run exercise, what will it require and what will remain unknown? | Changes the scope of an experiment |
 | Result Matrix | What held, what broke, what prevented observation and what changed? | Describes evidence for a specific plan and build |
 
@@ -62,20 +62,20 @@ a specification change can withdraw the promise that needs it.
 Each Target owns a list of **named Spec Matrices**. A person or the
 Coordinator (Master Agent) studies the product, identifies capabilities
 worth testing and creates a table for each. Split capabilities when the
-dimensions or actions that matter differ. For example, a document editor
+parameters or operations that matter differ. For example, a document editor
 could have separate matrices for editing, sharing and export.
 
-1. Choose each table's leading **dimension columns** and allowed values.
-   Add **Action** and **Behavior** columns to the right. Each matrix can
+1. Choose each table's leading **parameter columns** and allowed values.
+   Add **Operation** and **Expected Behavior** columns to the right. Each matrix can
    reuse Target definitions and select its own subset of values.
-2. **Generate variants** to turn valid combinations into rows. One row
-   represents one combination, with a separate column for each dimension.
+2. **Generate configurations** to turn valid combinations into rows. One row
+   represents one combination, with a separate column for each parameter.
 3. **Tick or untick** a cell, row, column or filtered selection. Each tick
-   declares a testing requirement for that variant. The expected behavior
+   declares a testing requirement for that configuration. The expected behavior
    can include a refusal. The user and Coordinator can revise the same
    table directly or through chat.
 4. The Case Author turns requirements into reusable Test Cases and links
-   their checks back to the cells. Review the same grid in **Specification**
+   their assertions back to the cells. Review the same grid in **Specification**
    mode for ticks or **Execution** mode for the status lights of a chosen run.
 
 The [matrix rules](SPEC_MATRIX.md) define generation, exceptions and
@@ -123,28 +123,40 @@ Manual authoring and scripted execution remain available without a provider.
 
 ## Units of work and accountability
 
+A person manages **Resources** and **Specifications** through the resource
+inventory and **Spec Matrices**. **Test Cases** implement the requirements.
+**Runs** holds the execution history. **Results** links verdicts to evidence.
+The [field reference](../docs/definitions.md#testing-terms-and-json-fields)
+maps the client vocabulary to the existing JSON keys.
+
 | Unit | Identity and purpose |
 | --- | --- |
+| Host | An enrolled physical or virtual machine where work can run |
+| Capability | A named property of a Host that a Test Case can require, such as a particular runtime |
+| Fixture | A known starting state or prepared input for a test |
 | Spec Matrix | A named table of testing requirements for a capability within one Target |
-| Dimension | One variable that can affect the behavior under test |
-| Variant | One valid combination of the matrix's dimension values |
+| Parameter | One variable that can affect the outcome, such as OS or filesystem |
+| Configuration | One valid combination of parameter values, shown as a matrix row |
 | Requirement | A ticked cell. It can expand into several observable obligations |
-| Action | A named operation with inputs and preconditions, such as attempting an edit |
-| Behavior | One observable promise under stated conditions, such as preserving the original bytes after refusal |
-| Obligation | One applicable behavior in context. This is what coverage counts |
+| Operation | Something the product can do, such as saving an edit or opening a vault |
+| Expected Behavior | One observable promise under stated conditions, such as preserving the original bytes after refusal |
+| Obligation | One applicable expected behavior in context. This is what coverage counts |
 | Test Case | One schedulable scenario. It may take several steps and establish multiple obligations |
 | Campaign | A reusable, named selection of test scope and coverage policy within one Target. Each launch creates a distinct run |
 | Assignment | A case bound to a configuration and resource requirements in a plan |
 | Job | One assignment in a particular run, with its own control state, trials and attempts |
-| Check | One required comparison in the plan. Several checks may jointly establish an obligation |
+| Step | An ordered part of a Test Case that exercises or observes the Target |
+| Assertion | A comparison between an expected result and evidence. Several assertions may jointly establish an obligation |
 | Trial | One planned sample of a scenario. An ordinary scripted case usually has one |
 | Attempt | One actual launch or attempted dispatch. Infrastructure retries have distinct identities |
-| Program | A participant that follows a deterministic procedure or acts through an Agent |
-| Run | One execution of an accepted plan, with its own attempts, evidence and decisions |
+| Program | A unit of work or supervision in AirStrike. The Programs workspace shows deterministic procedures |
+| Agent | A Program that uses a model. The Coordinator is the main Agent a person works with in chat |
+| Test Executor | The core Program that schedules work and manages resources for a frozen plan |
+| Test Run | One execution of an accepted plan, with its own attempts, evidence and decisions |
 
 For example, proving that an edit persists across a restart needs a successful
-write, a restart and a read. Scheduling three unrelated actions would lose the
-identity of the document. Treat the scenario as one case. Keep separate checks
+write, a restart and a read. Scheduling three unrelated operations would lose the
+identity of the document. Treat the scenario as one case. Keep separate assertions
 so a failed restart does not erase proof that the write succeeded.
 
 ## What would demonstrate value

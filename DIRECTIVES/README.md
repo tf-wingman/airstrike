@@ -2,12 +2,12 @@
 
 AirStrike helps people and Agents review what a project promises and what
 its tests actually establish. Each project is an independent **Target**.
-People steer through the **Resource Inventory** and **Spec Matrices**.
+People manage testing through **Resources** and **Spec Matrices**.
 Programs turn those declarations into reusable cases, controlled runs and
 evidence a reviewer can inspect.
 
 Start with the [product decisions](PRODUCT.md) or walk through
-[one case, four assignments and eight checks](ACCEPTANCE.md).
+[one case, four assignments and eight assertions](ACCEPTANCE.md).
 These are design specifications. The earlier [product exploration](../SPECS/PRODUCT.md)
 and [Lurker study](../SPECS/LURKER.md) remain available for context.
 
@@ -37,7 +37,7 @@ and [Lurker study](../SPECS/LURKER.md) remain available for context.
 | --- | --- |
 | What does a reviewer maintain and what do we count? | [Product and terminology](PRODUCT.md) |
 | How does discovery become a reliable inventory? | [Targets and resources](TARGETS.md) |
-| How do I define columns, generate variants and tick requirements? | [Spec Matrices](SPEC_MATRIX.md) |
+| How do I define columns, generate configurations and tick requirements? | [Spec Matrices](SPEC_MATRIX.md) |
 | How would two matrices for the same product differ? | [Lurker vault and key examples](LURKER.md) |
 | Which deterministic Programs and AI Agents exist, and what does each do? | [Program catalog](PROGRAM_CATALOG.md) |
 | Who supervises each Program and who can edit it? | [Program Tree](PROGRAMS.md) |
