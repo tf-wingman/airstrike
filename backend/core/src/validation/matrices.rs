@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_model::{Action, Behavior, SpecMatrix};
+use airstrike_model::{Action, Behavior, MatrixProfiles, SpecMatrix};
 
 use super::{filters::Domains, index, limits, valid_key};
 
@@ -82,6 +82,25 @@ fn variants(
     }
     domains.check(&matrix.values)?;
     let mut axes = domains.axes(&matrix.dimensions)?;
+    // Profiles express compatibility across all shared values. A local
+    // selection can temporarily hide some or even all of these combinations.
+    if matrix.profiles.len() > limits::MATRIX_PROFILES {
+        return Err(format!(
+            "At most {} profiles are supported",
+            limits::MATRIX_PROFILES
+        ));
+    }
+    for (i, profile) in matrix.profiles.iter().enumerate() {
+        domains
+            .check(&profile.when)
+            .map_err(|e| format!("{e} in profile {}", i + 1))?;
+        for key in profile.when.keys() {
+            if !axes.contains_key(key.as_str()) {
+                return Err(format!("Unused dimension '{key}' in profile {}", i + 1));
+            }
+        }
+    }
+    let profiles = MatrixProfiles::new(&matrix.profiles)?;
     let subsets: Vec<(_, BTreeSet<_>)> = matrix
         .values
         .iter()
@@ -108,6 +127,9 @@ fn variants(
         if row.config.len() != axes.len() {
             return Err(format!("Unexpected dimension at variant {n}"));
         }
+        if !profiles.matches(&row.config) {
+            return Err(format!("Variant {n} does not match any supported profile"));
+        }
         if !seen.insert(&row.config) {
             return Err(format!("Duplicate configuration at variant {n}"));
         }
@@ -130,7 +152,7 @@ fn variants(
 mod tests {
     use super::*;
     use crate::validation::validate;
-    use airstrike_model::{CellIntent, Definition, MatrixVariant};
+    use airstrike_model::{CellIntent, Definition, MatrixProfile, MatrixVariant};
     use serde_json::json;
 
     fn editing() -> Definition {
@@ -261,12 +283,77 @@ mod tests {
     }
 
     #[test]
+    fn profiles_are_local_and_may_cover_values_outside_the_current_selection() {
+        let mut def = editing();
+        let mut independent = def.matrices[0].clone();
+        independent.key = "other".into();
+        def.matrices.push(independent);
+        def.matrices[0].profiles = serde_json::from_value(json!([
+            {"when":{"os":["linux"],"role":["editor","viewer"]}},
+            {"when":{"os":["mac"],"role":["editor"]}}
+        ]))
+        .unwrap();
+        // The mac viewer remains valid on the unrestricted second sheet.
+        def.matrices[0].variants.pop();
+        validate(&def).unwrap();
+        def.matrices[0].variants.clear();
+        def.matrices[0]
+            .values
+            .insert("os".into(), vec!["mac".into()]);
+        validate(&def).unwrap();
+        def.matrices[0].values.clear();
+        def.matrices[0].variants.push(MatrixVariant {
+            config: [
+                ("os".into(), "mac".into()),
+                ("role".into(), "editor".into()),
+            ]
+            .into(),
+            ..Default::default()
+        });
+        validate(&def).unwrap();
+    }
+
+    #[test]
+    fn require_valid_profile_filters_and_reject_even_unticked_unsupported_rows() {
+        for (when, reason) in [
+            (json!({}), "needs at least one dimension"),
+            (json!({"format":["pdf"]}), "Unused dimension 'format'"),
+            (json!({"missing":["pdf"]}), "Unknown filter dimension"),
+            (json!({"role":[]}), "Empty filter"),
+            (json!({"role":["typo"]}), "Unknown filter value"),
+            (json!({"os":["mac","mac"]}), "Duplicate filter value"),
+            (
+                json!({"os":["linux"]}),
+                "Variant 2 does not match any supported profile",
+            ),
+        ] {
+            reject(
+                |matrix| {
+                    matrix.variants[1].cells.clear();
+                    matrix.profiles.push(MatrixProfile {
+                        when: serde_json::from_value(when).unwrap(),
+                        ..Default::default()
+                    });
+                },
+                reason,
+            );
+        }
+    }
+
+    #[test]
     fn bound_in_memory_collections_before_walking_their_contents() {
         let def = Definition {
             matrices: vec![SpecMatrix::default(); limits::MATRICES + 1],
             ..Default::default()
         };
         assert!(validate(&def).unwrap_err().contains("matrix records"));
+        reject(
+            |m| {
+                m.profiles
+                    .resize(limits::MATRIX_PROFILES + 1, MatrixProfile::default())
+            },
+            "profiles are supported",
+        );
         reject(
             |m| m.columns.resize(limits::MATRIX_COLUMNS + 1, String::new()),
             "columns are supported",
