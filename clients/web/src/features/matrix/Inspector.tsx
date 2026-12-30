@@ -13,6 +13,7 @@ import type {
   PlannedCheck,
   Run,
   SpecMatrix,
+  Step,
   TestCase,
 } from '../../generated'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
@@ -20,7 +21,7 @@ import { useWorkspace } from '../../workspace'
 import { RunLogs } from '../execution/evidence'
 import { displayOutput, observedValue } from '../execution/output'
 import { count } from '../resources/shared'
-import { caseLink, matchesCase, matchesFilters } from './case-link'
+import { caseLink, commandFor, matchesCase, matchesFilters } from './case-link'
 import { appliesToAction, rowKey } from './sheet'
 import { newBehavior, requiresCheck } from './declarations'
 import { disabledCaseLookup } from './disabled'
@@ -51,7 +52,28 @@ function casesByBehavior(cases: TestCase[]) {
   return index
 }
 
-function CaseReferences({ cases, run }: { cases: TestCase[]; run?: Run }) {
+function CommandBinding({ step, config }: { step: Step; config: Labels }) {
+  const { task } = step
+  if (task.kind !== 'command_map' && task.kind !== 'command') return null
+  const command = task.kind === 'command' ? task.command : commandFor(task.routes, config)
+  return (
+    <div className="muted small-text">
+      Command · <code>{command ?? 'No unique command route'}</code>
+    </div>
+  )
+}
+
+function CaseReferences({
+  cases,
+  run,
+  config,
+  behavior,
+}: {
+  cases: TestCase[]
+  run?: Run
+  config: Labels
+  behavior: string
+}) {
   const { navigate } = useWorkspace()
   const [limit, setLimit] = useState(5)
   if (!cases.length) return null
@@ -60,13 +82,20 @@ function CaseReferences({ cases, run }: { cases: TestCase[]; run?: Run }) {
       <h4>Linked test cases</h4>
       {cases.slice(0, limit).map((test) => (
         <div className="inventory-line" key={test.key}>
-          <button
-            type="button"
-            className="inventory-link"
-            onClick={() => navigate('cases', test.key, run?.id)}
-          >
-            {test.name || test.key}
-          </button>
+          <div>
+            <button
+              type="button"
+              className="inventory-link"
+              onClick={() => navigate('cases', test.key, run?.id)}
+            >
+              {test.name || test.key}
+            </button>
+            {test.steps.map((step) =>
+              step.behaviors.includes(behavior) ? (
+                <CommandBinding key={step.key} step={step} config={config} />
+              ) : null,
+            )}
+          </div>
           {test.disabled ? <Status status="disabled" /> : <span className="muted">Enabled</span>}
         </div>
       ))}
@@ -111,16 +140,17 @@ function checkIndex(plan: Plan, run?: Run) {
 function EvidenceRecord({
   data,
   run,
-  caseName,
+  test,
   matcher,
 }: {
   data: Evidence
   run?: Run
-  caseName: string
+  test?: TestCase
   matcher?: Matcher
 }) {
   const { navigate } = useWorkspace()
   const { assignment, check, job, results } = data
+  const step = test?.steps.find((item) => item.key === check.step)
   const [limit, setLimit] = useState(10)
   const [logs, setLogs] = useState<string | null>(null)
   const trialNumbers = new Map(job?.trials.map((trial) => [trial.id, trial.ordinal]))
@@ -131,7 +161,7 @@ function EvidenceRecord({
           className="inventory-link"
           onClick={() => navigate('cases', assignment.case, run && caseLink(run, assignment))}
         >
-          {caseName}
+          {test?.name || assignment.case}
         </button>
         {job && <Status status={job.status} />}
         {job && run && (
@@ -145,6 +175,7 @@ function EvidenceRecord({
         {job?.host || assignment.hosts.join(', ') || 'No host assigned'} ·{' '}
         {count(assignment.trials, 'trial')}
       </div>
+      {step && <CommandBinding step={step} config={assignment.config} />}
       {(job?.reason || assignment.blocked) && (
         <div>{displayOutput(job?.reason || assignment.blocked)}</div>
       )}
@@ -329,7 +360,7 @@ export function Inspector({
   const index = useMemo(() => checkIndex(plan, run), [plan, run])
   const links = useMemo(() => casesByBehavior(definition.cases), [definition.cases])
   const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
-  const cases = new Map(definition.cases.map((item) => [item.key, item.name]))
+  const cases = new Map(definition.cases.map((item) => [item.key, item]))
   const behavior = selection?.behavior ? behaviors.get(selection.behavior) : undefined
   const action = definition.actions.find(
     (item) => item.key === (selection?.action ?? behavior?.action),
@@ -478,12 +509,14 @@ export function Inspector({
                       data={data}
                       run={run}
                       matcher={rule?.check}
-                      caseName={cases.get(data.assignment.case) || data.assignment.case}
+                      test={cases.get(data.assignment.case)}
                     />
                   ))}
                   {rule && applicable && (
                     <CaseReferences
                       run={run}
+                      config={config}
+                      behavior={rule.key}
                       cases={(links.get(rule.key) ?? []).filter(
                         (test) => (!fact || test.disabled) && matchesCase(test, config),
                       )}

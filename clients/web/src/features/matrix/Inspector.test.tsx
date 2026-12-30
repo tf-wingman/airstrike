@@ -244,6 +244,37 @@ function namedMatrix(intent?: CellIntent, column = 'behavior:denied'): SpecMatri
 
 const cell = { matrix: 'access', behavior: 'denied', configuration: { mode: 'safe' } }
 
+it('shows only the command for the inspected behavior and variant before and after a run', () => {
+  const run = preparedRun()
+  const { plan, assessment } = run
+  const first = plan.definition.cases[0].steps[0]
+  first.task = {
+    kind: 'command_map',
+    routes: [
+      { command: 'read-fast', when: { mode: ['fast'] } },
+      { command: 'read-safe', when: { mode: ['safe'] } },
+    ],
+  }
+  plan.definition.cases[0].steps.push({
+    ...first,
+    key: 'unrelated',
+    behaviors: ['other'],
+    task: { kind: 'command', command: 'unrelated-binding' },
+  })
+  plan.definition.matrices = [namedMatrix('required')]
+  const props = { plan, selection: cell, close: vi.fn(), edit: vi.fn() }
+  const view = render(<Inspector {...props} matrix={namedMatrix('off')} facts={[]} />)
+  expect(screen.getByText('Unticked')).toBeTruthy()
+  expect(screen.getByText('read-safe')).toBeTruthy()
+  expect(screen.queryByText(/read-fast|unrelated-binding/)).toBeNull()
+  view.rerender(
+    <Inspector {...props} run={run} facts={attachResults(plan.obligations, assessment.cells)} />,
+  )
+  expect(screen.getByText('Pass · Verified refusal')).toBeTruthy()
+  expect(screen.getByText('read-safe')).toBeTruthy()
+  expect(screen.queryByText(/read-fast|unrelated-binding/)).toBeNull()
+})
+
 it('explains an unticked cell and links the applicable rules and cases without a plan', async () => {
   const user = userEvent.setup()
   const { plan } = preparedRun()
