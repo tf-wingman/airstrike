@@ -17,6 +17,7 @@ pub(super) fn routes() -> Router<Service> {
     Router::new()
         .route("/targets/{target}/definition", put(save))
         .route("/targets/{target}/matrix/page", post(matrix_page))
+        .route("/targets/{target}/matrix/cells", post(save_cells))
         .route("/targets/{target}/revisions", get(history))
         .route("/targets/{target}/revisions/{number}", get(revision))
         .route("/targets/{target}/preview", post(plan))
@@ -63,30 +64,74 @@ async fn save(
     key: Key,
     Input(body): Input<SaveDefinition>,
 ) -> Result<Json<TargetDetail>> {
-    let scope = server.store.scope(me.id, id);
     let cmd = key.command(&body)?;
+    persist(&server, &me, id, cmd, body.revision, body.reason, |_| {
+        Ok(body.definition)
+    })
+    .await
+}
+
+async fn save_cells(
+    State(server): State<Service>,
+    Extension(me): Extension<Me>,
+    Path(id): Path<Uuid>,
+    key: Key,
+    Input(body): Input<SaveMatrixCells>,
+) -> Result<Json<TargetDetail>> {
+    let cmd = key.command(&body)?;
+    persist(
+        &server,
+        &me,
+        id,
+        cmd,
+        body.revision,
+        body.reason,
+        move |current| {
+            airstrike_core::matrix::edit_cells(current, &body.edits).map_err(Error::Invalid)
+        },
+    )
+    .await
+}
+
+async fn persist(
+    server: &Service,
+    me: &Me,
+    id: Uuid,
+    cmd: airstrike_storage::Command,
+    revision: i32,
+    reason: String,
+    update: impl FnOnce(&Definition) -> airstrike_storage::Result<Definition> + Send + 'static,
+) -> Result<Json<TargetDetail>> {
+    let scope = server.store.scope(me.id, id);
     if let Some(prior) = scope.lookup(&cmd).await? {
         return Ok(Json(prior));
     }
-    if body.reason.trim().is_empty() || body.reason.len() > 4096 || body.reason.contains('\0') {
+    if reason.trim().is_empty() || reason.len() > 4096 || reason.contains('\0') {
         return Err(
             Error::Invalid("Provide a reason for the revision, up to 4096 bytes".into()).into(),
         );
     }
     let current = scope.detail().await?;
-    if current.target.revision != body.revision {
+    if current.target.access == Access::Viewer {
+        return Err(Error::Forbidden.into());
+    }
+    if current.target.revision != revision {
         return Err(Error::Conflict("Target changed. Reload before saving.".into()).into());
     }
     let registry = server.registry.clone();
     let body = server
         .compute(move || {
-            let mut body = body;
-            mark_corrections(&current.definition, &mut body.definition);
-            validate_edit(current.target.access, &current.definition, &body.definition)?;
-            if body.definition.hosts != current.definition.hosts {
-                registry.check(id, &body.definition)?;
+            let mut definition = update(&current.definition)?;
+            mark_corrections(&current.definition, &mut definition);
+            validate_edit(current.target.access, &current.definition, &definition)?;
+            if definition.hosts != current.definition.hosts {
+                registry.check(id, &definition)?;
             }
-            Ok(body)
+            Ok(SaveDefinition {
+                revision,
+                reason,
+                definition,
+            })
         })
         .await?;
     Ok(Json(scope.save_definition(&cmd, &body).await?))

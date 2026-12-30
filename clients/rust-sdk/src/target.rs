@@ -25,6 +25,17 @@ impl Client {
         self.json(self.request(Method::PUT, &path).json(body)).await
     }
 
+    /// Atomically change the named coordinates without submitting a whole definition.
+    pub async fn save_matrix_cells(
+        &self,
+        target: Uuid,
+        body: &SaveMatrixCells,
+    ) -> Result<TargetDetail, Error> {
+        let path = format!("targets/{target}/matrix/cells");
+        self.json(self.request(Method::POST, &path).json(body))
+            .await
+    }
+
     pub async fn revisions(&self, target: Uuid) -> Result<Vec<Revision>, Error> {
         let path = format!("targets/{target}/revisions");
         self.json(self.request(Method::GET, &path)).await

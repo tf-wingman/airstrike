@@ -233,3 +233,38 @@ async fn read_a_pinned_matrix_page_from_the_target_revision() -> Result<()> {
         Ok(())
     }).await
 }
+
+#[tokio::test]
+async fn matrix_patches_are_atomic_replayable_and_never_expand_the_target() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Edit product").await?;
+        let mut definition = product_definition();
+        definition["matrices"][0]["origin"] = json!("inferred");
+        app.save(&path, 1, definition).await?;
+        let endpoint = format!("{path}/matrix/cells");
+        let body = json!({"revision":2,"reason":"Review two cells","edits":[
+            {"matrix":"editing","config":{"role":"editor"},"column":"action:save","from":"required","intent":"off"},
+            {"matrix":"editing","config":{"role":"viewer"},"column":"action:save","from":"required",
+             "expected":{"text":"Preserve the current document"}}
+        ]});
+        let mut invalid = body.clone();
+        invalid["edits"][1]["from"] = json!("off");
+        app.post(&endpoint, invalid, StatusCode::UNPROCESSABLE_ENTITY).await?;
+        let id = Uuid::now_v7();
+        let request = || write(Request::post(&endpoint), &app.owner, id);
+        let saved = app.json(request(), body.clone(), StatusCode::OK).await?;
+        assert_eq!(saved["target"]["revision"], 3);
+        let matrix = &saved["definition"]["matrices"][0];
+        assert_eq!(matrix["origin"], "manual");
+        assert_eq!(matrix["variants"], json!([]));
+        assert_eq!(matrix["product"]["overrides"][0]["cells"]["action:save"], json!({"intent":"off"}));
+        assert_eq!(matrix["product"]["overrides"][1]["cells"]["action:save"]["expected"], json!({"text":"Preserve the current document"}));
+        assert_eq!(app.json(request(), body.clone(), StatusCode::OK).await?, saved);
+        app.post(&endpoint, body, StatusCode::CONFLICT).await?;
+        let plan = app.post(&format!("{path}/preview"), json!({"matrix":"editing"}), StatusCode::OK).await?;
+        assert!(plan["obligations"].as_array().unwrap().iter().any(|o|
+            o["disposition"] == "unspecified" && o["expected"] == "Preserve the current document"
+        ));
+        Ok(())
+    }).await
+}
