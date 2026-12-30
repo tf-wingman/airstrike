@@ -32,7 +32,7 @@ Respect corrections and removals in the current Target. Never resurrect removed 
 "#,
         );
     } else if scope.inventory {
-        text.push_str("The user cannot change inventory. Describe missing requirements in the answer so an owner can enroll them. Omit Hosts and Resources from changes.\n");
+        text.push_str("The user cannot edit Resources. Describe missing requirements in the answer so an owner can enroll them. Omit Hosts and Resources from changes.\n");
     }
     if scope.matrix {
         text.push_str(
@@ -176,7 +176,7 @@ mod tests {
             assert!(!instructions(role, mode, access).contains("\"cell_edits\""));
         }
         let scoped = instructions(Coordinator, Discover, Access::Operator);
-        assert!(scoped.contains("cannot change inventory"));
+        assert!(scoped.contains("cannot edit Resources"));
         assert!(scoped.contains("\"actions\""));
         assert!(!scoped.contains("\"hosts\"") && !scoped.contains("\"resources\""));
     }

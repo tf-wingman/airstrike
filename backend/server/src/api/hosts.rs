@@ -75,7 +75,7 @@ async fn probe(
                     probe.commands.len()
                 )
             } else {
-                "Host platform or architecture differs from the inventory".into()
+                "Host platform or architecture differs from the values saved in Resources.".into()
             };
         }
         Err(_) => {
