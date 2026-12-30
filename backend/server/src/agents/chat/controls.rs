@@ -7,7 +7,7 @@ use airstrike_model::{
 };
 use airstrike_storage::{Error, Result};
 
-use crate::agents::{author::Outcome, sanitize};
+use crate::agents::{author::Outcome, isolated::safe_metadata, sanitize};
 
 pub(super) fn change(
     detail: &TargetDetail,
@@ -119,18 +119,29 @@ fn location(matrix: &SpecMatrix, index: usize) -> String {
     let name = label(&matrix.name).unwrap_or(&matrix.key);
     let row = &matrix.variants[index];
     let mut text = name.to_owned();
+    let mut masked = false;
     // Never display a truncated configuration that could name several rows.
     for axis in &matrix.dimensions {
         let Some(value) = row.config.get(axis).and_then(|s| label(s)) else {
             return format!("{name}, row {}", index + 1);
         };
+        // Formatting a configuration as plain labels must not bypass the
+        // redaction applied to structured fields in the model context.
+        if !safe_metadata(&serde_json::json!({(axis):value}).to_string()) {
+            masked = true;
+            continue;
+        }
         if text.len() + value.len() + " · ".len() > 256 {
             return format!("{name}, row {}", index + 1);
         }
         text.push_str(" · ");
         text.push_str(value);
     }
-    text
+    if masked {
+        format!("{text} · saved row {}", index + 1)
+    } else {
+        text
+    }
 }
 
 fn matrix(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(bool, String)> {

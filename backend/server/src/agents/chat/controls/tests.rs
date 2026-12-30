@@ -61,6 +61,22 @@ fn apply(detail: &TargetDetail, view: &ChatView, action: ChatAction) -> Definiti
 }
 
 #[test]
+fn receipt_uses_a_saved_row_number_instead_of_reprinting_a_masked_dimension() {
+    let mut detail = fixture();
+    let mut selected = cell(&detail);
+    let matrix = &mut detail.definition.matrices[0];
+    matrix.dimensions.push("password_override".into());
+    selected
+        .config
+        .insert("password_override".into(), "sensitive".into());
+    matrix.variants[1].config.clone_from(&selected.config);
+    assert_eq!(
+        change(&detail, &selected, Enable).unwrap().answer,
+        "Ticked read in record · image · saved row 2."
+    );
+}
+
+#[test]
 fn only_the_exact_saved_cell_changes() {
     let mut detail = fixture();
     let view = cell(&detail);
