@@ -57,6 +57,7 @@ fn generate() -> String {
         ProbeResult,
         Dimension,
         SpecMatrix,
+        MatrixProfile,
         MatrixVariant,
         Exclusion,
         Action,

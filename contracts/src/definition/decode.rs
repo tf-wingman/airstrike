@@ -177,6 +177,44 @@ mod tests {
     }
 
     #[test]
+    fn matrix_profiles_roundtrip_without_changing_legacy_digests() {
+        let old = json!({
+            "key":"export", "name":"Export", "description":"", "dimensions":["format"],
+            "values":{}, "columns":["action:export"], "variants":[]
+        });
+        let mut matrix = from_value::<SpecMatrix>(old.clone()).unwrap();
+        assert!(matrix.profiles.is_empty());
+        let mut explicit = old.clone();
+        explicit["profiles"] = json!([]);
+        assert_eq!(matrix, from_value::<SpecMatrix>(explicit.clone()).unwrap());
+        assert_eq!(json!(matrix), old);
+        assert_eq!(digest(&matrix), digest(&old));
+        explicit["profiles"] = json!([
+            {"name":"Text","when":{"format":["csv","txt"]}},
+            {"when":{"format":["pdf"]}}
+        ]);
+        matrix = from_value(explicit.clone()).unwrap();
+        explicit["profiles"][1]["name"] = json!("");
+        assert_eq!(json!(matrix), explicit);
+        assert_ne!(digest(&matrix), digest(&old));
+    }
+
+    #[test]
+    fn matrix_profiles_require_named_bounded_filters() {
+        for invalid in [
+            r#"{"profiles":null}"#,
+            r#"{"profiles":[[]]}"#,
+            r#"{"profiles":[{"name":"no filters"}]}"#,
+            r#"{"profiles":[{"when":{},"typo":1}]}"#,
+            r#"{"profiles":[{"when":{"x":["a"],"x":["b"]}}]}"#,
+        ] {
+            assert!(from_str::<SpecMatrix>(invalid).is_err(), "{invalid}");
+        }
+        let oversized = json!({"profiles":[{"when":{"role":vec!["a";1025]}}]});
+        assert!(from_value::<SpecMatrix>(oversized).is_err());
+    }
+
+    #[test]
     fn named_matrix_roundtrip_keeps_undecided_and_off_distinct() {
         let table = json!({
             "key": "editor", "name": "Editing", "description": "Check access",
@@ -231,6 +269,7 @@ mod tests {
             ("resources", "hosts", 1024),
             ("dimensions", "values", 1024),
             ("matrices", "dimensions", 64),
+            ("matrices", "profiles", 1024),
             ("matrices", "columns", 16384),
             ("matrices", "variants", 16384),
             ("cases", "hosts", 1024),

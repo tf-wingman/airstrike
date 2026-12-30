@@ -3,6 +3,7 @@ pub const RESOURCES: usize = 4096;
 pub const DIMENSIONS: usize = 64;
 pub const DIMENSION_VALUES: usize = 1024;
 pub const MATRICES: usize = 4096;
+pub const MATRIX_PROFILES: usize = 1024;
 pub const MATRIX_COLUMNS: usize = 16384;
 pub const MATRIX_VARIANTS: usize = 16384;
 pub const EXCLUSIONS: usize = 4096;

@@ -234,10 +234,21 @@ declaration!(attributed SpecMatrix {
     dimensions: Vec<String>,
     #[serde(deserialize_with = "decode::filters")]
     values: Filters,
+    // An absent or empty list preserves the unrestricted domain and the
+    // original serialized shape of previously accepted plans.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "decode::list::<_, _, MATRIX_PROFILES>")]
+    profiles: Vec<MatrixProfile>,
     #[serde(deserialize_with = "decode::list::<_, _, MATRIX_COLUMNS>")]
     columns: Vec<String>,
     #[serde(deserialize_with = "decode::list::<_, _, MATRIX_VARIANTS>")]
     variants: Vec<MatrixVariant>
+});
+declaration!(required MatrixProfile {
+    #[serde(default)]
+    name: String,
+    #[serde(deserialize_with = "decode::filters")]
+    when: Filters
 });
 declaration!(MatrixVariant {
     #[serde(deserialize_with = "decode::map::<_, _, DIMENSIONS>")]
