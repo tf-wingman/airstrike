@@ -52,7 +52,11 @@ async fn a_pinned_toggle_persists_once_without_a_model_or_run() -> anyhow::Resul
         chat.submit(&operator, key, request.clone()).await,
         Err(Error::Forbidden)
     ));
-    let receipt = chat.submit(owner, key, request.clone()).await?;
+    let (receipt, concurrent) = tokio::try_join!(
+        chat.submit(owner, key, request.clone()),
+        chat.submit(owner, key, request.clone())
+    )?;
+    assert_eq!(concurrent, receipt);
     let done = chat.settled(receipt.id).await?;
     assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
     assert_eq!(chat.submit(owner, key, request.clone()).await?, receipt);
