@@ -1,6 +1,5 @@
-//! Compile only rows declared on named Spec Matrices. The same requirement
-//! can have several sources. Keep those sources in the frozen definition,
-//! but emit one obligation per behavior and configuration.
+//! Compile authored coverage from named matrices. A configuration may have
+//! several sources but contributes each required behavior only once.
 use super::{
     Matrix, Selection,
     configurations::slice_range,
@@ -8,78 +7,106 @@ use super::{
     obligations::{Column, matches},
 };
 use airstrike_model::{
-    Behavior, CellIntent, Coverage, Definition, Disposition, Expectation, Filters, Labels,
+    Behavior, CellIntent, CoordinateBuilder, CoordinateIndex, Coverage, Definition, Disposition,
+    Expectation, Filters, Labels, SpecMatrix,
 };
 use std::collections::BTreeMap;
 
-/// The flag records whether any matrix requesting a column includes it at
-/// a boundary of its own axis subsets. A different column may be interior.
-struct Row<'a> {
-    config: &'a Labels,
-    required: BTreeMap<&'a str, bool>,
+/// Only one row's decisions need to exist at a time. The flag records whether
+/// a source requesting this column includes it on its own axis boundaries.
+struct Row {
+    config: Labels,
+    required: BTreeMap<String, bool>,
 }
 
-fn rows<'a>(def: &'a Definition, selection: &Selection, narrow: bool) -> Vec<Row<'a>> {
-    // Preserve each dimension's authored value order for numbered slices.
-    // Labels are already ordered by dimension key.
-    let ranks: BTreeMap<_, BTreeMap<_, _>> = def
-        .dimensions
-        .iter()
-        .map(|d| {
-            (
-                &d.key,
-                d.values.iter().enumerate().map(|(i, v)| (v, i)).collect(),
-            )
-        })
-        .collect();
-    let mut rows = BTreeMap::new();
-    for matrix in &def.matrices {
-        // Filter before deduplicating rows. A matching configuration on
-        // another sheet cannot supply a tick, a boundary or a prerequisite.
-        if selection.matrix.is_some_and(|key| key != matrix.key) {
-            continue;
-        }
-        let mut edges = BTreeMap::new();
-        if selection.policy == Coverage::Boundary {
-            for dim in &matrix.dimensions {
-                let domain = &ranks[dim];
-                let limits = if let Some(values) = matrix.values.get(dim) {
-                    values
-                        .iter()
-                        .map(|v| domain[v])
-                        .fold((usize::MAX, 0), |(lo, hi), v| (lo.min(v), hi.max(v)))
-                } else {
-                    (0, domain.len() - 1)
-                };
-                edges.insert(dim, limits);
+struct Source<'a> {
+    rows: BTreeMap<&'a Labels, &'a BTreeMap<String, CellIntent>>,
+    edges: Vec<(&'a str, &'a str, &'a str)>,
+}
+
+impl<'a> Source<'a> {
+    fn new(matrix: &'a SpecMatrix, def: &'a Definition, policy: Coverage) -> Self {
+        let mut edges = Vec::new();
+        if policy == Coverage::Boundary {
+            for key in &matrix.dimensions {
+                let dim = def.dimensions.iter().find(|d| d.key == *key).unwrap();
+                let mut values = dim
+                    .values
+                    .iter()
+                    .filter(|value| matrix.values.get(key).is_none_or(|set| set.contains(value)));
+                let first = values.next().expect("validated nonempty domain");
+                edges.push((
+                    key.as_str(),
+                    first.as_str(),
+                    values.next_back().unwrap_or(first).as_str(),
+                ));
             }
         }
-        for variant in &matrix.variants {
-            if narrow && !selection.matches(&variant.config) {
-                continue;
-            }
-            let key: Vec<_> = variant
-                .config
+        Self {
+            rows: matrix
+                .variants
                 .iter()
-                .map(|(dim, value)| (dim, ranks[dim][value]))
-                .collect();
-            let boundary = selection.policy != Coverage::Boundary
-                || key.iter().all(|(dim, rank)| {
-                    let (first, last) = edges[dim];
-                    *rank == first || *rank == last
-                });
-            let row = rows.entry(key).or_insert_with(|| Row {
-                config: &variant.config,
-                required: BTreeMap::new(),
-            });
-            for (column, intent) in &variant.cells {
-                if *intent == CellIntent::Required {
-                    *row.required.entry(column).or_default() |= boundary;
-                }
+                .map(|v| (&v.config, &v.cells))
+                .collect(),
+            edges,
+        }
+    }
+
+    fn contribute(&self, row: &mut Row) {
+        let boundary = self
+            .edges
+            .iter()
+            .all(|&(key, first, last)| row.config[key] == first || row.config[key] == last);
+        for (column, intent) in self.rows[&row.config] {
+            if *intent == CellIntent::Required {
+                *row.required.entry(column.clone()).or_default() |= boundary;
             }
         }
     }
-    rows.into_values().collect()
+}
+
+struct Rows<'a> {
+    index: CoordinateIndex<'a>,
+    sources: Vec<Source<'a>>,
+}
+
+impl<'a> Rows<'a> {
+    fn new(def: &'a Definition, selection: &Selection, narrow: bool) -> Result<Self, String> {
+        let mut builder = CoordinateBuilder::new(&def.dimensions)?;
+        let mut sources = Vec::new();
+        for matrix in &def.matrices {
+            // Filter before merging so one sheet cannot supply another's ticks.
+            if selection.matrix.is_some_and(|key| key != matrix.key) {
+                continue;
+            }
+            let id = sources.len();
+            sources.push(Source::new(matrix, def, selection.policy));
+            for variant in &matrix.variants {
+                if !narrow || selection.matches(&variant.config) {
+                    builder.point(id, &variant.config)?;
+                }
+            }
+        }
+        Ok(Self {
+            index: builder.finish()?,
+            sources,
+        })
+    }
+
+    fn get(&self, ordinal: u64) -> Row {
+        let (config, sources) = self
+            .index
+            .get(ordinal)
+            .expect("ordinal within requested range");
+        let mut row = Row {
+            config,
+            required: BTreeMap::new(),
+        };
+        for &i in sources {
+            self.sources[i].contribute(&mut row);
+        }
+        row
+    }
 }
 
 /// Index the authored columns once. Never expand a matrix across axes or
@@ -116,14 +143,14 @@ impl<'a> Catalog<'a> {
     fn resolve(&self, row: &Row) -> Vec<(&Column<'a>, bool)> {
         let mut checks = BTreeMap::new();
         let mut gaps = Vec::new();
-        for (&column, &boundary) in &row.required {
+        for (column, &boundary) in &row.required {
             if let Some(key) = column.strip_prefix("behavior:") {
                 *checks.entry(key).or_default() |= boundary;
             } else if let Some(key) = column.strip_prefix("action:") {
                 let mut matched = false;
                 for rule in self.by_action.get(key).into_iter().flatten() {
                     if rule.expectation != Expectation::NotApplicable
-                        && matches(&rule.when, row.config)
+                        && matches(&rule.when, &row.config)
                     {
                         *checks.entry(rule.key.as_str()).or_default() |= boundary;
                         matched = true;
@@ -180,16 +207,14 @@ impl Matrix {
         narrow: bool,
     ) -> Result<Self, String> {
         let narrowed = narrow || selection.slice.is_some();
-        let rows = rows(def, selection, narrowed);
+        let rows = Rows::new(def, selection, narrowed)?;
+        let total = rows.index.total().unwrap_or(u64::MAX);
         let range = selection
             .slice
             .as_ref()
-            .map(|request| slice_range(rows.len() as u64, request))
+            .map(|request| slice_range(total, request))
             .transpose()?;
-        let rows = match &range {
-            Some(r) => &rows[r.first as usize - 1..r.last as usize],
-            None => rows.as_slice(),
-        };
+        let ordinals = range.as_ref().map_or(0..total, |r| r.first - 1..r.last);
         let mut result = Self {
             narrowed,
             range,
@@ -200,11 +225,12 @@ impl Matrix {
         budget.account(def)?;
         let candidate =
             (narrow && selection.filters_columns(def)).then(|| candidate_rows(def, selection));
-        for row in rows {
-            let columns = catalog.resolve(row);
+        for ordinal in ordinals {
+            let row = rows.get(ordinal);
+            let columns = catalog.resolve(&row);
             if candidate
                 .as_ref()
-                .is_some_and(|keep| !keep(row.config, &columns))
+                .is_some_and(|keep| !keep(&row.config, &columns))
             {
                 continue;
             }
@@ -212,7 +238,7 @@ impl Matrix {
             if !result.append_row(
                 def,
                 selection,
-                row.config,
+                &row.config,
                 columns.iter().map(|&(column, _)| column),
                 &mut budget,
             ) {
