@@ -30,7 +30,7 @@ struct Proposal {
     #[serde(default)]
     remove: Object<Removals>,
     #[serde(default)]
-    cell_edits: Vec<Object<cells::Edit>>,
+    cell_edits: Vec<airstrike_model::MatrixCellEdit>,
     launch: Option<Object<LaunchScope>>,
 }
 
@@ -195,7 +195,7 @@ pub(super) fn parse(
         agents: current.agents.clone(),
         exclusions: current.exclusions.clone(),
     };
-    cells::apply(&mut next.matrices, cell_edits)?;
+    cells::apply(&mut next, &cell_edits)?;
     if !current.matrices.is_empty() && next.matrices.is_empty() && !next.actions.is_empty() {
         return Err(
             "Removing the last Spec Matrix would enable implicit coverage. Edit the Target directly."

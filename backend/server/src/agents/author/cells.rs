@@ -1,20 +1,8 @@
 //! Apply precise Coordinator edits without replacing the rows outside the
 //! supplied context. Storage compares the revision and owner access on save.
 
-use super::Object;
-use airstrike_model::{CellIntent, Labels, Origin, SpecMatrix};
-use serde::Deserialize;
+use airstrike_model::{CellIntent, Definition, MatrixCellEdit, Origin, ProductIntent, SpecMatrix};
 use std::collections::{BTreeMap, BTreeSet};
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Edit {
-    matrix: String,
-    config: Labels,
-    column: String,
-    from: Option<CellIntent>,
-    intent: CellIntent,
-}
 
 /// A proposal may be based on a sampled matrix. A complete replacement can
 /// extend the table, but only an explicit cell edit can change an old decision.
@@ -27,6 +15,15 @@ pub(super) fn preserve(current: &[SpecMatrix], changes: &[SpecMatrix]) -> Result
         let Some(next) = revisions.get(&prior.key) else {
             continue;
         };
+        if prior.product != next.product
+            || (prior.product.is_some()
+                && (prior.dimensions != next.dimensions
+                    || prior.columns != next.columns
+                    || prior.values != next.values
+                    || prior.profiles != next.profiles))
+        {
+            return Err("Preserve the existing Cartesian domain, defaults and overrides. Use explicit cell edits for individual changes.".into());
+        }
         // A sampled table can include every saved row but omit the rules
         // governing future rows. Losing a profile list would allow everything.
         if !prior.profiles.is_empty() && next.profiles != prior.profiles {
@@ -73,55 +70,29 @@ pub(super) fn preserve(current: &[SpecMatrix], changes: &[SpecMatrix]) -> Result
     Ok(())
 }
 
-pub(super) fn apply(matrices: &mut [SpecMatrix], edits: Vec<Object<Edit>>) -> Result<(), String> {
+pub(super) fn apply(definition: &mut Definition, edits: &[MatrixCellEdit]) -> Result<(), String> {
     if edits.is_empty() {
         return Ok(());
     }
-    let mut pending = BTreeMap::new();
-    for Object(edit) in edits {
-        if edit.intent == CellIntent::NotApplicable {
-            return Err("Manage applicability through a matrix rule.".into());
+    let approved: BTreeSet<_> = definition
+        .matrices
+        .iter()
+        .filter(|m| m.origin == Some(Origin::Approved))
+        .map(|m| &m.key)
+        .collect();
+    for edit in edits {
+        if matches!(
+            edit.intent,
+            Some(ProductIntent::NotApplicable | ProductIntent::Undecided)
+        ) || edit.from == Some(CellIntent::NotApplicable)
+        {
+            return Err("Manage applicability and undecided cells in Spec Matrices.".into());
         }
-        let prior = pending
-            .entry(edit.matrix)
-            .or_insert_with(BTreeMap::new)
-            .entry(edit.config)
-            .or_insert_with(BTreeMap::new)
-            .insert(edit.column, (edit.from, edit.intent));
-        if prior.is_some() {
-            return Err("A cell can be edited only once per request.".into());
-        }
-    }
-    for matrix in matrices {
-        let Some(mut rows) = pending.remove(&matrix.key) else {
-            continue;
-        };
-        if matrix.origin == Some(Origin::Approved) {
+        if approved.contains(&edit.matrix) {
             return Err("Edit approved matrices directly in Spec Matrices.".into());
         }
-        let columns: BTreeSet<_> = matrix.columns.iter().collect();
-        for row in &mut matrix.variants {
-            let Some(cells) = rows.remove(&row.config) else {
-                continue;
-            };
-            for (column, (from, intent)) in cells {
-                if !columns.contains(&column) {
-                    return Err("The selected column does not exist in this matrix.".into());
-                }
-                let current = row.cells.get(&column).copied();
-                if current == Some(CellIntent::NotApplicable) || current != from {
-                    return Err("Review the cell's current state and applicability.".into());
-                }
-                row.cells.insert(column, intent);
-            }
-        }
-        if !rows.is_empty() {
-            return Err("A cell edit must identify one complete, existing configuration.".into());
-        }
     }
-    if !pending.is_empty() {
-        return Err("The selected Spec Matrix does not exist.".into());
-    }
+    *definition = airstrike_core::matrix::edit_cells(definition, edits)?;
     Ok(())
 }
 
@@ -145,6 +116,37 @@ mod tests {
                 ]
             }]
         })).unwrap()
+    }
+
+    #[test]
+    fn agents_write_products_and_edit_only_the_addressed_properties() {
+        let matrix = json!({"key":"compact","dimensions":["role"],"columns":["action:save"],"origin":"inferred",
+            "product":{"default":"off","overrides":[{"config":{"role":"editor"},"cells":{
+                "action:save":{"intent":"required","expected":{"text":"Save a copy"}}
+            }}]}
+        });
+        let create = json!({"answer":"Define editing","changes":{"matrices":[matrix]}}).to_string();
+        let current = parse(Specification, Edit, &create, &sample())
+            .unwrap()
+            .changes
+            .unwrap();
+        airstrike_core::validation::validate(&current).unwrap();
+        let edit = json!({"answer":"Change one requirement","cell_edits":[{
+            "matrix":"compact","config":{"role":"reader"},"column":"action:save","from":"off",
+            "intent":"required","expected":{"text":"Refuse overwrite"}
+        }]})
+        .to_string();
+        let saved = parse(Coordinator, Edit, &edit, &current)
+            .unwrap()
+            .changes
+            .unwrap();
+        let target = &saved.matrices[1];
+        assert!(target.variants.is_empty());
+        assert_eq!(target.product.as_ref().unwrap().overrides.len(), 2);
+        assert!(parse(Coordinator, Edit, &edit, &saved).is_err());
+        assert!(parse(Coordinator, Edit, &create, &saved).is_err());
+        let stale = edit.replace("reader", "unknown");
+        assert!(parse(Coordinator, Edit, &stale, &saved).is_err());
     }
 
     #[test]
