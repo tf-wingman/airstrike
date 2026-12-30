@@ -322,6 +322,43 @@ async fn products_can_be_paged_and_ticked_without_saving_virtual_rows() {
 }
 
 #[tokio::test]
+async fn matrix_diff_reads_two_pinned_revisions_and_returns_whole_changes() {
+    let target = Uuid::new_v4().to_string();
+    let before = serde_json::json!({
+        "matrices":[{"key":"x","dimensions":["os"],"columns":["action:save"],"product":{"default":"required"}}]
+    });
+    let mut after = before.clone();
+    after["matrices"][0]["product"]["overrides"] = serde_json::json!([
+        {"config":{"os":"linux"},"cells":{"action:save":{"expected":{"text":"Refuse overwrite"}}}},
+        {"config":{"os":"windows"},"cells":{"action:save":{"intent":"off"}}}
+    ]);
+    let (url, requests) = server([ok(&before.to_string()), ok(&after.to_string())]).await;
+    let output = cli(&url)
+        .args([
+            "matrix", &target, "diff", "--from", "3", "--to", "8", "--limit", "1",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["total"], 2);
+    assert_eq!(report["next_offset"], 1);
+    assert_eq!(report["changes"][0]["before"]["intent"], "required");
+    assert_eq!(
+        report["changes"][0]["after"]["expected"]["text"],
+        "Refuse overwrite"
+    );
+    let calls = requests.await.unwrap();
+    for (request, n) in calls.iter().zip([3, 8]) {
+        assert_eq!(
+            request.line,
+            format!("GET /api/v1/targets/{target}/revisions/{n} HTTP/1.1")
+        );
+    }
+}
+
+#[tokio::test]
 async fn matrix_commands_refuse_implicit_bulk_edits() {
     let target = Uuid::new_v4().to_string();
     let invalid: &[&[&str]] = &[

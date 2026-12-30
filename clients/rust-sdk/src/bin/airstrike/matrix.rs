@@ -17,6 +17,17 @@ pub struct MatrixArgs {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compare exact Target revisions without generating the Cartesian products.
+    Diff {
+        #[arg(long, value_parser=clap::value_parser!(i32).range(1..))]
+        from: i32,
+        #[arg(long, value_parser=clap::value_parser!(i32).range(1..))]
+        to: i32,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        #[arg(long, default_value_t = 64, value_parser=clap::value_parser!(u32).range(1..=512))]
+        limit: u32,
+    },
     /// Show the full table. With --run, use that run's revision and evidence.
     Show {
         key: String,
@@ -213,6 +224,39 @@ impl MatrixArgs {
         let target = self.target;
         let required = matches!(self.command, Some(Command::Tick(_)));
         match self.command {
+            Some(Command::Diff {
+                from,
+                to,
+                offset,
+                limit,
+            }) => {
+                ensure!(from < to, "Choose two increasing revisions of this Target");
+                let before = client.revision(target, from).await?;
+                let after = client.revision(target, to).await?;
+                let changes = matrix_changes(&before, &after);
+                ensure!(
+                    offset <= changes.len(),
+                    "Change offset exceeds the number of changes"
+                );
+                // An inherited expectation may be large and repeated on many
+                // changed cells. Keep an entire change intact at a page edge.
+                let mut remaining = 4 * 1024 * 1024usize;
+                let mut count = 0;
+                for change in changes.iter().skip(offset).take(limit as usize) {
+                    let cost = serde_json::to_vec(change)?.len() + 1;
+                    if cost > remaining && count > 0 {
+                        break;
+                    }
+                    count += 1;
+                    remaining = remaining.saturating_sub(cost);
+                }
+                let end = offset + count;
+                emit(&json!({
+                    "target":target,"from_revision":from,"revision":to,"offset":offset,
+                    "total":changes.len(),"next_offset":(end<changes.len()).then_some(end),
+                    "changes":&changes[offset..end],
+                }))
+            }
             None => {
                 let detail = client.target(target).await?;
                 let tables = detail
