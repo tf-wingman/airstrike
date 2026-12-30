@@ -6,6 +6,47 @@ import { PlanPreview, indexPlan } from './plan'
 
 afterEach(cleanup)
 
+it('counts distinct planned rows and separates filtered rows from omissions', () => {
+  const plan = sample().plan
+  plan.scope.matrix = 'requests'
+  plan.scope.when = { os: ['test'] }
+  plan.definition.matrices = [
+    {
+      key: 'requests',
+      name: 'Request lifecycle',
+      description: '',
+      values: {},
+      dimensions: ['os'],
+      columns: ['action:send'],
+      variants: ['test', 'other'].map((os) => ({
+        config: { os },
+        cells: { 'action:send': 'required' },
+      })),
+    },
+  ]
+  plan.assignments.push({ ...plan.assignments[0], key: 'another-job' })
+  const missing = {
+    ...plan.obligations[0],
+    key: 'missing',
+    disposition: 'missing' as const,
+    checks: [],
+  }
+  plan.obligations.push(missing, {
+    ...missing,
+    key: 'other',
+    disposition: 'unselected',
+    config: { os: 'other' },
+  })
+  render(<PlanPreview plan={plan} />)
+  expect(screen.getByText(/1 planned row/)).toBeTruthy()
+  expect(screen.getByText('Jobs').previousElementSibling?.textContent).toBe('2')
+  expect(screen.getByText('Omitted').previousElementSibling?.textContent).toBe('1')
+  expect(screen.getByText('No matching case (1 combination)')).toBeTruthy()
+  expect(
+    screen.getByText('Outside row filters (1 combination)').closest('details')?.textContent,
+  ).toContain('os = other')
+})
+
 it('previews just the operator command selected by the assignment dimensions', () => {
   const plan = sample().plan
   plan.assignments[0].config = { mode: 'safe' }

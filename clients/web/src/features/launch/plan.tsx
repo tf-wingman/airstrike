@@ -4,8 +4,9 @@ import type { Assignment, Plan, Task, TestCase } from '../../generated'
 import { Button, Notice, Status, humanize } from '../../ui'
 import { activeSteps } from '../execution/steps'
 import { sliceRange } from '../execution/summary'
-import { commandFor } from '../matrix/case-link'
+import { commandFor, matchesFilters } from '../matrix/case-link'
 import { disabledCaseLookup } from '../matrix/disabled'
+import { rowKey } from '../matrix/sheet'
 import { count } from '../resources/shared'
 import { effectivePolicy } from './scope'
 import './plan.css'
@@ -40,11 +41,15 @@ function taskRequirement(task: Task, config: Assignment['config']) {
 type PlanIndex = ReturnType<typeof indexPlan>
 export function indexPlan(plan: Plan) {
   const tests = new Map(plan.definition.cases.map((test) => [test.key, test]))
+  const matrix = plan.definition.matrices?.find((m) => m.key === plan.scope.matrix)
+  const rows = new Set<string>()
   const roles = new Set<string>()
   const judges = new Map(plan.definition.behaviors.map((item) => [item.key, item.check.judge]))
   let blocked = 0
   let checks = 0
   for (const item of plan.assignments) {
+    const row = matrix && rowKey(matrix.dimensions, item.config)
+    if (row !== undefined) rows.add(row)
     if (item.blocked) blocked++
     checks += item.checks.length
     const test = tests.get(item.case)
@@ -60,9 +65,18 @@ export function indexPlan(plan: Plan) {
   const missing: Plan['obligations'] = []
   const disabled: Plan['obligations'] = []
   const other: Plan['obligations'] = []
+  const outside: Plan['obligations'] = []
   for (const entry of plan.obligations) {
     if (entry.disposition === 'selected') continue
-    if (hasDisabledCase(entry)) disabled.push(entry)
+    // Full previews retain requirements from other rows for coverage reports.
+    // Keep them inspectable without counting them as gaps in this selection.
+    if (
+      matrix &&
+      (!matchesFilters(plan.scope.when, entry.config) ||
+        (plan.scope.host && entry.config.host && plan.scope.host !== entry.config.host))
+    )
+      outside.push(entry)
+    else if (hasDisabledCase(entry)) disabled.push(entry)
     else if (entry.disposition === 'missing') missing.push(entry)
     else other.push(entry)
   }
@@ -71,7 +85,16 @@ export function indexPlan(plan: Plan) {
     { label: 'Matching case disabled', entries: disabled },
     { label: disabled.length || missing.length ? 'Other omissions' : 'Omitted', entries: other },
   ].filter(({ entries }) => entries.length)
-  return { tests, roles, judges, blocked, checks, omissions }
+  return {
+    tests,
+    roles,
+    judges,
+    blocked,
+    checks,
+    omissions,
+    outside,
+    plannedRows: matrix && rows.size,
+  }
 }
 
 function PlanDetails({
@@ -176,11 +199,14 @@ function Windowed<T>({
 }
 
 export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSlice?: () => void }) {
-  const { tests, roles, judges, blocked, checks, omissions } = useMemo(
+  const { tests, roles, judges, blocked, checks, omissions, outside, plannedRows } = useMemo(
     () => indexPlan(plan),
     [plan],
   )
   const jobs = plan.assignments.length
+  const groups = outside.length
+    ? [...omissions, { label: 'Outside row filters', entries: outside }]
+    : omissions
   const slice = plan.scope.slice
   const range = plan.configuration_range
   const pairwise = effectivePolicy(plan.scope, plan.definition) === 'pairwise'
@@ -194,6 +220,7 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
       <div className="spread">
         <h3>Plan preview</h3>
         <span className="muted small-text">
+          {plannedRows !== undefined && count(plannedRows, 'planned row') + ' · '}
           Revision {plan.revision} · {plan.compiler}
         </span>
       </div>
@@ -221,9 +248,11 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
           This plan is incomplete.{' '}
           {slice
             ? 'Reduce Rows per slice or narrow the filters. Changing slice size moves the row boundaries.'
-            : pairwise
-              ? 'Narrow the filters. To preview one slice, choose a coverage policy other than Pairwise.'
-              : 'Narrow the filters or preview one slice of the configuration grid.'}
+            : !onPreviewSlice
+              ? 'Narrow the case or behavior filters.'
+              : pairwise
+                ? 'Narrow the filters. To preview one slice, choose a coverage policy other than Pairwise.'
+                : 'Narrow the filters or preview one slice of the configuration grid.'}
           {!slice && !pairwise && onPreviewSlice && (
             <div>
               <Button small onClick={onPreviewSlice}>
@@ -258,7 +287,7 @@ export function PlanPreview({ plan, onPreviewSlice }: { plan: Plan; onPreviewSli
           Review {Array.from(roles).join(', ')} before starting.
         </Notice>
       )}
-      {omissions.map(({ label, entries }) => (
+      {groups.map(({ label, entries }) => (
         <details className="launch-omissions" key={label}>
           <summary>
             {label} ({count(entries.length, 'combination')})
