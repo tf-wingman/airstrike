@@ -117,6 +117,34 @@
 .matrix-preview {
   gap: 9px;
 }
+.matrix-profiles {
+  font-size: 13px;
+}
+.matrix-profiles > summary {
+  font-weight: 600;
+  width: fit-content;
+}
+.matrix-profiles > summary:hover {
+  color: var(--accent-ink);
+}
+.matrix-profiles > summary span {
+  margin-inline-start: 6px;
+  font-weight: 450;
+}
+.matrix-profiles > .stack {
+  margin-top: 10px;
+  padding-block-end: 12px;
+  border-block-end: 1px solid var(--line);
+  gap: 8px;
+}
+.matrix-profile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+}
 .matrix-preview > .toolbar {
   justify-content: space-between;
 }

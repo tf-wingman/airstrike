@@ -134,6 +134,41 @@ it('rejects an unsupported manual row and explains an empty automatic result', a
   expect(button('Save changes').disabled).toBe(true)
 })
 
+it('defines a compatibility profile independently of the selected local values', async () => {
+  const current = { ...matrix, values: { os: ['A'] } }
+  workspace.snapshot.definition.matrices = [current]
+  const { user, click } = editor(false, current)
+  const summary = screen.getByText('Supported combinations', { selector: 'summary' })
+  const profiles = within(summary.closest('details')!)
+  await user.click(summary)
+  await click('Add profile')
+  expect(button('Save changes').disabled).toBe(true)
+  await user.type(profiles.getByLabelText('Profile name'), 'Supported OS')
+  await user.click(profiles.getByLabelText('A'))
+  await user.click(profiles.getByLabelText('B'))
+  await click('Done')
+  expect(button('Remove OS').disabled).toBe(true)
+  expect(screen.getByText('2 rows')).toBeTruthy()
+  const axis = screen.getByText('OS', { selector: 'summary' })
+  await user.click(axis)
+  await user.click(within(axis.closest('details')!).getByRole('button', { name: 'Use all values' }))
+  expect(screen.getByText('4 rows')).toBeTruthy()
+  await click('Edit profile Supported OS')
+  await user.click(profiles.getByLabelText('C'))
+  await click('Done')
+  expect(screen.getByText('6 rows')).toBeTruthy()
+  await click('Save changes')
+  expect(saved().matrices![0].profiles).toEqual([
+    { name: 'Supported OS', when: { os: ['A', 'B', 'C'] } },
+  ])
+  expect(saved().matrices![0].variants.slice(0, 2)).toEqual(current.variants)
+  expect(
+    saved()
+      .matrices![0].variants.slice(2)
+      .every((v) => v.cells['action:read'] === 'off'),
+  ).toBe(true)
+})
+
 it('creates visible variants, shared declarations and the matrix in one revision', async () => {
   delete workspace.snapshot.definition.matrices
   const { user, click, choose, onSaved } = editor(true)

@@ -404,6 +404,8 @@ export function MatrixEditorColumns({
           {visible.map((key, i) => {
             const index = i + (isAxis ? 0 : page.start)
             const label = (isAxis ? dimensions.get(key)?.name : names.get(key)) || key
+            const constrained =
+              isAxis && matrix.profiles?.some((profile) => Object.hasOwn(profile.when, key))
             return (
               <div key={key} className="matrix-column-line">
                 {isAxis ? axis(key) : check(key, label)}
@@ -424,6 +426,12 @@ export function MatrixEditorColumns({
                 <IconButton
                   small
                   label={'Remove ' + label}
+                  disabled={constrained}
+                  title={
+                    constrained
+                      ? 'Remove this dimension from the supported profiles first'
+                      : 'Remove ' + label
+                  }
                   icon={X}
                   onClick={() => change(index, 0)}
                 />

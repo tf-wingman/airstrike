@@ -13,6 +13,7 @@ import {
   type Draft,
 } from './MatrixEditorColumns'
 import { MatrixEditorPreview } from './MatrixEditorPreview'
+import { MatrixProfiles } from './MatrixProfiles'
 
 const empty: SpecMatrix = {
   key: '',
@@ -289,6 +290,14 @@ export function MatrixEditor({
               rowCount={preview?.variants.length}
               adding={adding}
               setAdding={setAdding}
+            />
+            <MatrixProfiles
+              draft={draft}
+              change={(profiles, rebuild) => {
+                const next = { ...draft, matrix: { ...draft.matrix, profiles } }
+                if (rebuild) regenerate(next)
+                else setDraft(next)
+              }}
             />
             <section
               ref={variants}
