@@ -11,21 +11,19 @@ pub enum Workspace {
     Campaigns,
     Runs,
     Hosts,
-    Chat,
     Agents,
     Programs,
     Incidents,
 }
 
 impl Workspace {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Overview,
         Self::Matrix,
         Self::Cases,
         Self::Campaigns,
         Self::Runs,
         Self::Hosts,
-        Self::Chat,
         Self::Agents,
         Self::Programs,
         Self::Incidents,
@@ -39,7 +37,6 @@ impl Workspace {
             Self::Campaigns => "Campaigns",
             Self::Runs => "Runs & jobs",
             Self::Hosts => "Hosts & resources",
-            Self::Chat => "Chat",
             Self::Agents => "Agents",
             Self::Programs => "Programs",
             Self::Incidents => "Incidents",
@@ -47,7 +44,8 @@ impl Workspace {
     }
 
     pub fn digit(self) -> char {
-        char::from(b'0' + ((self as u8 + 1) % 10))
+        // Keep the existing number keys. 7 toggles the chat panel.
+        b"123456890"[self as usize] as char
     }
 
     pub fn shortcut(active: Self, key: KeyEvent) -> Option<Self> {
@@ -64,7 +62,6 @@ impl Workspace {
             }
             KeyCode::Char('m') => Some(Self::Matrix),
             KeyCode::Char('h') => Some(Self::Hosts),
-            KeyCode::Char('c') => Some(Self::Chat),
             KeyCode::Char(c) => Self::ALL.into_iter().find(|page| page.digit() == c),
             _ => None,
         }
@@ -86,6 +83,10 @@ impl Cursor {
 
     pub fn select(&mut self, key: impl Into<String>) {
         self.anchor = Some(key.into());
+    }
+
+    pub fn anchored_on(&self, key: &str) -> bool {
+        self.anchor.as_deref() == Some(key)
     }
 
     pub fn selected(&self, keys: &[&str]) -> Option<usize> {
@@ -146,6 +147,17 @@ mod tests {
                 Some(page)
             );
         }
+        for c in ['c', '7'] {
+            assert_eq!(
+                Workspace::shortcut(Workspace::Hosts, key(KeyCode::Char(c))),
+                None
+            );
+        }
+        assert_eq!(
+            Workspace::shortcut(Workspace::Hosts, key(KeyCode::Tab)),
+            Some(Workspace::Agents)
+        );
+        assert_eq!(Workspace::Agents.digit(), '8');
         assert_eq!(
             Workspace::shortcut(Workspace::Incidents, key(KeyCode::Tab)),
             Some(Workspace::Overview)

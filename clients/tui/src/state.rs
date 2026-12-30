@@ -47,7 +47,6 @@ pub enum Page {
     Replay(Uuid),
     Calibration(Uuid),
     ReferenceHistory(Box<Subject>),
-    Chat(String),
     Models(Option<String>),
     Incidents,
     Incident(Uuid),
@@ -62,7 +61,6 @@ impl Page {
             Workspace::Campaigns => Self::Collection(Section::Campaigns),
             Workspace::Runs => Self::Runs,
             Workspace::Hosts => Self::Collection(Section::Hosts),
-            Workspace::Chat => Self::Chat("coordinator".into()),
             Workspace::Agents => Self::Collection(Section::Agents),
             Workspace::Programs => Self::Collection(Section::Programs),
             Workspace::Incidents => Self::Incidents,
@@ -96,7 +94,6 @@ impl Page {
             | Self::Calibration(_)
             | Self::ReferenceHistory(_)
             | Self::Replay(_) => Workspace::Runs,
-            Self::Chat(_) => Workspace::Chat,
             Self::Models(_) => Workspace::Agents,
             Self::Incidents | Self::Incident(_) => Workspace::Incidents,
             _ => Workspace::Overview,
@@ -182,6 +179,8 @@ pub enum Command {
     FindRun,
     Older,
     Newer,
+    Chat(String),
+    ChooseAgent,
     Compose(String, String),
     Interrupt(String),
     Model(String, Provider, String, String),

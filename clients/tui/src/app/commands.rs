@@ -346,6 +346,8 @@ impl App {
                 }
                 self.work.rebuild();
             }
+            Command::Chat(agent) => self.work.show_chat(Some(agent)),
+            Command::ChooseAgent => self.work.choose_agent(),
             Command::Compose(agent, prefill) => {
                 let record = self
                     .detail()?
@@ -379,6 +381,7 @@ impl App {
                 if !prefill.is_empty() {
                     form.paste(&prefill);
                 }
+                self.work.show_chat(Some(agent.clone()));
                 self.edit(Purpose::Chat(agent), form);
             }
             Command::Interrupt(agent) => {
@@ -434,10 +437,7 @@ impl App {
                 );
             }
             Command::Inspect => {
-                self.work
-                    .route
-                    .position
-                    .navigate(&self.work.sheet, KeyCode::Char('i'));
+                self.work.move_focus(KeyCode::Char('i'));
             }
         }
         Ok(())
@@ -452,7 +452,12 @@ impl App {
                 return Ok(());
             }
             Purpose::Search => {
-                self.work.route.position.search(text()?.trim().into());
+                let position = if self.work.chat.focused {
+                    &mut self.work.chat.position
+                } else {
+                    &mut self.work.route.position
+                };
+                position.search(text()?.trim().into());
                 self.work.rebuild();
                 return Ok(());
             }

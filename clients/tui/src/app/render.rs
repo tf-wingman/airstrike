@@ -62,19 +62,20 @@ impl App {
                 if let Some(dialog) = &mut self.dialog {
                     dialog.form.render(frame, content, ink);
                 } else {
+                    let main = self.chat_panel(frame, content, ink);
                     let main = if self.work.store.detail.is_some()
-                        && area.width >= 112
+                        && main.width >= 110
                         && area.height >= 20
                         && self.work.sheet.table.is_none()
                     {
                         let [sidebar, main] =
                             Layout::horizontal([Constraint::Length(22), Constraint::Min(1)])
                                 .spacing(1)
-                                .areas(content);
+                                .areas(main);
                         self.sidebar(frame, sidebar, ink);
                         main
                     } else {
-                        content
+                        main
                     };
                     sheet::render(
                         frame,
@@ -87,6 +88,32 @@ impl App {
             }
         }
         self.footer(frame, footer, ink);
+    }
+
+    fn chat_panel(&mut self, frame: &mut Frame, area: Rect, ink: Ink) -> Rect {
+        let chat = &mut self.work.chat;
+        if !chat.visible {
+            return area;
+        }
+        let (main, conversation) = if area.width >= 78 {
+            // Give the chat enough space for a prompt without obscuring the table.
+            let width = (area.width.saturating_mul(2) / 5).clamp(34, 64);
+            let [main, right] = Layout::horizontal([Constraint::Min(1), Constraint::Length(width)])
+                .spacing(1)
+                .areas(area);
+            let block = Block::new()
+                .borders(Borders::LEFT)
+                .border_style(if chat.focused { ink.title } else { ink.border });
+            let inner = block.inner(right);
+            frame.render_widget(block, right);
+            (main, inner)
+        } else if chat.focused {
+            (Rect::default(), area)
+        } else {
+            return area;
+        };
+        sheet::render(frame, conversation, ink, &chat.sheet, &mut chat.position);
+        main
     }
 
     fn header(&self, frame: &mut Frame, area: Rect, ink: Ink) {
@@ -146,8 +173,9 @@ impl App {
             format!(" {}", self.origin)
         };
         let theme = format!("{}  ", self.theme);
-        let [info, theme_area] = Layout::horizontal([
+        let [info, toggle, theme_area] = Layout::horizontal([
             Constraint::Min(1),
+            Constraint::Length(if target.is_some() { 10 } else { 0 }),
             Constraint::Length(if area.width < 62 {
                 0
             } else {
@@ -156,6 +184,12 @@ impl App {
         ])
         .areas(lower);
         frame.render_widget(Line::styled(subtitle, ink.muted), info);
+        let chat = &self.work.chat;
+        let hint = if chat.visible { " c Hide " } else { " c Chat " };
+        frame.render_widget(
+            Line::styled(hint, if chat.focused { ink.badge } else { ink.title }),
+            toggle,
+        );
         frame.render_widget(Line::styled(theme, ink.muted), theme_area);
     }
 
@@ -205,7 +239,7 @@ impl App {
             Some(Overlay::Reader { .. }) => Some(" ↑ ↓ scroll   PgUp/PgDn page   Esc close"),
             Some(Overlay::Confirm { .. }) => Some(" y confirm   n / Esc cancel   ↑ ↓ review"),
             None if self.dialog.is_some() => Some(" Ctrl+T theme   Ctrl+C quit"),
-            None if self.work.route.position.fullscreen => {
+            None if self.work.active_view().1.fullscreen => {
                 Some(" ↑ ↓ scroll   PgUp/PgDn page   Esc return")
             }
             _ => None,
@@ -218,10 +252,9 @@ impl App {
                 Span::styled(" ? help   ", ink.title),
             ];
             let mut width = 25;
-            for button in self
-                .work
-                .sheet
-                .commands(&self.work.route.position.cursor)
+            let (sheet, position) = self.work.active_view();
+            for button in sheet
+                .commands(&position.cursor)
                 .filter(|b| b.disabled.is_none())
             {
                 let hint = format!("{}   ", button.hint());
@@ -251,6 +284,16 @@ impl App {
             notice
         } else if self.dialog.is_some() {
             (Tone::Muted, "Only the theme is stored on this device.")
+        } else if self.work.chat.focused {
+            (
+                Tone::Muted,
+                "F6 workspace   Esc close   a compose   b Agent   / filter",
+            )
+        } else if self.work.chat.visible {
+            (
+                Tone::Muted,
+                "F6 chat   c hide   / filter   i inspect   Esc back",
+            )
         } else if self
             .work
             .sheet

@@ -423,7 +423,6 @@ impl Context<'_> {
                     def.campaigns.iter().filter(|c| !c.retired).count()
                 ),
                 Workspace::Runs => format!("{} unfinished", self.store.history.active().count()),
-                Workspace::Chat => "Ask for discovery, changes or review".to_owned(),
                 Workspace::Agents => format!(
                     "{} enabled",
                     def.agents.iter().filter(|a| !a.disabled).count()

@@ -17,6 +17,9 @@ use std::{
 };
 use uuid::Uuid;
 
+mod chat;
+pub use chat::ChatPanel;
+
 #[derive(Debug, PartialEq)]
 pub enum Update {
     Ignored,
@@ -35,6 +38,7 @@ pub struct Workbench {
     pub store: Store,
     pub route: Route,
     pub sheet: Sheet,
+    pub chat: ChatPanel,
     pub notice: (Tone, String),
     notified_at: Instant,
     history: Vec<Route>,
@@ -49,6 +53,7 @@ impl Workbench {
             sheet: views::targets(&session),
             session,
             store: Store::default(),
+            chat: ChatPanel::default(),
             route: Route::new(Page::Targets),
             history: vec![],
             notice: (Tone::Muted, String::new()),
@@ -69,6 +74,7 @@ impl Workbench {
 
     pub fn switch(&mut self, target: Option<Uuid>) -> Result<(), &'static str> {
         self.queue.switch(target)?;
+        self.chat = ChatPanel::default();
         self.store = Store::default();
         self.session.activity = None;
         self.history.clear();
@@ -85,6 +91,7 @@ impl Workbench {
 
     fn revoke(&mut self) {
         self.queue.revoke();
+        self.chat = ChatPanel::default();
         self.store = Store::default();
         self.session = Session::default();
         self.history.clear();
@@ -93,6 +100,7 @@ impl Workbench {
     }
 
     pub fn open(&mut self, page: Page) {
+        self.chat.focused = false;
         if self.route.page != page {
             let mut next = Route::new(page);
             if let (Page::Spec(_, a), Page::Spec(_, b)) = (&self.route.page, &next.page)
@@ -198,7 +206,6 @@ impl Workbench {
                 Page::Replay(run) => ctx.replay(*run),
                 Page::Calibration(run) => ctx.calibration(*run),
                 Page::ReferenceHistory(subject) => ctx.reference_history(subject),
-                Page::Chat(agent) => ctx.chat(agent),
                 Page::Models(agent) => ctx.models(agent.as_deref()),
                 Page::Incidents => ctx.incidents(),
                 Page::Incident(id) => ctx.incident(*id),
@@ -211,6 +218,7 @@ impl Workbench {
             )
         };
         self.sheet.filter(&self.route.position.filter);
+        self.rebuild_chat();
         if let Some(table) = &self.sheet.table
             && self.route.position.column.is_none()
         {
@@ -292,6 +300,7 @@ impl Workbench {
     }
 
     fn fetch_page(&mut self, force: bool) {
+        self.fetch_chat();
         let Some(detail) = &self.store.detail else {
             return;
         };
@@ -341,7 +350,6 @@ impl Workbench {
             Page::Models(_) | Page::Collection(Section::Agents) if force => {
                 self.queue.read(Fetch::Models)
             }
-            Page::Chat(agent) => self.queue.read(Fetch::Messages(agent.clone())),
             Page::Grid(Matrix::Working)
             | Page::Matrix(Matrix::Working)
             | Page::Spec(Matrix::Working, _)
@@ -663,21 +671,8 @@ impl Workbench {
             Reply::Incidents(incidents) => self.store.incidents = incidents,
             Reply::Models(providers) => self.store.providers = providers,
             Reply::Messages(agent, messages) => {
-                let initial = !self.store.messages.contains_key(&agent);
-                let latest = messages.last().map(|item| item.id);
-                let here = self.route.page == Page::Chat(agent.clone());
-                let at_end = self
-                    .sheet
-                    .selected(&self.route.position.cursor)
-                    .is_none_or(|row| self.sheet.rows.last().is_some_and(|last| row.id == last.id));
-                self.store.messages.insert(agent, messages);
-                if here
-                    && (initial || at_end)
-                    && let Some(id) = latest
-                    && self.route.position.filter.is_empty()
-                {
-                    self.route.position.cursor.select(id.to_string());
-                }
+                self.messages(agent, messages);
+                return Update::Data;
             }
             Reply::Created(target) => {
                 let id = target.id;
@@ -741,13 +736,11 @@ impl Workbench {
             Reply::Sent(message) => {
                 let agent = message.agent.clone();
                 let id = message.id;
-                self.store
-                    .messages
-                    .entry(agent.clone())
-                    .or_default()
-                    .push(message);
-                self.open(Page::Chat(agent));
-                self.route.position.cursor.select(id.to_string());
+                if agent == self.chat.agent && !self.chat.choosing() {
+                    self.chat.position.search(String::new());
+                    self.chat.position.cursor.select(id.to_string());
+                }
+                self.store.messages.entry(agent).or_default().push(message);
             }
             Reply::Interrupted => self.notify(Tone::Good, "Interrupt request accepted."),
         }
@@ -870,7 +863,7 @@ mod tests {
                 .iter()
                 .all(|request| matches!(request.operation, Operation::Read(Fetch::Incidents)))
         );
-        work.open(Page::Chat("coordinator".into()));
+        work.show_chat(Some("coordinator".into()));
         let old = work.queue.outgoing.pop_back().unwrap();
         work.route.position.search("private".to_owned());
         target(&mut work, Uuid::new_v4());
@@ -883,6 +876,8 @@ mod tests {
             Update::Ignored
         );
         assert!(work.store.messages.is_empty());
+        assert!(!work.chat.visible);
+        assert!(work.chat.agent.is_empty());
         assert!(work.route.position.filter.is_empty());
         assert!(work.history.is_empty());
         assert_eq!(work.route.page, Page::Overview);

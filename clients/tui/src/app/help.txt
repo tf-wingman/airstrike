@@ -1,10 +1,12 @@
 Navigate
 1 Overview     2 Spec Matrices    3 Cases      4 Campaigns
-5 Runs & jobs  6 Hosts            7 Chat       8 Agents
+5 Runs & jobs  6 Hosts            8 Agents
 9 Programs     0 Incidents        t Targets
 
 Tab / Shift+Tab     Next or previous workspace
-m / h / c           Matrix, Hosts or Coordinator chat
+m / h               Matrix or Hosts
+c or 7              Show or hide the chat panel
+F6                  Switch focus between chat and workspace
 ↑ ↓ or k j          Move the selection
 Page Up / Down      Move one page
 Home / End          First or last row
@@ -61,6 +63,7 @@ e records or corrects a human verdict. F2 previews, y confirms.
 Review calls no model and leaves run results unchanged.
 
 Chat
+b chooses a chat Agent. Esc returns or collapses the panel.
 a composes a prompt. Plain chat is read-only.
 /review requests a review. /discover asks for inferred entries.
 /edit requests changes. /run can author and launch tests once.

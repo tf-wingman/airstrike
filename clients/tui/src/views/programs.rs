@@ -166,8 +166,7 @@ impl Context<'_> {
                     agent.instructions
                 );
                 if can_chat(agent.role) {
-                    row.actions[0] =
-                        Button::new('\n', "Chat", Cmd::Go(Page::Chat(agent.key.clone())));
+                    row.actions[0] = Button::new('\n', "Chat", Cmd::Chat(agent.key.clone()));
                 }
                 row.actions.insert(
                     1,
@@ -271,6 +270,43 @@ impl Context<'_> {
         page
     }
 
+    pub fn chat_agents(&self) -> Sheet {
+        let mut choices = Sheet::new(
+            "Choose a chat Agent",
+            "Enter selects · Esc returns",
+            "Configure a chat Agent in workspace 8.",
+        );
+        for agent in self
+            .detail
+            .definition
+            .agents
+            .iter()
+            .filter(|a| can_chat(a.role))
+        {
+            choices.push(
+                Row::new(
+                    &agent.key,
+                    name(&agent.key, &agent.name),
+                    agent.role.to_string(),
+                )
+                .badge(
+                    if agent.disabled {
+                        Tone::Muted
+                    } else {
+                        Tone::Accent
+                    },
+                    if agent.disabled {
+                        "Suspended"
+                    } else {
+                        agent.model.as_str()
+                    },
+                )
+                .open("Select", Cmd::Chat(agent.key.clone())),
+            );
+        }
+        choices
+    }
+
     pub fn chat(&self, key: &str) -> Sheet {
         let Some(agent) = self
             .detail
@@ -282,13 +318,9 @@ impl Context<'_> {
             let mut page = Sheet::new(
                 "Chat",
                 "",
-                "Choose a configured chat Agent in the Agents workspace.",
+                "Press b to choose a chat Agent or 8 to configure one.",
             );
-            page.action(
-                'b',
-                "Choose Agent",
-                Cmd::Go(Page::Collection(Section::Agents)),
-            );
+            page.action('b', "Choose Agent", Cmd::ChooseAgent);
             return page;
         };
         let mut page = Sheet::new(
@@ -316,11 +348,7 @@ impl Context<'_> {
         page.actions.push(compose('a', "Compose", ""));
         page.actions
             .push(compose('v', "Request review", "/review "));
-        page.action(
-            'b',
-            "Choose Agent",
-            Cmd::Go(Page::Collection(Section::Agents)),
-        );
+        page.action('b', "Choose Agent", Cmd::ChooseAgent);
         if matches!(agent.role, AgentRole::Coordinator | AgentRole::Discovery) {
             page.actions.push(compose('d', "Discover", "/discover "));
         }

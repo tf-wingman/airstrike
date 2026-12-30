@@ -299,6 +299,27 @@ impl App {
     }
 
     fn main_key(&mut self, key: KeyEvent) -> Result<(), &'static str> {
+        if self.work.store.detail.is_some() {
+            match key.code {
+                KeyCode::Char('c' | '7') => {
+                    if self.work.chat.visible {
+                        self.work.chat.close();
+                    } else {
+                        self.work.show_chat(None);
+                    }
+                    return Ok(());
+                }
+                KeyCode::F(6) => {
+                    if self.work.chat.focused {
+                        self.work.chat.focused = false;
+                    } else {
+                        self.work.show_chat(None);
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
         if self.work.store.detail.is_some()
             && let Some(workspace) = Workspace::shortcut(self.work.route.page.workspace(), key)
         {
@@ -307,7 +328,9 @@ impl App {
         }
         match key.code {
             KeyCode::Left | KeyCode::Right
-                if !self.work.route.position.fullscreen && self.work.sheet.table.is_some() =>
+                if !self.work.chat.focused
+                    && !self.work.route.position.fullscreen
+                    && self.work.sheet.table.is_some() =>
             {
                 let step = if key.code == KeyCode::Left { -1 } else { 1 };
                 self.work.route.position.column = self
@@ -351,7 +374,8 @@ impl App {
             }
             KeyCode::Char(' ' | ':') => self.overlay = Some(Overlay::Commands(Position::default())),
             KeyCode::Char('/') => {
-                if let Some(logs) = &mut self.work.store.logs
+                if !self.work.chat.focused
+                    && let Some(logs) = &mut self.work.store.logs
                     && matches!(self.work.route.page, Page::Logs(_))
                 {
                     logs.follow = false;
@@ -362,7 +386,7 @@ impl App {
                     previous: None,
                     form: Form::new(
                         "Filter this view",
-                        json!(self.work.route.position.filter),
+                        json!(self.work.active_view().1.filter),
                         vec![
                             Entry::new("", "Find", Kind::Text)
                                 .help("Match every word. Enter applies, Esc on the list clears."),
@@ -372,7 +396,8 @@ impl App {
                 });
             }
             _ => {
-                if matches!(self.work.route.page, Page::Logs(_))
+                if !self.work.chat.focused
+                    && matches!(self.work.route.page, Page::Logs(_))
                     && let Some(feed) = &mut self.work.store.logs
                     && feed.follow
                     && matches!(
@@ -383,18 +408,17 @@ impl App {
                     feed.follow = false;
                     self.work.rebuild();
                 }
-                if self
-                    .work
-                    .route
-                    .position
-                    .navigate(&self.work.sheet, key.code)
-                {
+                if self.work.move_focus(key.code) {
                     if key.code == KeyCode::Esc {
                         self.work.rebuild();
                     }
                     return Ok(());
                 }
                 match key.code {
+                    KeyCode::Esc if self.work.chat.focused && self.work.chat.choosing() => {
+                        self.work.choose_agent();
+                    }
+                    KeyCode::Esc if self.work.chat.focused => self.work.chat.close(),
                     KeyCode::Esc => self.work.back()?,
                     KeyCode::Enter => self.dispatch('\n'),
                     KeyCode::Char(c) => self.dispatch(c),
@@ -406,11 +430,8 @@ impl App {
     }
 
     fn dispatch(&mut self, key: char) {
-        let button = self
-            .work
-            .sheet
-            .commands(&self.work.route.position.cursor)
-            .find(|b| b.key == key);
+        let (sheet, position) = self.work.active_view();
+        let button = sheet.commands(&position.cursor).find(|b| b.key == key);
         let command = match button {
             Some(button) if button.disabled.is_some() => {
                 self.work
@@ -438,7 +459,8 @@ impl App {
             "Enter selects · Esc closes",
             "No commands on this view.",
         );
-        for button in self.work.sheet.commands(&self.work.route.position.cursor) {
+        let (sheet, position) = self.work.active_view();
+        for button in sheet.commands(&position.cursor) {
             let mut row = sheet::Row::new(
                 button.key,
                 button.hint(),

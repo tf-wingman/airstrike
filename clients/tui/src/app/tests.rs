@@ -4,6 +4,7 @@ use airstrike_model::{Access, Agent, Assignment, Host, Me, Plan, Target, TargetD
 use ratatui::{Terminal, backend::TestBackend};
 
 mod calibration;
+mod chat;
 mod matrices;
 mod scopes;
 

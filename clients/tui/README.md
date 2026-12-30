@@ -31,8 +31,9 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 | --- | --- |
 | `Space`, `?`, `!` | Open contextual actions with disabled reasons, keyboard help or the last notification |
 | `1` to `5` | Overview, Spec Matrices, cases, campaigns and runs |
-| `6` to `0` | Inventory, chat, Agents, deterministic Programs and incidents |
-| `m`, `h`, `c`, `t` | Open the matrix, Hosts, Coordinator chat or Target picker |
+| `6`, `8`, `9`, `0` | Inventory, Agents, deterministic Programs and incidents |
+| `m`, `h`, `t` | Open the matrix, Hosts or Target picker |
+| `c` or `7`, F6 | Toggle the chat panel, switch focus between chat and workspace |
 | Tab, Shift+Tab | Next or previous workspace, or move between editor fields |
 | ↑ ↓ or `k` `j`, Page Up, Page Down, Home, End | Move through rows or the full-screen reader |
 | Enter, `i`, ← → | Open the selected item, toggle full detail or scroll the inspector |
@@ -103,7 +104,9 @@ Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pa
 
 ## Agents, custom Programs and recovery
 
-Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to read its conversation. Press `a` to compose a message or choose a starter for `/review`, `/discover` or `/edit` where supported. Plain questions are read-only. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
+Press `c` or `7` from any Target view to open or collapse chat on the right. F6 moves focus between the conversation and workspace. Below 80 columns, F6 switches which one is visible. Each has its own selection and filter. Chat initially selects the enabled Coordinator. Press `b` in the panel to choose a different Agent.
+
+Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to open its panel. Press `a` to compose a message or choose a starter for `/review`, `/discover` or `/edit` where supported. Plain questions are read-only. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
 
 Press `U` in entry detail to draft a Coordinator approval pinned to the displayed revision. Inspect the message, submit it and confirm. In Coordinator chat, `/approve behavior KEY`, `/approve action KEY` and `/approve case KEY` endorse individual entries. Add a revision such as `@7` to prevent approval if that Target changes.
 
