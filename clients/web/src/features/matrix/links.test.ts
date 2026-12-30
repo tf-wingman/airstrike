@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SpecMatrix } from '../../generated'
 import { preparedRun } from './__tests__/run'
-import { resolveCell } from './links'
+import { resolveCell, resolveMatrix } from './links'
 import type { Selection } from './projection'
 
 const { definition } = preparedRun().plan
@@ -41,4 +41,16 @@ it('never binds contradictory or partial deep links to a different checkbox', ()
   for (const override of invalid) {
     expect(resolveCell(definition, matrix, { ...link, ...override })).toBeUndefined()
   }
+})
+
+it('resolves product deep links including mapped checks and pinned run scope', () => {
+  const run = preparedRun()
+  const product: SpecMatrix = { ...matrix, variants: [], product: { default: 'required' } }
+  run.plan.definition.matrices = [{ ...matrix, key: 'other' }, product]
+  expect(resolveMatrix(run.plan.definition, undefined, link)).toBe(product)
+  expect(resolveMatrix(run.plan.definition, undefined, undefined, run)).toBe(product)
+  product.product!.columns = { 'action:read': { expected: { text: 'A different requirement' } } }
+  expect(resolveMatrix(run.plan.definition, undefined, link)).toBeUndefined()
+  run.plan.scope.matrix = 'reader'
+  expect(resolveMatrix(run.plan.definition, undefined, undefined, run)).toBe(product)
 })

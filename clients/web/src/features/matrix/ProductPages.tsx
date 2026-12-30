@@ -3,6 +3,7 @@ import type { Definition, Labels, MatrixPage, MatrixPageRequest, SpecMatrix } fr
 import { Button, Notice, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Pager } from './Grid'
+import { resolveColumn } from './links'
 import { pageView, sameConfig, type MatrixView } from './product'
 import type { Selection } from './projection'
 
@@ -23,12 +24,8 @@ export function useProductPage(
   const { api, target } = useWorkspace()
   const enabled = !!matrix.product
   function columnFor(selection?: Selection) {
-    const behavior = definition.behaviors.find((b) => b.key === selection?.behavior)
-    const index = matrix.columns.findIndex(
-      (key) =>
-        key === 'behavior:' + behavior?.key ||
-        key === 'action:' + (selection?.action ?? behavior?.action),
-    )
+    const column = selection && resolveColumn(definition, matrix, selection)
+    const index = column ? matrix.columns.indexOf(column) : 0
     return Math.max(0, Math.floor(index / width))
   }
   const [cursor, move] = useState<Cursor>(() => ({

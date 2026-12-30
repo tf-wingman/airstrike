@@ -57,6 +57,26 @@ function example() {
   return { view, run, detail, targetId }
 }
 
+it('pins the inherited or overridden saved intent for a product coordinate', () => {
+  const { detail, view } = example()
+  const product: SpecMatrix = { ...matrix, variants: [], product: { default: 'required' } }
+  detail.definition.matrices = [product]
+  const inspect = () => view('matrix', undefined, JSON.stringify(cell))
+  expect(inspect()).toMatchObject({
+    kind: 'cell',
+    key: 'reader',
+    column: 'behavior:denied',
+    config: cell.configuration,
+    from: 'required',
+  })
+  product.product!.overrides = [
+    { config: cell.configuration, cells: { 'behavior:denied': { intent: 'off' } } },
+  ]
+  expect(inspect().from).toBe('off')
+  product.values = { mode: ['unavailable'] }
+  expect(inspect().kind).toBe('matrix')
+})
+
 it('resolves a saved matrix cell with exact values and prior intent, including undecided', () => {
   const { view, detail, targetId } = example()
   const selected = view('matrix', undefined, JSON.stringify({ ...cell, token: 'sensitive' }))

@@ -3,7 +3,7 @@ import { pages, uuid, type Page, type TargetRoute } from '../../routes'
 import { shortId } from '../../ui/format'
 import { readCaseLink } from '../matrix/case-link'
 import { matrixSelection } from '../matrix/chatSelection'
-import { readLink, resolveCell, resolveMatrix } from '../matrix/links'
+import { productCell, readLink, resolveCell, resolveMatrix } from '../matrix/links'
 import { agentManifest } from './definitions'
 
 const roles: Record<ProgramKind, string> = {
@@ -112,6 +112,18 @@ export function pageView(
       const saved = frozen?.plan.definition ?? definition
       const matrix = resolveMatrix(saved, link.matrix, link.selection, frozen)
       if (!matrix) return base
+      if (matrix.product && link.selection) {
+        const selected = productCell(saved, matrix, link.selection)
+        if (selected)
+          return {
+            ...base,
+            kind: 'cell',
+            key: matrix.key,
+            column: selected.column,
+            config: selected.config,
+            from: selected.intent,
+          }
+      }
       const cell = link.selection && resolveCell(saved, matrix, link.selection)
       return cell
         ? matrixSelection(base, matrix, cell.index, cell.column)
