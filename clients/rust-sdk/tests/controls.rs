@@ -142,7 +142,7 @@ fn switches_respect_the_same_role_boundaries_and_protections_as_direct_chat() {
     view.config.clear();
     view.from = None;
     for (page, kind, verb, operator) in [
-        ("cases", "case", "Disable", true),
+        ("cases", "case", "Disable this test case.", true),
         ("agents", "agent", "Suspend", true),
         ("hosts", "host", "Disable", false),
         ("hosts", "resource", "Disable", false),

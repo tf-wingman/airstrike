@@ -34,7 +34,7 @@ fn previews_distinguish_mapping_gaps_and_exclusions() {
     assert_eq!(cells[1].status_label(), "Mapped");
     assert!(cells.iter().all(|cell| cell.light == Light::Dash));
     plan.obligations.push(missing);
-    assert_eq!(preview_cells(&plan)[1].status_label(), "Missing case");
+    assert_eq!(preview_cells(&plan)[1].status_label(), "Missing test case");
 }
 
 #[test]

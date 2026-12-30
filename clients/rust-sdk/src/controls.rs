@@ -210,9 +210,13 @@ fn switch_preview(
     let prior = if before { active } else { inactive };
     let after = desired(action, before);
     let verb = if after { on } else { off };
+    let subject = match view.kind.as_str() {
+        "case" => "test case",
+        kind => kind,
+    };
     effect(
         origin,
-        (before != after).then(|| format!("{verb} this {}.", view.kind)),
+        (before != after).then(|| format!("{verb} this {subject}.")),
         &format!("Currently {prior}."),
     )
 }

@@ -2,8 +2,8 @@ use crate::{Light, light, model::*};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
-/// A single configuration and Action. Counts are by selected obligation, so
-/// extra trials and duplicate case coverage never inflate the denominator.
+/// A single Configuration and Operation. Counts are by selected obligation, so
+/// extra trials and overlapping Test Cases never inflate the denominator.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct MatrixCell {
     pub config: Labels,
@@ -20,7 +20,7 @@ pub struct MatrixCell {
     pub missing_results: u32,
     pub light: Light,
     pub active: bool,
-    /// At least one current check in this selected group has a provisional
+    /// At least one current Assertion in this selected group has a provisional
     /// Judge decision. Show this separately from the verdict light.
     pub provisional: bool,
     pub reasons: Vec<String>,
@@ -46,7 +46,7 @@ impl MatrixCell {
             .unwrap_or_default();
         match self.light {
             Light::Dash => match self.dispositions.keys().next() {
-                _ if self.dispositions.contains_key(&Disposition::Missing) => "Missing case",
+                _ if self.dispositions.contains_key(&Disposition::Missing) => "Missing test case",
                 _ if self.dispositions.contains_key(&Disposition::Unspecified) => "Unspecified",
                 _ if selected > 0 => "Mapped",
                 _ if self.dispositions.len() != 1 => "No selection",
@@ -118,7 +118,7 @@ pub fn matrix_cells(run: &Run) -> Vec<MatrixCell> {
 
 /// A sparse index into one named matrix in a specific plan revision.
 /// Undecided, unticked and inapplicable cells carry no result even if
-/// another matrix requested the same behavior for the same configuration.
+/// another matrix requested the same Expected Behavior for the same Configuration.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpecGrid(BTreeMap<(usize, usize), MatrixCell>);
 
@@ -131,7 +131,7 @@ impl SpecGrid {
         Self::build(&run.plan, Some(run), matrix_key)
     }
 
-    /// Use indices from the plan's declared variant and column order.
+    /// Use indices from the plan's declared Configuration and column order.
     pub fn get(&self, row: usize, column: usize) -> Option<&MatrixCell> {
         self.0.get(&(row, column))
     }
@@ -172,7 +172,7 @@ impl SpecGrid {
                 index
             } else {
                 let &index = actions.get(fact.action.as_str())?;
-                // A different matrix can explicitly require a behavior
+                // A different matrix can explicitly require an Expected Behavior
                 // outside its conditions, creating a gap only there.
                 if let Some(rule) = rules.get(fact.behavior.as_str())
                     && (rule.expectation == Expectation::NotApplicable
