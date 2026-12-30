@@ -60,6 +60,7 @@ fields! {
     CreateTarget => ["name"],
     UpdateTarget => ["name","revision","source","source_revision","description","archived"],
     SaveDefinition => ["revision","definition","reason"],
+    MatrixPageRequest => ["revision","matrix","offset","limit"],
     ChangeMembership => ["access"],
     ProbeRequest => ["host"],
     StartRun => ["scope","digest"],

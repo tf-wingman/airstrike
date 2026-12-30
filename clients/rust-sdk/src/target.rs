@@ -35,6 +35,17 @@ impl Client {
         self.json(self.request(Method::GET, &path)).await
     }
 
+    /// Read a bounded, revision-pinned matrix view, including inherited decisions.
+    pub async fn matrix_page(
+        &self,
+        target: Uuid,
+        query: &MatrixPageRequest,
+    ) -> Result<MatrixPage, Error> {
+        let path = format!("targets/{target}/matrix/page");
+        self.json(self.request(Method::POST, &path).json(query))
+            .await
+    }
+
     /// Operator-trusted Host profiles visible within this Target.
     pub async fn bindings(&self, target: Uuid) -> Result<Vec<Binding>, Error> {
         let path = format!("targets/{target}/bindings");

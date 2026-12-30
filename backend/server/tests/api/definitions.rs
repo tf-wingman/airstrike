@@ -198,3 +198,38 @@ async fn bound_hosts_stay_dedicated_and_only_an_owner_can_enroll_one() -> Result
     })
     .await
 }
+
+fn product_definition() -> Value {
+    let mut def = document_cases();
+    let matrix = &mut def["matrices"][0];
+    matrix.as_object_mut().unwrap().remove("variants");
+    matrix["product"] = json!({
+        "default":"required",
+        "columns":{"action:audit":{"intent":"off"}},
+        "overrides":[{"config":{"role":"viewer"},"cells":{
+            "action:save":{"expected":{"text":"Refuse changes","behaviors":["refused"]}}
+        }}]
+    });
+    def
+}
+
+#[tokio::test]
+async fn read_a_pinned_matrix_page_from_the_target_revision() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Product pages").await?;
+        let saved = app.save(&path,1,product_definition()).await?;
+        assert_eq!(saved["definition"]["matrices"][0]["variants"],json!([]));
+        app.save(&path,2,document_cases()).await?;
+        let query = json!({"revision":2,"matrix":"editing","offset":1,"limit":1,"columns":["action:save","action:audit"]});
+        let endpoint = format!("{path}/matrix/page");
+        let page = app.post(&endpoint,query.clone(),StatusCode::OK).await?;
+        assert_eq!(page["total"],2);
+        assert_eq!(page["rows"],json!([{"config":{"role":"viewer"},"cells":{
+            "action:save":{"intent":"required","expected":{"text":"Refuse changes","behaviors":["refused"]}},
+            "action:audit":{"intent":"off"}
+        }}]));
+        let outsider = write(Request::post(endpoint),&app.outsider,Uuid::now_v7());
+        app.json(outsider,query,StatusCode::NOT_FOUND).await?;
+        Ok(())
+    }).await
+}

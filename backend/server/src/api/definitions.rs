@@ -16,9 +16,27 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<Service> {
     Router::new()
         .route("/targets/{target}/definition", put(save))
+        .route("/targets/{target}/matrix/page", post(matrix_page))
         .route("/targets/{target}/revisions", get(history))
         .route("/targets/{target}/revisions/{number}", get(revision))
         .route("/targets/{target}/preview", post(plan))
+}
+
+async fn matrix_page(
+    State(server): State<Service>,
+    Extension(me): Extension<Me>,
+    Path(id): Path<Uuid>,
+    Input(query): Input<MatrixPageRequest>,
+) -> Result<Json<MatrixPage>> {
+    let def = server
+        .store
+        .scope(me.id, id)
+        .definition(query.revision)
+        .await?;
+    let page = server
+        .compute(move || query.read(&def).map_err(Error::Invalid))
+        .await?;
+    Ok(Json(page))
 }
 
 async fn history(
