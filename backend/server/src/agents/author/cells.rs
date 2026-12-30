@@ -27,6 +27,18 @@ pub(super) fn preserve(current: &[SpecMatrix], changes: &[SpecMatrix]) -> Result
         let Some(next) = revisions.get(&prior.key) else {
             continue;
         };
+        // A sampled table can include every saved row but omit the rules
+        // governing future rows. Losing a profile list would allow everything.
+        if !prior.profiles.is_empty() && next.profiles != prior.profiles {
+            return Err("Keep the matrix's supported profiles unchanged.".into());
+        }
+        if prior
+            .values
+            .keys()
+            .any(|key| !next.values.contains_key(key))
+        {
+            return Err("Keep explicit matrix value selections when revising a table.".into());
+        }
         let columns: BTreeSet<_> = prior.columns.iter().collect();
         if !columns.is_subset(&next.columns.iter().collect())
             || prior
@@ -133,6 +145,34 @@ mod tests {
                 ]
             }]
         })).unwrap()
+    }
+
+    #[test]
+    fn complete_replacements_cannot_lose_or_widen_existing_profiles() {
+        let mut current = sample();
+        let draft = &mut current.matrices[0];
+        draft.origin = Some(Origin::Inferred);
+        draft.values = serde_json::from_value(json!({"role":["reader","editor"]})).unwrap();
+        draft.profiles = serde_json::from_value(json!([
+            {"name":"Members","when":{"role":["reader","editor"]}}
+        ]))
+        .unwrap();
+        let mut rename = serde_json::to_value(draft).unwrap();
+        rename["name"] = json!("Documents");
+        let revise = |revision| {
+            let reply = json!({"answer":"Rename","changes":{"matrices":[revision]}}).to_string();
+            parse(Coordinator, Edit, &reply, &current)
+        };
+        let saved = revise(rename.clone()).unwrap().changes.unwrap();
+        assert_eq!(saved.matrices[0].profiles, current.matrices[0].profiles);
+        airstrike_core::validation::validate(&saved).unwrap();
+        for key in ["profiles", "values"] {
+            let mut missing = rename.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(revise(missing).is_err());
+        }
+        rename["profiles"][0]["when"]["role"] = json!(["reader", "editor", "guest"]);
+        assert!(revise(rename).is_err_and(|e| e.contains("profiles")));
     }
 
     #[test]
