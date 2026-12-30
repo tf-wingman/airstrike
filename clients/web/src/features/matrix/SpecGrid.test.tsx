@@ -71,7 +71,11 @@ it('picks one exact cell or row through filters without ticking, inspecting or l
   expect(column.hasAttribute('disabled')).toBe(true)
   await user.click(column)
   expect(screen.queryByRole('button', { name: /Run variant/ })).toBeNull()
-  await user.click(screen.getByRole('button', { name: /Select cell for chat · Denies access/ }))
+  const cell = screen.getByRole('button', { name: /Select cell for chat · Denies access/ })
+  const reveal = vi.fn()
+  cell.closest('td')!.scrollIntoView = reveal
+  await user.click(cell)
+  expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
   const row = {
     ...source,
     page: 'matrix',
@@ -87,6 +91,7 @@ it('picks one exact cell or row through filters without ticking, inspecting or l
   await start()
   await user.click(screen.getByRole('button', { name: /Select row for chat · host=runner/ }))
   expect(selection()).toEqual(row)
+  expect(reveal).toHaveBeenCalledOnce()
   expect(screen.getByRole('rowheader').closest('tr')?.hasAttribute('data-chat-selected')).toBe(true)
   expect(view.change).not.toHaveBeenCalled()
   expect(view.inspect).not.toHaveBeenCalled()

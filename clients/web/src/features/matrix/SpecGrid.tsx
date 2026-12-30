@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MousePointerClick, Play, SlidersHorizontal, X } from 'lucide-react'
 import type { Definition, Labels, SpecMatrix } from '../../generated'
 import { useChatDock } from '../../shell/chatDock'
@@ -65,6 +65,15 @@ export function SpecGrid({
       ? selected
       : undefined
   const pinnedKey = pinned && rowKey(matrix.dimensions, pinned.config)
+  const scroller = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // A column at the right edge can move outside the grid when chat opens.
+    if (pinned?.kind === 'cell') {
+      scroller.current
+        ?.querySelector('td[data-chat-selected]')
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [pinned])
   useEffect(() => {
     if (!pinned) return
     // Opening chat reflows the grid or covers it with a dialog. A double-click
@@ -367,7 +376,7 @@ export function SpecGrid({
               />
             </div>
           )}
-          <div className="spec-scroll">
+          <div className="spec-scroll" ref={scroller}>
             <table aria-label={matrix.name + (frozen ? ' execution' : ' specification')}>
               <thead>
                 <tr>
