@@ -24,9 +24,13 @@ impl Obligation {
 impl Assignment {
     pub fn display_reasons(&self) -> impl Iterator<Item = Cow<'_, str>> {
         self.reasons.iter().map(|reason| {
-            if let Some(count) = reason.strip_prefix("Additional checks for step dependencies ") {
+            if let Some(count) = reason
+                .strip_prefix("Additional checks for step dependencies (")
+                .and_then(|suffix| suffix.strip_suffix(')'))
+                .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            {
                 return Cow::Owned(format!(
-                    "Additional assertions for step dependencies {count}"
+                    "Additional assertions for step dependencies ({count})"
                 ));
             }
             if let Some(steps) = reason.strip_prefix("No selected check needs these steps — ") {
@@ -87,6 +91,7 @@ mod tests {
         let assignment = Assignment {
             reasons: vec![
                 "Additional checks for step dependencies (2)".into(),
+                "Additional checks for step dependencies (custom note)".into(),
                 "No selected check needs these steps — action, check".into(),
                 "Required by another case".into(),
             ],
@@ -96,6 +101,7 @@ mod tests {
             assignment.display_reasons().collect::<Vec<_>>(),
             [
                 "Additional assertions for step dependencies (2)",
+                "Additional checks for step dependencies (custom note)",
                 "No selected assertion needs these steps — action, check",
                 "Required by another case",
             ]
