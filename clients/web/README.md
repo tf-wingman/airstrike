@@ -76,12 +76,21 @@ dimension count to expand the remaining columns.
 - Use the arrow keys to move, Space to toggle and Enter to inspect. The
   inspector also lets you mark a cell undecided or inapplicable. Follow a
   linked case to see the executable steps. One case can serve many cells.
-- **Edit matrix** changes the columns or generates variants. Review additions,
-  removals and conflicts before saving. **Shared rules** manages reusable
-  definitions that may affect several workflows.
+- In **Edit matrix**, open a dimension and tick values or choose **Use all
+  values**. The preview updates immediately across all dimensions. **Supported
+  combinations** limits this matrix to compatible rows. **Shared rules**
+  manages definitions that may affect several workflows.
+- Existing rows keep their decisions. New combinations start unticked when
+  you expand a saved matrix. Review the counts and confirm any removals
+  before saving. To add just one combination, use **Pick rows** and **Add
+  variant**. **Generate variants** returns to all supported combinations.
 - **Save changes** records a revision. Unsaved ticks survive switching pages
   and Targets in the current session. A reload or sign-out clears the draft.
   Launches use the saved revision.
+- Use the play button on a ticked row to preview that row alone. **Run
+  matrix** previews all saved ticks in this matrix, including rows hidden
+  by table filters. Check the planned jobs, Host and checks before choosing
+  **Start run**. A single case can satisfy several ticks in one job.
 - **Execution** shows the checks selected by one run. Green means pass,
   yellow needs attention, red means failure, white means not run and blue
   means in progress. A dash has no verdict. Select a light to compare the

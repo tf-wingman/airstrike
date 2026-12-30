@@ -38,21 +38,26 @@ outside this matrix's requested coverage.
 
 ## Generate variants
 
-1. Choose the values of each dimension for this matrix. A dimension may
-   use all shared values or an explicit subset. Allow a person or Agent to
-   enter a specific combination directly.
-2. **Generate variants** forms the combinations of those values. Two
-   platforms × two roles × two document states give eight candidate rows.
-   Apply constraints and explain discarded combinations. A missing Host
-   can block execution of a valid row. Keep that row in the matrix.
+1. Choose all shared values or a subset for each dimension. Changing
+   those selections, including **Use all values**, immediately previews the
+   resulting rows. **Pick rows** and **Add variant** let a person or Agent
+   keep a handpicked list instead. Opening an existing table preserves
+   that list until the author requests generation or changes the selection.
+2. Two platforms × two roles × two document states give eight candidate
+   rows. A matrix may declare profiles under **Supported combinations**.
+   A row must satisfy every condition in at least one profile. Overlapping
+   profiles contribute each row once. Without profiles, consider all
+   combinations. Apply shared invalidity rules in either case. A missing
+   Host can block execution of a valid row. Keep that row in the matrix.
 3. Merge by stable dimension and value identities within the matrix.
    Generating twice, sorting columns or renaming a label preserves ticks,
    exceptions and links. Show additions, removals and conflicting decisions
    when dimensions change or rows split or merge.
-4. Apply explicit defaults to new cells. Leave undecided cells visibly
-   unspecified until a person or Agent sets their scope. Preserve user
-   overrides on regeneration and rescan. Show counts and page through
-   large sets without creating a Test Case per row.
+4. Default newly generated cells in an expanded matrix to unticked. Allow
+   an explicit choice of ticked, unticked or undecided for new cells.
+   Preserve prior decisions, including undecided cells. Require review
+   before dropping rows or decisions. Show counts and page through large
+   sets without creating a Test Case per row.
 
 ## Tick and untick requirements
 
@@ -77,9 +82,13 @@ cells, and several checks may be needed for one cell. Count a shared
 obligation once while retaining links to every matrix that requires it.
 Unticking one reference leaves the others intact.
 
-A run selects from the requirements. Filtering a view, narrowing a Campaign
-or omitting a requirement from one run leaves the ticks unchanged. Freeze
-the selected matrices and their rules with the plan. [Execution lights](CLIENTS.md#appearance-and-matrix-status-lights)
+A run selects from the saved requirements. **Run matrix** starts with all
+ticked requirements in that matrix, including rows outside the current
+view. A row's run control selects its precise dimension values and honors
+its Host. Scope to the requested matrix before merging shared obligations.
+Filtering a view or narrowing a Campaign leaves the ticks unchanged.
+Freeze the selected matrices and their rules with the plan.
+[Execution lights](CLIENTS.md#appearance-and-matrix-status-lights)
 describe that run's evidence. A white light denotes selected work that
 has yet to run. An unticked cell has no verdict.
 
