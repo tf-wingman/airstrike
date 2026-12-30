@@ -67,6 +67,10 @@ impl Kind {
                 ..Default::default()
             }),
             Self::Matrix => definition.matrices.push(SpecMatrix {
+                product: Some(MatrixProduct {
+                    default: ProductIntent::Off,
+                    ..Default::default()
+                }),
                 origin: Some(Origin::Manual),
                 ..Default::default()
             }),
@@ -325,6 +329,22 @@ impl Editor {
                     .all(|row| profiles.matches(&row.config)),
                 "A configuration falls outside the supported matrix profiles."
             );
+            if let Some(product) = &matrix.product {
+                ensure!(
+                    matrix.variants.is_empty(),
+                    "Choose either all combinations or handpicked rows."
+                );
+                let index = matrix
+                    .product_index(&definition, &Filters::new())
+                    .map_err(anyhow::Error::msg)?;
+                ensure!(
+                    product
+                        .overrides
+                        .keys()
+                        .all(|config| index.contains(config)),
+                    "A decision falls outside the supported matrix configurations."
+                );
+            }
             let changes = matrix::incompatible(matrix);
             ensure!(
                 changes == (0, 0),

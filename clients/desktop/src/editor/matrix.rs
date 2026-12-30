@@ -1,8 +1,10 @@
 //! The matrix form edits references. Reusing a parameter or operation never
 //! changes the Target-wide definition used by a different table.
 use super::Editor;
-use airstrike_model::{CellIntent, Definition, Dimension, Filters, Labels, SpecMatrix};
-use airstrike_sdk::{column_label, generate_variants};
+use airstrike_model::{
+    CellIntent, Definition, Dimension, Filters, Labels, ProductIntent, SpecMatrix,
+};
+use airstrike_sdk::{column_label, generate_product, generate_variants};
 use eframe::egui::{self, Ui};
 use std::collections::BTreeSet;
 
@@ -71,6 +73,7 @@ fn update_variants(
     }
     let matrix = &mut definition.matrices[index];
     let before = matrix.values.clone();
+    let handpicked = change.is_some() && !matrix.variants.is_empty();
     if let Some((dim, selected)) = change {
         if selected.is_empty() {
             matrix.values.remove(&dim);
@@ -83,7 +86,16 @@ fn update_variants(
         "undecided" => None,
         _ => Some(CellIntent::Off),
     };
-    let result = generate_variants(definition, &key, default);
+    let result = if matrix.product.is_some() {
+        // Keep out-of-domain decisions visible until the user explicitly prunes them.
+        definition.matrices[index]
+            .totals(definition)
+            .map(|t| t.rows as usize)
+    } else if handpicked {
+        generate_variants(definition, &key, default)
+    } else {
+        generate_product(definition, &key, default)
+    };
     if result.is_err() {
         definition.matrices[index].values = before;
     }
@@ -102,11 +114,29 @@ pub(super) fn incompatible(m: &SpecMatrix) -> (usize, usize) {
             removed.1 += row.cells.keys().filter(|k| !columns.contains(k)).count();
         }
     }
+    if let Some(p) = &m.product {
+        removed.1 += p.columns.keys().filter(|k| !columns.contains(k)).count();
+        for (config, cells) in &p.overrides {
+            if !compatible(&m.dimensions, &m.values, config) {
+                removed.0 += 1;
+                removed.1 += cells.len();
+            } else {
+                removed.1 += cells.keys().filter(|k| !columns.contains(k)).count();
+            }
+        }
+    }
     removed
 }
 
 fn prune(m: &mut SpecMatrix) {
     let columns: BTreeSet<_> = m.columns.iter().collect();
+    if let Some(p) = &mut m.product {
+        p.columns.retain(|key, _| columns.contains(key));
+        p.overrides.retain(|config, cells| {
+            cells.retain(|key, _| columns.contains(key));
+            !cells.is_empty() && compatible(&m.dimensions, &m.values, config)
+        });
+    }
     m.variants.retain_mut(|row| {
         row.cells.retain(|key, _| columns.contains(key));
         compatible(&m.dimensions, &m.values, &row.config)
@@ -221,7 +251,10 @@ impl Editor {
             self.scratch[1].clear();
             self.error = None;
             match update_variants(d, i, change, &self.scratch[0]) {
-                Ok(n) => self.scratch[1] = format!("Supported configurations added   {n}"),
+                Ok(n) if d.matrices[i].product.is_none() => {
+                    self.scratch[1] = format!("Supported configurations added   {n}")
+                }
+                Ok(_) => (),
                 Err(message) => self.error = Some(message),
             }
         }
@@ -287,6 +320,28 @@ impl Editor {
             }
             return;
         }
+        if let Some(product) = &mut m.product {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("All combinations · default");
+                ui.selectable_value(&mut product.default, ProductIntent::Off, "Unticked");
+                ui.selectable_value(&mut product.default, ProductIntent::Required, "Ticked");
+                ui.selectable_value(&mut product.default, ProductIntent::Undecided, "Undecided");
+            });
+            ui.weak("Changing the default affects all inherited cells. Column defaults and individual decisions take precedence.");
+            let m = &d.matrices[i];
+            match m.totals(d) {
+                Ok(t) => {
+                    ui.label(format!(
+                        "{} configurations · {} required · {} undecided",
+                        t.rows, t.required, t.undecided
+                    ));
+                }
+                Err(reason) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, reason);
+                }
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("Configurations   {}", m.variants.len()));
             ui.separator();
@@ -297,16 +352,16 @@ impl Editor {
             ui.selectable_value(mode, "undecided".into(), "Undecided");
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Generate configurations").clicked() {
+            if ui.button("Use all combinations").clicked() {
                 self.scratch[1] = match update_variants(d, i, None, &self.scratch[0]) {
-                    Ok(0) => "No new valid configurations.".into(),
+                    Ok(0) => "Converted existing configurations.".into(),
                     Ok(n) => format!("Configurations added to draft   {n}"),
                     Err(message) => message,
                 };
             }
             ui.label(&self.scratch[1]);
         });
-        ui.weak("Generating configurations adds missing rows and preserves existing ticks. Save the revision to apply changes.");
+        ui.weak("Use all combinations to include future parameter values. Existing decisions are preserved.");
     }
 }
 
@@ -333,6 +388,28 @@ mod tests {
                 }]
             }
         })).unwrap()
+    }
+
+    #[test]
+    fn products_start_compact_and_require_review_before_discarding_overrides() {
+        let detail = sample();
+        let new = Editor::create(&detail, Kind::Matrix);
+        assert_eq!(
+            new.draft.matrices[1].product.as_ref().unwrap().default,
+            ProductIntent::Off
+        );
+        let mut editor = Editor::existing(&detail, Kind::Matrix, "post").unwrap();
+        let d = &mut editor.draft;
+        update_variants(d, 0, None, "required").unwrap();
+        assert!(d.matrices[0].variants.is_empty());
+        assert_eq!(d.matrices[0].totals(d).unwrap().rows, 2);
+        update_variants(d, 0, Some(("role".into(), vec!["admin".into()])), "").unwrap();
+        assert_eq!(incompatible(&d.matrices[0]), (1, 1));
+        assert!(editor.prepare().is_err());
+        prune(&mut editor.draft.matrices[0]);
+        let saved = editor.prepare().unwrap().definition;
+        let totals = saved.matrices[0].totals(&saved).unwrap();
+        assert_eq!((totals.rows, totals.required, totals.undecided), (1, 1, 1));
     }
 
     #[test]
