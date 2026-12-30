@@ -79,7 +79,7 @@ impl Composer {
         let (label, hint, allowed) = match command {
             "/iterate" => (
                 "Authorize iteration",
-                "Use repeat-safe fixtures. The Coordinator can launch a run, add checks and run the same steps once more. Interrupt stops iteration. Manage accepted runs in Runs & jobs.",
+                "Use repeat-safe fixtures. The Coordinator can launch a run, add assertions and run the same steps once more. Interrupt stops iteration. Manage accepted runs in Runs.",
                 coordinator,
             ),
             "/run" => (

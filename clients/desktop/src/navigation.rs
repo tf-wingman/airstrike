@@ -23,19 +23,17 @@ pub enum Page {
 }
 
 pub(crate) const GROUPS: &[(&str, &[Page])] = &[
-    ("Workspace", &[Page::Overview, Page::Hosts, Page::Matrix]),
+    ("", &[Page::Overview]),
     (
-        "Testing",
-        &[
-            Page::Cases,
-            Page::Campaigns,
-            Page::Plan,
-            Page::Runs,
-            Page::Results,
-            Page::Incidents,
-        ],
+        "Test Design",
+        &[Page::Hosts, Page::Matrix, Page::Cases, Page::Campaigns],
     ),
-    ("Manage", &[Page::Agents, Page::Programs, Page::Settings]),
+    (
+        "Test Execution",
+        &[Page::Runs, Page::Results, Page::Incidents],
+    ),
+    ("Automation", &[Page::Agents, Page::Programs]),
+    ("", &[Page::Settings]),
 ];
 pub fn icon() -> eframe::egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/airstrike.png"))
@@ -69,17 +67,17 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
-            Self::Hosts => "Hosts & resources",
+            Self::Hosts => "Resources",
             Self::Matrix => "Spec Matrices",
-            Self::Cases => "Test cases",
+            Self::Cases => "Test Cases",
             Self::Campaigns => "Campaigns",
             Self::Plan => "Plan a run",
-            Self::Runs => "Runs & jobs",
+            Self::Runs => "Runs",
             Self::Results => "Results",
             Self::Incidents => "Incidents",
             Self::Agents => "Agents",
             Self::Programs => "Programs",
-            Self::Settings => "Target settings",
+            Self::Settings => "Settings",
         }
     }
 
@@ -220,7 +218,7 @@ pub fn rail(ui: &mut Ui, current: Page) -> Option<Page> {
         ui.spacing_mut().item_spacing.y = 2.;
         for &(name, pages) in GROUPS {
             ui.add_space(12.);
-            if ui.available_width() >= 110. {
+            if !name.is_empty() && ui.available_width() >= 110. {
                 ui.horizontal(|ui| {
                     ui.add_space(10.);
                     ui.label(RichText::new(name.to_uppercase()).size(10.5).weak());
@@ -228,7 +226,8 @@ pub fn rail(ui: &mut Ui, current: Page) -> Option<Page> {
             }
             ui.add_space(4.);
             for &page in pages {
-                if page.button(ui, page == current) {
+                let active = page == current || (page == Page::Runs && current == Page::Plan);
+                if page.button(ui, active) {
                     selection = Some(page);
                 }
             }
@@ -243,6 +242,32 @@ mod tests {
     use eframe::egui::pos2;
     use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput};
     use std::collections::HashSet;
+
+    #[test]
+    fn the_target_rail_groups_design_execution_and_automation() {
+        let groups: Vec<_> = GROUPS
+            .iter()
+            .map(|(name, pages)| {
+                (
+                    *name,
+                    pages.iter().map(|page| page.title()).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("", vec!["Overview"]),
+                (
+                    "Test Design",
+                    vec!["Resources", "Spec Matrices", "Test Cases", "Campaigns"]
+                ),
+                ("Test Execution", vec!["Runs", "Results", "Incidents"]),
+                ("Automation", vec!["Agents", "Programs"]),
+                ("", vec!["Settings"]),
+            ]
+        );
+    }
 
     #[test]
     fn every_page_has_a_distinct_label_and_keyboard_focus() {
@@ -283,7 +308,7 @@ mod tests {
     #[test]
     fn clicking_the_first_rail_item_opens_overview() {
         let ctx = Context::default();
-        let point = pos2(40., 54.);
+        let point = pos2(40., 34.);
         let press = |pressed| Event::PointerButton {
             pos: point,
             button: PointerButton::Primary,

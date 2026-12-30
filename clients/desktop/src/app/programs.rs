@@ -268,7 +268,7 @@ impl Session {
                     *editor.draft.programs.last_mut().unwrap() = copy;
                     self.edit(editor);
                 }
-                if role.kind == "script" && ui.link("Test cases").clicked() {
+                if role.kind == "script" && ui.link(Page::Cases.title()).clicked() {
                     self.navigate(Page::Cases);
                 }
             });

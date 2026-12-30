@@ -46,20 +46,20 @@ session. Ctrl+Q or Command+Q closes the window.
    identifies the project. The server operator separately authorizes access to
    its source, Host bindings and commands. Switching Targets discards unsaved
    drafts and selections.
-2. In **Hosts & resources**, owners can declare dedicated Hosts and attach
+2. In **Resources**, owners can declare dedicated Hosts and attach
    resources. Use **Bindings** to inspect the available local and SSH
    connections. Select a Host and choose **Probe** to check its availability.
-3. In **Spec Matrices**, define what each variant must do. **Test cases**
+3. In **Spec Matrices**, define what each configuration must do. **Test Cases**
    holds the steps and checks that implement those requirements. A case
    can cover several cells. For a **Browser** task, enter the
    starting URL and add operations in order. Use role, label, text, test ID,
    placeholder or CSS locators. Uploads refer to operator-staged files on
    the worker. **Campaigns** groups the work.
-4. Open **Plan a run** or use **Start run** from an overview, Host, case or
+4. In **Runs**, open **Plan a run** or use **Start run** from Overview, a Host, case or
    Campaign. The preview shows the intersection of your filters, assignments
    and blockers. Review the current revision before pressing **Start run** on
    the plan. The accepted run keeps its own frozen definition.
-5. In **Runs & jobs**, choose a whole run or an individual job. Hover over a
+5. In **Runs**, choose a whole run or an individual job. Hover over a
    disabled control to see why it is unavailable. Open a specific attempt or
    click **Log context** beside a check. This finds and holds the first page
    for the exact step. Choose **Follow** for live output. **Pause follow**
@@ -153,7 +153,7 @@ a linked run for its exact configuration and prerequisites.
   create work and launch one run. For fixtures that are safe to repeat,
   `/iterate` with an optional goal authorizes a first run, an evidence review
   and up to one additional run with new checks. Interrupting the Agent stops
-  iteration. Use **Runs & jobs** for work the server already accepted.
+  iteration. Use **Runs** for work the server already accepted.
   Changes and launches require the explicit button in the composer.
 - Select **Draft approval** on an inferred entry to prepare a Coordinator
   message pinned to the revision you reviewed. Check the key and select
@@ -176,13 +176,13 @@ a linked run for its exact configuration and prerequisites.
 - Opening a Target loads its latest 50 run summaries and all unfinished
   runs. **Load older runs** extends the shared history used by Hosts, cases,
   Campaigns and reports. Search and comparisons use the loaded records.
-  In **Runs & jobs**, paste a full run UUID and select **Open by ID** to
+  In **Runs**, paste a full run UUID and select **Open by ID** to
   open it directly within this Target.
 - Refresh after a disconnect. A stale view keeps inspection available and
   blocks new changes. If delivery is uncertain, use **Reconcile request**.
   This resubmits the original body with the same request key. Keep the session
   open until the server responds.
-- **Target settings** exposes revision history and owner controls. If another
+- **Settings** exposes revision history and owner controls. If another
   client updates a definition while you edit it, copy your draft before
   reopening the editor on the current revision.
 - Log search and filters operate on the loaded page. Use **Older** and

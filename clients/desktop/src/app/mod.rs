@@ -773,7 +773,7 @@ mod tests {
             appearance.theme = theme;
             appearance.apply(&ctx);
             for size in [egui::vec2(850., 580.), egui::vec2(1220., 826.)] {
-                for &(_, pages) in navigation::GROUPS {
+                for &(_, pages) in navigation::GROUPS.iter().chain([&("", &[Page::Plan][..])]) {
                     for &page in pages {
                         owner.work.page = page;
                         let input = egui::RawInput {

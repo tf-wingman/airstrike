@@ -221,6 +221,13 @@ impl Session {
     pub(super) fn runs(&mut self, ui: &mut Ui, current: &TargetDetail) {
         ui.horizontal_wrapped(|ui| {
             title(ui, Page::Runs.title());
+            if ui
+                .button(Page::Plan.title())
+                .on_hover_text("Open the run planner with your current selections.")
+                .clicked()
+            {
+                self.route(Page::Plan);
+            }
             if action(ui, "Start run", self.denial(false)) {
                 self.plan(LaunchScope::default());
             }
@@ -501,6 +508,22 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_reopens_the_current_plan_without_starting_work() {
+        let ctx = Context::default();
+        let client = Client::new("http://127.0.0.1:0", "test-only").unwrap();
+        let mut app = Session::new(Network::new(&ctx, client), Theme::MaterialLight);
+        app.work.page = Page::Runs;
+        app.work.launch.scope.campaign = "smoke".into();
+        app.work.launch.plan = Some(Arc::new(Plan::default()));
+        let detail = TargetDetail::default();
+        testing::click(&ctx, "Plan a run", |ui| app.runs(ui, &detail));
+        assert_eq!(app.work.page, Page::Plan);
+        assert_eq!(app.work.launch.scope.campaign, "smoke");
+        assert!(app.work.launch.plan.is_some());
+        assert!(app.net.write_key().is_none() && !app.net.busy(Slot::Preview));
+    }
 
     #[test]
     fn empty_result_counts_keep_the_job_total_clear_of_the_run_link() {
