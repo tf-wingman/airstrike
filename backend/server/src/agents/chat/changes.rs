@@ -200,10 +200,9 @@ mod tests {
 
     #[test]
     fn author_handoff_includes_current_step_candidates_that_match_the_coordinate() {
-        let mut before = Definition::default();
-        before.matrices=serde_json::from_value(json!([
+        let before: Definition = serde_json::from_value(json!({"matrices":[
             {"key":"test","dimensions":["os"],"columns":["action:open"],"product":{"default":"required"}}
-        ])).unwrap();
+        ]})).unwrap();
         let mut after = before.clone();
         for (key, value) in [
             ("shared", None),
