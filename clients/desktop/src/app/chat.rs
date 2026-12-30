@@ -17,10 +17,20 @@ impl Composer {
         if !self.text.is_empty() || !self.context.is_empty() || self.pinned.is_some() {
             return false;
         }
-        self.text = format!(
-            "/approve {} {key} @{revision}",
-            kind.label().to_ascii_lowercase()
-        );
+        // Draft canonical command tokens even when editor labels change.
+        let token = match kind {
+            Kind::Host => "host",
+            Kind::Resource => "resource",
+            Kind::Dimension => "dimension",
+            Kind::Matrix => "matrix",
+            Kind::Action => "action",
+            Kind::Behavior => "behavior",
+            Kind::Case => "case",
+            Kind::Campaign => "campaign",
+            Kind::Program => "program",
+            Kind::Definition | Kind::Agent | Kind::Exclusion => return false,
+        };
+        self.text = format!("/approve {token} {key} @{revision}");
         true
     }
 
@@ -34,8 +44,9 @@ impl Composer {
             return Some(usage);
         };
         match kind {
-            "action" | "behavior" | "case" => {}
-            "host" | "resource" | "dimension" | "matrix" | "campaign" | "program" => {
+            "operation" | "action" | "expected_behavior" | "expected-behavior" | "behavior"
+            | "case" => {}
+            "host" | "resource" | "parameter" | "dimension" | "matrix" | "campaign" | "program" => {
                 if access != Access::Owner {
                     return Some("Only the Target owner can approve this kind of entry.");
                 }
@@ -130,7 +141,7 @@ impl Composer {
             for (caption, prompt, allowed) in [
                 ("Summarize", "/review Summarize recent runs and identify the most consequential gaps.", true),
                 ("Review architecture", "/review Review our testing architecture and recommend improvements.", true),
-                ("Discover", "/discover Inspect the authorized project source and infer resources, actions and behaviors.", coordinator || role == AgentRole::Discovery),
+                ("Discover", "/discover Inspect the authorized project source and infer resources, operations and expected behaviors.", coordinator || role == AgentRole::Discovery),
                 ("Edit", "/edit ", role != AgentRole::Analyst),
                 ("Approve", "/approve ", coordinator),
                 ("Plan and run", "/run ", coordinator),
@@ -510,10 +521,10 @@ impl Session {
             .or(approval_denial);
         if draft.text.split_whitespace().next() == Some("/approve") {
             ui.weak(format!(
-                "Revision {}   •   /approve TYPE KEY   •   action, behavior or case",
+                "Revision {}   •   /approve TYPE KEY   •   operation, expected_behavior or case",
                 current.target.revision
             ));
-            ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), dimension, matrix, campaign (not retired) or program (inactive copy).");
+            ui.weak("Owners can also approve inferred drafts by type. Use host (unbound), resource (disabled), parameter, matrix, campaign (not retired) or program (inactive copy).");
         }
         if let Some(reason) = denial.filter(|_| !draft.text.trim().is_empty()) {
             ui.colored_label(ui.visuals().warn_fg_color, reason);
@@ -680,12 +691,37 @@ mod tests {
     }
 
     #[test]
+    fn editor_labels_and_approval_aliases_preserve_the_original_command_tokens() {
+        for (kind, label, token) in [
+            (Kind::Dimension, "parameter", "dimension"),
+            (Kind::Action, "operation", "action"),
+            (Kind::Behavior, "expected behavior", "behavior"),
+            (Kind::Case, "test case", "case"),
+        ] {
+            let mut draft = Composer::default();
+            assert_eq!(kind.label(), label);
+            assert!(draft.stage_approval(kind, "item", 8));
+            assert_eq!(draft.body(9), format!("/approve {token} item @8"));
+            assert_eq!(draft.approval_denial(Access::Owner, 8), None);
+        }
+        for alias in ["operation", "expected_behavior", "expected-behavior"] {
+            let draft = Composer {
+                text: format!("/approve {alias} item @8"),
+                ..Default::default()
+            };
+            assert_eq!(draft.approval_denial(Access::Operator, 8), None);
+            assert!(draft.approval_denial(Access::Operator, 9).is_some());
+        }
+    }
+
+    #[test]
     fn new_approvals_require_the_owner_and_the_reviewed_revision() {
         let mut draft = Composer::default();
         for kind in [
             "host",
             "resource",
             "dimension",
+            "parameter",
             "matrix",
             "campaign",
             "program",

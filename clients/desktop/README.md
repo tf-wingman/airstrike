@@ -161,9 +161,11 @@ a linked run for its exact configuration and prerequisites.
   message pinned to the revision you reviewed. Check the key and select
   **Approve entry** to send it. This shortcut preserves any unsent draft.
   To start from **Approve** in Coordinator chat, use `/approve TYPE KEY`
-  with `action`, `behavior` or `case`. Target owners can also endorse inferred
-  drafts with `host` (unbound), `resource` (disabled), `dimension`, `matrix`,
-  `campaign` (active) or `program` (inactive copy). The client pins the displayed
+  with `operation`, `expected_behavior` or `case`. Target owners can also endorse
+  inferred drafts with `host` (unbound), `resource` (disabled), `parameter`,
+  `matrix`, `campaign` (active) or `program` (inactive copy). The server also
+  accepts `expected-behavior`. Generated drafts keep the original `action`,
+  `behavior` and `dimension` tokens for compatibility. The client pins the displayed
   revision unless you supply it explicitly, as in `/approve matrix documents @7`.
   Approval never activates a draft or calls a model. For all nine types,
   saving a direct edit to an inferred or approved entry marks it as manual
