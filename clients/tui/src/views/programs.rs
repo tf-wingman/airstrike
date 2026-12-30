@@ -40,7 +40,7 @@ impl Context<'_> {
             } else if role.kind == "script" {
                 row = row.action(
                     'a',
-                    "Case definitions",
+                    "Test case definitions",
                     Cmd::Go(Page::Collection(Section::Cases)),
                 );
             }
@@ -82,7 +82,7 @@ impl Context<'_> {
                 "Affects structured observations. Select this key in the step's parser field."
             }
             ProgramKind::Renderer => "Changes report presentation. Recorded verdicts stay fixed.",
-            ProgramKind::Recovery => "Sets safe retry limits for explicitly named cases.",
+            ProgramKind::Recovery => "Sets safe retry limits for explicitly named test cases.",
         };
         let base = origin
             .map(|r| r.content.as_str())

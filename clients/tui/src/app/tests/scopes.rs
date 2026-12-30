@@ -44,6 +44,30 @@ fn scope_editor(app: &mut App) {
 }
 
 #[test]
+fn capability_and_scope_labels_keep_the_original_payload_keys() {
+    let mut app = ready(Access::Owner);
+    app.work.store.detail.as_mut().unwrap().definition.hosts[0]
+        .labels
+        .insert("tier".into(), "gpu".into());
+    press(&mut app, 'h');
+    press(&mut app, 'e');
+    assert!(render(&mut app, 94, 28).contains("Capabilities"));
+    let host = app.dialog.as_mut().unwrap().form.values().unwrap();
+    assert_eq!(host["labels"]["tier"], "gpu");
+    press(&mut app, '\x1b');
+    press(&mut app, 'S');
+    let screen = render(&mut app, 94, 28);
+    for label in ["Test case keys", "Expected behaviors", "Parameters"] {
+        assert!(screen.contains(label), "{label} in {screen}");
+    }
+    let scope = app.dialog.as_mut().unwrap().form.values().unwrap();
+    assert_eq!(scope["host"], "primary");
+    for key in ["cases", "behaviors", "when"] {
+        assert!(scope.get(key).is_some());
+    }
+}
+
+#[test]
 fn advanced_slices_preserve_target_host_or_campaign_selections_on_reopen() {
     for workspace in ['1', 'h', '4'] {
         let mut app = ready(Access::Operator);

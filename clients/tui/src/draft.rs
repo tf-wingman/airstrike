@@ -164,7 +164,7 @@ impl Section {
         }
         let description = || field("description", "Description", Multiline);
         let notes = || field("notes", "Notes", Multiline);
-        let when = || field("when", "Dimensions", Json).help(r#"For example {"os":["linux"]}"#);
+        let when = || field("when", "Parameters", Json).help(r#"For example {"os":["linux"]}"#);
         let disabled = || field("disabled", "Disabled", Toggle);
         fields.extend(match self {
             Self::Hosts => vec![
@@ -173,7 +173,7 @@ impl Section {
                 field("platform", "Platform", Text), field("architecture", "Architecture", Text),
                 field("test", "Test Host", Toggle), field("build", "Build Host", Toggle),
                 field("parallelism", "Job slots", Number),
-                field("labels", "Labels", Json).help(r#"For example {"tier":"gpu"}"#),
+                field("labels", "Capabilities", Json).help(r#"For example {"tier":"gpu"}"#),
                 field("capacity", "Capacity", Json).help(r#"For example {"disk":200}"#),
                 disabled(), notes(),
             ],
@@ -186,21 +186,21 @@ impl Section {
                 field("invalid", "Invalid", Toggle)],
             Self::Actions => vec![description(), field("precondition", "Precondition", Multiline)],
             Self::Behaviors => vec![
-                field("action", "Action key", Text).required(), description(),
+                field("action", "Operation key", Text).required(), description(),
                 field("expectation", "Expectation", Kind::choices(Expectation::ALL)),
                 field("critical", "Critical", Toggle), when(),
                 field("check.field", "Observe", Kind::choices(Field::ALL)),
                 field("check.comparison", "Comparison", Kind::choices(Comparison::ALL)),
                 field("check.value", "Expected value", Text),
                 field("check.pointer", "JSON pointer", Text),
-                field("check.judge", "Judge key", Text).help("Use only for checks that need model judgment"),
+                field("check.judge", "Judge key", Text).help("Use only for assertions that need model judgment"),
                 field("check.rubric", "Rubric", Multiline),
             ],
             Self::Cases => vec![
                 description(),
                 when(), field("tags", "Tags", List),
                 field("hosts", "Allowed Hosts", List),
-                field("labels", "Required labels", Json),
+                field("labels", "Host capabilities", Json).help("Capabilities required on every eligible Host"),
                 field("claims", "Resource claims", Json),
                 field("requires", "Prerequisites", List),
                 field("build", "Build", Text), field("fixture", "Fixture", Text),
@@ -208,8 +208,8 @@ impl Section {
                 field("min_pass", "Required passes", Number).help("Zero requires all trials"),
                 field("exclusive", "Exclusive", Toggle), disabled(),
             ],
-            Self::Campaigns => vec![description(), field("cases", "Case keys", List).help("Empty includes all cases"),
-                field("behaviors", "Behavior keys", List).help("Empty includes all behaviors"),
+            Self::Campaigns => vec![description(), field("cases", "Test case keys", List).help("Empty includes all test cases"),
+                field("behaviors", "Expected behaviors", List).help("Enter keys or leave empty for all expected behaviors"),
                 when(), field("policy", "Coverage", Kind::choices(Coverage::ALL)), field("retired", "Retired", Toggle)],
             Self::Agents => vec![
                 field("role", "Role", Kind::choices(AgentRole::ALL)),
@@ -228,7 +228,7 @@ impl Section {
             fields.push(
                 field("steps", "Ordered steps", Json)
                     .required()
-                    .help("Select a step in case detail and press w to edit it with a form"),
+                    .help("Select a step in test case detail and press w to edit it with a form"),
             );
         }
         if matches!(self, Self::Actions | Self::Behaviors | Self::Cases) {
@@ -475,9 +475,10 @@ pub fn scope_form(scope: &LaunchScope) -> Form {
                 .help("Leave blank for the whole Target"),
             Entry::new("host", "Pin test Host", Kind::Text)
                 .help("Leave blank for automatic placement"),
-            Entry::new("cases", "Case keys", Kind::List),
-            Entry::new("behaviors", "Behavior keys", Kind::List),
-            Entry::new("when", "Dimensions", Kind::Json),
+            Entry::new("cases", "Test case keys", Kind::List),
+            Entry::new("behaviors", "Expected behaviors", Kind::List)
+                .help("Enter expected behavior keys"),
+            Entry::new("when", "Parameters", Kind::Json),
             Entry::new("policy", "Coverage", Kind::Choice(policies))
                 .help("Automatic inherits Campaign policy. Pairwise needs the full grid."),
             Entry::new("seed", "Seed", Kind::Number),

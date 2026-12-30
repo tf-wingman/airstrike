@@ -42,7 +42,7 @@ impl StepDraft {
             .cases
             .iter()
             .find(|case| case.key == case_key)
-            .context("Case no longer available")?
+            .context("Test case no longer available")?
             .clone();
         let index = step
             .map(|id| {
@@ -109,8 +109,9 @@ impl StepDraft {
         }
         fields.extend([
             Entry::new("name", "Name", Text),
-            Entry::new("action", "Action key", Text).required(),
-            Entry::new("behaviors", "Behavior keys", List),
+            Entry::new("action", "Operation key", Text).required(),
+            Entry::new("behaviors", "Expected behaviors", List)
+                .help("Enter expected behavior keys"),
         ]);
         let url = || {
             Entry::new("task.url", "URL", Text)
@@ -177,7 +178,7 @@ impl StepDraft {
             (Some(index), Some(step)) => {
                 ensure!(
                     step.key == self.template.key,
-                    "Edit the whole case to rename a step"
+                    "Edit the whole test case to rename a step"
                 );
                 case.steps[index] = step;
             }

@@ -143,7 +143,10 @@ impl App {
                 let body = editor.save(None)?;
                 self.confirm(
                     editor.title("Remove step"),
-                    format!("Remove step {step} from case {case} at r{}?", body.revision),
+                    format!(
+                        "Remove step {step} from test case {case} at r{}?",
+                        body.revision
+                    ),
                     Change::Definition(Box::new(body)),
                 );
             }
@@ -547,7 +550,7 @@ impl App {
                 let command = words.next();
                 let effect = match command {
                     Some("/iterate") => {
-                        "The Coordinator can change the Target, launch tests, inspect evidence, add deterministic checks and repeat the same steps once. Use fixtures safe to run twice. Interrupting the Agent leaves accepted runs active."
+                        "The Coordinator can change the Target, launch tests, inspect evidence, add deterministic assertions and repeat the same steps once. Use fixtures safe to run twice. Interrupting the Agent leaves accepted runs active."
                     }
                     Some("/run") => "The Coordinator can change the Target and launch tests once.",
                     Some("/discover" | "/edit") => "This instruction can change the Target.",

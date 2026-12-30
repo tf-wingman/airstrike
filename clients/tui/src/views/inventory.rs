@@ -319,7 +319,7 @@ impl Context<'_> {
                             section,
                             &action.key,
                             &action.name,
-                            quantity(count, "behavior"),
+                            quantity(count, "expected behavior"),
                             action,
                         )
                         .badge(Tone::Muted, action.origin.to_string()),
@@ -344,7 +344,7 @@ impl Context<'_> {
                             &behavior.name,
                             provenance(
                                 Some(behavior.origin),
-                                format!("{} · {}", behavior.action, quantity(cases, "case")),
+                                format!("{} · {}", behavior.action, quantity(cases, "test case")),
                             ),
                             behavior,
                         )
@@ -562,7 +562,7 @@ impl Context<'_> {
                             .filter(|b| step.behaviors.contains(&b.key))
                         {
                             text.push_str(&format!(
-                                "\n\n{} · {}\n{}",
+                                "\n\nAssertion · {} · {}\n{}",
                                 b.key,
                                 b.expectation,
                                 json(&b.check)
@@ -619,7 +619,7 @@ impl Context<'_> {
                 seed["action"] = Value::from(key);
                 page.actions.push(self.operator(Button::new(
                     'a',
-                    "Add behavior",
+                    "Add expected behavior",
                     Cmd::Add(Section::Behaviors, Some(seed)),
                 )));
                 for b in def.behaviors.iter().filter(|b| b.action == key) {
@@ -641,8 +641,13 @@ impl Context<'_> {
                     .filter(|c| c.steps.iter().any(|s| s.behaviors.iter().any(|b| b == key)))
                 {
                     page.push(
-                        link(Section::Cases, &case.key, &case.name, "Mapped case".into())
-                            .detail(json(case)),
+                        link(
+                            Section::Cases,
+                            &case.key,
+                            &case.name,
+                            "Mapped test case".into(),
+                        )
+                        .detail(json(case)),
                     );
                 }
                 let mut seed = Section::Cases.blank();
@@ -650,7 +655,7 @@ impl Context<'_> {
                 seed["steps"][0]["behaviors"] = serde_json::json!([key]);
                 page.actions.push(self.operator(Button::new(
                     'a',
-                    "Add case",
+                    "Add test case",
                     Cmd::Add(Section::Cases, Some(seed)),
                 )));
             }
