@@ -62,6 +62,7 @@ impl Agents {
                 let body = SendMessage {
                     agent,
                     content: input_text(&file)?,
+                    ..Default::default()
                 };
                 emit(&client.send_message(target, &body).await?)
             }

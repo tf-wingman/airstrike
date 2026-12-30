@@ -49,6 +49,7 @@ impl Chat {
         let request = SendMessage {
             agent: "coordinator".into(),
             content: content.into(),
+            ..Default::default()
         };
         let cmd = Command::new(format!("messages/{}", scope.target_id()), key, &request)?;
         self.service

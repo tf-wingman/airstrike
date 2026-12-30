@@ -526,6 +526,7 @@ impl App {
                 let body = SendMessage {
                     agent: agent.clone(),
                     content: content.clone(),
+                    ..Default::default()
                 };
                 let mut words = content.split_whitespace();
                 let command = words.next();

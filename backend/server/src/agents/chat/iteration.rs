@@ -56,6 +56,7 @@ impl Agents {
         let input = SendMessage {
             agent: message.agent.clone(),
             content: message.content.clone(),
+            ..Default::default()
         };
         let mut request = Pending::new(message.actor, scope.detail().await?, input)?;
         request.message = message;

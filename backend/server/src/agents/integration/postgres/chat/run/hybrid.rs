@@ -51,6 +51,7 @@ async fn author_case(chat: &Chat, origin: &str) -> anyhow::Result<()> {
     let request = SendMessage {
         agent: AgentRole::CaseAuthor.to_string(),
         content: "/edit Check both outcomes for a GET request to the help endpoint".into(),
+        ..Default::default()
     };
     let command = Command::new("messages", Uuid::now_v7(), &request)?;
     let turn = chat

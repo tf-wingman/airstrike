@@ -135,6 +135,7 @@ mod tests {
             SendMessage {
                 agent: "coordinator".into(),
                 content: content.into(),
+                ..Default::default()
             },
         )
     }

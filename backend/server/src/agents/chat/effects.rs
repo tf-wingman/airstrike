@@ -317,6 +317,7 @@ mod tests {
                 SendMessage {
                     agent: "coordinator".into(),
                     content: "/edit In Editing, untick Save for viewers.".into(),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -381,6 +382,7 @@ mod tests {
             SendMessage {
                 agent: "coordinator".into(),
                 content: "/iterate".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -430,6 +432,7 @@ mod tests {
             SendMessage {
                 agent: "coordinator".into(),
                 content: "/run Check Save for each role.".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -490,6 +493,7 @@ mod tests {
             SendMessage {
                 agent: "coordinator".into(),
                 content: "/run viewer".into(),
+                ..Default::default()
             },
         )
         .unwrap();

@@ -113,6 +113,8 @@ fn generate() -> String {
         ProviderModel,
         MessageRole,
         MessageStatus,
+        ChatView,
+        ChatAction,
         SendMessage,
         Message,
         IncidentStatus,

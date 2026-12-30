@@ -22,6 +22,7 @@ async fn model_discovery_and_chat_stay_in_the_selected_target() {
     let body = SendMessage {
         agent: "agent-one.2".into(),
         content: "Inspect the definition".into(),
+        ..Default::default()
     };
     assert!(
         client

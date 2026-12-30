@@ -76,6 +76,7 @@ mod tests {
             SendMessage {
                 agent: AgentRole::Coordinator.to_string(),
                 content: "/run readiness".into(),
+                ..Default::default()
             },
         )
         .unwrap();

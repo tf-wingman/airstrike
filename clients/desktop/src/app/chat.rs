@@ -425,6 +425,7 @@ impl Session {
             let request = SendMessage {
                 agent: selected.clone(),
                 content: draft.body(current.target.revision),
+                ..Default::default()
             };
             let original = draft.clone();
             self.net.submit(
