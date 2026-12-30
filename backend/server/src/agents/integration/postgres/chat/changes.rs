@@ -2,6 +2,95 @@ mod drafts;
 
 use super::*;
 
+#[tokio::test]
+async fn a_pinned_toggle_persists_once_without_a_model_or_run() -> anyhow::Result<()> {
+    use airstrike_model::{CellIntent, ChatAction, ChatView, Origin, SaveDefinition};
+
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let owner = &chat.scope;
+    let operator = crate::agents::integration::postgres::operator(&chat.store, owner).await?;
+    let initial = owner.detail().await?;
+    let mut seed: SaveDefinition = serde_json::from_value(serde_json::json!({
+        "revision": initial.target.revision, "reason":"Draft the document matrix",
+        "definition":{
+            "actions":[{"key":"save","name":"Save"}],
+            "dimensions":[{"key":"format","values":["html","pdf"]}],
+            "matrices":[{
+                "key":"document","origin":"inferred","dimensions":["format"],
+                "columns":["action:save"],"variants":[
+                    {"config":{"format":"html"},"cells":{"action:save":"off"}},
+                    {"config":{"format":"pdf"},"cells":{"action:save":"off"}}
+                ]
+            }]
+        }
+    }))?;
+    seed.definition.agents = initial.definition.agents;
+    let command = Command::new("definition", Uuid::now_v7(), &seed)?;
+    let saved = owner.save_definition(&command, &seed).await?;
+    let mut expected = saved.definition;
+    let matrix = &mut expected.matrices[0];
+    let mut request = SendMessage {
+        agent: "coordinator".into(),
+        content: "Toggle this cell".into(),
+        action: Some(ChatAction::Toggle),
+        view: Some(ChatView {
+            target_id: owner.target_id(),
+            revision: saved.target.revision,
+            page: "matrix".into(),
+            kind: "cell".into(),
+            key: matrix.key.clone(),
+            config: matrix.variants[1].config.clone(),
+            column: "action:save".into(),
+            from: Some(CellIntent::Off),
+            ..Default::default()
+        }),
+    };
+    let key = Uuid::now_v7();
+    assert!(matches!(
+        chat.submit(&operator, key, request.clone()).await,
+        Err(Error::Forbidden)
+    ));
+    let receipt = chat.submit(owner, key, request.clone()).await?;
+    let done = chat.settled(receipt.id).await?;
+    assert_eq!(done.status, MessageStatus::Completed, "{}", done.error);
+    assert_eq!(chat.submit(owner, key, request.clone()).await?, receipt);
+    assert!(matches!(
+        chat.submit(owner, Uuid::now_v7(), request.clone()).await,
+        Err(Error::Conflict(_))
+    ));
+    matrix.origin = Some(Origin::Manual);
+    matrix.variants[1]
+        .cells
+        .insert("action:save".into(), CellIntent::Required);
+    let changed = owner.detail().await?;
+    assert_eq!(changed.target.revision, saved.target.revision + 1);
+    assert_eq!(changed.definition, expected);
+    let view = request.view.as_mut().unwrap();
+    view.revision = changed.target.revision;
+    view.from = Some(CellIntent::Required);
+    assert!(matches!(
+        chat.submit(owner, key, request.clone()).await,
+        Err(Error::Conflict(_))
+    ));
+    request.content = "Turn this on".into();
+    request.action = Some(ChatAction::Enable);
+    let noop = chat.submit(owner, Uuid::now_v7(), request).await?;
+    assert_eq!(
+        chat.settled(noop.id).await?.status,
+        MessageStatus::Completed
+    );
+    assert_eq!(owner.detail().await?, changed);
+    let history = owner.messages(None).await?;
+    assert_eq!(history.len(), 4);
+    assert_eq!(history[1].reply_to, Some(receipt.id));
+    assert!(history.iter().all(|message| message.model.is_empty()));
+    assert!(chat.simulator.calls("initialize")?.is_empty());
+    assert!(owner.runs().await?.is_empty());
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn discovery_uses_granted_source_and_endorsement_needs_no_model_call() -> anyhow::Result<()> {

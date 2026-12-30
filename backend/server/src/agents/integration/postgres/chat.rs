@@ -51,6 +51,15 @@ impl Chat {
             content: content.into(),
             ..Default::default()
         };
+        self.submit(scope, key, request).await
+    }
+
+    async fn submit(
+        &self,
+        scope: &Scope,
+        key: Uuid,
+        request: SendMessage,
+    ) -> airstrike_storage::Result<Message> {
         let cmd = Command::new(format!("messages/{}", scope.target_id()), key, &request)?;
         self.service
             .send(scope.clone(), &cmd, request, self.dispatcher.clone())
