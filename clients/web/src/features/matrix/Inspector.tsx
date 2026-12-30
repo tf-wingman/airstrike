@@ -16,6 +16,7 @@ import type {
   Step,
   TestCase,
 } from '../../generated'
+import { displayReason } from '../../terms'
 import { useChatDock } from '../../shell/chatDock'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -108,7 +109,7 @@ function CaseReferences({
         </Button>
       )}
       {cases.some((test) => test.disabled) && (
-        <p className="small-text muted">Disabled cases supply no checks to this plan.</p>
+        <p className="small-text muted">Disabled cases supply no assertions to this plan.</p>
       )}
     </div>
   )
@@ -180,7 +181,7 @@ function EvidenceRecord({
       </div>
       {step && <CommandBinding step={step} config={assignment.config} />}
       {(job?.reason || assignment.blocked) && (
-        <div>{displayOutput(job?.reason || assignment.blocked)}</div>
+        <div>{displayOutput(job?.reason || displayReason(assignment.blocked))}</div>
       )}
       {results.slice(0, limit).map((result, i) => (
         <div className="matrix-comparison" key={result.key + result.trial_id + i}>
@@ -201,7 +202,7 @@ function EvidenceRecord({
               </Button>
             )}
           </div>
-          {result.reason && <p>{displayOutput(result.reason)}</p>}
+          {result.reason && <p>{displayOutput(displayReason(result.reason))}</p>}
           <dl className="inventory-facts">
             <dt>Expected</dt>
             <dd>
@@ -316,7 +317,7 @@ function RuleFacts({ rule }: { rule: Behavior }) {
       </dd>
       {requiresCheck(rule) && (
         <>
-          <dt>Check</dt>
+          <dt>Assertion</dt>
           <dd>{expected(rule)}</dd>
         </>
       )}
@@ -416,7 +417,7 @@ export function Inspector({
       )
     } else {
       ask(
-        `${matrix ? 'Spec Matrix ' + matrix.key : 'Matrix selection'} · ${run ? 'Run ' + run.id : revision} · Action ${action?.key ?? 'unknown'} · Behavior ${behavior?.key ?? 'all'} · ${context}`,
+        `${matrix ? 'Spec Matrix ' + matrix.key : 'Matrix selection'} · ${run ? 'Run ' + run.id : revision} · Operation ${action?.key ?? 'unknown'} · Expected behavior ${behavior?.key ?? 'all'} · ${context}`,
       )
     }
     close()
@@ -430,7 +431,7 @@ export function Inspector({
         <h3>{action.name}</h3>
         {editable && (
           <Button small icon={Pencil} onClick={() => edit({ section: 'actions', value: action })}>
-            Edit action
+            Edit operation
           </Button>
         )}
       </div>
@@ -462,7 +463,9 @@ export function Inspector({
         ) : (
           <>
             {decision}
-            {unsaved && <Notice>Unsaved matrix edits. Checks reflect the saved revision.</Notice>}
+            {unsaved && (
+              <Notice>Unsaved matrix edits. Assertions reflect the saved revision.</Notice>
+            )}
             {planned.length > 0 && (!single || (summary.active && summary.state === 'fail')) && (
               <div className="toolbar">
                 {inactive !== planned.length && <Light state={summary.state} />}
@@ -495,7 +498,7 @@ export function Inspector({
                     <h3>
                       {single && selection?.behavior && rule
                         ? 'Expected behavior'
-                        : rule?.name || behavior || 'No behavior declared'}
+                        : rule?.name || behavior || 'No expected behavior declared'}
                     </h3>
                     {fact && disabled(fact) ? (
                       <Status status="disabled" label="Case disabled" />
@@ -521,7 +524,7 @@ export function Inspector({
                       {!focusEvidence && <RuleFacts rule={rule} />}
                     </>
                   )}
-                  {reason && <p>{displayOutput(reason)}</p>}
+                  {reason && <p>{displayOutput(displayReason(reason))}</p>}
                   {records.map((data) => (
                     <EvidenceRecord
                       key={data.check.key}
@@ -543,7 +546,7 @@ export function Inspector({
                   )}
                   {focusEvidence && (
                     <details className="matrix-rule">
-                      <summary>Action and rule details</summary>
+                      <summary>Operation and rule details</summary>
                       {actionInfo}
                       {rule && <RuleFacts rule={rule} />}
                     </details>
@@ -560,7 +563,7 @@ export function Inspector({
                         edit({ section: 'behaviors', value, creating: true })
                       }}
                     >
-                      Add behavior for this configuration
+                      Add expected behavior for this configuration
                     </Button>
                   )}
                   {editable && rule && (
@@ -570,7 +573,7 @@ export function Inspector({
                         icon={Pencil}
                         onClick={() => edit({ section: 'behaviors', value: rule })}
                       >
-                        Edit behavior
+                        Edit expected behavior
                       </Button>
                       {applicable && (
                         <Button

@@ -28,6 +28,7 @@ it('links frozen evidence to its case and job without sending anything to chat',
   const user = userEvent.setup()
   const run = preparedRun()
   const { plan, assessment } = run
+  assessment.checks[0].reason = 'Missing behavior in the plan'
   assessment.checks[0].actual = '\x1b[33m<img src=x>'
   render(
     <Inspector
@@ -42,8 +43,9 @@ it('links frozen evidence to its case and job without sending anything to chat',
   expect(screen.getByText('Pass · Verified refusal')).toBeTruthy()
   expect(screen.getByText('exit_code equals 1')).toBeTruthy()
   expect(screen.getByText('\\x1b[33m<img src=x>')).toBeTruthy()
+  expect(screen.getByText('Missing expected behavior in the plan')).toBeTruthy()
   expect(screen.queryByRole('img')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Edit behavior' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit expected behavior' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Private resource' }))
   expect(workspace.navigate).toHaveBeenCalledWith('cases', 'private', 'record')
   expect(screen.queryByRole('button', { name: 'Step logs' })).toBeNull()
@@ -197,11 +199,12 @@ it('links disabled definitions once for the matching variant without implying co
       edit={vi.fn()}
     />,
   )
-  expect(screen.getByText(fact.reason)).toBeTruthy()
+  expect(screen.getByText('No enabled case implements this expected behavior')).toBeTruthy()
+  expect(fact.reason).toBe('No enabled case implements this behavior')
   expect(screen.getByText('Disabled')).toBeTruthy()
   expect(screen.getByText('Case disabled')).toBeTruthy()
   expect(screen.queryByText('Missing case')).toBeNull()
-  expect(screen.getByText('Disabled cases supply no checks to this plan.')).toBeTruthy()
+  expect(screen.getByText('Disabled cases supply no assertions to this plan.')).toBeTruthy()
   expect(screen.queryByText(/Fast only|Other host|Extra axis|No checks/)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Private resource' }))
   expect(workspace.navigate).toHaveBeenCalledWith('cases', 'private', undefined)
@@ -300,7 +303,7 @@ it('explains an unticked cell and links the applicable rules and cases without a
   expect(screen.queryByText('Mapped')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Review later' }))
   expect(workspace.navigate).toHaveBeenCalledWith('cases', 'frozen', undefined)
-  await user.click(screen.getByRole('button', { name: 'Edit behavior' }))
+  await user.click(screen.getByRole('button', { name: 'Edit expected behavior' }))
   expect(edit).toHaveBeenCalledWith({ section: 'behaviors', value: plan.definition.behaviors[0] })
   await user.click(screen.getByRole('button', { name: 'Ask in chat' }))
   expect(pick).toHaveBeenCalledWith({
@@ -356,7 +359,9 @@ it('retains a column as a text reference without guessing a row', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Ask in chat' }))
   expect(pick).not.toHaveBeenCalled()
   expect(workspace.ask).toHaveBeenCalledWith(
-    expect.stringMatching(/Spec Matrix access.*denied.*All configurations/),
+    expect.stringMatching(
+      /Spec Matrix access.*Operation read.*Expected behavior denied.*All configurations/,
+    ),
   )
   expect(close).toHaveBeenCalledOnce()
 })
@@ -385,7 +390,7 @@ it('keeps shared results out of unticked or inapplicable cells, including action
   expect(screen.getByText('Unticked')).toBeTruthy()
   expect(screen.queryByText('Pass · Verified refusal')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Open job' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Edit behavior' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit expected behavior' })).toBeNull()
   view.rerender(execute())
   expect(screen.getByText('Undecided')).toBeTruthy()
   view.rerender(execute('not_applicable'))
@@ -476,7 +481,7 @@ it('leads with direct cell evidence and keeps the frozen rule available on deman
   expect(screen.queryByText('1 pass')).toBeNull()
   expect(screen.getByText('Observed')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Step logs' })).toBeTruthy()
-  const summary = screen.getByText('Action and rule details')
+  const summary = screen.getByText('Operation and rule details')
   const details = screen.getByText('Origin').closest('details')
   expect(details?.open).toBe(false)
   await user.click(summary)
@@ -500,7 +505,9 @@ it('can define the first applicable behavior for an unticked action', async () =
     />,
   )
   expect(screen.queryByText('Denies access')).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Add behavior for this configuration' }))
+  await user.click(
+    screen.getByRole('button', { name: 'Add expected behavior for this configuration' }),
+  )
   expect(edit).toHaveBeenCalledWith({
     section: 'behaviors',
     creating: true,

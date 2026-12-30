@@ -241,7 +241,7 @@ it('lets an operator correct an individual intent in the inspector without addin
   render(<MatrixPage />)
   await user.selectOptions(await screen.findByLabelText('Coverage'), 'not_applicable')
   expect(screen.getByText(/Unsaved matrix edits/)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Edit behavior' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit expected behavior' })).toBeNull()
   expect(workspace.saveDefinition).not.toHaveBeenCalled()
 })
 

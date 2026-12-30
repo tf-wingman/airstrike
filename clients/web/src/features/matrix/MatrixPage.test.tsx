@@ -161,7 +161,7 @@ it('previews operations without rules and offers an editor for the exact gap', a
   })
   render(<MatrixPage />)
   await user.click(
-    await screen.findByRole('button', { name: 'Add behavior for this configuration' }),
+    await screen.findByRole('button', { name: 'Add expected behavior for this configuration' }),
   )
   expect((screen.getByLabelText('Operation') as HTMLSelectElement).value).toBe('read')
   expect((screen.getByLabelText('safe') as HTMLInputElement).checked).toBe(true)
