@@ -29,6 +29,6 @@ pub use light::{Light, light, verdict_light};
 pub use matrix::{
     MatrixCell, SpecGrid, column_label, intent_label, intent_symbol, matrix_cells, preview_cells,
 };
-pub use requirements::{MatrixEdit, set_requirements};
+pub use requirements::{MatrixEdit, set_product_requirements, set_requirements};
 pub use theme::{Palette, Theme};
 pub use variants::{generate_product, generate_variants};
