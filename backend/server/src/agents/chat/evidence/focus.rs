@@ -95,9 +95,9 @@ pub(super) fn select<'a>(run: &'a Run, view: &ChatView) -> Result<Option<Focus<'
                 .find(|c| c.obligation == item.key);
             sample.push(json!({
                 "key":item.key,"action":item.action,"behavior":item.behavior,
-                "disposition":item.disposition,"reason":excerpt(&item.reason),
+                "disposition":item.disposition,"reason":excerpt(item.display_reason()),
                 "verdict":cell.map(|c| c.verdict),"counts":cell.map(|c| &c.counts),
-                "assessment":cell.map(|c| excerpt(&c.reason))
+                "assessment":cell.map(|c| excerpt(c.display_reason()))
             }));
         }
         summary["obligation_sample"] = json!(sample);

@@ -92,6 +92,39 @@ fn frozen_rows_cells_and_results_use_their_own_checks_even_when_other_rows_faile
 }
 
 #[test]
+fn chat_translates_engine_reasons_but_preserves_observations_and_the_frozen_record() {
+    use airstrike_model::{Disposition, Verdict};
+
+    let (mut run, view) = frozen();
+    let check = run.assessment.checks.last_mut().unwrap();
+    check.verdict = Verdict::Error;
+    check.reason = "Missing behavior in the plan".into();
+    check.actual = "check the action".into();
+    run.assessment.cells[0].reason = "Missing or conflicting planned checks".into();
+    let data = summarize(&run, select(&run, &view).unwrap());
+    let sample = &data["check_sample"][0];
+    assert_eq!(sample["reason"], "Missing expected behavior in the plan");
+    assert_eq!(sample["actual"], "check the action");
+    assert_eq!(
+        data["selection"]["obligation_sample"][0]["assessment"],
+        "Missing or conflicting planned assertions"
+    );
+    let item = &mut run.plan.obligations[0];
+    item.disposition = Disposition::Missing;
+    item.checks.clear();
+    item.reason = "No enabled case implements this behavior".into();
+    let data = summarize(&run, select(&run, &view).unwrap());
+    assert_eq!(
+        data["selection"]["obligation_sample"][0]["reason"],
+        "No enabled case implements this expected behavior"
+    );
+    assert_eq!(
+        run.plan.obligations[0].reason,
+        "No enabled case implements this behavior"
+    );
+}
+
+#[test]
 fn only_the_saved_intent_and_selected_matrix_can_supply_a_result() {
     let (mut run, mut view) = frozen();
     view.column = "behavior:receipt".into();

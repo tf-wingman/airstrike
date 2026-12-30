@@ -114,7 +114,7 @@ fn sample<'a>(checks: impl Iterator<Item = &'a CheckResult> + Clone) -> Vec<Valu
                 "key":check.key,"behavior":check.behavior,"step":check.step,
                 "assignment":check.assignment_key,"trial":check.trial_id,"attempt":check.attempt_id,
                 "verdict":check.verdict,"provisional":check.provisional,
-                "reason":excerpt(&check.reason),
+                "reason":excerpt(check.display_reason()),
                 "expected":excerpt(&check.expected),"actual":excerpt(&check.actual),
             }));
         }
