@@ -87,30 +87,37 @@ the first column to expand the others. See the [JSON field map](../../docs/defin
 when editing an export.
 
 - **Specification** records what needs testing. Tick a cell, a row or a
-  column. **Filters** limits bulk edits to matching configurations. A column
-  tick affects every matching row across pages. **This page** affects only
-  visible rows and columns. Bulk changes skip inapplicable cells.
+  column. **All combinations** opens a [Cartesian product](../../docs/matrix.md)
+  in pages of up to 32 rows and 16 columns. Jump by page number or use
+  parameter filters across the whole product. Search and bulk changes
+  apply within the loaded page. The matrix total counts required cells across
+  pages. A handpicked table can tick a column across all matching rows.
+  Bulk changes skip inapplicable cells.
 - Use the arrow keys to move, Space to toggle and Enter to inspect. The
   inspector also lets you mark a cell undecided or inapplicable. Follow a
   linked case to see the executable steps. One case can serve many cells.
+  For a product, edit **Expected behavior for this cell** independently.
+  Changing the text clears its assertion links. Select the matching checks
+  or leave a visible gap. **Use default** restores the inherited behavior.
 - In **Edit matrix**, open a parameter and tick values or choose **Use all
   values**. The preview updates immediately across all parameters. **Supported
   combinations** limits this matrix to compatible rows. **Shared rules**
   manages definitions that may affect several workflows.
-- Existing rows keep their decisions. When expanding a saved matrix, check
-  **New cells** to see how new combinations will start. Review counts and
-  confirm removals before saving. To add just one combination, choose **Pick rows** and
-  **Add configuration**. Choose **Generate configurations** to restore all
-  supported combinations.
-- **Save changes** records a revision. Unsaved ticks survive switching pages
-  and Targets in the current session. A reload or sign-out clears the draft.
+- **Default coverage** sets the decision for every product cell that
+  inherits it, including future combinations. Review affected exceptions
+  before narrowing a domain. For a handpicked table, use **Pick rows** and
+  **Add configuration**. Check **New cells** before generating more rows.
+- **Save changes** records a revision. Save or discard a product draft
+  before paging or filtering. Unsaved ticks survive switching views and Targets
+  in the current session. Reloading or signing out clears the draft.
   Launches use the saved revision.
 - Use the play button on a ticked row to preview that row alone. **Run
   matrix** previews all saved ticks in this matrix, including rows hidden
   by table filters. Review the planned jobs, Host and assertions before
   choosing **Start run**. A single case can satisfy several ticks in one job.
-- **Execution** opens a matrix run on its selected rows. Turn off **This
-  run only** to see the other rows in that revision. Green means pass,
+- **Execution** opens the frozen revision. A product opens near a selected
+  configuration for a matrix run. **This run only** filters the loaded rows
+  when a subset was selected. Green means pass,
   yellow needs attention, red means failure, white means not run and blue
   means in progress. A dash has no verdict. Select a light to compare the
   expected and observed values, inspect the job or read its step logs.
