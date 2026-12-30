@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Copy, CornerDownRight, LockKeyhole, Pencil, Plus, RotateCcw, Workflow } from 'lucide-react'
 import type { Definition, Program, ProgramRole } from '../../generated'
+import { pages } from '../../routes'
 import {
   Button,
   Drawer,
@@ -459,10 +460,10 @@ function Programs() {
   return (
     <>
       <PageHeader
-        title="Deterministic Programs"
+        title={pages.programs}
         description={
           roles.length +
-          (roles.length === 1 ? ' role · ' : ' roles · ') +
+          (roles.length === 1 ? ' deterministic role · ' : ' deterministic roles · ') +
           definition.programs.length +
           (definition.programs.length === 1 ? ' Target implementation' : ' Target implementations')
         }

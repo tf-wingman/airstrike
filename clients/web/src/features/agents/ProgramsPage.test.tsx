@@ -79,6 +79,7 @@ it('keeps core read-only and excludes Agent roles from the deterministic catalog
   route = { id: core.key }
   render(<ProgramsPage />)
   const inspector = within(screen.getByRole('dialog'))
+  expect(screen.getByRole('heading', { name: 'Programs', level: 1 })).toBeTruthy()
   expect(inspector.getByText('Locked')).toBeTruthy()
   expect(inspector.queryByRole('button', { name: /clone|edit/i })).toBeNull()
   expect(screen.queryByText('Judge')).toBeNull()
