@@ -24,6 +24,23 @@ pub fn validate_task(task: &Task) -> Result<(), String> {
         Task::Command { command } if !valid_key(command) => {
             Err("Expected a named command binding".into())
         }
+        Task::CommandMap { routes } => {
+            if !(1..=limits::COMMAND_ROUTES).contains(&routes.len()) {
+                return Err(format!(
+                    "Expected 1 to {} command routes",
+                    limits::COMMAND_ROUTES
+                ));
+            }
+            for (index, route) in routes.iter().enumerate() {
+                if !valid_key(&route.command) || route.when.is_empty() {
+                    return Err(format!(
+                        "Command route {} needs a fixed command and at least one condition",
+                        index + 1
+                    ));
+                }
+            }
+            Ok(())
+        }
         Task::Http { url, method, body } => {
             endpoint(url)?;
             match method.to_ascii_uppercase().as_str() {

@@ -83,7 +83,7 @@ pub(super) fn case(
                     .map(|b| b.key.as_str()),
             );
             number(ui, "Timeout (ms)", &mut step.timeout_ms, 0);
-            task(ui, &mut step.task, bindings, &d.agents);
+            task(ui, &mut step.task, bindings, &d.agents, &d.dimensions);
             ui.collapsing("Step requirements and parser", |ui| {
                 strings(ui, "Requirements", &mut step.requires);
                 select(
@@ -115,10 +115,28 @@ pub(super) fn case(
     }
 }
 
-fn task(ui: &mut Ui, task: &mut Task, bindings: &[Binding], agents: &[Agent]) {
+fn command_binding(ui: &mut Ui, command: &mut String, bindings: &[Binding]) {
+    let mut commands: Vec<_> = bindings
+        .iter()
+        .filter(|b| b.enabled)
+        .flat_map(|b| b.commands.iter().map(String::as_str))
+        .collect();
+    commands.sort_unstable();
+    commands.dedup();
+    select(ui, "Bound command", command, commands, "Choose a command");
+}
+
+fn task(
+    ui: &mut Ui,
+    task: &mut Task,
+    bindings: &[Binding],
+    agents: &[Agent],
+    dimensions: &[Dimension],
+) {
     let kind = match task {
         Task::Echo { .. } => "Echo",
         Task::Command { .. } => "Command",
+        Task::CommandMap { .. } => "Command by variant",
         Task::Http { .. } => "HTTP",
         Task::Browser { .. } => "Browser",
         Task::Script { .. } => "Sandboxed script",
@@ -131,6 +149,7 @@ fn task(ui: &mut Ui, task: &mut Task, bindings: &[Binding], agents: &[Agent]) {
             for label in [
                 "Echo",
                 "Command",
+                "Command by variant",
                 "HTTP",
                 "Browser",
                 "Sandboxed script",
@@ -143,6 +162,9 @@ fn task(ui: &mut Ui, task: &mut Task, bindings: &[Binding], agents: &[Agent]) {
         *task = match next {
             "Command" => Task::Command {
                 command: String::new(),
+            },
+            "Command by variant" => Task::CommandMap {
+                routes: vec![CommandRoute::default()],
             },
             "HTTP" => Task::Http {
                 method: "GET".into(),
@@ -171,14 +193,31 @@ fn task(ui: &mut Ui, task: &mut Task, bindings: &[Binding], agents: &[Agent]) {
             number(ui, "Delay (ms)", delay_ms, 0);
         }
         Task::Command { command } => {
-            let mut commands: Vec<_> = bindings
-                .iter()
-                .flat_map(|b| b.commands.iter().map(String::as_str))
-                .collect();
-            commands.sort_unstable();
-            commands.dedup();
-            select(ui, "Bound command", command, commands, "Choose a command");
+            command_binding(ui, command, bindings);
             ui.weak("Only operator-approved commands can run on an eligible Host.");
+        }
+        Task::CommandMap { routes } => {
+            ui.weak("Exactly one command must match each selected variant.");
+            let mut remove = None;
+            for (index, route) in routes.iter_mut().enumerate() {
+                egui::CollapsingHeader::new(format!("{}. {}", index + 1, route.command))
+                    .id_salt(("route", index))
+                    .show(ui, |ui| {
+                        command_binding(ui, &mut route.command, bindings);
+                        filters(ui, &mut route.when, dimensions);
+                        if ui.button("Remove route").clicked() {
+                            remove = Some(index);
+                        }
+                    });
+            }
+            if let Some(index) = remove {
+                routes.remove(index);
+            }
+            if routes.len() < definition_limits::COMMAND_ROUTES
+                && ui.button("+ Add route").clicked()
+            {
+                routes.push(CommandRoute::default());
+            }
         }
         Task::Http { url, method, body } => {
             field(ui, "URL", url);

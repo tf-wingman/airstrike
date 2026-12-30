@@ -6,7 +6,7 @@ const MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// The dispatcher resolves only names requested by the enrolled command and
 /// verifies the stored bytes. Here we check their provenance in this attempt.
 pub(super) fn available(case: &TestCase, attempt: &Attempt, step: &Step) -> Vec<Artifact> {
-    if !matches!(step.task, Task::Command { .. }) {
+    if !matches!(step.task, Task::Command { .. } | Task::CommandMap { .. }) {
         return Vec::new();
     }
     let history = &attempt.observations;

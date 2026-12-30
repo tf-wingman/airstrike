@@ -11,6 +11,7 @@ pub const ACTIONS: usize = 16384;
 pub const BEHAVIORS: usize = 16384;
 pub const CASES: usize = 4096;
 pub const STEPS: usize = 1024;
+pub const COMMAND_ROUTES: usize = 1024;
 pub const BROWSER_OPERATIONS: usize = 256;
 pub const CAMPAIGNS: usize = 4096;
 pub const AGENTS: usize = 1024;

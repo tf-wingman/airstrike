@@ -108,6 +108,13 @@ impl<'a> Grants<'a> {
             let task = &case.steps[i].task;
             match task {
                 Task::Command { command } => needs.push(Need::Command("test", command)),
+                Task::CommandMap { routes } => {
+                    let command =
+                        super::parameters::command_for(routes, &job.config).map_err(|e| {
+                            format!("{e} at step '{}' in case '{}'", case.steps[i].key, case.key)
+                        })?;
+                    needs.push(Need::Command("test", command));
+                }
                 Task::Script { .. } => needs.push(Need::Sandbox),
                 Task::Http { url, .. } | Task::Browser { url, .. } => {
                     let mut initial = url.clone();

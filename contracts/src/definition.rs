@@ -345,6 +345,14 @@ fn imports_require_a_real_task() {
     assert!(parse(r#"{"key":"a","action":"act","task":{"kind":"echo","text":""}}"#).is_ok());
 }
 
+// A dimension selects among named grants. Neither keys nor arguments are
+// templated, and an unmatched selection never falls back to a command.
+declaration!(required CommandRoute {
+    command: String,
+    #[serde(deserialize_with = "decode::filters")]
+    when: Filters
+});
+
 // Internally tagged enums also accept positional sequences by default.
 // Keep one variant list for Step imports and standalone worker requests.
 macro_rules! tasks {
@@ -384,6 +392,10 @@ tasks! {
         },
         Command {
             command: String,
+        },
+        CommandMap {
+            #[serde(deserialize_with = "decode::list::<_, _, COMMAND_ROUTES>")]
+            routes: Vec<CommandRoute>,
         },
         Http {
             url: String,

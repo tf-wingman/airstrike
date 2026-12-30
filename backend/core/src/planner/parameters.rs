@@ -1,12 +1,38 @@
-use airstrike_model::{Labels, Task};
+use airstrike_model::{CommandRoute, Labels, Task};
 use serde_json::Value;
 use url::{Url, form_urlencoded::byte_serialize};
 
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 
-/// Expand data fields only. Operators control command names, script execution,
-/// browser actions and file paths independently of configuration values.
+/// Planning, placement and dispatch must choose the same fixed binding.
+/// A filter compares literal dimension values, never worker arguments.
+pub(super) fn command_for<'a>(
+    routes: &'a [CommandRoute],
+    config: &Labels,
+) -> Result<&'a str, String> {
+    let mut matching = routes
+        .iter()
+        .filter(|route| super::obligations::matches(&route.when, config));
+    let route = matching
+        .next()
+        .ok_or("No command route matches this variant")?;
+    if matching.next().is_some() {
+        return Err("Multiple command routes match this variant".into());
+    }
+    if route.when.is_empty() || !crate::validation::valid_key(&route.command) {
+        return Err("Expected a fixed command and nonempty route conditions".into());
+    }
+    Ok(&route.command)
+}
+
+/// Interpolate data fields only. Operators control command names, script
+/// execution, browser actions and file paths independently of dimension data.
 pub(super) fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
+    if let Task::CommandMap { routes } = task {
+        return Ok(Task::Command {
+            command: command_for(routes, config)?.into(),
+        });
+    }
     let mut task = task.clone();
     match &mut task {
         Task::Echo { text, .. } | Task::Agent { goal: text, .. } => {
@@ -32,6 +58,7 @@ pub(super) fn expand(task: &Task, config: &Labels) -> Result<Task, String> {
             }
         }
         Task::Command { .. } | Task::Script { .. } => {}
+        Task::CommandMap { .. } => unreachable!("resolved before interpolation"),
     }
     Ok(task)
 }

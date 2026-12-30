@@ -72,6 +72,14 @@ pub(super) fn normalize(def: &mut Definition) {
         for step in &mut case.steps {
             step.behaviors.sort_unstable();
             step.requires.sort_unstable();
+            if let airstrike_model::Task::CommandMap { routes } = &mut step.task {
+                for route in routes.iter_mut() {
+                    normalize_filters(&mut route.when);
+                }
+                routes.sort_unstable_by(|a, b| {
+                    a.when.cmp(&b.when).then_with(|| a.command.cmp(&b.command))
+                });
+            }
         }
     }
 }

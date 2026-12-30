@@ -68,9 +68,19 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
             .and_then(|_| cases::check(case, &actions, &behaviors))
             .map_err(|e| format!("{e} in case '{}'", case.key))?;
         for step in &case.steps {
-            crate::planner::expand(&step.task, &sample)
-                .and_then(|expanded| validate_task(&expanded))
-                .map_err(|e| format!("{e} at step '{}' in case '{}'", step.key, case.key))?;
+            let result = if let airstrike_model::Task::CommandMap { routes } = &step.task {
+                // A synthetic placeholder value is not a product variant.
+                // Check filters now, then resolve each selected assignment.
+                validate_task(&step.task).and_then(|_| {
+                    routes
+                        .iter()
+                        .try_for_each(|route| domains.check(&route.when))
+                })
+            } else {
+                crate::planner::expand(&step.task, &sample)
+                    .and_then(|expanded| validate_task(&expanded))
+            };
+            result.map_err(|e| format!("{e} at step '{}' in case '{}'", step.key, case.key))?;
         }
     }
     let mut patterns = BTreeSet::new();

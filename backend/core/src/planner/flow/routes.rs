@@ -32,6 +32,7 @@ impl Routes {
     pub(super) fn task(task: &Task) -> Result<Self, String> {
         let mut routes = Self::default();
         match task {
+            Task::CommandMap { .. } => {} // Fixed command keys and literal filters only.
             Task::Echo { text, .. }
             | Task::Script { script: text }
             | Task::Command { command: text } => {

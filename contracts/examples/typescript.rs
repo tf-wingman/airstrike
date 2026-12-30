@@ -65,6 +65,7 @@ fn generate() -> String {
         Matcher,
         TestCase,
         Step,
+        CommandRoute,
         Task,
         Campaign,
         Agent,

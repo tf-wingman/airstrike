@@ -204,6 +204,7 @@ impl Worker {
             return Err("Step timeout exceeds the host grant");
         }
         match &req.task {
+            Task::CommandMap { .. } => Err("Command routes must be resolved before dispatch"),
             Task::Agent { .. } => Err("Agent steps require the server's agent driver"),
             Task::Script { .. } if !profile.allow_scripts => {
                 Err("Scripts are disabled on this host")
@@ -321,6 +322,9 @@ impl Worker {
             }
             Task::Browser { .. } => browser::execute(&self.profile, req, cancel, evidence).await,
             Task::Agent { .. } => Outcome::blocked("Agent steps require the server agent driver"),
+            Task::CommandMap { .. } => {
+                Outcome::blocked("Command routes must be resolved before dispatch")
+            }
         }
     }
 }
@@ -433,6 +437,17 @@ mod tests {
             redact: vec!["hidden".into()],
             ..WorkerProfile::default()
         }
+    }
+
+    #[tokio::test]
+    async fn reject_a_command_map_that_was_not_resolved_by_the_planner() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = Worker::new(profile(), dir.path().into()).unwrap();
+        let mut req = request();
+        req.task = Task::CommandMap { routes: vec![] };
+        let result = worker.invoke(req, CancellationToken::new(), None).await;
+        assert_eq!(result.state, OutcomeState::Blocked);
+        assert!(result.stdout.is_empty() && result.exit_code.is_none());
     }
 
     #[tokio::test]

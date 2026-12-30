@@ -40,6 +40,7 @@ pub(super) fn validate(plan: &Plan) -> Result<(), String> {
 
 fn parameterized(task: &Task) -> bool {
     match task {
+        Task::CommandMap { .. } => true,
         Task::Echo { text, .. } => text.contains("{{"),
         Task::Agent { goal, .. } => goal.contains("{{"),
         Task::Http { url, body, .. } => {
