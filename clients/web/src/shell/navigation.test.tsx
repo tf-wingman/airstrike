@@ -31,6 +31,34 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('groups test design, execution and automation and keeps Hosts searchable', async () => {
+  const user = userEvent.setup()
+  mount()
+  const nav = screen.getByRole('navigation', { name: 'Target workspaces' })
+  expect([...nav.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+    'Test Design',
+    'Test Execution',
+    'Automation',
+  ])
+  expect([...nav.querySelectorAll('a')].map((link) => link.textContent)).toEqual([
+    'Overview',
+    'Resources',
+    'Spec Matrices',
+    'Test Cases',
+    'Campaigns',
+    'Runs',
+    'Results',
+    'Incidents',
+    'Agents',
+    'Programs',
+    'Settings',
+  ])
+  await user.keyboard('{Control>}k{/Control}')
+  await user.type(screen.getByRole('combobox'), 'hosts')
+  await user.keyboard('{Enter}')
+  expect(location.hash).toBe('#/targets/project/hosts')
+})
+
 it('finds a case by keyboard without an external search service', async () => {
   const user = userEvent.setup()
   const state = mount()
@@ -74,7 +102,7 @@ it('opens a named specification directly from Quick find', async () => {
   ]
   await user.keyboard('{Control>}k{/Control}')
   await user.type(screen.getByRole('combobox'), 'editor-access')
-  expect(screen.getByRole('option', { name: 'Edit access, Spec matrices' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'Edit access, Spec Matrices' })).toBeTruthy()
   await user.keyboard('{Enter}')
   expect(decodeURIComponent(location.hash)).toBe(
     '#/targets/project/matrix//{"matrix":"editor-access"}',
@@ -100,7 +128,7 @@ it('keeps imported key-only cases and complete run IDs searchable', async () => 
   await user.keyboard('{Control>}k{/Control}')
   const search = screen.getByRole('combobox')
   await user.type(search, 'request')
-  expect(screen.getByRole('option', { name: 'request, Test cases' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'request, Test Cases' })).toBeTruthy()
   await user.clear(search)
   await user.type(search, 'first-run')
   await user.keyboard('{Enter}')
@@ -112,7 +140,7 @@ it('leaves navigation available to viewers but disables launch', async () => {
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Start run' }))
   expect(state.launch).not.toHaveBeenCalled()
-  expect(screen.getByRole('link', { name: 'Spec matrices' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Spec Matrices' })).toBeTruthy()
   await user.click(screen.getByRole('button', { name: /Switch Target/ }))
   expect(await screen.findByRole('option', { name: /Fixture/ })).toBeTruthy()
 })

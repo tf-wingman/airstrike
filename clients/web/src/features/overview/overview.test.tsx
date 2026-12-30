@@ -149,7 +149,7 @@ it('distinguishes disabled cases from behaviors without any implementation in th
   expect(disabledLink.textContent).toContain('Working matrix · 1 behavior')
   const gap = screen.getByRole('link', { name: /No linked case.*Read receipt/ })
   expect(gap.getAttribute('href')).toBe('#/targets/project/matrix//check')
-  expect(screen.getByRole('link', { name: /Test cases.*1 disabled/ })).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Test Cases.*1 disabled/ })).toBeTruthy()
 })
 
 it('summarizes disabled combinations from the frozen plan without hiding actionable results', async () => {

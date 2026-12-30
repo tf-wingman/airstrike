@@ -41,7 +41,7 @@ test('use all values generates supported rows and a single saved tick launches i
     },
   )
   await login(page)
-  await page.getByRole('link', { name: 'Spec matrices' }).click()
+  await page.getByRole('link', { name: 'Spec Matrices' }).click()
   await page.getByRole('button', { name: 'Specification', exact: true }).click()
   await page.getByRole('button', { name: 'Edit matrix' }).click()
   const editor = page.getByRole('dialog')
@@ -94,7 +94,7 @@ test('edits a specification without losing a draft or rewriting accepted evidenc
     ]
   })
   await login(page)
-  const matrices = page.getByRole('link', { name: 'Spec matrices' })
+  const matrices = page.getByRole('link', { name: 'Spec Matrices' })
   await matrices.click()
   const result = page.getByRole('button', { name: /Acknowledge request · os=test · Fail/ })
   await result.click()
@@ -105,7 +105,7 @@ test('edits a specification without losing a draft or rewriting accepted evidenc
   const tick = page.getByRole('checkbox', { name: /Acknowledge request · os=test/ })
   await expect(tick).toBeChecked()
   await tick.click()
-  await page.getByRole('link', { name: 'Test cases' }).click()
+  await page.getByRole('link', { name: 'Test Cases' }).click()
   await expect(page.getByRole('heading', { name: 'Test cases' })).toBeVisible()
   await matrices.click()
   await expect(tick).not.toBeChecked()

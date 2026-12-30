@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Incident, Run, RunSummary } from '../../generated'
 import { displayReason } from '../../terms'
-import { pathFor, type Page } from '../../routes'
+import { pages, pathFor, type Page } from '../../routes'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
@@ -134,8 +134,8 @@ function Inventory() {
   ]
   const names: Partial<Record<Page, string>> = {
     hosts: 'Hosts',
-    matrix: 'Behaviors',
-    cases: 'Test cases',
+    matrix: 'Expected behaviors',
+    cases: pages.cases,
     campaigns: 'Active campaigns',
     agents: 'Enabled Agents',
   }

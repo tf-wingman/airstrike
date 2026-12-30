@@ -157,7 +157,7 @@ it('shows and filters host and shared resource origins without altering record l
 
     state.route.id = ''
     view.rerender(<HostsPage />)
-    await user.click(screen.getByRole('button', { name: 'Resources' }))
+    await user.click(screen.getByRole('button', { name: 'List' }))
     await user.clear(search)
     await user.type(search, 'approved')
     expect(screen.getByText('Approved')).toBeTruthy()
@@ -242,7 +242,7 @@ it('exposes the same shared resource through the tree, list and matrix', async (
   await user.click(screen.getByRole('button', { name: 'Expand Test VM resources' }))
   await user.click(screen.getByRole('button', { name: 'Volume' }))
   expect(state.navigate).toHaveBeenCalledWith('hosts', '~resource', 'scratch')
-  await user.click(screen.getByRole('button', { name: 'Resources' }))
+  await user.click(screen.getByRole('button', { name: 'List' }))
   expect(screen.getAllByText('64 GiB')).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'Matrix' }))
   expect(screen.getAllByRole('button', { name: /Volume on .+, attached/ })).toHaveLength(2)

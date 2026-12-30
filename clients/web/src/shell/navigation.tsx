@@ -53,8 +53,8 @@ const icons: Record<Page, LucideIcon> = {
 
 const groups: [string, Page[]][] = [
   ['', ['overview']],
-  ['Testing', ['hosts', 'matrix', 'cases', 'campaigns']],
-  ['Execution', ['runs', 'results', 'incidents']],
+  ['Test Design', ['hosts', 'matrix', 'cases', 'campaigns']],
+  ['Test Execution', ['runs', 'results', 'incidents']],
   ['Automation', ['agents', 'programs']],
 ]
 
@@ -272,6 +272,7 @@ function QuickFind({ close }: { close: () => void }) {
     .filter((page) => page !== 'chat')
     .map((page) => ({
       name: pages[page],
+      identifier: page === 'hosts' ? 'Hosts' : undefined,
       section: 'Page',
       href: pathFor(target.id, page),
       icon: icons[page],
@@ -281,7 +282,7 @@ function QuickFind({ close }: { close: () => void }) {
       items.push({
         name: item.name || item.key,
         identifier: item.key,
-        section: pages[key],
+        section: key === 'hosts' ? 'Host' : pages[key],
         href: pathFor(target.id, key, item.key),
         icon: icons[key],
       })
@@ -306,7 +307,7 @@ function QuickFind({ close }: { close: () => void }) {
     items.push({
       name: item.name || item.key,
       identifier: item.key,
-      section: 'Behavior',
+      section: 'Expected behavior',
       href: pathFor(target.id, 'matrix', undefined, item.key),
       icon: icons.matrix,
     })
@@ -441,7 +442,7 @@ export function Frame({
           )}
           {target.archived && (
             <Notice tone="info">
-              This Target is archived. An owner can restore it in Target settings.
+              This Target is archived. An owner can restore it in Settings.
             </Notice>
           )}
           {children}

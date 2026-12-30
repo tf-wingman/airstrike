@@ -11,6 +11,7 @@ import {
   Server,
 } from 'lucide-react'
 import type { Host, Resource } from '../../generated'
+import { pages } from '../../routes'
 import { Button, Empty, IconButton, Notice, PageHeader, Search, Status } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { useActivity, type Activity } from './activity'
@@ -443,7 +444,7 @@ function InventoryRoute({ activity, probes }: { activity: Activity; probes: Prob
 
 const views = [
   { name: 'Hosts', icon: Network },
-  { name: 'Resources', icon: List },
+  { name: 'List', icon: List },
   { name: 'Matrix', icon: Grid3X3 },
 ] as const
 
@@ -461,7 +462,7 @@ function Inventory() {
   } = useWorkspace()
   const [query, setQuery] = useState('')
   const [view, setView] = useState<(typeof views)[number]['name']>(
-    !hosts.length && resources.length ? 'Resources' : 'Hosts',
+    !hosts.length && resources.length ? 'List' : 'Hosts',
   )
   const activity = useActivity()
   const probes = useProbes()
@@ -469,7 +470,7 @@ function Inventory() {
   return (
     <div className="inventory-view">
       <PageHeader
-        title="Hosts & resources"
+        title={pages.hosts}
         description={
           count(hosts.length, 'host') + ' · ' + count(resources.length, 'shared resource')
         }

@@ -123,10 +123,8 @@ test('preserves drafts across views and legacy links without leaking them to ano
   const width = await panel.evaluate((el) => el.clientWidth)
   await handle.press('ArrowLeft')
   await expect.poll(() => panel.evaluate((el) => el.clientWidth)).toBeGreaterThan(width)
-  await page.getByRole('link', { name: 'Hosts & resources' }).click()
-  await expect(panel.getByRole('group', { name: 'Chat context' })).toContainText(
-    'Hosts & resources',
-  )
+  await page.getByRole('link', { name: 'Resources' }).click()
+  await expect(panel.getByRole('group', { name: 'Chat context' })).toContainText('Resources')
   await message.press('Escape')
   await expect(panel).toBeHidden()
   await page.keyboard.press('Control+Shift+l')
@@ -147,7 +145,7 @@ test('collapses navigation when resizing chat leaves too little workspace', asyn
   const { panel, toggle } = await workspace(page)
   await toggle.click()
   const grip = panel.getByRole('separator', { name: 'Resize chat' })
-  const link = page.getByRole('link', { name: 'Spec matrices' })
+  const link = page.getByRole('link', { name: 'Spec Matrices' })
   const menu = page.getByRole('button', { name: 'Navigation' })
   await expect(link).toBeVisible()
   await grip.press('End')

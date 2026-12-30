@@ -3,16 +3,16 @@ import { useSyncExternalStore } from 'react'
 export const pages = {
   overview: 'Overview',
   chat: 'Chat',
-  hosts: 'Hosts & resources',
-  matrix: 'Spec matrices',
-  cases: 'Test cases',
+  hosts: 'Resources',
+  matrix: 'Spec Matrices',
+  cases: 'Test Cases',
   campaigns: 'Campaigns',
   runs: 'Runs',
   results: 'Results',
   incidents: 'Incidents',
   agents: 'Agents',
   programs: 'Programs',
-  settings: 'Target settings',
+  settings: 'Settings',
 } as const
 
 export type Page = keyof typeof pages

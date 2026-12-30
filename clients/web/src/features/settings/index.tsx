@@ -1,4 +1,4 @@
-import { pathFor } from '../../routes'
+import { pages, pathFor } from '../../routes'
 import { PageHeader, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { AccessSection } from './Access'
@@ -22,10 +22,10 @@ export function SettingsPage() {
   return (
     <div className="settings-view">
       <PageHeader
-        title="Target settings"
+        title={pages.settings}
         description={`${target.name} · Revision ${target.revision} · ${humanize(target.access)}`}
       />
-      <nav className="settings-links" aria-label="Target settings">
+      <nav className="settings-links" aria-label={pages.settings}>
         {Object.entries(tabs).map(([id, tab]) => (
           <a
             key={id}
