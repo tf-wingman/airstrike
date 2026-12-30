@@ -360,7 +360,12 @@ record!(MatrixPage {
     matrix: String,
     offset: u64,
     total: u64,
+    // Counts for the filtered coordinates and requested columns, across pages.
     totals: MatrixTotals,
+    // Full saved scope, omitted when a filtered view is the only exact count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    matrix_totals: Option<MatrixTotals>,
     columns: Vec<String>,
     rows: Vec<ProductRow>
 });

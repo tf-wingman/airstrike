@@ -180,6 +180,26 @@ impl MatrixPageRequest {
         if total.saturating_mul(columns.len().max(1) as u64) > MAX_SAFE_INTEGER {
             return Err("Narrow the matrix filters to get exact page and cell counts".into());
         }
+        // Launch covers every column and coordinate even when the sheet is
+        // filtered. Count sparse exceptions, reusing the index where possible.
+        let matrix_totals = if !self.when.is_empty() {
+            matrix.totals(def).ok()
+        } else if columns.len() == matrix.columns.len() {
+            Some(totals.clone())
+        } else if let (Some(p), Some(idx)) = (product, &index) {
+            MatrixTotals::product(p, idx, &matrix.columns).ok()
+        } else {
+            Some(MatrixTotals::explicit(
+                matrix.variants.iter(),
+                &matrix.columns,
+            ))
+        }
+        .filter(|counts| {
+            counts
+                .rows
+                .saturating_mul(matrix.columns.len().max(1) as u64)
+                <= MAX_SAFE_INTEGER
+        });
         let offset = match &self.focus {
             Some(config) => {
                 let n = match &index {
@@ -242,6 +262,7 @@ impl MatrixPageRequest {
             columns: columns.clone(),
             total,
             totals,
+            matrix_totals,
             offset,
             rows,
         })
@@ -282,6 +303,7 @@ mod tests {
         let page = q.read(&def).unwrap();
         assert_eq!((page.total, page.offset, page.rows.len()), (4, 2, 1));
         assert_eq!((page.totals.required, page.totals.off), (1, 3));
+        assert_eq!(page.matrix_totals.unwrap().off, 7);
         assert_eq!(def.matrices[0].totals(&def).unwrap().off, 7);
         assert_eq!(page.rows[0].config, focus);
         assert_eq!(page.rows[0].cells.len(), 1);
@@ -298,7 +320,34 @@ mod tests {
         q.when.insert("os".into(), vec!["linux".into()]);
         assert!(q.read(&def).is_err());
         q.focus = None;
-        assert_eq!(q.read(&def).unwrap().totals.off, 2);
+        let filtered = q.read(&def).unwrap();
+        assert_eq!((filtered.totals.off, filtered.totals.required), (2, 0));
+        let full = filtered.matrix_totals.unwrap();
+        assert_eq!((full.rows, full.required, full.off), (4, 1, 7));
+    }
+
+    #[test]
+    fn a_filtered_page_does_not_round_an_unrepresentable_matrix_total() {
+        let mut def = definition();
+        let mut q = MatrixPageRequest {
+            matrix: "all".into(),
+            revision: 1,
+            limit: 1,
+            ..Default::default()
+        };
+        def.matrices[0].product.as_mut().unwrap().overrides.clear();
+        for i in 0..8 {
+            let key = format!("extra{i}");
+            let mut axis = def.dimensions[0].clone();
+            axis.key = key.clone();
+            axis.values = (0..100).map(|v| v.to_string()).collect();
+            def.dimensions.push(axis);
+            def.matrices[0].dimensions.push(key.clone());
+            q.when.insert(key, vec!["1".into()]);
+        }
+        let page = q.read(&def).unwrap();
+        assert_eq!(page.totals.rows, 4);
+        assert!(page.matrix_totals.is_none());
     }
 
     #[test]
