@@ -51,8 +51,9 @@ the recorded evidence for the complete result.
 
 ## Discover, correct and approve
 
-The first word of your message controls what AirStrike can do. Ordinary
-questions and `/review` are read-only. Send each example separately.
+Ordinary questions and `/review` are read-only. The sidebar shows when
+your message matches a direct switch or a command that can change the
+Target. Review the effect before submitting. Send each example separately.
 Use the actual keys and revision shown in your Target.
 
 | Request to the Coordinator | Effect |
@@ -88,8 +89,28 @@ changes in revision history.
 
 ### Tick a requirement in chat
 
-As a Target owner, name the matrix, the row's dimension values and the
-column in a Coordinator request. For example, send
+1. Open the working specification as a Target owner. Choose **Select for
+   chat** and pick the cell you mean. Picking leaves the tick unchanged.
+2. Check the column and dimensions in the Coordinator sidebar. Type
+   `Turn on this button in this matrix`, `Untick this cell` or `Toggle this`.
+3. Confirm the named action. AirStrike checks the saved revision and previous
+   state, changes the selected cell and returns a receipt. No model or test
+   runs. A row selection covers all applicable columns in that row.
+
+The same direct controls support Hosts, resources, Campaigns and eligible
+Target Program clones for owners. Operators and owners can switch cases
+and non-Coordinator Agents. Manage Coordinators and recovery Programs in
+their own views. An approved record stays protected.
+
+Use **Ask in chat** on a detail view to attach its saved reference. The
+server resolves it within the active Target. The model receives selected
+facts without a screen image or your unsaved edits. A saved row number
+refers to the full table in the recorded revision, before filters. Frozen
+results refer to their original run and job. Reselect after a revision
+change. Finish local edits before changing the same matrix in chat.
+
+For a broader request, clear the selection and name the matrix, row
+dimensions and column in an explicit Coordinator command. For example, send
 `/edit In Editing, tick Save for Linux viewers with an active document.`
 
 A tick means the behavior needs testing. Use `untick` to remove that

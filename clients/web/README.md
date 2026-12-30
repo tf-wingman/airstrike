@@ -141,6 +141,20 @@ the reviewed sample. A missing denominator appears as **Unavailable**.
 
 ## Work with the Coordinator
 
+Choose **Chat** in the header or press **Ctrl+Shift+L** or **⌘⇧L**.
+Drag the left edge of the panel to resize it. Collapse it to keep editing
+the page. Drafts stay in memory per Agent until you switch Targets, sign out
+or reload. On the Target list, choose a project to open its conversation.
+
+The reference above the message shows what the Agent will receive. In
+**Spec matrices → Specification**, use **Select for chat** and choose a cell
+or row label. You can also Alt-click a cell or press Alt+Enter on it.
+The highlight follows the exact saved selection. Ask “What does this
+check?” or type “Turn on this button in this matrix” and inspect the
+preview. **Tick** saves the selected requirement without launching a test.
+If you meant to discuss the command, switch **Control** to **Ask** to
+quote it. Use **×** to remove a selection or exclude the current view.
+
 In **Chat**, a starter puts a draft in the composer. Review it before
 choosing **Send**. Use `/run` with a goal for a single launch. Choose
 `/iterate` only when the entire workflow can safely run twice, including
