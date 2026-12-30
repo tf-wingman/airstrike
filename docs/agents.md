@@ -98,6 +98,15 @@ rules directly in the Target. If the Agent lacks the exact row in a large
 table, attach the cell or change it directly. Earlier runs keep their
 original requirements.
 
+When creating a Spec Matrix, describe supported combinations separately
+from the rows you want to test now. For example, send
+`/edit Create Export with platform and format. Desktop supports PDF and text.
+Mobile supports only PDF. Record both profiles. Select only PDF for now
+and tick Export on both platforms.`
+Selecting text later adds a Desktop row only. A missing Host or case
+leaves a gap in testing. It does not change which formats the product supports.
+When revising an existing matrix, the Agent must keep its profiles intact.
+
 ### Correct an inventory or planning draft
 
 As a Target owner, you can ask the Coordinator to revise or remove these

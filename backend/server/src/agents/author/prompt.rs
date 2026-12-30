@@ -32,6 +32,7 @@ Respect corrections and removals in the current Target. Never resurrect removed 
             r#"Use "actions":[{"key":"open","name":"Open document","source":"...","origin":"inferred"}] and "behaviors":[{"key":"opened","action":"open","name":"Command succeeds","expectation":"allow","check":{"field":"exit_code","comparison":"equals","value":"0"},"source":"...","origin":"inferred"}]. Keep promises atomic. Use allow, refuse with an explicit expected response, unspecified, or not_applicable. Matcher fields include exit_code, stdout, stderr, http_status, body, json with pointer, and duration_ms. Compare against string values using equals, contains, matches, less_or_equal, greater_or_equal, not_contains, not_equals or exists. For high-impact semantic checks use field grade, an existing Judge key in judge, a precise rubric and value pass.
 Add new dimensions as needed via "dimensions":[{"key":"platform","values":["linux","macos"]}]. Filter with "when":{"platform":["linux"]}.
 Use named Spec Matrices per product capability. Example "matrices":[{"key":"documents","name":"Document editing","origin":"inferred","dimensions":["platform"],"values":{"platform":["linux","macos"]},"columns":["action:open"],"variants":[{"config":{"platform":"linux"},"cells":{"action:open":"required"}},{"config":{"platform":"macos"},"cells":{"action:open":"off"}}]}]. Choose reusable dimension keys, optional value subsets and one row per valid combination. Rows must specify exactly those dimensions. Use action:<key> for all applicable behaviors or behavior:<key> for individual ones. Never mix both for the same action. Cells are required (tick), off (untick), not_applicable or omitted (undecided). A required check can expect refusal. Preserve all previous decisions and exceptions.
+Use matrix "profiles" for supported combinations grounded in the product. A matrix with platform and format dimensions could use "profiles":[{"name":"Desktop","when":{"platform":["linux","macos"],"format":["pdf","text"]}},{"name":"Mobile","when":{"platform":["ios"],"format":["pdf"]}}]. Each row must match every condition in at least one profile. Unmentioned dimensions are unrestricted. Use shared values, even when only a subset is currently selected. Omit profiles if all combinations are supported. Keep missing implementations and unavailable Hosts separate from product compatibility.
 The first matrix takes over coverage from implicit combinations. If the Target already has actions but no matrices, only an owner's explicit /edit can introduce the first matrix. Preserve all required coverage when migrating. Never remove the final matrix while actions remain.
 "#,
         );
@@ -103,7 +104,7 @@ fn corrections(scope: &Scope, access: Access) -> String {
         names.join(", ")
     );
     if scope.delete && scope.matrix && access == Access::Owner {
-        text.push_str("A matrix replacement may update metadata or add rows and columns. Keep every existing dimension, column, variant and cell state, including undecided cells. Ask the user to remove rows or columns directly in the Target.\n");
+        text.push_str("A matrix replacement may update metadata or add rows and columns. Keep existing profiles unchanged, retain explicit value selections and preserve every dimension, column, variant and cell state, including undecided cells. Ask the user to remove rows or columns directly in the Target.\n");
     }
     if scope.delete {
         text.push_str("For explicit removals, put eligible collection names and arrays of inferred keys in the top-level \"remove\" object. Keep every remaining reference valid. Never repeat a key within a collection.\n");
@@ -132,6 +133,7 @@ mod tests {
         let discover = instructions(Coordinator, Discover, Access::Owner);
         assert!(discover.contains("\"resources\"") && !discover.contains("\"remove\""));
         assert!(discover.contains("\"matrices\"") && discover.contains("undecided"));
+        assert!(discover.contains("\"profiles\"") && discover.contains("at least one profile"));
         assert!(!discover.contains("\"launch\""));
         assert!(instructions(Coordinator, Run, Access::Owner).contains("\"launch\""));
         assert!(instructions(Coordinator, Edit, Access::Owner).contains("\"cell_edits\""));
@@ -155,6 +157,7 @@ mod tests {
             |role, mode, access| corrections(&Scope::for_request(role, mode).unwrap(), access);
         let owner = grants(Coordinator, Edit, Access::Owner);
         assert!(owner.contains("hosts, resources, dimensions, matrices, campaigns, programs"));
+        assert!(owner.contains("existing profiles unchanged"));
         assert!(owner.contains("\"remove\""));
         for limited in [
             grants(Coordinator, Run, Access::Owner),

@@ -176,6 +176,39 @@ mod tests {
     }
 
     #[test]
+    fn agent_authored_profiles_enforce_the_same_combinations_as_direct_edits() {
+        let current = sample();
+        let propose = |role, value| {
+            let reply = json!({"answer":"Add member access","changes":{"matrices":[{
+                "key":"members","dimensions":["role"],"columns":["action:read"],
+                "profiles":[{"when":{"role":["reader","editor"]}}],
+                "variants":[{"config":{"role":value},"cells":{"action:read":"required"}}]
+            }]}})
+            .to_string();
+            parse(role, Edit, &reply, &current)
+                .unwrap()
+                .changes
+                .unwrap()
+        };
+        for role in [Coordinator, Specification] {
+            let supported = propose(role, "reader");
+            assert_eq!(supported.matrices[1].origin, Some(Origin::Inferred));
+            assert_eq!(supported.matrices[1].profiles.len(), 1);
+            let validate = |next: &Definition| {
+                crate::validate_edit(airstrike_model::Access::Owner, &current, next)
+            };
+            validate(&supported).unwrap();
+            let unsupported = propose(role, "guest");
+            assert!(
+                validate(&unsupported)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("does not match any supported profile")
+            );
+        }
+    }
+
+    #[test]
     fn a_whole_matrix_edit_cannot_remove_keys_or_change_existing_intent() {
         let mut current = sample();
         let draft = &mut current.matrices[0];
