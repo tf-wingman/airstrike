@@ -155,9 +155,9 @@ impl Session {
     }
 
     pub(super) fn programs(&mut self, ui: &mut Ui, current: &TargetDetail) {
-        title(ui, "Deterministic Programs");
+        title(ui, Page::Programs.title());
         ui.weak(
-            "Core and shipped Programs are read-only. Clone a template to customize future plans.",
+            "Core and default Programs are read-only. Clone a template to customize a deterministic workflow for this Target.",
         );
         ui.horizontal_wrapped(|ui| {
             let state = &mut self.work.catalog;
