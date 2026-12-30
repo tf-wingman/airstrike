@@ -140,7 +140,7 @@ airstrike replay "$target" "$run"
   `--wait` polls that run's summary until a terminal state, then fetches
   the snapshot. `--check` also waits, writes the
   snapshot and exits 5 unless the state is `finished`, the verdict is
-  `pass` and no current check has a provisional Judge decision. Inspect
+  `pass` and no current Assertion has a provisional Judge decision. Inspect
   `assessment.checks` where `provisional` is true. To accept those decisions
   for this invocation, use `--check --allow-provisional`. The warning stays on
   stderr and stdout retains the original JSON. Failures still exit 5.
@@ -186,20 +186,20 @@ and every other selector exactly as previewed.
 
 Anyone with read access can use `airstrike calibration TARGET RUN` on a
 terminal run to compare provisional Judge decisions with human references.
-It returns counts by behavior and Judge configuration, with the latest
-reference for each reviewed check in each trial. The comparisons describe
-the reviewed sample.
+It returns counts by Expected Behavior and Judge configuration, with the
+latest reference for each reviewed Assertion in each trial. The comparisons
+describe the reviewed sample.
 Calibration never qualifies a Judge, changes a verdict, relaxes `--check`
 or calls a model.
 
 Use `airstrike calibration TARGET RUN history KEY TRIAL_ID` for the latest
 100 references, newest first. Copy `key` and `trial_id` from the same
 `assessment.checks` entry in `airstrike run TARGET RUN`. Trials can share
-a check key.
+an Assertion key.
 
 Operators and owners of an active Target can append a human reference.
-Review the evidence for one provisional `pass`, `fail` or `inconclusive`
-check with an attempt ID. This command prints a separate blank JSON form
+Review an Assertion with an attempt ID and a provisional `pass`, `fail` or
+`inconclusive` verdict. This command prints a separate blank JSON form
 for each eligible decision.
 
 ```sh
@@ -239,18 +239,21 @@ updates in the same request. The Agent proposes the changes and the server
 validates the complete definition before saving it.
 
 Use `/approve KIND KEY [@REVISION]` to approve exactly one entry through
-the Coordinator. Operators and owners can approve `action`, `behavior`
-and `case`. Only Target owners may correct, remove or approve the following
+the Coordinator. Operators and owners can approve an Operation
+(`operation`), an Expected Behavior (`expected_behavior`) or a Test Case
+(`case`). Only Target owners may correct, remove or approve the following
 inferred drafts.
 
 | Kind | Eligible entry |
 | --- | --- |
 | `host` | Host without a binding |
 | `resource` | Disabled Resource |
-| `dimension` | Dimension |
+| `parameter` | Parameter |
+| `matrix` | Spec Matrix |
 | `campaign` | Campaign that has not been retired |
 | `program` | Inactive Target Program clone |
 
+The aliases `action`, `behavior`, `expected-behavior` and `dimension` also work.
 A Program correction must keep the original parent and kind and leave the
 clone inactive. Review the key and revision with `airstrike target "$target"`.
 For a Campaign with the key `smoke` at revision 12, send the following approval.
@@ -267,7 +270,7 @@ Inspect the outcome with `airstrike messages "$target" --agent coordinator`.
 `/run REQUEST` authorizes one launch. Use `/iterate` with an optional goal
 only when the fixtures are safe to repeat. The Coordinator prepares a
 scoped run and waits for final evidence. It may add selected deterministic
-checks and run the same steps once more, then stops. `interrupt` stops iteration. Use
+assertions and run the same steps once more, then stops. `interrupt` stops iteration. Use
 `control` separately for jobs already accepted. Summaries appear in chat
 only when requested.
 

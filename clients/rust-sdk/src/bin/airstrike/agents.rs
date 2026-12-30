@@ -27,13 +27,13 @@ pub enum Agents {
     /// /approve KIND KEY endorses one entry through the Coordinator without a
     /// model call or activation. Append @REVISION to pin the reviewed version,
     /// for example /approve campaign smoke @12.
-    /// Operators and owners can approve action, behavior or case.
+    /// Operators and owners can approve operation, expected_behavior or case.
     /// Only Target owners may correct, remove or approve an inferred host
-    /// (unbound), resource (disabled), dimension, campaign (unretired) or
-    /// program (inactive Target clone).
+    /// (unbound), resource (disabled), parameter, matrix, campaign (unretired)
+    /// or program (inactive Target clone).
     ///
     /// /run REQUEST authorizes one Coordinator launch. /iterate accepts an
-    /// optional goal, waits for evidence and may add deterministic checks and
+    /// optional goal, waits for evidence and may add deterministic assertions and
     /// repeat the steps once. Use repeat-safe fixtures. Interrupt stops
     /// iteration. Use control for accepted jobs.
     #[command(verbatim_doc_comment)]

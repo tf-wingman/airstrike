@@ -118,5 +118,8 @@ async fn invalid_references_fail_locally_before_sending_a_write() {
             .unwrap_err();
         assert_eq!(error.code(), "reference");
         assert!(error.request_key().is_none());
+        if input.key.is_empty() {
+            assert!(error.message().contains("assertion key"));
+        }
     }
 }

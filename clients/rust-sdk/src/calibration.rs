@@ -10,7 +10,7 @@ impl Client {
         self.json(self.request(Method::GET, &path)).await
     }
 
-    /// Append a human decision about one provisional Judge check. The server
+    /// Append a human decision about a provisionally graded Assertion. The server
     /// validates eligibility against the frozen assessment. A correction must
     /// pin the current reference in `previous_id`. Reload on conflict.
     ///
@@ -30,7 +30,7 @@ impl Client {
         {
             return Err(Error::local(
                 "reference",
-                "use the assessment digest, check key, trial and attempt IDs from the frozen run and the current reference ID for a correction",
+                "use the assessment digest, assertion key, trial and attempt IDs from the frozen run and the current reference ID for a correction",
             ));
         }
         if !matches!(
@@ -56,7 +56,7 @@ impl Client {
             .await
     }
 
-    /// Read up to 100 references for a check and trial, newest first.
+    /// Read up to 100 references for an Assertion and trial, newest first.
     pub async fn calibration_history(
         &self,
         target: Uuid,

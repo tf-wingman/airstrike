@@ -15,9 +15,9 @@ pub struct CalibrationArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Read the latest 100 human references for one check and trial, newest first.
+    /// Read up to 100 human references for one Assertion and trial, newest first.
     History {
-        /// Check key from the frozen assessment.
+        /// Assertion key from the frozen assessment.checks entry.
         #[arg(value_parser=NonEmptyStringValueParser::new())]
         key: String,
         trial_id: Uuid,
@@ -25,7 +25,7 @@ enum Command {
     /// Append a human reference or correction from a JSON file or stdin.
     ///
     /// Pin assessment_digest, key, trial_id and attempt_id from the reviewed
-    /// provisional check. Choose pass, fail or inconclusive for verdict and
+    /// provisional Assertion. Choose pass, fail or inconclusive for verdict and
     /// explain your decision in reason (up to 1024 UTF-8 bytes). For corrections,
     /// set previous_id to the current reference ID. Requires operator or owner
     /// access on an active Target.
