@@ -138,28 +138,30 @@ export function CommandRoutes({ routes, edit }: { routes: CommandRoute[]; edit?:
   const editing = edit && position !== undefined && routes[position]
   return (
     <section className="stack command-routes" aria-label="Command routes">
-      <div className="toolbar">
-        <strong>
-          {editing
-            ? 'Route ' + (position + 1) + ' of ' + routes.length
-            : count(routes.length, 'route')}
-        </strong>
-        {edit && !editing && (
-          <Button
-            small
-            icon={Plus}
-            disabled={routes.length >= limit}
-            title={routes.length >= limit ? 'Limit of 1,024 routes' : undefined}
-            onClick={() => {
-              setQuery('')
-              setPosition(routes.length)
-              edit.change([...routes, { command: '', when: {} }])
-            }}
-          >
-            Add route
-          </Button>
-        )}
-      </div>
+      {edit && (
+        <div className="toolbar">
+          <strong>
+            {editing
+              ? 'Route ' + (position + 1) + ' of ' + routes.length
+              : count(routes.length, 'route')}
+          </strong>
+          {!editing && (
+            <Button
+              small
+              icon={Plus}
+              disabled={routes.length >= limit}
+              title={routes.length >= limit ? 'Limit of 1,024 routes' : undefined}
+              onClick={() => {
+                setQuery('')
+                setPosition(routes.length)
+                edit.change([...routes, { command: '', when: {} }])
+              }}
+            >
+              Add route
+            </Button>
+          )}
+        </div>
+      )}
       <p className="small-text muted">
         Each selected variant must match exactly one command route.
       </p>

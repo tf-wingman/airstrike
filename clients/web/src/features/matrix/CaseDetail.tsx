@@ -19,8 +19,9 @@ import { Output } from '../execution/output'
 import { activeSteps } from '../execution/steps'
 import { scopeLabel } from '../execution/summary'
 import { count } from '../resources/shared'
-import { caseLink, caseMatrixIndex, type CaseMatrix } from './case-link'
+import { caseLink, caseMatrixIndex, commandFor, type CaseMatrix } from './case-link'
 import { CaseEditor } from './CaseEditor'
+import { CommandRoutes } from './CommandRoutes'
 import { configLabel } from './projection'
 import { filterText } from './Rules'
 import { expected } from './RuleEditor'
@@ -193,6 +194,12 @@ function DefinitionView({
             </div>
             {action?.precondition && <p>{action.precondition}</p>}
             {!!step.requires.length && <span>Requires {step.requires.join(', ')}</span>}
+            {step.task.kind === 'command_map' && (
+              <details>
+                <summary>{count(step.task.routes.length, 'command route')}</summary>
+                <CommandRoutes routes={step.task.routes} />
+              </details>
+            )}
             {step.behaviors.map((key) => {
               const item = behaviors.get(key)
               return (
@@ -324,7 +331,8 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
     )
   const job = jobs.get(assignment.key)
   const checks = run.assessment.checks.filter((item) => item.assignment_key === assignment.key)
-  const selectedSteps = new Set(activeSteps(test, assignment).map((step) => step.key))
+  const planned = activeSteps(test, assignment)
+  const selectedSteps = new Set(planned.map((step) => step.key))
   return (
     <div className="stack">
       <div className="toolbar">
@@ -365,6 +373,14 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
         </Notice>
       )}
       {!job && <Notice tone="warning">No job record is available for this assignment.</Notice>}
+      {planned.map(({ key, task }) =>
+        task.kind === 'command_map' ? (
+          <div className="toolbar small-text" key={key}>
+            <span className="muted">Planned command · {key}</span>
+            <code>{commandFor(task.routes, assignment.config) ?? 'No unique command route'}</code>
+          </div>
+        ) : null,
+      )}
       {selectedSteps.size < test.steps.length && (
         <details>
           <summary>

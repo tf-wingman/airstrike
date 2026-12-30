@@ -185,6 +185,29 @@ it('shows the intent of each check and keeps its exact rule with technical input
   expect(rules?.open).toBe(true)
 })
 
+it('looks up the planned command in the frozen case and exposes the full map read-only', async () => {
+  const user = userEvent.setup()
+  const { definition } = workspace.latestRun.plan
+  definition.dimensions[0].values.push('fast')
+  definition.cases[0].steps[0].task = {
+    kind: 'command_map',
+    routes: [
+      { command: 'read-fast', when: { mode: ['fast'] } },
+      { command: 'read-safe', when: { mode: ['safe'] } },
+    ],
+  }
+  workspace.route = { id: 'private', sub: 'record' }
+  render(<CasesPage />)
+  expect(screen.getByText('read-safe')).toBeTruthy()
+  expect(screen.queryByText('read-fast')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Definition' }))
+  await user.click(screen.getByText('2 command routes'))
+  const routes = within(screen.getByRole('region', { name: 'Command routes' }))
+  expect(routes.getByText('read-fast')).toBeTruthy()
+  expect(routes.getByText('mode = safe')).toBeTruthy()
+  expect(routes.queryByRole('button', { name: /Edit route/ })).toBeNull()
+})
+
 it('opens a frozen disabled case on its definition when no job was scheduled', async () => {
   const user = userEvent.setup()
   const definition = namedPlan()
