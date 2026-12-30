@@ -115,7 +115,10 @@ function CaseReferences({
   )
 }
 
-function checkIndex(plan: Plan, run?: Run) {
+// An authored requirement can be inspected before planning succeeds.
+type Inspectable = Pick<Plan, 'definition' | 'revision'> &
+  Partial<Pick<Plan, 'assignments' | 'scope' | 'truncated'>>
+function checkIndex(plan: Inspectable, run?: Run) {
   const jobs = new Map(run?.jobs.map((job) => [job.assignment_key, job]))
   const results = new Map<string, CheckResult[]>()
   for (const result of run?.assessment.checks ?? []) {
@@ -125,7 +128,7 @@ function checkIndex(plan: Plan, run?: Run) {
     results.set(id, entries)
   }
   const index = new Map<string, Evidence[]>()
-  for (const assignment of plan.assignments) {
+  for (const assignment of plan.assignments ?? []) {
     const job = jobs.get(assignment.key)
     for (const check of assignment.checks) {
       const entries = index.get(check.obligation) ?? []
@@ -348,7 +351,7 @@ export function Inspector({
   selection: Selection | null
   matrix?: SpecMatrix
   page?: SpecMatrix
-  plan: Plan
+  plan: Inspectable
   run?: Run
   facts: Fact[]
   close: () => void
@@ -385,8 +388,8 @@ export function Inspector({
       ? inspectColumn(matrix, selection, action.key, behaviors, selected, limit)
       : { rows: [], planned: [] }
   const disabled = useMemo(
-    () => disabledCaseLookup(definition, plan.scope.host),
-    [definition, plan.scope.host],
+    () => disabledCaseLookup(definition, plan.scope?.host),
+    [definition, plan.scope?.host],
   )
   const summary = summarize(
     planned.filter((item) => !disabled(item)),
@@ -395,7 +398,9 @@ export function Inspector({
   const inactive = planned.filter(disabled).length
   const context = selection?.configuration
     ? configLabel(selection.configuration)
-    : 'All configurations'
+    : page?.product
+      ? 'Configurations on this page'
+      : 'All configurations'
   const revision = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
   const source = matrix ? (matrix.name || matrix.key) + ' · ' + revision : revision
   function askAboutSelection() {
@@ -472,6 +477,9 @@ export function Inspector({
                 <span className="muted">{summary.breakdown}</span>
                 {inactive > 0 && <span className="muted">{inactive} with disabled cases</span>}
               </div>
+            )}
+            {!plan.assignments && (
+              <Notice>Showing saved requirements. Planning data is unavailable.</Notice>
             )}
             {plan.truncated && (
               <Notice tone="warning">Only part of this matrix was planned.</Notice>

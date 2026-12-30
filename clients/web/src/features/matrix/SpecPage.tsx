@@ -10,6 +10,7 @@ import {
   SquareCheck,
   Activity,
 } from 'lucide-react'
+import { ApiError } from '../../connection'
 import type { CellIntent, Definition, Run, SpecMatrix } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
 import { Button, Notice, errorMessage, shortId, timestamp } from '../../ui'
@@ -208,6 +209,12 @@ export function SpecPage({
       setDraft(undefined)
       notice(count(changed, 'decision') + ' saved.')
     } catch (error) {
+      if (
+        saved.product &&
+        error instanceof ApiError &&
+        (error.status === 409 || error.status === 403 || !error.status)
+      )
+        void refresh()
       setFailure(errorMessage(error))
     } finally {
       setBusy(false)
@@ -406,48 +413,51 @@ export function SpecPage({
         change={change}
         inspect={inspect}
       />
-      {plan && selection && !edit && (!navigation || navigation.view) && (
-        <Inspector
-          key={route.sub}
-          plan={plan}
-          facts={facts}
-          run={run}
-          matrix={draft?.next}
-          page={navigation ? base : undefined}
-          selection={{ ...selection, matrix: matrix.key }}
-          close={() => show(matrix.key, run?.id)}
-          edit={setEdit}
-          readOnly={disabled || !!draft}
-          decision={
-            <>
-              {!run && !disabled && (
-                <Decision
-                  matrix={matrix}
+      {(plan || (navigation?.view && !conflict)) &&
+        selection &&
+        !edit &&
+        (!navigation || navigation.view) && (
+          <Inspector
+            key={route.sub}
+            plan={plan ?? { definition, revision }}
+            facts={facts}
+            run={run}
+            matrix={draft?.next}
+            page={navigation ? base : undefined}
+            selection={{ ...selection, matrix: matrix.key }}
+            close={() => show(matrix.key, run?.id)}
+            edit={setEdit}
+            readOnly={disabled || !!draft}
+            decision={
+              <>
+                {!run && !disabled && (
+                  <Decision
+                    matrix={matrix}
+                    definition={definition}
+                    selection={selection}
+                    change={change}
+                  />
+                )}
+                <CellExpectation
+                  base={base}
                   definition={definition}
                   selection={selection}
-                  change={change}
+                  pending={draft?.expectations}
+                  change={
+                    run || disabled
+                      ? undefined
+                      : (expectations) =>
+                          setDraft(
+                            expectations.length || delta.changed
+                              ? { base, next: matrix, revision, definition, expectations }
+                              : undefined,
+                          )
+                  }
                 />
-              )}
-              <CellExpectation
-                base={base}
-                definition={definition}
-                selection={selection}
-                pending={draft?.expectations}
-                change={
-                  run || disabled
-                    ? undefined
-                    : (expectations) =>
-                        setDraft(
-                          expectations.length || delta.changed
-                            ? { base, next: matrix, revision, definition, expectations }
-                            : undefined,
-                        )
-                }
-              />
-            </>
-          }
-        />
-      )}
+              </>
+            }
+          />
+        )}
       {!run && edit && (
         <RuleEditor
           request={edit}

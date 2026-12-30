@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SpecMatrix } from '../../generated'
 import { preparedRun } from './__tests__/run'
+import { ApiError } from '../../connection'
 import { MatrixPage } from './MatrixPage'
 import { MatrixDrafts } from './drafts'
 
@@ -377,4 +378,41 @@ it('does not display a different named matrix for a missing link or old revision
   }))
   view.rerender(<MatrixPage />)
   expect(screen.getByRole('table', { name: 'Other specification' })).toBeTruthy()
+})
+
+it('edits saved cells without a plan and refreshes a rejected revision without losing the draft', async () => {
+  const user = userEvent.setup()
+  const config = { mode: 'safe' }
+  const column = 'behavior:denied'
+  workspace.snapshot.definition = {
+    ...definition,
+    matrices: [{ ...matrix, variants: [], product: { default: 'off' } }],
+  }
+  workspace.route = {
+    sub: JSON.stringify({ matrix: matrix.key, configuration: config, behavior: 'denied' }),
+  }
+  workspace.api.preview.mockRejectedValueOnce(new Error('Narrow this plan'))
+  workspace.api.matrixPage.mockResolvedValue({
+    matrix: matrix.key,
+    revision: 1,
+    total: 1,
+    offset: 0,
+    columns: [column],
+    rows: [{ config, cells: { [column]: { intent: 'off' } } }],
+  })
+  workspace.api.saveMatrixCells.mockRejectedValueOnce(
+    new ApiError('Revision changed', 'conflict', 409),
+  )
+  const view = render(<MatrixPage />)
+  const input = await screen.findByLabelText('Expected behavior for this cell')
+  await user.type(input, 'Viewer cannot edit')
+  workspace.route = { sub: key }
+  view.rerender(<MatrixPage />)
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Revision changed')
+  expect(workspace.refresh).toHaveBeenCalledOnce()
+  workspace.revision = 2
+  view.rerender(<MatrixPage />)
+  expect(screen.getByText(/draft is still visible/i)).toBeTruthy()
+  expect(workspace.api.saveMatrixCells).toHaveBeenCalledTimes(1)
 })
