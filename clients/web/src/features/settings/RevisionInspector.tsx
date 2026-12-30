@@ -3,6 +3,7 @@ import { History } from 'lucide-react'
 import type { Revision, TargetDetail } from '../../generated'
 import { Button, Drawer, Field, Notice, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from '../agents/AskInChat'
 import { useRead } from '../agents/useRead'
 import { changesBetween, needsOwner } from './definition'
 import { Difference, Review, formatJson } from './Review'
@@ -72,6 +73,10 @@ export function RevisionInspector({ number, records }: { number: number; records
       footer={
         proposal && (
           <>
+            <AskInChat
+              focus={{ page: 'settings', kind: 'revision', key: String(number) }}
+              close={close}
+            />
             <ExportDefinition definition={proposal} revision={number} />
             <Button
               variant="primary"

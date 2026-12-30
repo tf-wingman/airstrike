@@ -6,6 +6,9 @@ import { WorkspaceContext } from '../../workspace'
 import { fixture } from './fixture'
 import { RevisionInspector } from './RevisionInspector'
 
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
+
 afterEach(cleanup)
 
 function mount(number: number) {
@@ -56,6 +59,23 @@ it('uses the preceding revision as the initial comparison for the current one', 
   await user.click(screen.getByRole('button', { name: 'Review restore' }))
   expect(workspace.saveDefinition).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: 'Save revision' })).toBeNull()
+})
+
+it('references the displayed historical revision without copying or restoring the definition', async () => {
+  const { workspace } = mount(2)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ask in chat' }))
+  expect(pick).toHaveBeenCalledExactlyOnceWith({
+    target_id: workspace.target.id,
+    revision: 3,
+    page: 'settings',
+    kind: 'revision',
+    key: '2',
+    config: {},
+    column: '',
+    dirty: false,
+  })
+  expect(workspace.navigate).toHaveBeenCalledExactlyOnceWith('settings', 'revisions')
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
 })
 
 it('keeps the restore review pinned when a new working revision arrives', async () => {
