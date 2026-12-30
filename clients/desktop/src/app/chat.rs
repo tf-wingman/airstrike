@@ -163,6 +163,13 @@ pub(super) struct Chat {
 }
 
 impl Chat {
+    pub(super) fn pinned(&self) -> Option<&ChatView> {
+        if !self.open {
+            return None;
+        }
+        self.drafts.get(&self.agent)?.pinned.as_ref()
+    }
+
     // A second click at the same point can land on an edit button or tick
     // once opening the panel has moved the workspace under the pointer.
     pub(super) fn guard_pick(&mut self, ui: &mut Ui) {

@@ -167,9 +167,12 @@ impl Composer {
     }
 
     pub(super) fn show_view(&mut self, ui: &mut Ui, here: &ChatView) -> ChatView {
-        let view = self.pinned.as_ref().unwrap_or(here);
+        let mut view = self.pinned.as_ref().unwrap_or(here).clone();
+        view.dirty |= here.dirty;
         let mut label = format!("{} · r{}", view.page, view.revision);
-        if !view.kind.is_empty() {
+        if view.kind == view.page {
+            label.push_str(&format!(" · {}", view.key));
+        } else if !view.kind.is_empty() {
             label.push_str(&format!(" · {} {}", view.kind, view.key));
         }
         if let Some(on) = view.enabled {
@@ -200,8 +203,9 @@ impl Composer {
         ui.colored_label(ui.visuals().hyperlink_color, display_text(&label));
         if self.pinned.is_some() && ui.small_button("Use current view").clicked() {
             self.pinned = None;
+            return here.clone();
         }
-        self.pinned.as_ref().unwrap_or(here).clone()
+        view
     }
 }
 
@@ -217,6 +221,7 @@ mod tests {
             "target":{"id":Uuid::new_v4(), "revision":13, "access":"owner"},
             "definition":{
                 "agents":[{"key":"guide", "role":"coordinator"}, {"key":"review","role":"analyst"}],
+                "actions":[{"key":"save", "name":"Save PDF"}],
                 "matrices":[{"key":"basic","dimensions":["os","format"],"columns":["action:save"],
                     "variants":[{"config":{"os":"windows","format":"pdf"},"cells":{"action:save":"off"}}]}]
             }
@@ -349,6 +354,14 @@ mod tests {
         let (mut current, view) = selected_cell();
         current.definition.agents[0].name = "Coordinator".into();
         current.definition.agents[0].model = "example-model".into();
+        let matrix = &mut current.definition.matrices[0];
+        // The selected row and column fall outside the default first page.
+        for n in 0..10 {
+            let mut row = matrix.variants[0].clone();
+            row.config.insert("os".into(), format!("platform-{n}"));
+            matrix.variants.insert(0, row);
+            matrix.columns.insert(0, format!("action:step-{n}"));
+        }
         app.selected = Some(current.target.id);
         app.work.detail = Some(Arc::new(current));
         app.work.page = Page::Matrix;
@@ -369,6 +382,8 @@ mod tests {
             frame.textures_delta.clear();
             for label in [
                 "Select for chat",
+                "windows",
+                "Save PDF",
                 "matrix · r13",
                 "Tick this cell.",
                 "Apply change",

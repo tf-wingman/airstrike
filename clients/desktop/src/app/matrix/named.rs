@@ -323,6 +323,14 @@ impl Session {
             execution: frozen,
             denial: edit_denial,
             update: &board.update,
+            pinned: self.work.chat.pinned().filter(|v| {
+                v.page == "matrix"
+                    && v.key == key
+                    && matches!(v.kind.as_str(), "cell" | "row")
+                    && v.target_id == current.target.id
+                    && v.revision == current.target.revision
+                    && v.run_id == run.map(|r| r.id)
+            }),
         }
         .show(ui, &mut board.filter, &mut board.page);
         if let Some(table::Gesture::Pick(r, c)) = outcome {

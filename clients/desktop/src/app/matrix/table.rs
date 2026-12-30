@@ -15,6 +15,7 @@ pub(super) struct Page {
     columns: usize,
     dimensions: usize,
     pub picking: bool,
+    pinned_page: Option<(usize, Option<usize>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -33,6 +34,7 @@ pub(super) struct Table<'a> {
     pub execution: bool,
     pub denial: Option<&'a str>,
     pub update: &'a str,
+    pub pinned: Option<&'a ChatView>,
 }
 
 fn filter_rows(m: &SpecMatrix, query: &str) -> Vec<usize> {
@@ -302,6 +304,24 @@ impl Table<'_> {
             || !filter.is_empty();
         let row_size = fit(if paged { room - controls } else { room });
         if paged {
+            // Opening chat changes the number of rows and columns that fit.
+            // Follow the selection on reflow, then let the user page freely.
+            let pinned_page = self.pinned.and_then(|v| {
+                let r = rows
+                    .iter()
+                    .position(|&r| m.variants[r].config == v.config)?;
+                let col = m.columns.iter().position(|c| c == &v.column);
+                Some((r / row_size, col.map(|c| c / col_size)))
+            });
+            if page.pinned_page != pinned_page {
+                page.pinned_page = pinned_page;
+                if let Some((row, column)) = pinned_page {
+                    page.rows = row;
+                    if let Some(column) = column {
+                        page.columns = column;
+                    }
+                }
+            }
             ui.horizontal_wrapped(|ui| {
                 pages(ui, "Rows", &mut page.rows, rows.len(), row_size);
                 pages(ui, "Columns", &mut page.columns, m.columns.len(), col_size);
@@ -419,6 +439,26 @@ impl Table<'_> {
             );
             if ui.rect_contains_pointer(rect) {
                 ui.painter().rect_filled(rect, 0, rgb(p.hover));
+            }
+            if let Some(view) = self.pinned.filter(|v| v.config == row.config) {
+                let selected = if view.kind == "row" {
+                    Some(rect)
+                } else {
+                    columns
+                        .iter()
+                        .position(|&c| m.columns[c] == view.column)
+                        .map(|i| column_rect(rect, i))
+                };
+                if let Some(area) = selected {
+                    let accent = rgb(p.accent);
+                    ui.painter().rect(
+                        area.shrink(1.),
+                        3,
+                        accent.gamma_multiply(0.10),
+                        Stroke::new(1.5, accent),
+                        StrokeKind::Inside,
+                    );
+                }
             }
             ui.painter()
                 .hline(rect.x_range(), rect.top(), Stroke::new(1., rgb(p.border)));
