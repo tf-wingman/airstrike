@@ -316,11 +316,19 @@ declaration!(required MatrixPageRequest {
     #[ts(optional)]
     focus: Option<Labels>
 });
+record!(MatrixTotals {
+    rows: u64,
+    required: u64,
+    off: u64,
+    not_applicable: u64,
+    undecided: u64
+});
 record!(MatrixPage {
     revision: i32,
     matrix: String,
     offset: u64,
     total: u64,
+    totals: MatrixTotals,
     columns: Vec<String>,
     rows: Vec<ProductRow>
 });

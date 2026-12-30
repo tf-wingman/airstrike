@@ -17,6 +17,15 @@ impl MatrixProduct {
 }
 
 impl SpecMatrix {
+    pub fn totals(&self, def: &Definition) -> Result<MatrixTotals, String> {
+        if let Some(product) = &self.product {
+            let index = self.product_index(def, &Filters::new())?;
+            MatrixTotals::product(product, &index, &self.columns)
+        } else {
+            Ok(MatrixTotals::explicit(self.variants.iter(), &self.columns))
+        }
+    }
+
     /// Resolve a single saved row, including the full coordinate when the user
     /// selected a filtered or pivoted cell. The ordinal is for display only.
     pub fn saved_row<'a>(
@@ -39,6 +48,73 @@ impl SpecMatrix {
                 .find(|(_, r)| r.config == *config)?;
             Some((n as u64, Cow::Borrowed(row)))
         }
+    }
+}
+
+impl MatrixTotals {
+    fn count(&mut self, intent: ProductIntent) -> &mut u64 {
+        match intent {
+            ProductIntent::Required => &mut self.required,
+            ProductIntent::Off => &mut self.off,
+            ProductIntent::NotApplicable => &mut self.not_applicable,
+            ProductIntent::Undecided => &mut self.undecided,
+        }
+    }
+
+    /// Count a whole filtered product by column, then move one count for
+    /// each matching override. No generated rows enter the calculation.
+    pub fn product(
+        product: &MatrixProduct,
+        index: &CoordinateIndex<'_>,
+        columns: &[String],
+    ) -> Result<Self, String> {
+        let rows = index
+            .total()
+            .ok_or("Narrow the matrix to count its configurations")?;
+        let mut totals = Self {
+            rows,
+            ..Default::default()
+        };
+        let selected: BTreeSet<_> = columns.iter().collect();
+        for column in &selected {
+            let n = totals.count(product.column_intent(column));
+            *n = n
+                .checked_add(rows)
+                .ok_or("Narrow the matrix to count its cells")?;
+        }
+        for (config, cells) in &product.overrides {
+            if !index.contains(config) {
+                continue;
+            }
+            for (key, local) in cells {
+                if let Some(intent) = local.intent
+                    && selected.contains(key)
+                {
+                    *totals.count(product.column_intent(key)) -= 1;
+                    let n = totals.count(intent);
+                    *n = n
+                        .checked_add(1)
+                        .ok_or("Narrow the matrix to count its cells")?;
+                }
+            }
+        }
+        Ok(totals)
+    }
+
+    fn explicit<'a>(rows: impl Iterator<Item = &'a MatrixVariant>, columns: &[String]) -> Self {
+        let mut totals = Self::default();
+        let selected: BTreeSet<_> = columns.iter().collect();
+        for row in rows {
+            totals.rows += 1;
+            totals.undecided += selected.len() as u64;
+            for (key, intent) in &row.cells {
+                if selected.contains(key) {
+                    totals.undecided -= 1;
+                    *totals.count(Some(*intent).into()) += 1;
+                }
+            }
+        }
+        totals
     }
 }
 
@@ -96,13 +172,14 @@ impl MatrixPageRequest {
                     .all(|(k, values)| r.config.get(k).is_some_and(|v| values.contains(v)))
             })
             .collect();
-        let total = match &index {
-            Some(idx) => idx
-                .total()
-                .filter(|&n| n <= MAX_SAFE_INTEGER)
-                .ok_or("Narrow the matrix filters to get an exact page count")?,
-            None => explicit.len() as u64,
+        let totals = match (product, &index) {
+            (Some(p), Some(idx)) => MatrixTotals::product(p, idx, columns)?,
+            _ => MatrixTotals::explicit(explicit.iter().copied(), columns),
         };
+        let total = totals.rows;
+        if total.saturating_mul(columns.len().max(1) as u64) > MAX_SAFE_INTEGER {
+            return Err("Narrow the matrix filters to get exact page and cell counts".into());
+        }
         let offset = match &self.focus {
             Some(config) => {
                 let n = match &index {
@@ -164,6 +241,7 @@ impl MatrixPageRequest {
             matrix: self.matrix.clone(),
             columns: columns.clone(),
             total,
+            totals,
             offset,
             rows,
         })
@@ -203,6 +281,8 @@ mod tests {
         };
         let page = q.read(&def).unwrap();
         assert_eq!((page.total, page.offset, page.rows.len()), (4, 2, 1));
+        assert_eq!((page.totals.required, page.totals.off), (1, 3));
+        assert_eq!(def.matrices[0].totals(&def).unwrap().off, 7);
         assert_eq!(page.rows[0].config, focus);
         assert_eq!(page.rows[0].cells.len(), 1);
         let found = &page.rows[0].cells["action:save"];
@@ -214,8 +294,11 @@ mod tests {
         q.when.insert("os".into(), vec!["mac".into()]);
         let page = q.read(&def).unwrap();
         assert_eq!((page.total, page.offset), (2, 0));
+        assert_eq!((page.totals.required, page.totals.off), (1, 1));
         q.when.insert("os".into(), vec!["linux".into()]);
         assert!(q.read(&def).is_err());
+        q.focus = None;
+        assert_eq!(q.read(&def).unwrap().totals.off, 2);
     }
 
     #[test]
@@ -227,7 +310,9 @@ mod tests {
             limit: 20,
             ..Default::default()
         };
-        let rows = q.read(&def).unwrap().rows;
+        let page = q.read(&def).unwrap();
+        assert_eq!((page.totals.off, page.totals.undecided), (1, 1));
+        let rows = page.rows;
         assert_eq!(rows[0].config["role"], "admin");
         assert_eq!(
             rows[0].cells["action:save"].intent,
