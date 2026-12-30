@@ -48,13 +48,21 @@ fn binding_key(target: Uuid, agent: &Agent) -> String {
 impl Pending {
     pub(super) async fn authorized(&self, scope: &Scope) -> Result<(), Failure> {
         let current = scope.authorize(Access::Operator).await?;
-        if self.mode == Mode::Iterate
-            && (current.revision != self.detail.target.revision
-                || current.access != self.detail.target.access)
+        if current.revision != self.detail.target.revision
+            || current.access != self.detail.target.access
         {
-            return Err(Failure::failed(
-                "The Target or access changed. Iteration stopped.",
-            ));
+            if self.mode == Mode::Iterate {
+                return Err(Failure::failed(
+                    "The Target or access changed. Iteration stopped.",
+                ));
+            }
+            // Direct outcomes have already been consumed by propose(). Even
+            // a no-op receipt must still describe the user's saved selection.
+            if self.message.model.is_empty() {
+                return Err(Failure::failed(
+                    "The Target or access changed. Review the current revision and try again.",
+                ));
+            }
         }
         if current.archived
             || current.id != self.message.target_id
