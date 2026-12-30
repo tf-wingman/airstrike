@@ -83,7 +83,7 @@ impl<'a> MatrixProfiles<'a> {
         for (i, profile) in profiles.iter().enumerate() {
             index.all.insert(i);
             if profile.when.is_empty() {
-                return Err(format!("Profile {} needs at least one dimension", i + 1));
+                return Err(format!("Profile {} needs at least one parameter", i + 1));
             }
             for (key, values) in &profile.when {
                 if values.is_empty() {

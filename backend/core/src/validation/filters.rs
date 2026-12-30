@@ -16,18 +16,18 @@ impl<'a> Domains<'a> {
     pub(super) fn new(dimensions: &'a [Dimension]) -> Result<Self, String> {
         if dimensions.len() > limits::DIMENSIONS {
             return Err(format!(
-                "A matrix can have at most {} dimensions",
+                "A matrix can have at most {} parameters",
                 limits::DIMENSIONS
             ));
         }
         let mut domains = BTreeMap::new();
         for d in dimensions {
             if !valid_key(&d.key) {
-                return Err("Invalid dimension key".into());
+                return Err("Invalid parameter key".into());
             }
             if !(1..=limits::DIMENSION_VALUES).contains(&d.values.len()) {
                 return Err(format!(
-                    "Dimension '{}' needs 1 to {} values",
+                    "Parameter '{}' needs 1 to {} values",
                     d.key,
                     limits::DIMENSION_VALUES
                 ));
@@ -39,16 +39,16 @@ impl<'a> Domains<'a> {
                     || value.chars().any(char::is_control)
                 {
                     return Err(format!(
-                        "Dimension '{}' needs nonblank, single-line values of at most 1024 bytes",
+                        "Parameter '{}' needs nonblank, single-line values of at most 1024 bytes",
                         d.key
                     ));
                 }
                 if !values.insert(value.as_str()) {
-                    return Err(format!("Duplicate value in dimension '{}'", d.key));
+                    return Err(format!("Duplicate value in parameter '{}'", d.key));
                 }
             }
             if domains.insert(d.key.as_str(), values).is_some() {
-                return Err(format!("Duplicate dimension '{}'", d.key));
+                return Err(format!("Duplicate parameter '{}'", d.key));
             }
         }
         Ok(Self(domains))
@@ -57,12 +57,12 @@ impl<'a> Domains<'a> {
     pub(super) fn check(&self, filters: &Filters) -> Result<(), String> {
         for (dimension, selected) in filters {
             if !valid_key(dimension) {
-                return Err("Invalid filter dimension key".into());
+                return Err("Invalid filter parameter key".into());
             }
             let values = self
                 .0
                 .get(dimension.as_str())
-                .ok_or_else(|| format!("Unknown filter dimension '{dimension}'"))?;
+                .ok_or_else(|| format!("Unknown filter parameter '{dimension}'"))?;
             if selected.is_empty() {
                 return Err(format!(
                     "Empty filter on '{dimension}'. Remove the filter to include all values"
@@ -86,7 +86,7 @@ impl<'a> Domains<'a> {
         &'m self,
         keys: &'m [String],
     ) -> Result<BTreeMap<&'m str, &'m BTreeSet<&'a str>>, String> {
-        super::references("dimension", keys, &self.0)?;
+        super::references("parameter", keys, &self.0)?;
         Ok(keys
             .iter()
             .map(|key| (key.as_str(), &self.0[key.as_str()]))

@@ -76,7 +76,7 @@ fn variants(
 ) -> Result<(), String> {
     if matrix.variants.len() > limits::MATRIX_VARIANTS {
         return Err(format!(
-            "At most {} variants are supported",
+            "At most {} configurations are supported",
             limits::MATRIX_VARIANTS
         ));
     }
@@ -96,7 +96,7 @@ fn variants(
             .map_err(|e| format!("{e} in profile {}", i + 1))?;
         for key in profile.when.keys() {
             if !axes.contains_key(key.as_str()) {
-                return Err(format!("Unused dimension '{key}' in profile {}", i + 1));
+                return Err(format!("Unused parameter '{key}' in profile {}", i + 1));
             }
         }
     }
@@ -109,7 +109,7 @@ fn variants(
     for (dim, values) in &subsets {
         *axes
             .get_mut(dim)
-            .ok_or_else(|| format!("Subset for unused dimension '{dim}'"))? = values;
+            .ok_or_else(|| format!("Subset for unused parameter '{dim}'"))? = values;
     }
 
     let mut seen = BTreeSet::new();
@@ -119,19 +119,23 @@ fn variants(
             let value = row
                 .config
                 .get(dim)
-                .ok_or_else(|| format!("Missing dimension '{dim}' at variant {n}"))?;
+                .ok_or_else(|| format!("Missing parameter '{dim}' in configuration {n}"))?;
             if !values.contains(value.as_str()) {
-                return Err(format!("Value outside dimension '{dim}' at variant {n}"));
+                return Err(format!(
+                    "Invalid value for parameter '{dim}' in configuration {n}"
+                ));
             }
         }
         if row.config.len() != axes.len() {
-            return Err(format!("Unexpected dimension at variant {n}"));
+            return Err(format!("Unexpected parameter in configuration {n}"));
         }
         if !profiles.matches(&row.config) {
-            return Err(format!("Variant {n} does not match any supported profile"));
+            return Err(format!(
+                "Configuration {n} does not match any supported profile"
+            ));
         }
         if !seen.insert(&row.config) {
-            return Err(format!("Duplicate configuration at variant {n}"));
+            return Err(format!("Duplicate configuration in row {n}"));
         }
         // Missing entries are undecided. A tick without an applicable
         // expectation remains visible as a gap during planning.
@@ -141,7 +145,7 @@ fn variants(
             .any(|column| !columns.contains(column.as_str()))
         {
             return Err(format!(
-                "Cell references an undeclared column at variant {n}"
+                "Cell references an undeclared column in configuration {n}"
             ));
         }
     }
@@ -236,19 +240,19 @@ mod tests {
                     .cells
                     .insert("action:save".into(), CellIntent::Off);
             },
-            "undeclared column at variant 2",
+            "undeclared column in configuration 2",
         );
     }
 
     #[test]
     fn restrict_rows_to_unique_combinations_of_the_exact_local_domains() {
-        reject(|m| m.dimensions.push("os".into()), "Duplicate dimension");
-        reject(|m| m.dimensions.push("unknown".into()), "Unknown dimension");
+        reject(|m| m.dimensions.push("os".into()), "Duplicate parameter");
+        reject(|m| m.dimensions.push("unknown".into()), "Unknown parameter");
         reject(
             |m| {
                 m.values.insert("format".into(), vec!["pdf".into()]);
             },
-            "unused dimension",
+            "unused parameter",
         );
         for subset in [vec![], vec!["viewer", "viewer"], vec!["unknown"]] {
             reject(
@@ -265,12 +269,12 @@ mod tests {
             |m| {
                 m.variants[1].config.remove("role");
             },
-            "Missing dimension 'role'",
+            "Missing parameter 'role'",
         );
         for (dim, value, reason) in [
-            ("format", "html", "Unexpected dimension"),
-            ("role", "editor", "outside dimension 'role'"),
-            ("os", "unknown", "outside dimension 'os'"),
+            ("format", "html", "Unexpected parameter"),
+            ("role", "editor", "Invalid value for parameter 'role'"),
+            ("os", "unknown", "Invalid value for parameter 'os'"),
             ("os", "linux", "Duplicate configuration"),
         ] {
             reject(
@@ -316,15 +320,15 @@ mod tests {
     #[test]
     fn require_valid_profile_filters_and_reject_even_unticked_unsupported_rows() {
         for (when, reason) in [
-            (json!({}), "needs at least one dimension"),
-            (json!({"format":["pdf"]}), "Unused dimension 'format'"),
-            (json!({"missing":["pdf"]}), "Unknown filter dimension"),
+            (json!({}), "needs at least one parameter"),
+            (json!({"format":["pdf"]}), "Unused parameter 'format'"),
+            (json!({"missing":["pdf"]}), "Unknown filter parameter"),
             (json!({"role":[]}), "Empty filter"),
             (json!({"role":["typo"]}), "Unknown filter value"),
             (json!({"os":["mac","mac"]}), "Duplicate filter value"),
             (
                 json!({"os":["linux"]}),
-                "Variant 2 does not match any supported profile",
+                "Configuration 2 does not match any supported profile",
             ),
         ] {
             reject(
@@ -363,7 +367,7 @@ mod tests {
                 m.variants
                     .resize(limits::MATRIX_VARIANTS + 1, MatrixVariant::default())
             },
-            "variants are supported",
+            "configurations are supported",
         );
     }
 }
