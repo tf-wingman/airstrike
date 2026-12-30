@@ -281,7 +281,7 @@ impl Editor {
                 self.kind != Kind::Matrix
                     || records.len() > 1
                     || self.draft.cases.iter().all(|c| c.disabled),
-                "Disable active cases before removing the final matrix. Otherwise all applicable combinations would be eligible to run."
+                "Disable active test cases before removing the final matrix. Otherwise all applicable combinations would be eligible to run."
             );
             records.remove(self.index);
         } else {
@@ -316,19 +316,19 @@ impl Editor {
                     .when
                     .keys()
                     .all(|key| matrix.dimensions.contains(key))),
-                "Keep the dimensions used by matrix profiles."
+                "Keep the parameters used by matrix profiles."
             );
             ensure!(
                 matrix
                     .variants
                     .iter()
                     .all(|row| profiles.matches(&row.config)),
-                "A variant falls outside the supported matrix profiles."
+                "A configuration falls outside the supported matrix profiles."
             );
             let changes = matrix::incompatible(matrix);
             ensure!(
                 changes == (0, 0),
-                "Review and remove incompatible variants and cell decisions in Fields before saving."
+                "Review and remove incompatible configurations and cell decisions in Fields before saving."
             );
         }
         Ok(definition)

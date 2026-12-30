@@ -252,7 +252,7 @@ impl Editor {
                 field(ui, "Purpose", &mut item.description);
                 if data.current.definition.matrices.is_empty() && !d.cases.is_empty() {
                     ui.colored_label(ui.visuals().warn_fg_color,
-                        "The first matrix limits future runs to ticked requirements. Existing cases stay in this Target.");
+                        "The first matrix limits future runs to ticked requirements. Existing test cases stay in this Target.");
                 }
                 self.matrix_fields(ui);
             }
@@ -276,10 +276,10 @@ impl Editor {
                 common(ui, &mut item.key, &mut item.name);
                 select(
                     ui,
-                    "Action",
+                    "Operation",
                     &mut item.action,
                     d.actions.iter().map(|v| v.key.as_str()),
-                    "Choose an action",
+                    "Choose an operation",
                 );
                 multiline(ui, "Description", &mut item.description, 2);
                 choice(

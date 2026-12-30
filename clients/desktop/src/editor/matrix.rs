@@ -1,4 +1,4 @@
-//! The matrix form edits references. Reusing a dimension or action never
+//! The matrix form edits references. Reusing a parameter or operation never
 //! changes the Target-wide definition used by a different table.
 use super::Editor;
 use airstrike_model::{CellIntent, Definition, Dimension, Filters, Labels, SpecMatrix};
@@ -15,7 +15,7 @@ fn compatible(dimensions: &[String], values: &Filters, row: &Labels) -> bool {
 }
 
 // An empty update means "Use all values", which follows future additions to
-// the shared dimension. Ticking every value individually pins today's list.
+// the shared parameter. Ticking every value individually pins today's list.
 fn choose_values(ui: &mut Ui, dim: &Dimension, values: &Filters) -> Option<Vec<String>> {
     let subset = values.get(&dim.key);
     let mut selected: BTreeSet<_> = subset.unwrap_or(&dim.values).iter().collect();
@@ -127,8 +127,8 @@ fn include(ui: &mut Ui, list: &mut Vec<String>, id: &str, label: &str, blocked: 
         }
     }
     response
-        .on_hover_text(id)
-        .on_disabled_hover_text("Choose the whole action or its individual behaviors.");
+        .on_hover_text(crate::inputs::column_reference(id))
+        .on_disabled_hover_text("Choose the whole operation or its individual expected behaviors.");
 }
 
 // A column's identity is independent of its position.
@@ -183,9 +183,9 @@ impl Editor {
         let m = &mut d.matrices[i];
         let mut change = None;
         ui.separator();
-        ui.strong("Dimensions");
+        ui.strong("Parameters");
         if d.dimensions.is_empty() {
-            ui.weak("Use Edit rules to add shared dimensions. Without any dimensions, generate one base variant.");
+            ui.weak("Use Edit rules to add shared parameters, or generate one base configuration without parameters.");
         } else {
             ui.horizontal_wrapped(|ui| {
                 for dim in &d.dimensions {
@@ -193,7 +193,7 @@ impl Editor {
                         let mut selected = true;
                         ui.add_enabled(false, egui::Checkbox::new(&mut selected, &dim.name))
                             .on_disabled_hover_text(
-                                "This dimension is used by the matrix profiles.",
+                                "This parameter is used by the matrix profiles.",
                             );
                     } else {
                         include(ui, &mut m.dimensions, &dim.key, &dim.name, false);
@@ -202,7 +202,7 @@ impl Editor {
             });
             m.values.retain(|key, _| m.dimensions.contains(key));
             if !m.dimensions.is_empty() {
-                ui.collapsing("Dimension values", |ui| {
+                ui.collapsing("Parameter values", |ui| {
                     ui.weak("Changing values adds supported combinations to this draft.");
                     for key in &m.dimensions {
                         let Some(dim) = d.dimensions.iter().find(|v| v.key == *key) else {
@@ -214,14 +214,14 @@ impl Editor {
                     }
                 });
                 let dimensions = m.dimensions.clone();
-                order(ui, "Dimension order", &mut m.dimensions, &dimensions);
+                order(ui, "Parameter order", &mut m.dimensions, &dimensions);
             }
         }
         if change.is_some() {
             self.scratch[1].clear();
             self.error = None;
             match update_variants(d, i, change, &self.scratch[0]) {
-                Ok(n) => self.scratch[1] = format!("Added {n} supported variants."),
+                Ok(n) => self.scratch[1] = format!("Supported configurations added   {n}"),
                 Err(message) => self.error = Some(message),
             }
         }
@@ -230,9 +230,9 @@ impl Editor {
         ui.separator();
         ui.strong("Requirement columns");
         if d.actions.is_empty() {
-            ui.weak("Add shared actions and behaviors under Edit rules.");
+            ui.weak("Add shared operations and expected behaviors under Edit rules.");
         } else {
-            ui.weak("Choose an action to group its checks, or expand it to select individual behaviors.");
+            ui.weak("Choose an operation to group all its expected behaviors, or expand it to select individual ones.");
             for action in &d.actions {
                 let key = format!("action:{}", action.key);
                 let behaviors: Vec<_> = d
@@ -247,18 +247,21 @@ impl Editor {
                     ui.horizontal_wrapped(|ui| {
                         include(ui, &mut m.columns, &key, &action.name, partial);
                         if !behaviors.is_empty() {
-                            ui.collapsing(format!("Behaviors ({})", behaviors.len()), |ui| {
-                                let grouped = m.columns.contains(&key);
-                                for b in behaviors {
-                                    include(
-                                        ui,
-                                        &mut m.columns,
-                                        &format!("behavior:{}", b.key),
-                                        &b.name,
-                                        grouped,
-                                    );
-                                }
-                            });
+                            ui.collapsing(
+                                format!("Expected behaviors ({})", behaviors.len()),
+                                |ui| {
+                                    let grouped = m.columns.contains(&key);
+                                    for b in behaviors {
+                                        include(
+                                            ui,
+                                            &mut m.columns,
+                                            &format!("behavior:{}", b.key),
+                                            &b.name,
+                                            grouped,
+                                        );
+                                    }
+                                },
+                            );
                         }
                     });
                 });
@@ -285,7 +288,7 @@ impl Editor {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Variants   {}", m.variants.len()));
+            ui.label(format!("Configurations   {}", m.variants.len()));
             ui.separator();
             ui.label("New cells");
             let mode = &mut self.scratch[0];
@@ -294,16 +297,16 @@ impl Editor {
             ui.selectable_value(mode, "undecided".into(), "Undecided");
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Generate variants").clicked() {
+            if ui.button("Generate configurations").clicked() {
                 self.scratch[1] = match update_variants(d, i, None, &self.scratch[0]) {
-                    Ok(0) => "No new valid combinations.".into(),
-                    Ok(n) => format!("Added {n} variants to the draft."),
+                    Ok(0) => "No new valid configurations.".into(),
+                    Ok(n) => format!("Configurations added to draft   {n}"),
                     Err(message) => message,
                 };
             }
             ui.label(&self.scratch[1]);
         });
-        ui.weak("Generate adds missing combinations and preserves existing ticks. Save the revision to apply changes.");
+        ui.weak("Generating configurations adds missing rows and preserves existing ticks. Save the revision to apply changes.");
     }
 }
 
@@ -367,7 +370,7 @@ mod tests {
         let mut editor = Editor::existing(&detail, Kind::Matrix, "post").unwrap();
         let ctx = egui::Context::default();
         ctx.global_style_mut(|style| style.animation_time = 0.);
-        click(&ctx, "Dimension values", |ui| editor.matrix_fields(ui));
+        click(&ctx, "Parameter values", |ui| editor.matrix_fields(ui));
         click(&ctx, "Use all values", |ui| editor.matrix_fields(ui));
         let body = editor.prepare().unwrap();
         let matrix = &body.definition.matrices[0];
@@ -396,7 +399,7 @@ mod tests {
                 .prepare()
                 .unwrap_err()
                 .to_string()
-                .contains("profiles")
+                .contains("configuration falls outside the supported matrix profiles")
         );
     }
 
@@ -436,7 +439,7 @@ mod tests {
                 .prepare()
                 .unwrap_err()
                 .to_string()
-                .contains("Disable active cases")
+                .contains("Disable active test cases")
         );
         editor.draft.cases[0].disabled = true;
         let saved = editor.prepare().unwrap().definition;

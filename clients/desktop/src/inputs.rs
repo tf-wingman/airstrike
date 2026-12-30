@@ -3,6 +3,15 @@ use airstrike_model::{Dimension, Filters, Labels, Quantities};
 use eframe::egui::{self, ComboBox, DragValue, RichText, TextEdit, Ui};
 use std::{collections::BTreeMap, fmt::Display};
 
+/// Translate the schema prefix for display and retain the exact key.
+pub(crate) fn column_reference(id: &str) -> String {
+    match id.split_once(':') {
+        Some(("action", key)) => format!("Operation · {key}"),
+        Some(("behavior", key)) => format!("Expected behavior · {key}"),
+        _ => id.to_owned(),
+    }
+}
+
 pub fn field(ui: &mut Ui, title: &str, text: &mut String) {
     ui.horizontal(|ui| {
         let name = ui
@@ -119,7 +128,7 @@ pub fn filters(ui: &mut Ui, selected: &mut Filters, dimensions: &[Dimension]) {
         return;
     }
     ui.strong("Configuration filters");
-    ui.weak("Leave a dimension empty to include all its values.");
+    ui.weak("Leave a parameter empty to include all its values.");
     for dimension in dimensions {
         let mut selection = selected.get(&dimension.key).cloned().unwrap_or_default();
         multiple(

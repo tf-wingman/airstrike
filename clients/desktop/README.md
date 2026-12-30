@@ -83,15 +83,15 @@ session. Ctrl+Q or Command+Q closes the window.
 
 ## Build a Spec Matrix
 
-1. Open **Edit rules** to create shared dimensions, actions, expected
+1. Open **Edit rules** to create shared parameters, operations, expected
    behaviors and exclusions. Choose **+ Add matrix**, give it a key and
-   name, and select the dimensions to display. For example, a document
+   name, and select the parameters to display. For example, a document
    editor might use Platform and Format as its first two columns.
-2. Select an action such as Open to group its applicable checks, or expand
-   **Behaviors** to choose individual checks. Changing **Dimension values**
-   adds supported combinations to the draft, unticked by default. When
-   the matrix declares profiles, each new row matches a complete profile.
-   **Generate variants** fills missing combinations and preserves existing
+2. Select an operation such as Open to group its expected behaviors, or
+   expand **Expected behaviors** to choose them individually. Changing
+   **Parameter values** adds supported configurations to the draft, unticked
+   by default. Each new row must match a complete profile when profiles exist.
+   **Generate configurations** fills missing combinations and preserves existing
    decisions. Review removals, then select **Save revision** to open the table.
 3. Under **Specification**, tick required cells. An empty box means
    deliberately off, `?` means undecided and `—` means inapplicable.
@@ -105,7 +105,7 @@ session. Ctrl+Q or Command+Q closes the window.
    prefills the configuration and behavior. Choose a task and supply a
    unique case key before saving.
 5. Choose **Select for chat** and click a cell or row label. This attaches
-   the exact variant and revision to the Coordinator draft. Esc cancels.
+   the exact configuration and revision to the Coordinator draft. Esc cancels.
    **Ask about cell** in the inspector also attaches the selected cell.
    Ask a question or type “turn on this button in this matrix”. Review the
    proposed change and choose **Apply change**. The server updates the
