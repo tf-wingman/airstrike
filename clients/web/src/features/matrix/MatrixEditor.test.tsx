@@ -442,3 +442,40 @@ it('keeps a conflicting draft open and prevents stale writes', async () => {
   expect(button('Retire').disabled).toBe(true)
   expect(onSaved).not.toHaveBeenCalled()
 })
+
+it('requires explicit review before a product subset discards overrides and their local expectations', async () => {
+  const current: SpecMatrix = {
+    ...matrix,
+    variants: [],
+    product: {
+      default: 'off',
+      overrides: [
+        {
+          config: { os: 'A', role: 'Viewer' },
+          cells: { 'action:read': { intent: 'required', expected: { text: 'Refuse' } } },
+        },
+        { config: { os: 'B', role: 'Viewer' }, cells: { 'action:read': { intent: 'required' } } },
+      ],
+    },
+  }
+  workspace.snapshot.definition.matrices = [current]
+  workspace.api.previewMatrix.mockImplementation(async ({ definition, query }) => ({
+    ...query,
+    total: definition.matrices[0].values.os ? 5 : 7,
+    rows: [
+      { config: { os: 'B', role: 'Viewer' }, cells: { 'action:read': { intent: 'required' } } },
+    ],
+  }))
+  const { user, click } = editor(false, current)
+  await screen.findByText('7 rows')
+  const axis = screen.getByText('OS', { selector: 'summary' })
+  await user.click(axis)
+  await user.click(within(axis.closest('details')!).getByLabelText('A'))
+  await screen.findByText(/layout removes 1 column or cell override/)
+  expect(button('Save changes').disabled).toBe(true)
+  await user.click(screen.getByLabelText('Apply the changes to existing rows and decisions'))
+  await click('Save changes')
+  expect(saved().matrices![0].product!.overrides).toEqual(current.product!.overrides!.slice(1))
+  expect(current.product!.overrides).toHaveLength(2)
+  expect(saved()).toEqual(workspace.api.previewMatrix.mock.lastCall![0].definition)
+})

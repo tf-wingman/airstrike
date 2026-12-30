@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Archive } from 'lucide-react'
-import type { MatrixVariant, ProductIntent, SpecMatrix } from '../../generated'
+import type { MatrixPage, MatrixVariant, ProductIntent, SpecMatrix } from '../../generated'
 import { Button, Dialog, Field, Notice, errorMessage, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { count } from '../resources/shared'
@@ -55,7 +55,7 @@ export function MatrixEditor({
   const fill = selectedFill ?? (original && auto ? 'off' : 'undecided')
   const [retiring, setRetiring] = useState(false)
   const [disableCases, setDisableCases] = useState(false)
-  const [confirmed, setConfirmed] = useState<VariantPreview>()
+  const [confirmed, setConfirmed] = useState<VariantPreview | MatrixPage>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const formId = useId()
@@ -108,9 +108,12 @@ export function MatrixEditor({
     }
   }, [draft, original, auto, rows, fill, product])
   const preview = result.preview
-  const lossy = preview && !!(preview.removed || preview.removedDecisions || preview.conflicts)
+  const reviewed = product ? compact.page : preview
+  const lossy = product
+    ? !!compact.page && compact.removed > 0
+    : preview && !!(preview.removed || preview.removedDecisions || preview.conflicts)
   const invalid = product ? !compact.page?.total : !preview || !!preview.unresolved.size
-  const review = invalid || (lossy && confirmed !== preview)
+  const review = invalid || (lossy && confirmed !== reviewed)
   const blocked = unavailable || (retiring ? lastWithCases && !disableCases : !!adding || review)
 
   function regenerate(next: Draft) {
@@ -424,8 +427,8 @@ export function MatrixEditor({
                   <input
                     ref={confirmation}
                     type="checkbox"
-                    checked={confirmed === preview}
-                    onChange={(e) => setConfirmed(e.target.checked ? preview : undefined)}
+                    checked={confirmed === reviewed}
+                    onChange={(e) => setConfirmed(e.target.checked ? reviewed : undefined)}
                   />
                   Apply the changes to existing rows and decisions
                 </label>

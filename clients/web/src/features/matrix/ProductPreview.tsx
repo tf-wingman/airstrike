@@ -6,7 +6,29 @@ import { count } from '../resources/shared'
 import { updateEntries } from './declarations'
 import { columnNames, selectedCatalog, type Draft } from './MatrixEditorColumns'
 import { Decision } from './MatrixEditorPreview'
-import { pageRows } from './product'
+import { pageRows, productLookup } from './product'
+
+// A changed layout can remove coordinates. Trim only the proposal, keep the
+// original draft intact, and require confirmation of this exact server preview.
+function retained(definition: Definition, item: SpecMatrix) {
+  const product = item.product!
+  const domain = productLookup(definition, item)!
+  const known = new Set(item.columns)
+  let removed = 0
+  function keep(cells: NonNullable<typeof product.columns>, supported: boolean) {
+    const entries = Object.entries(cells)
+    const kept = entries.filter(([key]) => supported && known.has(key))
+    removed += entries.length - kept.length
+    return Object.fromEntries(kept)
+  }
+  const columns = keep(product.columns ?? {}, true)
+  const overrides = product.overrides?.flatMap(({ config, cells }) => {
+    const trimmed = keep(cells, !!domain.row(config))
+    return Object.keys(trimmed).length ? [{ config, cells: trimmed }] : []
+  })
+  if (!removed) return { matrix: item, removed }
+  return { matrix: { ...item, product: { ...product, columns, overrides } }, removed }
+}
 
 type Result = { request: MatrixDraftPage; page?: MatrixPage; error?: string }
 
@@ -28,8 +50,10 @@ export function useProductPreview(
     if (!item.key || !item.name) return { hint: 'Name the matrix to preview its configurations.' }
     try {
       const definition = selectedCatalog(base, { ...draft, matrix: item })
-      definition.matrices = updateEntries(base.matrices ?? [], original?.key, item)
+      const { matrix, removed } = retained(definition, item)
+      definition.matrices = updateEntries(base.matrices ?? [], original?.key, matrix)
       return {
+        removed,
         request: {
           definition,
           query: {
@@ -71,6 +95,7 @@ export function useProductPreview(
     page: current?.page,
     definition: current?.page ? request?.definition : undefined,
     hint: proposal.hint,
+    removed: proposal.removed ?? 0,
     error: proposal.error ?? current?.error,
   }
 }
@@ -102,6 +127,12 @@ export function ProductPreview({
   const partial = page.total > rows.length || matrix.columns.length > page.columns.length
   return (
     <>
+      {result.removed > 0 && (
+        <Notice tone="warning">
+          This layout removes {count(result.removed, 'column or cell override')}, including any
+          associated expectations. Restore the selection to keep them.
+        </Notice>
+      )}
       <div className="toolbar matrix-preview-counts">
         <strong aria-live="polite">
           {count(page.total, 'configuration')} × {count(matrix.columns.length, 'column')}
