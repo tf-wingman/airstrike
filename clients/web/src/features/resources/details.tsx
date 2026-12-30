@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MessageSquare, Pencil, Play, Plus, Radio, Trash2 } from 'lucide-react'
+import { Pencil, Play, Plus, Radio, Trash2 } from 'lucide-react'
 import type { Binding, Host, ProbeResult, Resource } from '../../generated'
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   timestamp,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from '../agents/AskInChat'
 import { capacity, claiming, onHost, type Activity, type Placement } from './activity'
 import { HostEditor, ResourceEditor } from './inventory-editors'
 import { attached, noun, profileConflict, references, remove } from './records'
@@ -499,7 +500,8 @@ export function Details({
   activity: Activity
   probes: Probes
 }) {
-  const { navigate, launch, ask, revision } = useWorkspace()
+  const { navigate, launch } = useWorkspace()
+  const close = () => navigate('hosts')
   const { ownerReason, operatorReason } = useAccessReasons()
   const [mode, setMode] = useState<'inspect' | 'edit' | 'remove'>('inspect')
   const back = () => setMode('inspect')
@@ -520,7 +522,7 @@ export function Details({
           {host ? 'Host' : 'Resource'} · <code>{item.key}</code>
         </>
       }
-      onClose={() => navigate('hosts')}
+      onClose={close}
       footer={
         <>
           <Button
@@ -562,13 +564,16 @@ export function Details({
         ) : (
           <ResourceInfo item={item} activity={activity} />
         )}
-        <Button
+        <AskInChat
           small
-          icon={MessageSquare}
-          onClick={() => ask(noun(item) + ' ' + item.key + ' at revision ' + revision)}
-        >
-          Ask in chat
-        </Button>
+          focus={{
+            page: 'hosts',
+            kind: host ? 'host' : 'resource',
+            key: item.key,
+            enabled: !item.disabled,
+          }}
+          close={close}
+        />
       </div>
     </Drawer>
   )

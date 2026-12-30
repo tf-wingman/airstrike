@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Copy, Layers, MessageSquare, Pencil, Play, Plus } from 'lucide-react'
+import { Copy, Layers, Pencil, Play, Plus } from 'lucide-react'
 import type { Campaign, Plan, RunSummary } from '../../generated'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
@@ -16,6 +16,7 @@ import {
   humanize,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from '../agents/AskInChat'
 import { Editor, Selection } from './editor'
 import { duplicate, newCampaign, policyHints, policyNames, withFilter } from './records'
 import {
@@ -240,11 +241,11 @@ function CampaignDetail({ item }: { item: Campaign }) {
   const {
     navigate,
     launch,
-    ask,
     revision,
     runs,
     snapshot: { definition },
   } = useWorkspace()
+  const close = () => navigate('campaigns')
   const { operatorReason } = useAccessReasons()
   const [pin, setPin] = useState('')
   const cases = usePage(item.cases, 'Saved cases', 12)
@@ -260,7 +261,7 @@ function CampaignDetail({ item }: { item: Campaign }) {
           <code>{item.key}</code> · {item.retired ? 'Retired' : 'Campaign'}
         </>
       }
-      onClose={() => navigate('campaigns')}
+      onClose={close}
       footer={
         <>
           <Button
@@ -325,13 +326,11 @@ function CampaignDetail({ item }: { item: Campaign }) {
           <dt>Filters</dt>
           <dd>{filters(item)}</dd>
         </dl>
-        <Button
+        <AskInChat
           small
-          icon={MessageSquare}
-          onClick={() => ask('Campaign ' + item.key + ' at revision ' + revision)}
-        >
-          Ask in chat
-        </Button>
+          focus={{ page: 'campaigns', kind: 'campaign', key: item.key, enabled: !item.retired }}
+          close={close}
+        />
         {reason && <Notice tone="warning">{reason}</Notice>}
         {!item.retired && (
           <section>

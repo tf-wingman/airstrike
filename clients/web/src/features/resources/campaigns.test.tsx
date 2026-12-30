@@ -40,6 +40,8 @@ const state = {
   isOwner: false,
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -56,6 +58,25 @@ beforeEach(() => {
   })
 })
 afterEach(cleanup)
+
+it('pins a retired campaign without restoring it or starting a run', async () => {
+  state.route.id = retired.key
+  render(<CampaignsPage />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ask in chat' }))
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({
+      target_id: 'alpha',
+      revision: 1,
+      page: 'campaigns',
+      kind: 'campaign',
+      key: retired.key,
+      enabled: false,
+    }),
+  )
+  expect(state.navigate).toHaveBeenCalledWith('campaigns')
+  expect(state.launch).not.toHaveBeenCalled()
+  expect(state.saveDefinition).not.toHaveBeenCalled()
+})
 
 it('shows the last run state and scopes each campaign action to its row', async () => {
   const user = userEvent.setup()

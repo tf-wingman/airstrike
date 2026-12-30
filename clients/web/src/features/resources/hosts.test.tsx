@@ -80,6 +80,8 @@ const state = {
   isOwner: true,
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => state }))
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 beforeEach(() => {
   vi.clearAllMocks()
   state.target = { id: 'alpha', archived: false }
@@ -93,6 +95,32 @@ beforeEach(() => {
   state.isOwner = true
 })
 afterEach(cleanup)
+
+it.each([
+  { kind: 'host', item: hosts[0], id: 'reader', sub: '' },
+  { kind: 'resource', item: volume, id: '~resource', sub: 'scratch' },
+])(
+  'pins the exact $kind before closing its drawer without editing or launching',
+  async ({ kind, item, id, sub }) => {
+    state.route = { id, sub }
+    render(<HostsPage />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ask in chat' }))
+    expect(pick).toHaveBeenCalledWith({
+      target_id: 'alpha',
+      revision: 7,
+      page: 'hosts',
+      kind,
+      key: item.key,
+      enabled: !item.disabled,
+      config: {},
+      column: '',
+      dirty: false,
+    })
+    expect(state.navigate).toHaveBeenCalledWith('hosts')
+    expect(state.saveDefinition).not.toHaveBeenCalled()
+    expect(state.launch).not.toHaveBeenCalled()
+  },
+)
 
 it('surfaces local capacity and scopes the host row action to a test host', async () => {
   render(<HostsPage />)
