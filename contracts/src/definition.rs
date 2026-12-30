@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 mod decode;
+mod profiles;
+pub use profiles::{MatrixProfiles, ProfileMatches};
 
 /// Collection limits shared by the JSON reader and in-memory validation.
 pub mod definition_limits;
