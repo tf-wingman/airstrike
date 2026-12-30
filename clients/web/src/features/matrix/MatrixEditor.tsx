@@ -45,7 +45,8 @@ export function MatrixEditor({
   const [rows, setRows] = useState<MatrixVariant['config'][]>(
     () => original?.variants.map((v) => v.config) ?? [],
   )
-  const [fill, setFill] = useState<Fill>('undecided')
+  const [selectedFill, setFill] = useState<Fill>()
+  const fill = selectedFill ?? (original && auto ? 'off' : 'undecided')
   const [retiring, setRetiring] = useState(false)
   const [disableCases, setDisableCases] = useState(false)
   const [confirmed, setConfirmed] = useState<VariantPreview>()
@@ -88,6 +89,19 @@ export function MatrixEditor({
   const invalid = !preview || !!preview.unresolved.size
   const review = invalid || (lossy && confirmed !== preview)
   const blocked = unavailable || (retiring ? lastWithCases && !disableCases : !!adding || review)
+
+  function regenerate(next: Draft) {
+    setDraft(next)
+    setAuto(true)
+    // A broader dimension selection should never opt new rows into a run.
+    if (selectedFill === undefined) setFill('off')
+  }
+
+  function pick(configs: MatrixVariant['config'][]) {
+    setRows(configs)
+    if (auto) setFill(fill)
+    setAuto(false)
+  }
 
   // The native dialog moves focus when it opens, after the input mounts.
   useEffect(() => {
@@ -270,6 +284,9 @@ export function MatrixEditor({
             <MatrixEditorColumns
               draft={draft}
               onChange={setDraft}
+              regenerate={regenerate}
+              picked={!auto}
+              rowCount={preview?.variants.length}
               adding={adding}
               setAdding={setAdding}
             />
@@ -284,7 +301,13 @@ export function MatrixEditor({
                   <Button small aria-pressed={auto} onClick={() => setAuto(true)}>
                     Generate variants
                   </Button>
-                  <Button small aria-pressed={!auto} onClick={() => setAuto(false)}>
+                  <Button
+                    small
+                    aria-pressed={!auto}
+                    onClick={() => {
+                      if (auto) pick(preview?.variants.map((v) => v.config) ?? rows)
+                    }}
+                  >
                     Pick rows
                   </Button>
                 </div>
@@ -297,22 +320,23 @@ export function MatrixEditor({
                   </select>
                 </label>
               </div>
-              {original && auto && preview && preview.added > 0 && (
+              {original &&
+                auto &&
+                preview &&
+                preview.added > 0 &&
+                !draft.matrix.profiles?.length && (
+                  <Notice tone="warning">
+                    Review compatibility for {count(preview.added, 'new variant')}. Generation skips
+                    only combinations marked invalid.
+                  </Notice>
+                )}
+              {auto && preview && !preview.variants.length && (
                 <Notice tone="warning">
-                  Review compatibility for {count(preview.added, 'new variant')}. Generation skips
-                  only combinations marked invalid.
+                  No supported combinations match these values. Try a different selection.
                 </Notice>
               )}
               {preview ? (
-                <MatrixEditorPreview
-                  draft={draft}
-                  preview={preview}
-                  manual={!auto}
-                  choose={(rows) => {
-                    setRows(rows)
-                    setAuto(false)
-                  }}
-                />
+                <MatrixEditorPreview draft={draft} preview={preview} manual={!auto} choose={pick} />
               ) : (
                 <>
                   <Notice tone="danger">{result.failure}</Notice>

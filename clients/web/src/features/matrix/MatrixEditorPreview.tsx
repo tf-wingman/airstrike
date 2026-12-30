@@ -50,6 +50,7 @@ function ManualRow({
     const preview = generateVariants(matrix, catalog, undefined, [config], 'undecided')
     for (const rule of preview.skipped.keys())
       return setError('Invalid combination. ' + rule.reason)
+    if (!preview.variants.length) return setError('No supported combination matches this row.')
     setError('')
     add(config)
   }
@@ -90,7 +91,7 @@ export function MatrixEditorPreview({
   choose: (rows: Configuration[]) => void
 }) {
   const { matrix, catalog } = draft
-  const { variants, skipped, conflicts, removedDecisions, added, removed } = preview
+  const { variants, unsupported, skipped, conflicts, removedDecisions, added, removed } = preview
   const rows = usePage(variants, 'Variants', 5)
   const columns = usePage(preview.columns, 'Checks', 20)
   const names = columnNames(catalog)
@@ -129,6 +130,13 @@ export function MatrixEditorPreview({
         )}
         {rows.controls}
       </div>
+      {unsupported > 0n && (
+        <span className="muted small-text">
+          {unsupported.toLocaleString()}{' '}
+          {unsupported === 1n ? 'combination falls' : 'combinations fall'} outside the supported
+          profiles.
+        </span>
+      )}
       {skipped.size > 0 && (
         <details className="muted small-text">
           <summary>

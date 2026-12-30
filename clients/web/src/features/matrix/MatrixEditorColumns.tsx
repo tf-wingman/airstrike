@@ -216,10 +216,12 @@ function ColumnPicker({
 function Values({
   dimension,
   subset,
+  picked,
   set,
 }: {
   dimension: Dimension
   subset?: string[]
+  picked: boolean
   set: (values?: string[]) => void
 }) {
   const { name, values, key } = dimension
@@ -233,7 +235,7 @@ function Values({
       <summary>
         {name || key}{' '}
         <span className="muted small-text">
-          {subset ? `${active.size} of ${values.length}` : count(values.length, 'value')}
+          {subset ? `${active.size} of ${values.length}` : 'All ' + count(values.length, 'value')}
         </span>
       </summary>
       {values.length > 8 && (
@@ -273,7 +275,7 @@ function Values({
             Keep only {count(matches.length, 'match', 'matches')}
           </Button>
         )}
-        {subset && (
+        {(subset || picked) && (
           <Button
             small
             variant="quiet"
@@ -294,11 +296,17 @@ function Values({
 export function MatrixEditorColumns({
   draft,
   onChange,
+  regenerate,
+  picked = false,
+  rowCount,
   adding,
   setAdding,
 }: {
   draft: Draft
   onChange: (draft: Draft) => void
+  regenerate?: (draft: Draft) => void
+  picked?: boolean
+  rowCount?: number
   adding?: ColumnKind
   setAdding: (kind?: ColumnKind) => void
 }) {
@@ -352,12 +360,14 @@ export function MatrixEditorColumns({
     return (
       <Values
         dimension={dimension}
+        picked={picked}
         subset={Object.hasOwn(matrix.values, key) ? matrix.values[key] : undefined}
         set={(subset) => {
           const values = { ...matrix.values }
           if (subset) values[key] = subset
           else delete values[key]
-          patch({ values })
+          const update = regenerate ?? onChange
+          update({ ...draft, matrix: { ...matrix, values } })
         }}
       />
     )
@@ -379,6 +389,12 @@ export function MatrixEditorColumns({
     return (
       <section>
         <h3>{isAxis ? 'Dimensions' : 'Actions & behaviors'}</h3>
+        {isAxis && visible.length > 0 && regenerate && (
+          <p className="matrix-row-count small-text" role="status">
+            <strong>{rowCount === undefined ? 'Check selection' : count(rowCount, 'row')}</strong>
+            {' · '}Changing values rebuilds the rows and keeps matching ticks.
+          </p>
+        )}
         {!visible.length && (
           <span className="muted small-text">
             {isAxis ? 'Choose what varies between rows.' : 'Choose what to test for each variant.'}

@@ -56,11 +56,11 @@ afterEach(cleanup)
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
 const preview = () => within(screen.getByRole('table', { name: 'Variant preview' }))
 const saved = () => workspace.saveDefinition.mock.calls[0][0] as Definition
-function editor(create = false) {
+function editor(create = false, current = matrix) {
   const onSaved = vi.fn()
   const onClose = vi.fn()
   const panel = (
-    <MatrixEditor matrix={create ? undefined : matrix} onClose={onClose} onSaved={onSaved} />
+    <MatrixEditor matrix={create ? undefined : current} onClose={onClose} onSaved={onSaved} />
   )
   const view = render(panel)
   const user = userEvent.setup()
@@ -69,6 +69,70 @@ function editor(create = false) {
     user.selectOptions(screen.getByLabelText(label), option)
   return { user, view, click, choose, onSaved, onClose }
 }
+
+it('immediately regenerates supported combinations when the operator selects all values', async () => {
+  const current: SpecMatrix = {
+    ...matrix,
+    values: { os: ['A'] },
+    profiles: [
+      { name: 'Editing', when: { os: ['A', 'B'], role: ['Editor'] } },
+      { name: 'Viewing', when: { os: ['A', 'C', 'D'], role: ['Viewer'] } },
+    ],
+  }
+  workspace.snapshot.definition.matrices = [current]
+  const { user, click } = editor(false, current)
+  expect(screen.getByText('2 rows')).toBeTruthy()
+  const axis = screen.getByText('OS', { selector: 'summary' })
+  await user.click(axis)
+  await user.click(within(axis.closest('details')!).getByRole('button', { name: 'Use all values' }))
+  expect(screen.getByText('4 rows')).toBeTruthy()
+  expect(screen.getByText('2 added · 0 removed')).toBeTruthy()
+  expect(screen.getByText(/3 combinations fall outside/)).toBeTruthy()
+  expect(screen.getByText('1 omitted as invalid')).toBeTruthy()
+  expect((screen.getByLabelText('New cells') as HTMLSelectElement).value).toBe('off')
+  expect(preview().getAllByText('Unticked')).toHaveLength(3)
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await click('Pick rows')
+  expect(screen.getByText('4 rows')).toBeTruthy()
+  await click('Save changes')
+  expect(saved().matrices![0]).toEqual({
+    ...current,
+    origin: 'manual',
+    values: {},
+    variants: [
+      ...current.variants,
+      { config: { os: 'B', role: 'Editor' }, cells: { 'action:read': 'off' } },
+      { config: { os: 'C', role: 'Viewer' }, cells: { 'action:read': 'off' } },
+    ],
+  })
+})
+
+it('previews a dimension checkbox change without widening on reopen and protects removals', async () => {
+  const { user, click } = editor()
+  expect(screen.getByText('2 variants')).toBeTruthy()
+  await user.click(screen.getByText('OS', { selector: 'summary' }))
+  await user.click(screen.getByLabelText('A'))
+  expect(screen.getByText('5 variants')).toBeTruthy()
+  expect(screen.getByText('5 added · 2 removed')).toBeTruthy()
+  expect(button('Save changes').disabled).toBe(true)
+  await user.click(screen.getByLabelText('A'))
+  expect(screen.getByText('7 variants')).toBeTruthy()
+  await click('Save changes')
+  expect(saved().matrices![0].variants.slice(0, 2)).toEqual(matrix.variants)
+})
+
+it('rejects an unsupported manual row and explains an empty automatic result', async () => {
+  const current = { ...matrix, profiles: [{ name: 'A only', when: { os: ['A'] } }] }
+  workspace.snapshot.definition.matrices = [current]
+  const { user, click, choose } = editor(false, current)
+  await choose('OS', 'B')
+  await click('Add variant')
+  expect(screen.getByRole('alert').textContent).toContain('No supported combination')
+  await user.click(screen.getByText('OS', { selector: 'summary' }))
+  await user.click(screen.getByLabelText('A'))
+  expect(screen.getByText(/No supported combinations match/)).toBeTruthy()
+  expect(button('Save changes').disabled).toBe(true)
+})
 
 it('creates visible variants, shared declarations and the matrix in one revision', async () => {
   delete workspace.snapshot.definition.matrices
