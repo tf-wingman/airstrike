@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MousePointerClick, Play, SlidersHorizontal, X } from 'lucide-react'
 import type { Definition, Labels, SpecMatrix } from '../../generated'
 import { useChatDock } from '../../shell/chatDock'
@@ -65,6 +65,18 @@ export function SpecGrid({
       ? selected
       : undefined
   const pinnedKey = pinned && rowKey(matrix.dimensions, pinned.config)
+  useEffect(() => {
+    if (!pinned) return
+    // Opening chat reflows the grid or covers it with a dialog. A double-click
+    // can otherwise land on a different control, even a whole-column tick.
+    function finishPick(event: MouseEvent) {
+      if (event.detail <= 1) return window.removeEventListener('click', finishPick, true)
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    window.addEventListener('click', finishPick, true)
+    return () => window.removeEventListener('click', finishPick, true)
+  }, [pinned])
   const attach = (index: number, column?: string) =>
     pick(matrixSelection(source, base, index, column))
   const [query, setQuery] = useState('')

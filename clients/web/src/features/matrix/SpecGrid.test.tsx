@@ -93,6 +93,20 @@ it('picks one exact cell or row through filters without ticking, inspecting or l
   expect(launchRow).not.toHaveBeenCalled()
 })
 
+it('ignores the rest of a double-click if opening chat puts a column tick under the pointer', async () => {
+  const user = userEvent.setup()
+  const view = props(matrix)
+  render(<WithChat {...view} />)
+  await user.click(screen.getByRole('button', { name: 'Select for chat' }))
+  await user.click(screen.getByRole('button', { name: /Select cell for chat .*mode=safe/ }))
+  const column = screen.getByRole('checkbox', { name: /Denies access for all/ })
+  fireEvent.click(column, { detail: 2 })
+  expect(view.change).not.toHaveBeenCalled()
+  expect(selection()).toMatchObject({ kind: 'cell', config: { mode: 'safe' } })
+  await user.click(column)
+  expect(view.change).toHaveBeenCalledOnce()
+})
+
 it('uses the saved cell for Alt shortcuts and keeps ordinary edits separate', async () => {
   const user = userEvent.setup()
   const view = props(matrix)
