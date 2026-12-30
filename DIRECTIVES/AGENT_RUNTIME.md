@@ -112,7 +112,7 @@ https://opencode.ai/docs/models/
 - For a direct switch, require an explicit action and a matching complete
   user request to the Coordinator. Verify the saved state, access and
   revision again on the server. Identify a matrix cell by matrix key,
-  all dimension values and the typed column key. A row number helps the
+  all parameter values and the typed column key. A row number helps the
   user read a receipt but cannot address a write. Record the change with
   the usual revision history and idempotency key, without a model call.
   An ambiguous, stale, unsaved or historical selection cannot authorize

@@ -32,8 +32,8 @@ and request work. It cannot replace the implementation of a core role.
 | Case Runner | Test Executor for a prepared trial | Invoke the selected script or authorized Test Driver. Enforce scope, timeouts and interruption. Return step observations and execution status |
 | Recovery Controller | Test Executor after a recoverable interruption or blocker | Reconcile ownership, invoke permitted remedies, verify outcomes and escalate unresolved incidents |
 | Evidence Recorder | Backend on receipt of an execution event or evidence item | Check origin, identity and integrity. Deduplicate, preserve original receipts and record conflicting or missing evidence |
-| Results Coordinator | Run events, collection requests or replay requests | Match evidence to planned checks, direct collection and parsing, and assemble assessment and report inputs. Request planned grades during a run. Reuse recorded grades on replay |
-| Evaluator | Results Coordinator with a frozen plan and recorded observations | Apply comparisons, thresholds and hard rules. Produce official check decisions, obligation outcomes and coverage counts. Replay from recorded inputs offline |
+| Results Coordinator | Run events, collection requests or replay requests | Match evidence to planned assertions, direct collection and parsing, and assemble assessment and report inputs. Request planned grades during a run. Reuse recorded grades on replay |
+| Evaluator | Results Coordinator with a frozen plan and recorded observations | Apply comparisons, thresholds and hard rules. Produce official assertion decisions, obligation outcomes and coverage counts. Replay from recorded inputs offline |
 
 The [Executor](EXECUTION.md) controls when to run. The [Evaluator](RESULTS.md)
 decides what the evidence establishes. Neither an Agent nor a customizable
@@ -67,8 +67,8 @@ it uses.
 | Recovery Procedure | Recovery Controller when its preconditions and grants hold | Perform a repeatable remedy and return receipts and evidence for independent verification |
 
 A [Test Case](SPEC_MATRIX.md) defines a scenario, expected behaviors and
-checks. A Scripted Test Case implements its programmed actions. An adaptive
-scenario can assign selected actions to a Test Driver instead. The core
+assertions. A Scripted Test Case implements its programmed operations. An adaptive
+scenario can assign selected operations to a Test Driver instead. The core
 Case Runner supervises either path.
 
 ## Probabilistic AI Agents
@@ -83,11 +83,11 @@ appear in the Agents dashboard.
 | --- | --- | --- |
 | Coordinator | User instruction or continuation of an authorized testing effort | Direct the Program Tree, maintain the Target's list of Spec Matrices, apply user edits including ticks and unticks, choose useful next rounds and answer requests in chat. Keep routine results in Target history |
 | Discovery Agent | Coordinator during onboarding or a rescan | Read the authorized source and infer build, test, environment and access requirements. Populate the working Resource Inventory with sources and gaps |
-| Specification Agent | Coordinator when behavior needs definition or revision | Choose dimensions, states, atomic actions and behaviors for each named matrix. Generate variants, record expectations and exceptions, and distinguish inferred ticks from user decisions |
-| Case Author | Coordinator for new coverage, gaps or maintenance | Map ticked requirements to reusable cases and checks. Maintain adapters and fixtures. Request validation runs through the Test Executor. Convert repeatable exploratory findings into scripted regressions |
+| Specification Agent | Coordinator when behavior needs definition or revision | Choose parameters, states, atomic operations and expected behaviors for each named matrix. Generate configurations, record expectations and exceptions, and distinguish inferred ticks from user decisions |
+| Case Author | Coordinator for new coverage, gaps or maintenance | Map ticked requirements to reusable cases and assertions. Maintain adapters and fixtures. Request validation runs through the Test Executor. Convert repeatable exploratory findings into scripted regressions |
 | Program Author | Coordinator for a Target-specific procedure or extension | Create or clone collectors, parsers and renderers. Write recovery procedures. Supply validation examples and a revision diff. Core changes stay in AirStrike development |
 | Test Driver | Case Runner when a planned high-impact scenario needs adaptive interaction | Choose the next action from the live response, exercise the Target and return the interaction trace and observable effects |
-| Judge | Results Coordinator when a planned check needs semantic judgment | Apply a frozen rubric to permitted evidence in a separate context. Return a structured observation, grade or abstention with supporting references |
+| Judge | Results Coordinator when a planned assertion needs semantic judgment | Apply a frozen rubric to permitted evidence in a separate context. Return a structured observation, grade or abstention with supporting references |
 | Analyst | Coordinator for an investigation or a requested explanation | Interpret evidence, distinguish product changes from test changes and identify gaps, redundancy or design problems. Supply findings for a summary or architecture review |
 | Solver of Last Resort | Recovery Controller after applicable deterministic remedies are exhausted or unsafe | Investigate a significant blocker, act within preapproved limits, request approval to go further and record the problem, actions and outcome |
 | Incident Reviewer | Coordinator for a review of recorded incidents | Compare frequency, impact and feasibility. Recommend a regression case, a repeatable procedure, a core change or no change. Leave activation to a separate actor |
@@ -103,7 +103,7 @@ invoke it for an incident under the applicable grants.
 | --- | --- |
 | Existing Lurker regression | Compile and execute the scripted case, collect, parse and evaluate. No AirStrike Agent is required during the run |
 | Support bot with a verifiable tool action | A script drives the bot and the Evaluator checks the recorded effect. Add a Judge only if a separate, consequential semantic question remains |
-| Conversation requiring a changing strategy | A Test Driver adapts to the conversation. Use deterministic final-state checks wherever possible. Use an independent Judge only when justified |
+| Conversation requiring a changing strategy | A Test Driver adapts to the conversation. Use deterministic final-state assertions wherever possible. Use an independent Judge only when justified |
 | Lost worker during cleanup | Recovery Controller reconciles the worker and tries authorized procedures first. A Solver intervenes only if needed. A different Incident Reviewer can later identify a reusable remedy |
 | User asks for a report | The Coordinator retrieves the relevant assessment and can request a Report Renderer. It can enlist the Analyst for interpretation. No new test run is necessary |
 

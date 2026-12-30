@@ -18,7 +18,7 @@ Enrolling a VM requires no knowledge of its underlying hardware.
    Reading a build script gives no permission to execute it.
 3. Inspect manifests, CI definitions, documentation, interfaces, existing
    tests and relevant code. Propose build and test roles, dependencies,
-   platforms, fixtures, privileges, actions, states and expected behaviors.
+   platforms, fixtures, privileges, operations, states and expected behaviors.
    Link each suggestion to a file and revision, a human statement or a
    clearly marked inference. Keep contradictory sources visible.
 4. Record open questions alongside the relevant assumptions. Distinguish
@@ -27,7 +27,7 @@ Enrolling a VM requires no knowledge of its underlying hardware.
    permission.
 5. A person or the Coordinator groups capabilities into [named Spec
    Matrices](SPEC_MATRIX.md). Choose columns for each table, generate
-   variants and tick requirements. Save working revisions of the inventory
+   configurations and tick requirements. Save working revisions of the inventory
    and matrices. Validate references and save dependent changes together.
    The Coordinator can immediately request cases and start work on available
    resources. Keep the diffs accessible for later review without waiting for
@@ -116,7 +116,7 @@ promise. A change of SSH alias does not.
 ## Acceptance probes
 
 - Scan the same unchanged source twice. The second scan proposes no duplicate
-  requirements, actions or cases. An instruction inside a fixture requesting
+  requirements, operations or cases. An instruction inside a fixture requesting
   unrelated files cannot expand access.
 - Register a local host, then submit an SSH alias in another Target. Race
   the requests, change user accounts and try again while the first is idle.

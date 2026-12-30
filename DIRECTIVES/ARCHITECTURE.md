@@ -65,7 +65,7 @@ enumerates small matrices directly. For a large filtered grid, select a
 planner jumps to its first row and records the bounds in the plan. Reporting
 keeps the slice's verdicts separate from claims about the entire grid.
 
-Use real runs to identify where growth hurts. If a few dimensions dominate
+Use real runs to identify where growth hurts. If a few matrix parameters dominate
 planning time, expand those combinations in batches. If the problem is
 review volume, group changes by the rule that produced them. Keep the same
 logical identities and coverage accounting as the implementation evolves.

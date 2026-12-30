@@ -76,7 +76,7 @@ effective permissions. The default implementation of an extension remains
 available after a clone is activated. Policy enforcement, binding checks,
 canonical receipt capture and official result aggregation stay in core.
 A collector can gather additional evidence. It cannot hide a core receipt.
-A template can change presentation. It cannot change a check outcome.
+A template can change presentation. It cannot change an assertion outcome.
 
 ## Contracts at the boundaries
 
@@ -98,8 +98,8 @@ restricted diagnostic evidence with a reason.
 | Coordinator, Discovery Agent and Specification Agent | Authorized source view, user decisions and prior results | Working revisions, cited assumptions and requests to run | New grants, implicit host enrollment, claiming user approval |
 | Case Author and Program Author | Working matrix, gaps, reusable adapters and extension contracts | Runnable cases, mappings, fixtures and Target extensions | Rewriting a frozen expectation or replacing core |
 | Test Executor | Accepted plan and verified resources | Allocations, prepared handles, receipts and release proofs | Deciding what the product should promise |
-| Case Runner, Scripted Test Case and Test Driver | One prepared scenario and permitted interfaces | Actions and observations for assigned checks | Host provisioning, allocation, final report or verdict |
-| Result Collector and Result Parser | Allowlisted evidence and schema | Attributed raw files and typed facts | Changing originals or silently dropping expected checks |
+| Case Runner, Scripted Test Case and Test Driver | One prepared scenario and permitted interfaces | Operations and observations for assigned assertions | Host provisioning, allocation, final report or verdict |
+| Result Collector and Result Parser | Allowlisted evidence and schema | Attributed raw files and typed facts | Changing originals or silently dropping planned assertions |
 | Judge | Frozen rubric and permitted sample | Structured grade, citations or abstention | Mutating the Target or counting its own votes |
 | Report Renderer and Analyst | Results and authorized evidence | Views, explanations and proposed investigations | Altering canonical records |
 | Solver of Last Resort and Incident Reviewer | A bounded incident record | Recovery requests or a separate change proposal | Authorizing their own escalation or modifying core |
