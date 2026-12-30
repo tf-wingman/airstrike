@@ -466,14 +466,11 @@ impl Context<'_> {
         if let Some(job) = incident.job_id {
             page.action('J', "Job", Cmd::Go(Page::Job(incident.run_id, job)));
         }
-        page.actions.push(self.operator(Button::new(
+        page.actions.push(self.coordinator_draft(
             'C',
             "Ask Coordinator",
-            Cmd::Compose(
-                "coordinator".into(),
-                format!("Review incident {} at revision {}. ", id, incident.revision),
-            ),
-        )));
+            format!("Review incident {} at revision {}. ", id, incident.revision),
+        ));
         let open = matches!(
             incident.status,
             IncidentStatus::Open | IncidentStatus::Investigating

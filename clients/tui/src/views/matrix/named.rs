@@ -42,13 +42,6 @@ fn result_mark(cell: Option<&MatrixCell>) -> Mark {
 }
 
 impl Context<'_> {
-    fn matrix_draft(&self, key: char, label: &str, prompt: String) -> Button {
-        let coordinator = self.coordinator();
-        let agent = coordinator.map_or_else(String::new, |a| a.key.clone());
-        self.operator(Button::new(key, label, Cmd::Compose(agent, prompt)))
-            .require(coordinator.is_some(), "Enable a Coordinator first")
-    }
-
     fn matrix_context(&self, source: Matrix) -> String {
         let revision = self
             .store
@@ -121,7 +114,7 @@ impl Context<'_> {
                     Cmd::RetireMatrix(matrix.key.clone()),
                 )));
                 if matrix.origin == Some(Origin::Inferred) {
-                    row = row.button(self.owner(self.matrix_draft(
+                    row = row.button(self.owner(self.coordinator_draft(
                         'U',
                         "Draft approval",
                         format!(
@@ -131,7 +124,7 @@ impl Context<'_> {
                     )));
                 }
             }
-            row = row.button(self.matrix_draft(
+            row = row.button(self.coordinator_draft(
                 'C',
                 "Ask Coordinator",
                 format!("Review Spec Matrix {} in {context}. ", matrix.key),
@@ -353,7 +346,7 @@ impl Context<'_> {
             if source == Matrix::Working {
                 row = row.button(self.operator(Button::new('v', "Cell state", Cmd::SetIntent)));
             }
-            row = row.button(self.matrix_draft('C', "Ask Coordinator", prompt));
+            row = row.button(self.coordinator_draft('C', "Ask Coordinator", prompt));
             page.push(row);
         }
         page.table = Some(table);

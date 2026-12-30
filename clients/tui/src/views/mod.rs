@@ -243,12 +243,19 @@ impl Context<'_> {
             .require(!self.detail.target.archived, "Unarchive the Target first")
     }
 
-    fn coordinator(&self) -> Option<&Agent> {
+    pub(crate) fn coordinator(&self) -> Option<&Agent> {
         self.detail
             .definition
             .agents
             .iter()
             .find(|agent| agent.role == AgentRole::Coordinator && !agent.disabled)
+    }
+
+    fn coordinator_draft(&self, key: char, label: &str, prompt: String) -> Button {
+        let coordinator = self.coordinator();
+        let agent = coordinator.map_or_else(String::new, |a| a.key.clone());
+        self.operator(Button::new(key, label, Cmd::Compose(agent, prompt)))
+            .require(coordinator.is_some(), "Enable a Coordinator first")
     }
 
     fn owner(&self, button: Button) -> Button {

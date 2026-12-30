@@ -38,20 +38,12 @@ fn scope(section: Section, key: &str) -> Option<LaunchScope> {
 
 impl Context<'_> {
     fn approval(&self, section: Section, key: &str, origin: Origin, record: &Value) -> Button {
-        let coordinator = self.coordinator();
         let request = format!(
             "/approve {} {key} @{}",
             section.label().to_ascii_lowercase(),
             self.detail.target.revision
         );
-        let mut button = self.operator(Button::new(
-            'U',
-            "Draft approval",
-            Cmd::Compose(
-                coordinator.map_or_else(String::new, |a| a.key.clone()),
-                request,
-            ),
-        ));
+        let mut button = self.coordinator_draft('U', "Draft approval", request);
         if section.owner_approval() {
             button = self.owner(button);
         }
@@ -86,7 +78,7 @@ impl Context<'_> {
             }
             _ => {}
         }
-        button.require(coordinator.is_some(), "Enable a Coordinator first")
+        button
     }
 
     pub(super) fn write_entry(&self, section: Section, button: Button) -> Button {
@@ -130,18 +122,15 @@ impl Context<'_> {
                 section,
                 Button::new('y', "Duplicate", Cmd::Duplicate(section, key.to_owned())),
             ),
-            self.operator(Button::new(
+            self.coordinator_draft(
                 'C',
                 "Ask Coordinator",
-                Cmd::Compose(
-                    "coordinator".into(),
-                    format!(
-                        "Review {} {key} at Target revision {}. ",
-                        section.label(),
-                        self.detail.target.revision
-                    ),
+                format!(
+                    "Review {} {key} at Target revision {}. ",
+                    section.label(),
+                    self.detail.target.revision
                 ),
-            )),
+            ),
             self.write_entry(
                 section,
                 Button::new('D', "Remove", Cmd::Remove(section, key.to_owned())),
@@ -827,6 +816,39 @@ mod tests {
                     Section::Actions | Section::Behaviors | Section::Cases
                 )
             );
+        }
+    }
+
+    #[test]
+    fn ask_uses_an_enabled_coordinator_role_instead_of_a_conventional_key() {
+        let session = Session::default();
+        let store = Store::default();
+        let mut detail = TargetDetail::default();
+        detail.target.access = Access::Operator;
+        detail.definition.agents.push(Agent {
+            key: "coordinator".into(),
+            role: AgentRole::Analyst,
+            ..Default::default()
+        });
+        for enabled in [false, true] {
+            if enabled {
+                detail.definition.agents.push(Agent {
+                    key: "lead".into(),
+                    role: AgentRole::Coordinator,
+                    ..Default::default()
+                });
+            }
+            let ctx = Context {
+                session: &session,
+                store: &store,
+                detail: &detail,
+            };
+            let commands = ctx.entry_buttons(Section::Hosts, "runner");
+            let ask = commands.iter().find(|c| c.key == 'C').unwrap();
+            assert_eq!(ask.disabled.is_none(), enabled);
+            if enabled {
+                assert!(matches!(&ask.action, Cmd::Compose(key, _) if key == "lead"));
+            }
         }
     }
 

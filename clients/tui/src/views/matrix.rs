@@ -150,19 +150,16 @@ impl Context<'_> {
                 )
                 .detail(cell_detail(&cell, frozen))
                 .open("Checks", Cmd::Go(Page::Cell(source, key)))
-                .button(self.operator(Button::new(
+                .button(self.coordinator_draft(
                     'C',
                     "Ask Coordinator",
-                    Cmd::Compose(
-                        "coordinator".into(),
-                        format!(
-                            "Review {} for action {} with {}. ",
-                            page.title,
-                            cell.action,
-                            cell.row_label()
-                        ),
+                    format!(
+                        "Review {} for action {} with {}. ",
+                        page.title,
+                        cell.action,
+                        cell.row_label()
                     ),
-                )));
+                ));
             row.lights.push((cell.light, cell.active));
             if source == Matrix::Working {
                 row = row.button(self.operator(Button::new(
