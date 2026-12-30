@@ -7,6 +7,8 @@ import { IncidentsPage } from './IncidentsPage'
 
 const api = { incidents: vi.fn(), incident: vi.fn() }
 const navigate = vi.fn()
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 let route: { id?: string }
 let eventTick: number
 let isOwner: boolean
@@ -61,6 +63,25 @@ beforeEach(() => {
   api.incident.mockImplementation(async () => ({ ...base, revision: 3, status: 'approved' }))
 })
 afterEach(cleanup)
+
+it('pins the incident and job without forwarding its notes or approving it', async () => {
+  render(<IncidentsPage />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ask Coordinator' }))
+  expect(pick).toHaveBeenCalledExactlyOnceWith({
+    target_id: base.target_id,
+    revision: 5,
+    page: 'incidents',
+    kind: 'incident',
+    key: base.id,
+    run_id: base.run_id,
+    job_id: base.job_id,
+    column: '',
+    config: {},
+    dirty: false,
+  })
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('incidents')
+  expect(api.incident).not.toHaveBeenCalled()
+})
 
 it('presents the exact approval and only submits against the reviewed revision', async () => {
   const user = userEvent.setup()

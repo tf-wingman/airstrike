@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, MessagesSquare, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowUpRight, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { Incident, IncidentCommand, IncidentStatus } from '../../generated'
 import {
   Button,
@@ -18,6 +18,7 @@ import {
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Output, displayOutput } from '../execution/output'
+import { AskInChat } from './AskInChat'
 import {
   allowedCommands,
   commands,
@@ -122,7 +123,8 @@ function Inspector({
   unavailable?: string
   reload: () => void
 }) {
-  const { api, navigate, ask, revision, canWrite, isOwner, stale } = useWorkspace()
+  const { api, navigate, revision, canWrite, isOwner, stale } = useWorkspace()
+  const close = () => navigate('incidents')
   const [decision, setDecision] = useState<Decision>()
   const [note, setNote] = useState('')
   const [release, setRelease] = useState(false)
@@ -215,27 +217,21 @@ function Inspector({
       title={displayOutput(item.title)}
       description={'Incident ' + shortId(item.id) + ' · Revision ' + item.revision}
       busy={busy}
-      onClose={() => navigate('incidents')}
+      onClose={close}
       footer={
         <>
-          <Button
-            icon={MessagesSquare}
+          <AskInChat
+            label="Ask Coordinator"
             disabled={busy}
-            onClick={() =>
-              ask(
-                'Incident ' +
-                  item.id +
-                  ' · revision ' +
-                  item.revision +
-                  '\n' +
-                  item.title +
-                  '\n' +
-                  item.detail,
-              )
-            }
-          >
-            Ask Coordinator
-          </Button>
+            focus={{
+              page: 'incidents',
+              kind: 'incident',
+              key: item.id,
+              run_id: item.run_id,
+              job_id: item.job_id ?? undefined,
+            }}
+            close={close}
+          />
           <Button
             icon={ArrowUpRight}
             disabled={busy}
