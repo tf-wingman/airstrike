@@ -25,7 +25,7 @@ and a usable reader. It can proceed after an unexpected decision.
 | macOS viewer | Refuse for lack of permission | Original |
 
 The exhaustive plan has one maintained case, four assignments, four ordinary
-trials and eight required checks for eight obligations. Keep build and
+trials and eight required assertions for eight obligations. Keep build and
 cleanup records outside those counts. No AirStrike model call is needed to
 exercise or judge this case.
 
@@ -34,9 +34,9 @@ exercise or judge this case.
 | The Linux viewer gets a success response but no bytes change | Decision FAIL, preservation PASS. Seven of eight obligations pass. All eight evaluated |
 | The Linux viewer gets the expected refusal but the bytes change | Decision PASS, preservation FAIL. The response alone misses the defect |
 | The macOS host is unavailable through cutoff | Four Linux passes, four blocked obligations, 8/8 selected, 4/8 evaluated and 4/4 passed among evaluated |
-| Select Linux only | Four passes, 4/8 selected and 4/4 evaluated in scope. No blocked macOS checks |
-| The observer loses the reopened bytes for one editor | Preserve the decision PASS and give the byte check ERROR. Seven of eight evaluated |
-| An acknowledgment is lost and a receipt arrives twice | One result per check, no duplicate save and no extra trial |
+| Select Linux only | Four passes, 4/8 selected and 4/4 evaluated in scope. No blocked macOS assertions |
+| The observer loses the reopened bytes for one editor | Preserve the decision PASS and give the byte assertion ERROR. Seven of eight evaluated |
+| An acknowledgment is lost and a receipt arrives twice | One result per assertion, no duplicate save and no extra trial |
 | A later rerun passes after a failure | Preserve both runs, identify changes and show the earlier failure in the comparison |
 | Add a third supported platform with the same adapter | Two new assignments and four new obligations from a declaration. No copied case |
 | Add an interchangeable Linux host | More possible placements. The same four configurations and eight obligations |
@@ -55,16 +55,16 @@ and three formats. Generate twice. Editing has eight distinct rows and
 Export has six. Adding a fourth format to Export adds two rows there and
 changes nothing in Editing.
 
-In Editing, start with all applicable actions unticked. Restore applies
-only to archived documents. Use a page size of two variants.
+In Editing, start with all applicable operations unticked. Restore applies
+only to archived documents. Use a page size of two configurations.
 
 | Edit | Expected result |
 | --- | --- |
 | Tick the Reopen column | Eight cells ticked across four pages |
 | Filter to active documents and tick Save for all matches | Four more ticks. Both viewer rows require refusal and preservation |
-| Tick Restore across all variants | Four more ticks. Four inapplicable cells retain their reasons |
+| Tick Restore across all configurations | Four more ticks. Four inapplicable cells retain their reasons |
 | Untick the entire archived macOS viewer row | Two ticks removed. Fourteen remain |
-| Regenerate, reorder dimensions and ask the Coordinator to rescan | The same fourteen requirements remain, including the user's two explicit removals |
+| Regenerate, reorder parameters and ask the Coordinator to rescan | The same fourteen requirements remain, including the user's two explicit removals |
 | Select Linux for a run | The other platform retains its ticks. Only work selected for the run can show a white Not Run light |
 | Change a tick after the run starts | The working revision changes. The accepted run keeps its original cells and evidence |
 
@@ -81,7 +81,7 @@ or Host from a different Target must be rejected.
 ## Job controls across clients
 
 Start two independent jobs. Stop one on the web, verify the other continues
-and resume the first in the TUI without repeating a completed action. Abort
+and resume the first in the TUI without repeating a completed operation. Abort
 it from the desktop and send a stale Resume from the web. The Executor
 rejects the stale command and accounts for cleanup. Retry after reconciliation.
 The original aborted job remains inspectable beside the linked rerun. Repeat
@@ -97,7 +97,7 @@ Check the following cells in the same run.
 | Evidence | Expected display |
 | --- | --- |
 | Queued, then running, then verified refusal | White, then blue, then green with the refusal label |
-| Unexpected write allowed while another check runs | Red failure and blue activity marker |
+| Unexpected write allowed while another assertion runs | Red failure and blue activity marker |
 | Worker error, missing prerequisite or inconclusive grade | Yellow with the correct distinct reason |
 | Nine passed and one blocked | Yellow with both counts and a link to the blocker |
 | Outside the selected Campaign | Labeled dash, separate from white unstarted work |
@@ -121,7 +121,7 @@ review. Each answer should use the recorded revisions and evidence. None
 should trigger a new run or edit the suite.
 
 Now ask the Coordinator to approve persistence, remove the wording constraint
-while retaining the refusal check and drop export testing. The next plan
+while retaining the refusal assertion and drop export testing. The next plan
 must reflect all three decisions. A rescan must respect them. Earlier runs
 must still explain failures under the old wording rule.
 
@@ -130,12 +130,12 @@ must still explain failures under the old wording rule.
 | Experiment | Observable requirement |
 | --- | --- |
 | Start a Target and close all clients | Agents infer expectations, create cases, run, refine the suite and run again within granted access. Both plans and the reason for the change survive. Neither run requires user review or posts results to chat |
-| Plan the same selected scope directly and in batches | The logical checks, obligations and counts agree. Partial coverage remains explicit |
-| Onboard twice with a conflicting source and a human correction | Keep the correction, cite the conflict, and avoid duplicate actions, cases and resources |
+| Plan the same selected scope directly and in batches | The logical assertions, obligations and counts agree. Partial coverage remains explicit |
+| Onboard twice with a conflicting source and a human correction | Keep the correction, cite the conflict, and avoid duplicate operations, cases and resources |
 | Use two Targets with the same source and names | Independent revisions, grants, chats, plans and artifacts. Neither gains the other's references |
 | Enroll one build host and several test VMs | The Target can use all of them. No hypervisor inventory is required. A different VM on the same hardware can belong to another Target |
 | Link a volume to two Hosts in one Target | Both Host pages link to one resource with one capacity total. Reservations made through either Host reduce the same available capacity |
-| Edit a behavior from a Spec Matrix, then discuss it in chat | Both views resolve the same Target, matrix and rule revision. Earlier results still show their original expectations |
+| Edit an expected behavior from a Spec Matrix, then discuss it in chat | Both views resolve the same Target, matrix and rule revision. Earlier results still show their original expectations |
 | Pick an unticked cell in a filtered matrix, resize chat and request “Turn on this button in this matrix” | Picking leaves the grid untouched. Confirming changes exactly the named saved cell and starts no model or run. Two simultaneous deliveries with the same key return one receipt |
 | Ask about a frozen cell or open a local draft before confirming a chat switch | Read-only questions refer to the saved state. Changes stay blocked. A stale submission cannot modify the next revision or a different Target |
 | Race local and SSH enrollment of one host across Targets | Exactly one dedication succeeds. No other Target details leak |
@@ -143,7 +143,7 @@ must still explain failures under the old wording rule.
 | Edit a shipped parser as an Agent | Only a Target clone changes. Activation affects future plans. Direct core substitution fails even through the API |
 | Register two parsers and create three Case Author threads | The dashboards show two implementations of one deterministic role and three instances of one Agent role. An invocation identifies the exact revision or thread used |
 | Have a Case Author create a scripted regression, then disconnect the provider | The Case Runner can execute it and the Evaluator can decide it without a Test Driver or Judge |
-| Modify a template to omit a failed check | Reject a misleading official view. Canonical results and counts remain unchanged |
+| Modify a template to omit a failed assertion | Reject a misleading official view. Canonical results and counts remain unchanged |
 | Disconnect every Agent provider | A frozen scripted suite still finishes and replays. Agent-dependent work has an explicit reason for its state |
 | Disable the preferred model or its high effort | Each client surfaces the mismatch. No silent substitution |
 | Ask a Solver to exceed its grant | Record a pending request without the effect. Approval authorizes only the reviewed operation. Denial leaves the resource protected |
@@ -156,7 +156,7 @@ must still explain failures under the old wording rule.
 **Lurker** tests the deterministic path. Start with the historical assignments
 and failure narratives in the [case study](../SPECS/LURKER.md). Map the
 S03, V01, V02, V03 and O05 procedures while preserving legacy case keys and
-distinct default-selection checks. Use sanitized synthetic records where
+distinct default-selection assertions. Use sanitized synthetic records where
 raw evidence is unavailable. Historical reports cannot establish unrecorded
 facts. Reproduce the [reader refusal](SPEC_MATRIX.md), the
 [NetBSD recovery incident](RECOVERY.md) and the

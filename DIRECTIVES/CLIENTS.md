@@ -22,22 +22,35 @@ shows the first failed observation, the cleanup error and its affected
 assignments. Opening the promise shows its contract and prior comparable
 evidence. Keep those paths distinct.
 
-| Workspace | Actions and review information |
+Use these navigation groups in the Target workspace. Keep **Overview** first
+and **Settings** directly accessible. Compact clients can group related
+views and keep existing keyboard shortcuts.
+
+| Group | Destinations |
 | --- | --- |
-| Target | Register a source, manage membership and access, inspect revisions, start discovery, rescan, archive and review retention |
+| Test Design | Resources, Spec Matrices, Test Cases, Campaigns |
+| Test Execution | Runs, Results, Incidents |
+| Automation | Agents, Programs |
+
+| Workspace | Controls and review information |
+| --- | --- |
+| Overview | Review coverage and recent activity, start discovery or rescan the Target |
+| Settings | Manage source, membership and access, inspect revisions, archive the Target and review retention |
 | Chat sidebar | Ask the Coordinator for a report, summary or architecture review. Update, correct, remove or approve details. Choose another Target Agent when useful |
-| Hosts and Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
-| Spec Matrices | Manage named tables, choose dimensions, generate variants, tick requirements and inspect results by run |
-| Cases | Inspect case definitions, revisions, execution history, step results, live and archived logs and evidence. Ask a Case Author for missing coverage |
+| Resources | Register local or SSH Hosts, manage their resources and grants, inspect current capacity, leases and quarantine |
+| Spec Matrices | Manage named tables, choose parameters, generate configurations, tick requirements and inspect results by run |
+| Test Cases | Inspect case definitions, revisions, execution history, step results, live and archived logs and evidence. Ask a Case Author for missing coverage |
 | Campaigns | Create, edit, duplicate, retire and run saved selections. Inspect included cases, conditions, coverage and prior runs |
-| Plan | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
-| Runs and Jobs | Start, stop, resume, abort and retry jobs. Inspect placement, execution, cleanup and evidence transfer. Reconnect, collect and rerun |
+| Run preview | Compare scope, exclusions, dependencies, new Agent roles, required privileges, resource demand, stopping rules and unresolved prerequisites across previews and frozen plans |
+| Runs | Start, stop, resume, abort and retry jobs. Inspect placement, execution, cleanup and evidence transfer. Reconnect, collect and rerun |
 | Results | Show verdicts beside expectations, expand causes, inspect observations, compare versions, replay recorded decisions and export authorized reports |
 | Agents | Inspect the Program Tree, provider health, roles, threads, permissions and recent actions. Discover available models and reasoning settings, configure each Agent, suspend or revoke |
-| Deterministic Programs | Filter core, shipped defaults and Target revisions. Inspect contracts, compare, clone, validate, activate, restore or retire where permitted |
+| Programs | Filter deterministic core, shipped defaults and Target revisions. Inspect contracts, compare, clone, validate, activate, restore or retire where permitted |
 | Incidents | See impact, previous remedies, Solver actions, authorization requests, verification and proposed deterministic improvements |
 
-## Chat, Hosts and Spec Matrices
+<a id="chat-hosts-and-spec-matrices"></a>
+
+## Chat, Resources and Spec Matrices
 
 Make chat a collapsible right sidebar on every Target view. Opening chat
 keeps the current page, filters, scroll position and unsaved work. On narrow
@@ -49,9 +62,9 @@ open the sidebar in the appropriate Target.
 The client knows which saved item the user means by “this.” Show the
 current reference beside the message. Let the user replace or remove it.
 In a Spec Matrix, **Select for chat** highlights one cell or row without
-changing any ticks. Show the matrix, column, dimensions and current state.
+changing any ticks. Show the matrix, column, parameters and current state.
 Filtering or resizing must never redirect the request to another record.
-Discuss a frozen check against its original run and job.
+Discuss a frozen assertion against its original run and job.
 
 Before a direct change, name the effect, including how many cells a row
 request changes and how many are inapplicable. Require confirmation of
@@ -59,13 +72,13 @@ that effect. Show the accepted revision and redraw from the saved state.
 Picking a cell, opening a thread or reading a reply starts no work.
 Keep the inventory and Spec Matrices available for direct editing.
 
-- **Hosts and Resources.** Show a Host tree alongside the flat list and
+- **Resources.** Show a Host tree alongside the flat list and
   resource matrix. Add, edit, verify, disable or retire entries. A Host page
   shows connection method, operating system, architecture, build and test
-  roles, health, attached resources, available and reserved capacity, active
+  roles, health, capabilities, attached resources, available and reserved capacity, active
   jobs and recent runs. Show the impact on active work before retirement.
 - **Spec Matrices.** List the Target's named tables with their purpose,
-  variant count, ticked requirements and gaps. Let the user create, rename,
+  configuration count, ticked requirements and gaps. Let the user create, rename,
   revise and retire a matrix or ask the Coordinator to populate the list.
 
 ### Work in a Spec Matrix
@@ -73,10 +86,10 @@ Keep the inventory and Spec Matrices available for direct editing.
 Open a named matrix directly on its table. Keep its name and revision
 visible. Use the same row and column identities in both views.
 
-- **Specification** edits the working revision. Offer **Add dimension**,
-  **Add action**, **Add behavior** and **Generate variants**. Pick existing
-  definitions or create new ones. Show each dimension in a separate leading
-  column, followed by the action and behavior columns. Keep headers and
+- **Specification** edits the working revision. Offer **Add parameter**,
+  **Add operation**, **Add expected behavior** and **Generate configurations**. Pick existing
+  definitions or create new ones. Show each parameter in a separate leading
+  column, followed by the operation and expected behavior columns. Keep headers and
   row context visible while scrolling.
 - **Execution** shows the frozen table for an identified run. Replace
   checkboxes with the status lights below. Select a light to inspect the
@@ -94,7 +107,7 @@ inapplicable one.
 
 Pivot by subject, state or environment without changing what is counted.
 Preserve filters and selection when moving between views where the same
-variant exists. If it is absent, identify the difference between revisions.
+configuration exists. If it is absent, identify the difference between revisions.
 
 ## Appearance and matrix status lights
 
@@ -127,15 +140,15 @@ symbol on the cell and expose the precise state and reason on focus.
 Use the same meanings in all themes. Outline white lights on light surfaces.
 Use a labeled dash for excluded, unselected, inapplicable or unspecified
 cells. Never imply these have passed or are queued. Keep job states such
-as Stopped and Aborted alongside the check outcomes they left behind.
+as Stopped and Aborted alongside the assertion outcomes they left behind.
 
 A grouped cell shows counts by state. Keep a red light for any failed
 obligation and a blue activity marker while others are still running.
 Without failures, show blue while active. Once idle, show white if every
-selected check is NOT RUN, green if all selected obligations passed, and
+selected assertion is NOT RUN, green if all selected obligations passed, and
 yellow for incomplete or unresolved results. Empty selections use a dash.
 For example, nine passes and one block show yellow
-with both counts. Selecting a light opens the corresponding checks.
+with both counts. Selecting a light opens the corresponding assertions.
 
 ## Start a test run manually
 
@@ -149,9 +162,10 @@ chat session or connected Agent. Every request belongs to exactly one Target.
 | Campaign | A named Campaign in this Target | The cases and configurations selected by that Campaign revision, with their prerequisites |
 | Host | A specific test Host in this Target | Compatible work with that Host pinned as the primary execution Host. List any separate build or supporting Hosts |
 
-A **Campaign** saves a name, case or behavior selectors, configuration
-filters and coverage policy. For example, “Reader regression” can select
-the open, read and write-refusal behaviors on supported reader platforms.
+A **Campaign** saves a name, a selection of test cases or expected behaviors,
+configuration filters and a coverage policy. For example, “Reader regression”
+can select the expected behaviors for opening, reading and refusing writes
+on supported reader platforms.
 Users can narrow a Campaign to one Host for a single launch without
 changing the saved Campaign. Show the intersection and any omissions.
 
@@ -191,10 +205,10 @@ Keep the originating run, matrix filters and selection when navigating back.
 
 | Case view | What the user can inspect |
 | --- | --- |
-| Definition | Purpose, mapped actions and behaviors, inputs, fixtures, requirements, ordered steps, assertions, driver or script, judge if used and pinned revisions |
+| Definition | Purpose, mapped operations and expected behaviors, inputs, fixtures, requirements, ordered steps, assertions, driver or script, judge if used and pinned revisions |
 | History | Runs by Campaign, build, configuration and Host. Compare the current definition with the one that actually ran |
 | Execution | Job, trial and attempt timeline with step durations, expected and observed values, blocking causes, cleanup and retry links |
-| Logs | Follow live output or open an earlier attempt. Search text, filter by phase, step, source, severity or time, and jump from a failed check to its log context |
+| Logs | Follow live output or open an earlier attempt. Search text, filter by phase, step, source, severity or time, and jump from a failed assertion to its log context |
 | Evidence | Open authorized artifacts, structured observations, tool receipts and sanitized reproduction inputs |
 
 Keep setup, case output, standard error, worker events and cleanup
@@ -221,8 +235,8 @@ ask the Coordinator at any time, even during a run.
 Requests for information leave the suite unchanged. When the user gives
 an instruction, resolve the affected details and apply it through the same
 Target commands as direct editing. For example, “Approve the persistence
-check, accept any clear permission refusal and remove the export suite”
-endorses one check, revises a rule and retires a suite from future plans.
+assertion, accept any clear permission refusal and remove the export suite”
+endorses one assertion, revises a rule and retires a suite from future plans.
 Keep historical runs intact. Resolve ambiguity only where it affects the
 requested change. Users need no separate approval pass over unrelated work.
 
@@ -265,7 +279,7 @@ provider credentials or an arbitrary shell command to a general executor.
 | Exchange | Required contract |
 | --- | --- |
 | Read a matrix | Target, matrix ID, revision or run, filters, grouping and cursor. Return immutable view identity, scoped totals and next cursor |
-| Generate variants, tick or untick requirements | Target, matrix ID, base revision, dimensions or cell selection, requested change and request key. Return affected and skipped counts, new revision or conflict diff |
+| Generate configurations, tick or untick requirements | Target, matrix ID, base revision, parameters or cell selection, requested change and request key. Return affected and skipped counts, new revision or conflict diff |
 | Apply a change or user decision | Target, base revisions, structured edits or approval scope and request key. Return the recorded decision, resulting revisions or a conflict diff |
 | Preview and start a run | Target, build or source, optional Campaign revision, optional primary Host and coverage policy. Start with the preview digest and request key. Return the run ID or a stale preview conflict |
 | Control work | Target, run, job or explicit whole-run scope, command, expected revision and request key. Return operation ID, state, available commands and any successor attempt or run ID |
