@@ -11,10 +11,13 @@ const workspace = {
   canWrite: true,
   navigate: vi.fn(),
   ask: vi.fn(),
+  revision: 6,
   target: { id: 'target' },
   api: { logs: vi.fn() },
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 
 afterEach(() => {
   cleanup()
@@ -287,7 +290,8 @@ it('explains an unticked cell and links the applicable rules and cases without a
     { ...test, key: 'other', name: 'Other mode', when: { mode: ['fast'] } },
   )
   const edit = vi.fn()
-  render(<Inspector plan={plan} selection={cell} facts={[]} close={vi.fn()} edit={edit} />)
+  const close = vi.fn()
+  render(<Inspector plan={plan} selection={cell} facts={[]} close={close} edit={edit} />)
   expect(screen.getByText('Unticked')).toBeTruthy()
   expect(screen.getByText('Exit code equals "1"')).toBeTruthy()
   expect(screen.getByText('Enabled')).toBeTruthy()
@@ -299,9 +303,62 @@ it('explains an unticked cell and links the applicable rules and cases without a
   await user.click(screen.getByRole('button', { name: 'Edit behavior' }))
   expect(edit).toHaveBeenCalledWith({ section: 'behaviors', value: plan.definition.behaviors[0] })
   await user.click(screen.getByRole('button', { name: 'Ask in chat' }))
-  expect(workspace.ask).toHaveBeenCalledWith(
-    expect.stringMatching(/Spec Matrix access.*denied.*mode=safe/),
+  expect(pick).toHaveBeenCalledWith({
+    target_id: 'target',
+    revision: 6,
+    page: 'matrix',
+    kind: 'cell',
+    key: 'access',
+    config: cell.configuration,
+    column: 'behavior:denied',
+    from: 'off',
+    dirty: false,
+  })
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it('pins a grouped action with saved intent, draft state and frozen run identity', async () => {
+  const user = userEvent.setup()
+  const run = preparedRun()
+  run.plan.definition.matrices = [namedMatrix('required', 'action:read')]
+  const props = { plan: run.plan, selection: cell, facts: [], close: vi.fn(), edit: vi.fn() }
+  const view = render(<Inspector {...props} matrix={namedMatrix('off', 'action:read')} />)
+  const ask = () => user.click(screen.getByRole('button', { name: 'Ask in chat' }))
+  const focus = {
+    kind: 'cell',
+    key: 'access',
+    column: 'action:read',
+    config: cell.configuration,
+    from: 'required',
+  }
+  await ask()
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({ ...focus, dirty: true }))
+  view.rerender(<Inspector {...props} run={run} />)
+  await ask()
+  expect(pick).toHaveBeenLastCalledWith(
+    expect.objectContaining({ ...focus, dirty: false, run_id: run.id, revision: 6 }),
   )
+})
+
+it('retains a column as a text reference without guessing a row', async () => {
+  const { plan } = preparedRun()
+  plan.definition.matrices = [namedMatrix('off')]
+  const close = vi.fn()
+  render(
+    <Inspector
+      plan={plan}
+      selection={{ matrix: 'access', behavior: 'denied' }}
+      facts={[]}
+      close={close}
+      edit={vi.fn()}
+    />,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Ask in chat' }))
+  expect(pick).not.toHaveBeenCalled()
+  expect(workspace.ask).toHaveBeenCalledWith(
+    expect.stringMatching(/Spec Matrix access.*denied.*All configurations/),
+  )
+  expect(close).toHaveBeenCalledOnce()
 })
 
 it('keeps shared results out of unticked or inapplicable cells, including action groups', () => {

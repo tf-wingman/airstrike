@@ -16,12 +16,15 @@ import type {
   Step,
   TestCase,
 } from '../../generated'
+import { useChatDock } from '../../shell/chatDock'
 import { Button, Drawer, Empty, Notice, Status, humanize, shortId } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { RunLogs } from '../execution/evidence'
 import { displayOutput, observedValue } from '../execution/output'
 import { count } from '../resources/shared'
 import { caseLink, commandFor, matchesCase, matchesFilters } from './case-link'
+import { matrixSelection } from './chatSelection'
+import { resolveCell } from './links'
 import { appliesToAction, rowKey } from './sheet'
 import { newBehavior, requiresCheck } from './declarations'
 import { disabledCaseLookup } from './disabled'
@@ -353,7 +356,8 @@ export function Inspector({
   readOnly?: boolean
   decision?: ReactNode
 }) {
-  const { navigate, canWrite, ask } = useWorkspace()
+  const { navigate, canWrite, ask, target, revision: workingRevision } = useWorkspace()
+  const chat = useChatDock()
   const [limit, setLimit] = useState(15)
   const { definition } = plan
   const selected = selection ? matchingFacts(facts, selection) : []
@@ -366,9 +370,8 @@ export function Inspector({
     (item) => item.key === (selection?.action ?? behavior?.action),
   )
   const unsaved = !run && draft && draft.key === selection?.matrix
-  const matrix = unsaved
-    ? draft
-    : definition.matrices?.find((item) => item.key === selection?.matrix)
+  const saved = definition.matrices?.find((item) => item.key === selection?.matrix)
+  const matrix = unsaved ? draft : saved
   const { rows, planned } = !selection?.matrix
     ? {
         rows: selected.slice(0, limit + 1).map((fact): Detail => ({
@@ -395,6 +398,29 @@ export function Inspector({
     : 'All configurations'
   const revision = run ? 'Frozen run ' + shortId(run.id) : 'Working revision ' + plan.revision
   const source = matrix ? (matrix.name || matrix.key) + ' · ' + revision : revision
+  function askAboutSelection() {
+    const cell = saved && selection && resolveCell(definition, saved, selection)
+    if (saved && cell) {
+      chat.pick(
+        matrixSelection(
+          {
+            target_id: target.id,
+            revision: workingRevision,
+            run_id: run?.id,
+            dirty: !!unsaved,
+          },
+          saved,
+          cell.index,
+          cell.column,
+        ),
+      )
+    } else {
+      ask(
+        `${matrix ? 'Spec Matrix ' + matrix.key : 'Matrix selection'} · ${run ? 'Run ' + run.id : revision} · Action ${action?.key ?? 'unknown'} · Behavior ${behavior?.key ?? 'all'} · ${context}`,
+      )
+    }
+    close()
+  }
   const editable = !run && canWrite && !readOnly
   const single = !!(matrix && selection?.configuration && rows.length === 1)
   const focusEvidence = single && run && rows[0].fact?.disposition === 'selected'
@@ -419,14 +445,7 @@ export function Inspector({
       description={source + ' · ' + context}
       footer={
         <>
-          <Button
-            onClick={() =>
-              ask(
-                `${matrix ? 'Spec Matrix ' + matrix.key : 'Matrix selection'} · ${run ? 'Run ' + run.id : revision} · Action ${action?.key ?? 'unknown'} · Behavior ${behavior?.key ?? 'all'} · ${context}`,
-              )
-            }
-            icon={MessageSquare}
-          >
+          <Button onClick={askAboutSelection} icon={MessageSquare}>
             Ask in chat
           </Button>
           {run && <Button onClick={() => navigate('runs', run.id)}>Open run</Button>}
