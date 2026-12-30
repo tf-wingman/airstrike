@@ -1,0 +1,218 @@
+use super::*;
+use CellIntent::{NotApplicable, Off, Required};
+use ChatAction::{Disable, Enable, Toggle};
+use serde_json::json;
+use uuid::Uuid;
+
+fn fixture() -> TargetDetail {
+    // Identical keys across collections make accidental cross-edits visible.
+    serde_json::from_value(json!({
+        "target":{"id":Uuid::now_v7(), "revision":7, "access":"owner"},
+        "definition":{
+            "hosts":[{"key":"record","test":true,"binding":"worker"}],
+            "resources":[{"key":"record","hosts":["record"],"capacity":2}],
+            "dimensions":[{"key":"format","values":["text","image"]}],
+            "actions":[{"key":"read"},{"key":"write"},{"key":"print"}],
+            "matrices":[{
+                "key":"record","dimensions":["format"],
+                "columns":["action:read","action:write","action:print"],
+                "variants":[
+                    {"config":{"format":"text"},"cells":{"action:read":"off"}},
+                    {"config":{"format":"image"},"cells":{"action:read":"off","action:write":"required","action:print":"not_applicable"}}
+                ]
+            }],
+            "cases":[{"key":"record","steps":[{"key":"read","action":"read","task":{"kind":"echo","text":"ok"}}]}],
+            "campaigns":[{"key":"record","cases":["record"]}],
+            "agents":[{"key":"record","role":"analyst","model":"local"}],
+            "programs":[{"key":"record","kind":"parser","active":true,"parent":"result_parser","content":"{}"}]
+        }
+    })).unwrap()
+}
+
+fn view(detail: &TargetDetail, page: &str, kind: &str) -> ChatView {
+    ChatView {
+        target_id: detail.target.id,
+        revision: detail.target.revision,
+        page: page.into(),
+        kind: kind.into(),
+        key: "record".into(),
+        enabled: Some(true),
+        ..Default::default()
+    }
+}
+
+fn cell(detail: &TargetDetail) -> ChatView {
+    ChatView {
+        enabled: None,
+        config: [("format".into(), "image".into())].into(),
+        column: "action:read".into(),
+        from: Some(Off),
+        ..view(detail, "matrix", "cell")
+    }
+}
+
+fn apply(detail: &TargetDetail, view: &ChatView, action: ChatAction) -> Definition {
+    let outcome = change(detail, view, action).unwrap();
+    assert!(outcome.launch.is_none());
+    assert!(outcome.answer.contains("record"));
+    let next = outcome.changes.unwrap();
+    crate::validate_edit(detail.target.access, &detail.definition, &next).unwrap();
+    next
+}
+
+#[test]
+fn only_the_exact_saved_cell_changes() {
+    let mut detail = fixture();
+    let view = cell(&detail);
+    detail.definition.matrices[0].origin = Some(Origin::Inferred);
+    assert!(change(&detail, &view, Disable).unwrap().changes.is_none());
+    let mut expected = detail.definition.clone();
+    let matrix = &mut expected.matrices[0];
+    matrix.origin = Some(Origin::Manual);
+    matrix.variants[1]
+        .cells
+        .insert("action:read".into(), Required);
+    assert_eq!(apply(&detail, &view, Enable), expected);
+    assert_eq!(apply(&detail, &view, Toggle), expected);
+    detail.definition = expected;
+    assert!(matches!(
+        change(&detail, &view, Toggle),
+        Err(Error::Conflict(_))
+    ));
+}
+
+#[test]
+fn mixed_rows_tick_all_applicable_cells_and_never_change_siblings() {
+    let mut detail = fixture();
+    let row = ChatView {
+        kind: "row".into(),
+        column: String::new(),
+        from: None,
+        ..cell(&detail)
+    };
+    let before = detail.definition.matrices[0].variants.clone();
+    for intent in [Required, Off] {
+        detail.definition = apply(&detail, &row, Toggle);
+        let variants = &detail.definition.matrices[0].variants;
+        assert_eq!(variants[0], before[0]);
+        assert_eq!(variants[1].cells["action:read"], intent);
+        assert_eq!(variants[1].cells["action:write"], intent);
+        assert_eq!(variants[1].cells["action:print"], NotApplicable);
+    }
+    let mut explicit = cell(&detail);
+    explicit.config = before[0].config.clone();
+    explicit.column = "action:write".into();
+    explicit.from = None;
+    let next = apply(&detail, &explicit, Disable);
+    assert_eq!(next.matrices[0].variants[0].cells["action:write"], Off);
+}
+
+#[test]
+fn stale_crossed_inapplicable_or_partial_selections_do_not_broaden() {
+    let detail = fixture();
+    let bad: &[fn(&mut ChatView)] = &[
+        |v| v.target_id = Uuid::now_v7(),
+        |v| v.revision -= 1,
+        |v| v.run_id = Some(Uuid::now_v7()),
+        |v| v.job_id = Some(Uuid::now_v7()),
+        |v| v.dirty = true,
+        |v| v.page = "cases".into(),
+        |v| v.kind = "row".into(),
+        |v| v.kind = "matrix".into(),
+        |v| v.enabled = Some(false),
+        |v| v.from = None,
+        |v| v.column.clear(),
+        |v| v.key.clear(),
+        |v| v.config.clear(),
+        |v| {
+            v.config.insert("extra".into(), "extra".into());
+        },
+        |v| {
+            v.from = Some(NotApplicable);
+            v.column = "action:print".into();
+        },
+    ];
+    for mutate in bad {
+        let mut view = cell(&detail);
+        mutate(&mut view);
+        assert!(change(&detail, &view, Enable).is_err(), "{view:?}");
+    }
+}
+
+#[test]
+fn real_switches_have_one_exact_target_and_preserve_every_other_field() {
+    let mut detail = fixture();
+    for (page, kind, access) in [
+        ("cases", "case", Access::Operator),
+        ("agents", "agent", Access::Operator),
+        ("campaigns", "campaign", Access::Owner),
+        ("hosts", "host", Access::Owner),
+        ("hosts", "resource", Access::Owner),
+        ("programs", "program", Access::Owner),
+    ] {
+        let mut selected = view(&detail, page, kind);
+        let mut expected = detail.definition.clone();
+        match kind {
+            "case" => expected.cases[0].disabled = true,
+            "agent" => expected.agents[0].disabled = true,
+            "host" => expected.hosts[0].disabled = true,
+            "resource" => expected.resources[0].disabled = true,
+            "campaign" => expected.campaigns[0].retired = true,
+            _ => expected.programs[0].active = false,
+        }
+        detail.target.access = access;
+        assert_eq!(apply(&detail, &selected, Toggle), expected);
+        assert!(
+            change(&detail, &selected, Enable)
+                .unwrap()
+                .changes
+                .is_none()
+        );
+        detail.target.access = if access == Access::Operator {
+            Access::Viewer
+        } else {
+            Access::Operator
+        };
+        assert!(matches!(
+            change(&detail, &selected, Disable),
+            Err(Error::Forbidden)
+        ));
+        detail.target.access = Access::Owner;
+        selected.enabled = Some(false);
+        assert!(matches!(
+            change(&detail, &selected, Toggle),
+            Err(Error::Conflict(_))
+        ));
+        selected.enabled = None;
+        assert!(change(&detail, &selected, Disable).is_err());
+        selected.enabled = Some(true);
+        selected.column = "action:read".into();
+        assert!(change(&detail, &selected, Disable).is_err());
+    }
+}
+
+#[test]
+fn protected_entries_never_become_switches() {
+    let mut detail = fixture();
+    let selected = cell(&detail);
+    detail.target.access = Access::Operator;
+    assert!(matches!(
+        change(&detail, &selected, Enable),
+        Err(Error::Forbidden)
+    ));
+    detail.target.access = Access::Owner;
+    detail.target.archived = true;
+    assert!(change(&detail, &selected, Enable).is_err());
+    detail.target.archived = false;
+    detail.definition.matrices[0].origin = Some(Origin::Approved);
+    assert!(change(&detail, &selected, Enable).is_err());
+    detail.definition.cases[0].origin = Origin::Approved;
+    assert!(change(&detail, &view(&detail, "cases", "case"), Disable).is_err());
+    detail.definition.agents[0].role = AgentRole::Coordinator;
+    assert!(change(&detail, &view(&detail, "agents", "agent"), Toggle).is_err());
+    let mut program = view(&detail, "programs", "program");
+    detail.definition.programs[0].kind = ProgramKind::Recovery;
+    assert!(change(&detail, &program, Toggle).is_err());
+    program.key = "result_parser".into();
+    assert!(change(&detail, &program, Disable).is_err());
+}

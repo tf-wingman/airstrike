@@ -10,6 +10,8 @@ use uuid::Uuid;
 use super::{Mode, approval, author::Outcome, sanitize};
 
 mod context;
+#[cfg(test)]
+mod controls;
 mod effects;
 mod evidence;
 mod iteration;
