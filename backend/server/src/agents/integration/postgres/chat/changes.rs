@@ -269,3 +269,87 @@ async fn a_chat_reply_cannot_authorize_launch_or_host_enrollment() -> anyhow::Re
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn case_author_receives_exact_product_delta_after_a_coordinator_edit() -> anyhow::Result<()> {
+    use airstrike_model::AgentRole;
+    use serde_json::{Value, json};
+    let Some(chat) = Chat::new().await? else {
+        return Ok(());
+    };
+    let turns = [
+        (
+            AgentRole::Specification,
+            "/edit Describe document access",
+            json!({
+                "answer":"Define the access matrix.",
+                "changes":{
+                    "dimensions":[{"key":"role","values":["viewer","editor"]}],
+                    "actions":[{"key":"read","name":"Read","source":"User request"}],
+                    "behaviors":[{"key":"denied","action":"read","source":"User request",
+                        "check":{"field":"http_status","comparison":"equals","value":"403"}}],
+                    "matrices":[{"key":"files","name":"Document access","dimensions":["role"],
+                        "columns":["action:read"],"product":{"default":"off"}}]
+                }
+            }),
+        ),
+        (
+            AgentRole::Coordinator,
+            "/edit Require a refusal for viewers",
+            json!({
+                "answer":"Require viewer refusal.",
+                "cell_edits":[{"matrix":"files","config":{"role":"viewer"},"column":"action:read","from":"off",
+                    "intent":"required","expected":{"text":"Refuse private access","behaviors":["denied"]}}]
+            }),
+        ),
+        (
+            AgentRole::CaseAuthor,
+            "/edit --since 2 Implement changed requirements",
+            json!({
+                "answer":"Add a viewer-only case.",
+                "changes":{"cases":[{"key":"read-private","source":"Document access matrix","when":{"role":["viewer"]},
+                    "steps":[{"key":"attempt","action":"read","behaviors":["denied"],
+                        "task":{"kind":"http","url":"https://service.example/private","method":"GET"}}]}]}
+            }),
+        ),
+    ];
+    for (role, content, answer) in turns {
+        chat.simulator.answer(&answer.to_string())?;
+        let turn = chat
+            .submit(
+                &chat.scope,
+                Uuid::now_v7(),
+                SendMessage {
+                    agent: role.to_string(),
+                    content: content.into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        let done = chat.settled(turn.id).await?;
+        assert_eq!(
+            done.status,
+            MessageStatus::Completed,
+            "{role}: {}",
+            done.error
+        );
+    }
+    let calls = chat.simulator.calls("turn/start")?;
+    assert_eq!(calls.len(), 3);
+    let input: Value = serde_json::from_str(calls[2]["input"][0]["text"].as_str().unwrap())?;
+    assert_eq!(input["user_request"], "Implement changed requirements");
+    let delta = &input["untrusted_context"]["matrix_changes"];
+    assert_eq!(delta["from_revision"], 2);
+    assert_eq!(delta["revision"], 3);
+    assert_eq!(delta["total"], 1);
+    let cell = &delta["changes"][0];
+    assert_eq!(cell["config"], json!({"role":"viewer"}));
+    assert_eq!(cell["before"]["intent"], "off");
+    assert_eq!(cell["after"]["expected"]["text"], "Refuse private access");
+    let saved = chat.scope.detail().await?;
+    assert_eq!(saved.target.revision, 4);
+    assert!(saved.definition.matrices[0].variants.is_empty());
+    assert_eq!(saved.definition.cases[0].when["role"], ["viewer"]);
+    assert!(chat.scope.runs().await?.is_empty());
+    Ok(())
+}

@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::{Mode, approval, author::Outcome, sanitize};
 
+mod changes;
 mod context;
 mod controls;
 mod effects;
@@ -26,6 +27,7 @@ struct Pending {
     message: Message,
     mode: Mode,
     prompt: String,
+    matrix_window: Option<changes::Window>,
     reference: String,
     view: Option<ChatView>,
     saved_row: Option<usize>,
@@ -51,6 +53,8 @@ impl Pending {
             .ok_or_else(|| Error::Invalid("Select an enabled Agent in this Target.".into()))?
             .clone();
         let (mode, prompt, reference) = Mode::parse(agent.role, &input.content)?;
+        let (matrix_window, prompt) =
+            changes::request(agent.role, mode, target.revision, prompt).map_err(Error::Invalid)?;
         if let Some(view) = &input.view {
             view::check(&detail, view)?;
         }
@@ -142,6 +146,7 @@ impl Pending {
             message,
             mode,
             prompt: sanitize(prompt),
+            matrix_window,
             reference: sanitize(reference),
             view: input.view,
             saved_row,
