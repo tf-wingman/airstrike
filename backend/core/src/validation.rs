@@ -193,7 +193,20 @@ mod tests {
         let mut selected_roles = Vec::new();
         for block in guide.split("```json\n").skip(1) {
             let (json, _) = block.split_once("\n```").expect("closed JSON example");
-            let d: Definition = serde_json::from_str(json).unwrap();
+            // The viewer table is a fragment of the linked document tour.
+            // Check it with its real dimensions, actions and other table.
+            let d: Definition = if let Ok(matrix) =
+                serde_json::from_str::<airstrike_model::SpecMatrix>(json)
+            {
+                let mut tour: Definition =
+                    serde_json::from_str(include_str!("../../../examples/document-checks.json"))
+                        .unwrap();
+                assert_eq!(matrix.key, "viewer-protection");
+                tour.matrices.push(matrix);
+                tour
+            } else {
+                serde_json::from_str(json).unwrap()
+            };
             validate(&d).unwrap();
             crate::programs::validate_programs(&d).unwrap();
             let detail = TargetDetail {
@@ -218,8 +231,8 @@ mod tests {
                 selected_roles.push(narrowed.assignments[0].config["role"].clone());
             }
         }
-        assert_eq!(previews, [(2, 2), (1, 2), (1, 1)]);
-        assert_eq!(selected_roles, ["viewer"]);
+        assert_eq!(previews, [(2, 2), (2, 5), (1, 2), (1, 1)]);
+        assert_eq!(selected_roles, ["viewer", "viewer"]);
     }
 
     #[test]
