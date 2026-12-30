@@ -25,31 +25,46 @@ session storage scoped to the server origin. Sign out through **Account** to
 clear it. The theme preference persists in local storage across sessions.
 When browser storage is disabled, the current page keeps both in memory.
 
+## Find a workspace
+
+Open one Target to see its navigation. **Chat** is available from the
+header while you work on any page.
+
+| Navigation | Where to go |
+| --- | --- |
+| **Overview** | See recent runs, coverage gaps and items needing attention. |
+| **Test Design** | **Resources** for Hosts and capacity, **Spec Matrices** for requirements, **Test Cases** for executable steps and **Campaigns** for saved selections. |
+| **Test Execution** | **Runs** for jobs and logs, **Results** for evidence and comparisons, **Incidents** for blocked work and recovery. |
+| **Automation** | **Agents** for model connections and roles, **Programs** for built-in procedures and Target-owned clones. |
+| **Settings** | Review the Target definition, revisions and access. |
+
 ## First run
 
-1. Select a Target or, as an administrator, choose **New Target**. A source
-   locator records what the project is. It grants no filesystem access.
+1. Select a Target or create one as an administrator. A source locator
+   records what the project is. It grants no filesystem access.
    The server operator configures the allowed source root separately.
-2. Open **Hosts & resources**. Choose **Add host**, bind an available
-   execution profile and enable the test role. A Host is dedicated to one
-   Target. A Target can use several Hosts.
-3. Open **Spec matrices** and choose **New matrix**. Define a workflow,
-   its dimensions and the actions or behaviors to check. Tick the required
-   cells. Add executable steps in **Test cases**. For an exercise, use the
-   [document checks tour](../../examples/README.md) in a fresh Target.
+2. Open **Test Design → Resources**. Choose **Add host**, bind an available
+   execution profile and enable the test role. Use **Capabilities** to
+   record attributes a case can require. Each Host belongs to one Target.
+   A Target can use several Hosts.
+3. In **Spec Matrices**, choose **New matrix**. Pick parameters such as
+   Role and Platform. Each row is a configuration. Tick the operations or
+   expected behaviors required in that row. In **Test Cases**, add the steps
+   that supply evidence for the assertions. The [document checks tour](../../examples/README.md)
+   shows how one case covers several cells.
 4. Choose **Start run**. Optionally select a Campaign, pin a test Host or
    narrow the case and configuration filters. Review omissions, placement,
    required privileges and any Agent calls before starting.
-5. Open a job in **Runs** to inspect trials, attempts, logs and artifacts.
-   **Results** compares prior runs and can replay recorded evidence or
-   export a report. **Chat** stays quiet until you send a request.
+5. In **Test Execution → Runs**, open a job to inspect trials, attempts,
+   logs and artifacts. Use **Results** to compare runs, replay recorded
+   evidence or export a report. **Chat** stays quiet until you send a request.
 
-Owners manage access in **Target settings**. A new user can copy their
+Owners manage access in **Settings → Access**. A new user can copy their
 principal ID from **Account** on the Target list before receiving access.
 Use **Ctrl+K** or **⌘K** inside a Target to find pages, Hosts, resources,
-matrices, behaviors, cases, Campaigns, Agents and recent runs. You can paste a record
-key or a complete run ID. Arrow keys move through the results and Enter
-opens a selection.
+matrices, expected behaviors, cases, Campaigns, Agents and recent runs.
+Paste a record key or a complete run ID. Arrow keys move through the results
+and Enter opens a selection.
 
 Each Target initially loads its 50 most recent run summaries. **Load older
 runs** expands the shared history for searches, comparisons and selectors.
@@ -65,32 +80,35 @@ leaves accepted runs on the server.
 
 ## Read and edit a Spec Matrix
 
-Choose a workflow from the title menu. Each row is one variant. On a phone
-the first column includes values that distinguish similar rows. Select its
-dimension count to expand the remaining columns.
+Choose a workflow from the title menu. The leading columns show parameter
+values for each configuration. The remaining columns show operations or
+individual expected behaviors. On a phone, select the parameter count in
+the first column to expand the others. See the [JSON field map](../../docs/definitions.md#testing-terms-and-json-fields)
+when editing an export.
 
-- **Specification** records which operations to check. Tick a cell, a row
-  or a column. **Filters** limits bulk edits to matching variants. A column
+- **Specification** records what needs testing. Tick a cell, a row or a
+  column. **Filters** limits bulk edits to matching configurations. A column
   tick affects every matching row across pages. **This page** affects only
   visible rows and columns. Bulk changes skip inapplicable cells.
 - Use the arrow keys to move, Space to toggle and Enter to inspect. The
   inspector also lets you mark a cell undecided or inapplicable. Follow a
   linked case to see the executable steps. One case can serve many cells.
-- In **Edit matrix**, open a dimension and tick values or choose **Use all
-  values**. The preview updates immediately across all dimensions. **Supported
+- In **Edit matrix**, open a parameter and tick values or choose **Use all
+  values**. The preview updates immediately across all parameters. **Supported
   combinations** limits this matrix to compatible rows. **Shared rules**
   manages definitions that may affect several workflows.
-- Existing rows keep their decisions. New combinations start unticked when
-  you expand a saved matrix. Review the counts and confirm any removals
-  before saving. To add just one combination, use **Pick rows** and **Add
-  variant**. **Generate variants** returns to all supported combinations.
+- Existing rows keep their decisions. When expanding a saved matrix, check
+  **New cells** to see how new combinations will start. Review counts and
+  confirm removals before saving. To add just one combination, choose **Pick rows** and
+  **Add configuration**. Choose **Generate configurations** to restore all
+  supported combinations.
 - **Save changes** records a revision. Unsaved ticks survive switching pages
   and Targets in the current session. A reload or sign-out clears the draft.
   Launches use the saved revision.
 - Use the play button on a ticked row to preview that row alone. **Run
   matrix** previews all saved ticks in this matrix, including rows hidden
-  by table filters. Check the planned jobs, Host and checks before choosing
-  **Start run**. A single case can satisfy several ticks in one job.
+  by table filters. Review the planned jobs, Host and assertions before
+  choosing **Start run**. A single case can satisfy several ticks in one job.
 - **Execution** opens a matrix run on its selected rows. Turn off **This
   run only** to see the other rows in that revision. Green means pass,
   yellow needs attention, red means failure, white means not run and blue
@@ -99,7 +117,7 @@ dimension count to expand the remaining columns.
 
 The landing page opens the latest run when it matches the working revision.
 An explicit specification link opens the editable table. A draft takes
-precedence when returning to **Spec matrices**. Older Targets without named
+precedence when returning to **Spec Matrices**. Older Targets without named
 matrices keep their original coverage view until the first matrix is saved.
 
 ## Launch one configuration slice
@@ -109,8 +127,8 @@ configuration slice**. An incomplete preview also offers a shortcut to
 preview slice 1 with 64 rows. You can change the slice number and size
 before starting. Pairwise coverage requires the entire filtered grid.
 
-Campaign, Host and dimension filters narrow the grid first. Each row
-represents one combination of dimension values before applicability rules
+Campaign, Host and parameter filters narrow the grid first. Each row
+represents one combination of parameter values before applicability rules
 and exclusions. For 130 matching rows, slice 3 at 64 rows per slice covers
 rows 129 and 130. Check the separate job count before choosing **Start
 slice 3**. If the preview is still incomplete, reduce the slice size or
@@ -125,7 +143,7 @@ for ordering and limits.
 ## Review provisional grades
 
 When a completed run contains provisional Judge decisions, expand **Judge
-calibration** in **Results**. Select a behavior and choose **Review grade**
+calibration** in **Results**. Select an expected behavior and choose **Review grade**
 to inspect its rubric, recorded evidence and latest human reference.
 **Show history** loads up to 100 references for that trial.
 
@@ -147,7 +165,7 @@ the page. Drafts stay in memory per Agent until you switch Targets, sign out
 or reload. On the Target list, choose a project to open its conversation.
 
 The reference above the message shows what the Agent will receive. In
-**Spec matrices → Specification**, use **Select for chat** and choose a cell
+**Spec Matrices → Specification**, use **Select for chat** and choose a cell
 or row label. You can also Alt-click a cell or press Alt+Enter on it.
 The highlight follows the exact saved selection. Ask “What does this
 check?” or type “Turn on this button in this matrix” and inspect the
@@ -158,17 +176,17 @@ quote it. Use **×** to remove a selection or exclude the current view.
 In **Chat**, a starter puts a draft in the composer. Review it before
 choosing **Send**. Use `/run` with a goal for a single launch. Choose
 `/iterate` only when the entire workflow can safely run twice, including
-setup, writes and model calls. The Coordinator may add deterministic checks
+setup, writes and model calls. The Coordinator may add deterministic assertions
 and launch one follow-up after reviewing the first run. **Interrupt** ends
 the conversation turn. Control any accepted jobs separately in **Runs**.
 
 Choose **Approve** to inspect one entry and endorse its current revision
-without calling a model. Operators and owners can approve actions, behaviors
-and cases. Owners can also approve eligible inferred Hosts, resources,
-dimensions, Campaigns and Programs. Approval grants no execution access.
-In all eight collections, editing an Inferred or Approved entry sets its
-origin to Manual unless you explicitly change the origin. Unchanged entries
-retain their origin. See the [Agent guide](../../docs/agents.md)
+without calling a model. Operators and owners can approve operations,
+expected behaviors and cases. Owners can also approve eligible inferred
+Hosts, resources, parameters, Spec Matrices, Campaigns and Programs.
+Approval grants no execution access. Editing an Inferred or Approved entry
+sets its origin to Manual unless you explicitly change the origin.
+Unchanged entries retain their origin. See the [Agent guide](../../docs/agents.md)
 for examples and execution limits.
 
 ## Deploy static assets
