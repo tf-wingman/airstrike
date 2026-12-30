@@ -91,8 +91,23 @@ async fn paged_logs_and_evidence_stay_with_their_target() -> Result<()> {
         )?;
         assert!(events.entries.iter().any(|e| e.run_id == Some(done.id)));
         let tail = format!("{path}/events?tail=true");
-        let end = app.get(&tail, &app.member, StatusCode::OK).await?;
-        assert_eq!(end, json!({"entries":[],"next":events.next,"more":false}));
+        let end: EventPage =
+            serde_json::from_value(app.get(&tail, &app.member, StatusCode::OK).await?)?;
+        assert!(end.entries.is_empty() && !end.more);
+        assert!(end.next >= events.next);
+        // The dispatcher appends receipt logs after committing Finished.
+        // If they land between reads, verify the cursor against this run's
+        // actual events rather than assuming the two snapshots are identical.
+        if end.next != events.next {
+            let path = format!("{path}/events?after={}", events.next);
+            let delta: EventPage =
+                serde_json::from_value(app.get(&path, &app.member, StatusCode::OK).await?)?;
+            assert!(delta.entries.iter().any(|entry| {
+                entry.sequence == end.next
+                    && entry.kind == "logs.appended"
+                    && entry.run_id == Some(done.id)
+            }));
+        }
         app.get(&tail, &app.outsider, StatusCode::NOT_FOUND).await?;
         app.get(
             &format!("{tail}&after=1"),
