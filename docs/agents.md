@@ -81,9 +81,10 @@ that offer the setting.
 Use the Target editor to change manual or approved items or restore removed
 keys. A later scan cannot reinsert a removed key. A run request can add
 checks, resolve unspecified expectations and repair inferred steps. It
-preserves existing assertions, prerequisites, step order, applicable
-configurations and pass thresholds. Use `/edit` for a deliberate change to an
-inferred expectation. Always inspect important changes in revision history.
+preserves existing assertions, prerequisites, step order, named commands,
+command routes, applicable configurations and pass thresholds. Use `/edit`
+for a deliberate change to an inferred expectation. Always inspect important
+changes in revision history.
 
 ### Tick a requirement in chat
 
@@ -106,6 +107,12 @@ and tick Export on both platforms.`
 Selecting text later adds a Desktop row only. A missing Host or case
 leaves a gap in testing. It does not change which formats the product supports.
 When revising an existing matrix, the Agent must keep its profiles intact.
+
+For a step that needs a different Host command per format, ask the Case
+Author or Coordinator to map each format to its granted command. A selected
+row must match exactly one route. If the Host lacks the matching command,
+the assignment stays blocked. AirStrike never falls back to a different
+format.
 
 ### Correct an inventory or planning draft
 

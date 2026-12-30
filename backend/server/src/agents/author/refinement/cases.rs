@@ -74,6 +74,9 @@ fn retains_task(old: &Task, new: &Task) -> bool {
     match (old, new) {
         // Replacing an adaptive action with a deterministic one is useful.
         (Task::Agent { .. }, _) => true,
+        // An automatic retry must exercise the same operation on each
+        // variant, even when the Host grants several different commands.
+        (Task::Command { .. } | Task::CommandMap { .. }, _) => old == new,
         (Task::Browser { steps: before, .. }, Task::Browser { steps: after, .. }) => {
             let mut operations = after.iter();
             before.iter().all(|check| {
@@ -149,6 +152,28 @@ mod tests {
         };
         assert!(!retains_case(&all, &old));
         assert!(retains_case(&old, &all));
+    }
+
+    #[test]
+    fn automatic_refinements_keep_fixed_commands_and_all_routes() {
+        let fixed = |key: &str| Task::Command {
+            command: key.into(),
+        };
+        let routed = |role, command| {
+            serde_json::from_value(json!({"kind":"command_map", "routes":[
+                {"when":{"role":["editor"]},"command":"save"},
+                {"when":{"role":[role]},"command":command}
+            ]}))
+            .unwrap()
+        };
+        let map = routed("viewer", "preview");
+        assert!(retains_task(&fixed("save"), &fixed("save")));
+        assert!(retains_task(&map, &map));
+        assert!(!retains_task(&fixed("save"), &fixed("preview")));
+        assert!(!retains_task(&map, &fixed("save")));
+        assert!(!retains_task(&fixed("save"), &map));
+        assert!(!retains_task(&map, &routed("viewer", "save")));
+        assert!(!retains_task(&map, &routed("guest", "preview")));
     }
 
     #[test]
