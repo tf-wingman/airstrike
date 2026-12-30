@@ -372,58 +372,64 @@ it('lets an operator correct an individual intent in the inspector without addin
   expect(workspace.saveDefinition).not.toHaveBeenCalled()
 })
 
-it('saves a local expectation with a tick and clears stale assertion mappings', async () => {
-  const user = userEvent.setup()
-  const config = { mode: 'safe' }
-  const column = 'behavior:denied'
-  const expected = { text: 'Deny', behaviors: ['denied'] }
-  const product: SpecMatrix = {
-    ...matrix,
-    variants: [],
-    product: {
-      default: 'required',
-      columns: { [column]: { expected } },
-    },
-  }
-  workspace.snapshot.definition = { ...definition, matrices: [product] }
-  workspace.route = {
-    sub: JSON.stringify({ matrix: matrix.key, configuration: config, behavior: 'denied' }),
-  }
-  workspace.api.matrixPage.mockResolvedValue({
-    matrix: matrix.key,
-    revision: 1,
-    total: 1,
-    offset: 0,
-    columns: [column],
-    rows: [{ config, cells: { [column]: { intent: 'required', expected } } }],
-  })
-  const view = render(<MatrixPage />)
-  const input = await screen.findByLabelText('Expected behavior for this cell')
-  expect(workspace.api.matrixPage.mock.calls[0][0].focus).toEqual(config)
-  await user.type(input, 'Refuse overwrite')
-  expect(screen.getByText(/needs an assertion/)).toBeTruthy()
-  await user.selectOptions(screen.getByLabelText('Coverage'), 'off')
-  expect(workspace.api.saveMatrixCells).not.toHaveBeenCalled()
-  workspace.route = { sub: key }
-  view.rerender(<MatrixPage />)
-  await user.click(screen.getByRole('button', { name: 'Save changes' }))
-  expect(workspace.api.saveMatrixCells).toHaveBeenCalledExactlyOnceWith({
-    revision: 1,
-    reason: expect.any(String),
-    edits: [
-      {
-        matrix: matrix.key,
-        config,
-        column,
-        from: 'required',
-        intent: 'off',
-        expected: { text: 'Refuse overwrite', behaviors: [] },
-        reset_expected: false,
+it.each([
+  { text: 'Deny', behaviors: ['denied'] },
+  { text: 'Refuse', behaviors: [] },
+])(
+  'can replace or extend the inherited "$text" expectation and tick without stale assertions',
+  async (expected) => {
+    const user = userEvent.setup()
+    const config = { mode: 'safe' }
+    const column = 'behavior:denied'
+    const product: SpecMatrix = {
+      ...matrix,
+      variants: [],
+      product: {
+        default: 'required',
+        columns: { [column]: { expected } },
       },
-    ],
-  })
-  expect(product.product?.columns?.[column].expected).toEqual(expected)
-})
+    }
+    workspace.snapshot.definition = { ...definition, matrices: [product] }
+    workspace.route = {
+      sub: JSON.stringify({ matrix: matrix.key, configuration: config, behavior: 'denied' }),
+    }
+    workspace.api.matrixPage.mockResolvedValue({
+      matrix: matrix.key,
+      revision: 1,
+      total: 1,
+      offset: 0,
+      columns: [column],
+      rows: [{ config, cells: { [column]: { intent: 'required', expected } } }],
+    })
+    const view = render(<MatrixPage />)
+    const input = await screen.findByLabelText('Expected behavior for this cell')
+    expect(workspace.api.matrixPage.mock.calls[0][0].focus).toEqual(config)
+    await user.type(input, 'Refuse overwrite')
+    expect((input as HTMLTextAreaElement).value).toBe('Refuse overwrite')
+    expect(screen.getByText(/needs an assertion/)).toBeTruthy()
+    await user.selectOptions(screen.getByLabelText('Coverage'), 'off')
+    expect(workspace.api.saveMatrixCells).not.toHaveBeenCalled()
+    workspace.route = { sub: key }
+    view.rerender(<MatrixPage />)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(workspace.api.saveMatrixCells).toHaveBeenCalledExactlyOnceWith({
+      revision: 1,
+      reason: expect.any(String),
+      edits: [
+        {
+          matrix: matrix.key,
+          config,
+          column,
+          from: 'required',
+          intent: 'off',
+          expected: { text: 'Refuse overwrite', behaviors: [] },
+          reset_expected: false,
+        },
+      ],
+    })
+    expect(product.product?.columns?.[column].expected).toEqual(expected)
+  },
+)
 
 it('does not display a different named matrix for a missing link or old revision', async () => {
   workspace.route = { sub: JSON.stringify({ matrix: 'removed' }) }

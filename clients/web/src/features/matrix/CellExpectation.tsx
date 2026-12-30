@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type {
   CellExpectation as Expectation,
   Definition,
@@ -28,6 +29,9 @@ export function CellExpectation({
   pending?: MatrixCellEdit[]
   change?: (edits: MatrixCellEdit[]) => void
 }) {
+  // An in-progress phrase can temporarily equal the inherited text. The
+  // saved edit is then empty, but the next keystroke must extend the phrase.
+  const [typing, setTyping] = useState<string>()
   const cell = resolveCell(definition, base, selection)
   if (!cell || !base.product) return null
   const { index, column } = cell
@@ -73,8 +77,12 @@ export function CellExpectation({
         <textarea
           rows={2}
           placeholder={inherited?.text || 'Inherit the shared expectation'}
-          value={custom ? (current?.text ?? '') : ''}
-          onChange={(e) => update(e.target.value, [])}
+          value={typing ?? (custom ? (current?.text ?? '') : '')}
+          onChange={(e) => {
+            setTyping(e.target.value)
+            update(e.target.value, [])
+          }}
+          onBlur={() => setTyping(undefined)}
         />
       </Field>
       <div className="toolbar">
