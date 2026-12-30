@@ -59,6 +59,7 @@ const inferred = { key: 'draft', name: 'Draft', origin: 'inferred' }
 let targetId: string
 let writes: boolean
 let isOwner: boolean
+let compressed = false
 let tick: number
 let route: { id?: string; sub?: string }
 let workspace: TargetRoute
@@ -137,13 +138,23 @@ vi.mock('../../workspace', () => ({
             name: 'Editing',
             dimensions: ['role'],
             columns: ['action:save', 'action:reopen'],
-            variants: [
-              {
-                config: { role: 'editor' },
-                cells: { 'action:save': 'required', 'action:reopen': 'off' },
-              },
-              { config: { role: 'viewer' }, cells: { 'action:save': 'not_applicable' } },
-            ],
+            product: compressed
+              ? {
+                  default: 'required',
+                  overrides: [
+                    { config: { role: 'viewer' }, cells: { 'action:save': { intent: 'off' } } },
+                  ],
+                }
+              : undefined,
+            variants: compressed
+              ? []
+              : [
+                  {
+                    config: { role: 'editor' },
+                    cells: { 'action:save': 'required', 'action:reopen': 'off' },
+                  },
+                  { config: { role: 'viewer' }, cells: { 'action:save': 'not_applicable' } },
+                ],
           },
           { ...inferred, key: 'manual', origin: 'manual' },
         ],
@@ -162,6 +173,7 @@ vi.mock('../../workspace', () => ({
   }),
 }))
 beforeEach(() => {
+  compressed = false
   vi.resetAllMocks()
   targetId = 'a'
   writes = true
@@ -594,6 +606,23 @@ it('lets owners review the matrix and explicitly approve its pinned revision off
     { agent: agent.key, content: '/approve matrix editing @1' },
     expect.any(AbortSignal),
   )
+})
+
+it('reviews product defaults and exceptions without reporting an empty matrix', async () => {
+  const user = userEvent.setup()
+  isOwner = true
+  compressed = true
+  api.models.mockResolvedValue([])
+  route = { id: agent.key, sub: '~approve-matrix~editing~1' }
+  render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  await user.click(screen.getByText('Review Editing in Target revision 1'))
+  expect(
+    screen.getByText(
+      /All supported combinations · 1 parameter · 2 columns · Default required · 0 column defaults · 1 configuration with overrides/,
+    ),
+  ).toBeTruthy()
+  expect(api.sendMessage).not.toHaveBeenCalled()
 })
 
 it('blocks a matrix approval link and direct command for non-owners', async () => {

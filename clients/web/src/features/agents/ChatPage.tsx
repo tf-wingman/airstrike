@@ -54,12 +54,26 @@ function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
   }, [matrix])
   return (
     <div className="agents-compact">
-      <span>
-        {count(matrix.variants.length, 'configuration')} · {count(matrix.columns.length, 'column')}{' '}
-        · {totals.required} ticked
-        {' · '}
-        {totals.off} unticked · {totals.not_applicable} inapplicable · {totals.undecided} undecided
-      </span>
+      {matrix.product ? (
+        <span>
+          All supported combinations · {count(matrix.dimensions.length, 'parameter')} ·{' '}
+          {count(matrix.columns.length, 'column')}
+          {' · Default '}
+          {matrix.product.default.replaceAll('_', ' ')}
+          {' · '}
+          {count(Object.keys(matrix.product.columns ?? {}).length, 'column default')}
+          {' · '}
+          {count(matrix.product.overrides?.length ?? 0, 'configuration')} with overrides
+        </span>
+      ) : (
+        <span>
+          {count(matrix.variants.length, 'configuration')} ·{' '}
+          {count(matrix.columns.length, 'column')} · {totals.required} ticked
+          {' · '}
+          {totals.off} unticked · {totals.not_applicable} inapplicable · {totals.undecided}{' '}
+          undecided
+        </span>
+      )}
       <button
         type="button"
         className="agents-inline"
