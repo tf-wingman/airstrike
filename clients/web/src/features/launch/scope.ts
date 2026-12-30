@@ -102,11 +102,13 @@ export function verifyPreview(draft: LaunchScope, plan: Plan, variant?: Labels) 
     )
     for (const job of plan.assignments) {
       const key = rowKey(matrix.dimensions, job.config)
+      const host = draft.host || job.config.host
       if (
         key === undefined ||
         !rows.has(key) ||
         !matchesFilters(draft.when, job.config) ||
-        (draft.host && job.hosts.some((host) => host !== draft.host))
+        (host && job.config.host && job.config.host !== host) ||
+        (host && job.hosts.some((candidate) => candidate !== host))
       )
         throw new Error('The preview includes a job outside the selected matrix rows.')
     }

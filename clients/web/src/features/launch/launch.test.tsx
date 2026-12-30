@@ -135,6 +135,20 @@ it('limits matrix filters to ticked values and keeps the matrix pin on every req
 })
 
 it.each([
+  ['matrix', false],
+  ['single row', true],
+] as const)('refuses an out-of-row Host in a %s preview', async (_scope, exact) => {
+  const { plan, variant } = matrixPlan()
+  plan.assignments[0].hosts.push('other')
+  const state = mount(plan, { matrix_id: 'access', variant: exact ? variant : undefined })
+  expect((await screen.findByRole('alert')).textContent).toContain('outside the selected matrix')
+  expect((screen.getByRole('button', { name: 'Start run' }) as HTMLButtonElement).disabled).toBe(
+    true,
+  )
+  expect(state.api.start).not.toHaveBeenCalled()
+})
+
+it.each([
   ['removed row', { host: 'lab', mode: 'gone' }],
   ['unticked row', { host: 'lab', mode: 'idle' }],
   ['unknown host', { host: 'missing', mode: 'safe' }],
