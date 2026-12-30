@@ -161,6 +161,41 @@ it('opens the saved matrix selected for launch when a run contains shared checks
   }
 })
 
+it('opens a row run on its selected checks even when that row is on a later page', async () => {
+  const user = userEvent.setup()
+  const previous = workspace.latestRun
+  const others = Array.from({ length: 40 }, (_, i) => ({
+    config: { mode: 'other-' + i },
+    cells: { 'behavior:denied': 'required' as const },
+  }))
+  workspace.latestRun = {
+    ...run,
+    plan: {
+      ...run.plan,
+      scope: { ...run.plan.scope, matrix: 'reader', when: { mode: ['safe'] } },
+      definition: {
+        ...definition,
+        matrices: [{ ...matrix, variants: [...others, ...matrix.variants] }],
+      },
+    },
+  }
+  try {
+    render(<MatrixPage />)
+    expect(screen.getByText(/1 of 41 variants/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Denies access · mode=safe · Pass/ })).toBeTruthy()
+    expect(screen.queryByText('other-0')).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'This run only', pressed: true })
+    await user.click(toggle)
+    expect(screen.getByText('other-0')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Next variants' }))
+    await user.click(toggle)
+    expect(screen.getByText(/1 of 41 variants/)).toBeTruthy()
+    expect(workspace.api.preview).not.toHaveBeenCalled()
+  } finally {
+    workspace.latestRun = previous
+  }
+})
+
 it('saves only the edited matrix at the reviewed revision and preserves its shared test case', async () => {
   const user = userEvent.setup()
   workspace.route = { sub: key }

@@ -35,6 +35,7 @@ export function SpecGrid({
   base,
   facts,
   frozen,
+  focusRun = false,
   disabled,
   inspect,
   change,
@@ -46,12 +47,14 @@ export function SpecGrid({
   base: SpecMatrix
   facts: Fact[]
   frozen: boolean
+  focusRun?: boolean
   disabled: boolean
   inspect: (s: Selection) => void
   change: SetArea
 }) {
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Labels>({})
+  const [runOnly, setRunOnly] = useState(focusRun)
   const [expanded, setExpanded] = useState(false)
   const [allDimensions, setAllDimensions] = useState(false)
   const [light, setLight] = useState<Light>()
@@ -62,14 +65,21 @@ export function SpecGrid({
     () => sheetResults(definition, matrix, facts, frozen),
     [definition, matrix, facts, frozen],
   )
-  const hasSelection = useMemo(
-    () =>
-      !frozen ||
-      Array.from(results.values()).some((row) =>
-        Array.from(row.values()).some((cell) => cell.light),
-      ),
-    [results, frozen],
-  )
+  const runRows = useMemo(() => {
+    const selected = new Set<number>()
+    if (frozen) {
+      for (const [index, cells] of results) {
+        for (const cell of cells.values()) {
+          if (cell.light) {
+            selected.add(index)
+            break
+          }
+        }
+      }
+    }
+    return selected
+  }, [results, frozen])
+  const partial = runRows.size > 0 && runRows.size < matrix.variants.length
   const hosts = useMemo(
     () => new Map(definition.hosts.map((h) => [h.key, h.name || h.key])),
     [definition.hosts],
@@ -92,6 +102,7 @@ export function SpecGrid({
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
     const selected = Object.entries(filters)
     return matrix.variants.flatMap(({ config }, i) => {
+      if (partial && runOnly && !runRows.has(i)) return []
       if (!selected.every(([key, value]) => config[key] === value)) return []
       if (tokens.length) {
         const text = [...dims.map((key) => config[key]), hosts.get(config.host)]
@@ -101,7 +112,7 @@ export function SpecGrid({
       }
       return [i]
     })
-  }, [matrix, dims, filters, query, hosts])
+  }, [matrix, dims, filters, query, hosts, partial, runOnly, runRows])
   const stats = useMemo(() => {
     const totals = { pass: 0, fail: 0, partial: 0, not_run: 0, running: 0, gap: 0, disabled: 0 }
     for (const i of matches) {
@@ -131,6 +142,7 @@ export function SpecGrid({
     setFilters({})
     setQuery('')
     setLight(undefined)
+    setRunOnly(false)
     setPage(0)
   }
   return (
@@ -139,7 +151,7 @@ export function SpecGrid({
       data-compact={!allDimensions || undefined}
       aria-label={matrix.name + ' grid'}
     >
-      {!hasSelection && (
+      {frozen && !runRows.size && (
         <Notice>
           This run selected no checks from this matrix.{' '}
           {showSpecification && (
@@ -168,6 +180,18 @@ export function SpecGrid({
               onClick={() => setExpanded(!expanded)}
             >
               Filters{filterCount ? ' (' + filterCount + ')' : ''}
+            </Button>
+          )}
+          {partial && (
+            <Button
+              aria-pressed={runOnly}
+              title={count(runRows.size, 'variant') + ' selected by this run'}
+              onClick={() => {
+                setRunOnly(!runOnly)
+                setPage(0)
+              }}
+            >
+              This run only
             </Button>
           )}
           {(filterCount > 0 || light) && (

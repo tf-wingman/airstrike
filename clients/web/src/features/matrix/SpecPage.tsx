@@ -381,6 +381,7 @@ export function SpecPage({
         definition={definition}
         facts={facts}
         frozen={!!run}
+        focusRun={run?.plan.scope.matrix === matrix.key}
         disabled={disabled}
         change={change}
         inspect={inspect}

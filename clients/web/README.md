@@ -91,7 +91,8 @@ dimension count to expand the remaining columns.
   matrix** previews all saved ticks in this matrix, including rows hidden
   by table filters. Check the planned jobs, Host and checks before choosing
   **Start run**. A single case can satisfy several ticks in one job.
-- **Execution** shows the checks selected by one run. Green means pass,
+- **Execution** opens a matrix run on its selected rows. Turn off **This
+  run only** to see the other rows in that revision. Green means pass,
   yellow needs attention, red means failure, white means not run and blue
   means in progress. A dash has no verdict. Select a light to compare the
   expected and observed values, inspect the job or read its step logs.
