@@ -55,11 +55,37 @@ outside this matrix's requested coverage.
    Generating twice, sorting columns or renaming a label preserves ticks,
    exceptions and links. Show additions, removals and conflicting decisions
    when parameters change or rows split or merge.
-4. Default newly generated cells in an expanded matrix to unticked. Allow
-   an explicit choice of ticked, unticked or undecided for new cells.
-   Preserve prior decisions, including undecided cells. Require review
-   before dropping rows or decisions. Show counts and page through large
-   sets without creating a Test Case per row.
+4. Represent all combinations as a Cartesian product. A new configuration
+   inherits the selected defaults. Make that consequence visible when
+   changing a domain. Preserve prior decisions, including undecided cells.
+   Require review before dropping exceptions. Show counts and page through
+   large sets without creating a Test Case per row.
+
+### Store rules, resolve cells
+
+The [Rust matrix format](../docs/matrix.md#write-a-compact-matrix) is shared
+by human editors, authoring Agents and deterministic Programs. The server
+can resolve a configuration by its complete parameter map, or read a window
+by position. A position is meaningful only for that revision, ordering and
+filter. Use the Target revision, matrix key, complete coordinate and column
+key when applying a change.
+
+Keep a decision and an expected behavior as separate properties of one
+cell. Changing either leaves the coordinate stable. Adding them as independent
+input dimensions would multiply the rows by every decision and outcome.
+
+- Set the common decision once. Override it first for a column and then
+  for an individual cell. An explicit undecided state can reopen a decision.
+- Apply shared behavior rules unless the column or cell supplies a replacement
+  expectation. A cell replacement takes precedence over a column replacement.
+  Never match new text against a previous assertion by accident. Until the
+  author links applicable assertions, show a gap.
+- A tick changes only the decision. Restoring the inherited expectation
+  leaves the decision intact. Remove redundant overrides as cells are edited.
+  Keep inapplicable cells out of bulk ticks.
+- A handpicked table stores just the rows the author chose. Do not serialize
+  a page of a product as a handpicked table. Never sample configurations
+  implicitly to reduce work.
 
 ## Tick and untick requirements
 
@@ -131,6 +157,13 @@ working obligations and the coverage gaps as input. It first looks for
 a suitable existing case, reusable operation implementation, observer or fixture.
 Show the proposed change in coverage and resource demand. Prefer one
 parameterized case to copies per environment.
+
+When asked to update cases, compare the current Target revision to the
+last one the author reviewed. Report edits to shared rules and product
+defaults once. Include before and after properties for local changes,
+and point to reusable steps for review. Signal incomplete change pages.
+Unticking a cell cannot alone establish that a shared case is obsolete.
+Keep changes to requirements, case authoring and run acceptance separate.
 
 Each case identifies its applicable configurations, starting fixture, ordered
 steps, necessary states or outputs, adapters, observations, time limits,

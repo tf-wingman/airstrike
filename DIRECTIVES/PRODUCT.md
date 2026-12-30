@@ -68,12 +68,14 @@ could have separate matrices for editing, sharing and export.
 1. Choose each table's leading **parameter columns** and allowed values.
    Add **Operation** and **Expected Behavior** columns to the right. Each matrix can
    reuse Target definitions and select its own subset of values.
-2. **Generate configurations** to turn valid combinations into rows. One row
-   represents one combination, with a separate column for each parameter.
+2. **All combinations** defines a Cartesian product. Keep the parameters,
+   defaults and exceptions and derive a page of rows when needed. Use
+   **Pick rows** for a deliberately enumerated set.
 3. **Tick or untick** a cell, row, column or filtered selection. Each tick
-   declares a testing requirement for that configuration. The expected behavior
-   can include a refusal. The user and Coordinator can revise the same
-   table directly or through chat.
+   declares a testing requirement for that configuration. In a product, set
+   the expected behavior independently. The same operation can require success
+   in one cell and refusal in another. The user and Coordinator can revise
+   the same table directly or through chat.
 4. The Case Author turns requirements into reusable Test Cases and links
    their assertions back to the cells. Review the same grid in **Specification**
    mode for ticks or **Execution** mode for the status lights of a chosen run.
