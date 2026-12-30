@@ -22,7 +22,7 @@ use regex::{Regex, RegexBuilder};
 /// Program content and activation are checked by `programs::validate_programs`.
 pub fn validate(definition: &Definition) -> Result<(), String> {
     let encoded = serde_json::to_string(definition).map_err(|_| "Could not encode definition")?;
-    if encoded.len() > 4 * 1024 * 1024 {
+    if encoded.len() > limits::DEFINITION_BYTES {
         return Err("A definition can contain at most 4 MiB of compact JSON".into());
     }
     // PostgreSQL jsonb rejects U+0000, even in nested object keys. Ignore

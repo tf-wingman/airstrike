@@ -1,3 +1,4 @@
+pub const DEFINITION_BYTES: usize = 4 * 1024 * 1024;
 pub const HOSTS: usize = 1024;
 pub const RESOURCES: usize = 4096;
 pub const DIMENSIONS: usize = 64;

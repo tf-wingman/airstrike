@@ -10,6 +10,8 @@ pub use changes::{CellState, ChangeKind, MatrixChange, matrix_changes};
 mod coordinates;
 pub use coordinates::{CoordinateBuilder, CoordinateIndex};
 mod decode;
+mod generate;
+pub use generate::{generate_product, supported_coordinates};
 mod pages;
 mod product;
 mod profiles;

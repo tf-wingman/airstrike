@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 // The server checks the complete definition. Enforce the same ceiling on
 // generated edits so a sparse matrix cannot expand unboundedly in a client.
-pub(super) const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = definition_limits::DEFINITION_BYTES;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MatrixEdit {
