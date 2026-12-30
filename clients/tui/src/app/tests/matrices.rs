@@ -688,6 +688,7 @@ fn matrix_prompt(app: &mut App, prompt: &str) {
 
 #[test]
 fn direct_request_previews_the_exact_cell_and_sends_only_after_confirmation() {
+    use airstrike_model::{CellIntent, Message};
     let mut app = open(Access::Owner);
     add_coordinator(&mut app);
     key(&mut app, KeyCode::Down);
@@ -720,6 +721,49 @@ fn direct_request_previews_the_exact_cell_and_sends_only_after_confirmation() {
     assert_eq!(body.agent, "lead");
     assert_eq!(body.view.as_ref(), Some(&cell));
     assert_eq!(app.chat_view().unwrap(), cell);
+
+    // A receipt closes the editor. Only the fresh Target snapshot changes a tick.
+    let sent = app.work.queue.outgoing.pop_back().unwrap();
+    response(
+        &mut app,
+        sent,
+        Reply::Sent(Message {
+            id: Uuid::new_v4(),
+            target_id: cell.target_id,
+            agent: "lead".into(),
+            content: "Ticked the selected cell.".into(),
+            ..Default::default()
+        }),
+    );
+    assert!(app.dialog.is_none() && app.work.chat.visible && app.work.chat.focused);
+    assert_eq!(app.chat_view().unwrap(), cell);
+    let refresh = app.work.queue.outgoing.pop_front().unwrap();
+    assert!(matches!(
+        refresh.operation,
+        Operation::Read(Fetch::Summary { .. })
+    ));
+    let mut detail = app.work.store.detail.clone().unwrap();
+    detail.target.revision += 1;
+    let variants = &mut detail.definition.matrices[0].variants;
+    variants[1]
+        .cells
+        .insert(cell.column.clone(), CellIntent::Required);
+    variants.reverse();
+    response(
+        &mut app,
+        refresh,
+        Reply::Summary(Snapshot {
+            detail,
+            ..Default::default()
+        }),
+    );
+    let updated = app.chat_view().unwrap();
+    assert_eq!(updated.revision, 8);
+    assert_eq!(updated.config, cell.config);
+    assert_eq!(updated.column, cell.column);
+    assert_eq!(updated.from, Some(CellIntent::Required));
+    let screen = render(&mut app, 164, 33);
+    assert!(screen.contains("[☑]") && screen.contains("Chat · lead"));
 }
 
 #[test]
