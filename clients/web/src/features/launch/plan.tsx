@@ -4,6 +4,7 @@ import type { Assignment, Plan, Task, TestCase } from '../../generated'
 import { Button, Notice, Status, humanize } from '../../ui'
 import { activeSteps } from '../execution/steps'
 import { sliceRange } from '../execution/summary'
+import { commandFor } from '../matrix/case-link'
 import { disabledCaseLookup } from '../matrix/disabled'
 import { count } from '../resources/shared'
 import { effectivePolicy } from './scope'
@@ -15,12 +16,16 @@ function pairs(entries: Record<string, string | number | undefined>) {
     .join(' · ')
 }
 
-function taskRequirement(task: Task) {
+function taskRequirement(task: Task, config: Assignment['config']) {
   switch (task.kind) {
     case 'agent':
       return `Agent ${task.agent} · ${task.rationale}`
     case 'command':
       return 'Command binding · ' + task.command
+    case 'command_map': {
+      const command = commandFor(task.routes, config)
+      return command ? 'Command binding · ' + command : 'No unique command route'
+    }
     case 'http':
       return `${task.method || 'GET'} ${task.url}`
     case 'browser':
@@ -119,8 +124,8 @@ function PlanDetails({
           <dd>
             {activeSteps(test, assignment).map((step) => (
               <div key={step.key}>
-                <code>{step.key}</code> · {taskRequirement(step.task)} · {step.timeout_ms || 30000}{' '}
-                ms
+                <code>{step.key}</code> · {taskRequirement(step.task, assignment.config)} ·{' '}
+                {step.timeout_ms || 30000} ms
               </div>
             ))}
           </dd>

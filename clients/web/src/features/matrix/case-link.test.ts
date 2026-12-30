@@ -1,7 +1,23 @@
 import { expect, it } from 'vitest'
 import type { MatrixVariant, SpecMatrix } from '../../generated'
 import { preparedRun } from './__tests__/run'
-import { caseMatrixIndex, readCaseFilter } from './case-link'
+import { caseMatrixIndex, commandFor, readCaseFilter } from './case-link'
+
+it('resolves one literal, unambiguous command for a variant with no fallback', () => {
+  const routes = [
+    { command: 'write-fast', when: { mode: ['fast'], host: ['one'] } },
+    { command: 'write-safe', when: { mode: ['safe'], host: ['one', 'two'] } },
+  ]
+  const row = { mode: 'safe', host: 'two', extra: 'x' }
+  expect(commandFor(routes, row)).toBe('write-safe')
+  expect(commandFor(routes, { mode: 'safe' })).toBeUndefined()
+  expect(commandFor(routes, { ...row, mode: 'fast' })).toBeUndefined()
+  expect(
+    commandFor([...routes, { command: 'other', when: { mode: ['safe'] } }], row),
+  ).toBeUndefined()
+  expect(commandFor([{ command: 'fallback', when: {} }], row)).toBeUndefined()
+  expect(commandFor([{ command: '{{mode}}', when: { mode: ['safe'] } }], row)).toBeUndefined()
+})
 
 const first: MatrixVariant = {
   config: { mode: 'safe', host: 'one' },

@@ -6,6 +6,21 @@ import { PlanPreview, indexPlan } from './plan'
 
 afterEach(cleanup)
 
+it('previews just the operator command selected by the assignment dimensions', () => {
+  const plan = sample().plan
+  plan.assignments[0].config = { mode: 'safe' }
+  plan.definition.cases[0].steps[0].task = {
+    kind: 'command_map',
+    routes: [
+      { command: 'write-fast', when: { mode: ['fast'] } },
+      { command: 'write-safe', when: { mode: ['safe'] } },
+    ],
+  }
+  render(<PlanPreview plan={plan} />)
+  expect(screen.getByText(/Command binding · write-safe/)).toBeTruthy()
+  expect(screen.queryByText(/write-fast/)).toBeNull()
+})
+
 it('surfaces Agent calls, trial requirements and prerequisites before launch', () => {
   const plan = sample().plan
   plan.definition.cases[0].steps[0].task = {

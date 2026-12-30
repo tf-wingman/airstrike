@@ -1,5 +1,6 @@
 import type {
   Assignment,
+  CommandRoute,
   Definition,
   Filters,
   Labels,
@@ -7,6 +8,7 @@ import type {
   SpecMatrix,
   TestCase,
 } from '../../generated'
+import { keyPattern } from './declarations'
 
 // A case can have several jobs in a single run. Resolve the exact assignment
 // when following a check, while keeping ordinary run links short and valid.
@@ -64,6 +66,20 @@ export function matchesFilters(when: Filters, config: Labels) {
   return Object.entries(when).every(
     ([key, values]) => Object.hasOwn(config, key) && values.includes(config[key]),
   )
+}
+
+// Preview the same single fixed binding the planner requires. Never use
+// declaration order to break a tie or interpolate a configuration value.
+const commandKey = new RegExp('^' + keyPattern + '$')
+export function commandFor(routes: CommandRoute[], config: Labels): string | undefined {
+  let selected: string | undefined
+  for (const { command, when } of routes) {
+    if (!matchesFilters(when, config)) continue
+    if (selected !== undefined || !Object.keys(when).length || !commandKey.test(command))
+      return undefined
+    selected = command
+  }
+  return selected
 }
 
 export function matchesCase(test: TestCase, config: Labels) {
