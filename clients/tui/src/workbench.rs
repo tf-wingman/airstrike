@@ -733,15 +733,7 @@ impl Workbench {
                     *prior = incident;
                 }
             }
-            Reply::Sent(message) => {
-                let agent = message.agent.clone();
-                let id = message.id;
-                if agent == self.chat.agent && !self.chat.choosing() {
-                    self.chat.position.search(String::new());
-                    self.chat.position.cursor.select(id.to_string());
-                }
-                self.store.messages.entry(agent).or_default().push(message);
-            }
+            Reply::Sent(message) => self.sent(&done.request.operation, message),
             Reply::Interrupted => self.notify(Tone::Good, "Interrupt request accepted."),
         }
         if write {
@@ -881,6 +873,37 @@ mod tests {
         assert!(work.route.position.filter.is_empty());
         assert!(work.history.is_empty());
         assert_eq!(work.route.page, Page::Overview);
+    }
+
+    #[test]
+    fn chat_receipts_must_match_the_sent_target_and_agent() {
+        use crate::wire::Change;
+        use airstrike_model::SendMessage;
+        let mut work = Workbench::new(None);
+        let id = Uuid::new_v4();
+        target(&mut work, id);
+        for (target_id, agent) in [(Uuid::new_v4(), "lead"), (id, "other"), (id, "lead")] {
+            work.queue
+                .write(Change::Message(SendMessage {
+                    agent: "lead".into(),
+                    ..Default::default()
+                }))
+                .unwrap();
+            let request = work.queue.outgoing.pop_back().unwrap();
+            work.receive(Completion {
+                request,
+                result: Ok(Reply::Sent(Message {
+                    target_id,
+                    agent: agent.into(),
+                    ..Default::default()
+                })),
+            });
+            assert_eq!(
+                !work.store.messages.is_empty(),
+                target_id == id && agent == "lead"
+            );
+        }
+        assert_eq!(work.store.messages["lead"].len(), 1);
     }
 
     #[test]

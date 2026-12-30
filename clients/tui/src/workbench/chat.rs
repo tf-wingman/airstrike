@@ -1,7 +1,7 @@
 //! The transcript follows a Target, independent of the active page and its
 //! navigation history. A refresh must never move the workspace cursor.
 use super::*;
-use crate::sheet::Position;
+use crate::{sheet::Position, wire::Change};
 use airstrike_model::Message;
 
 pub struct ChatPanel {
@@ -161,5 +161,23 @@ impl Workbench {
         }
         self.store.messages.insert(agent, messages);
         self.rebuild_chat();
+    }
+
+    pub(super) fn sent(&mut self, request: &Operation, message: Message) {
+        let agent = message.agent.clone();
+        if Some(message.target_id) != self.queue.target()
+            || !matches!(request, Operation::Write(w) if matches!(&w.change, Change::Message(body) if body.agent == agent))
+        {
+            self.notify(
+                Tone::Warn,
+                "The chat receipt did not match this Target and Agent. Refreshing.",
+            );
+            return;
+        }
+        if agent == self.chat.agent && !self.chat.choosing() {
+            self.chat.position.search(String::new());
+            self.chat.position.cursor.select(message.id.to_string());
+        }
+        self.store.messages.entry(agent).or_default().push(message);
     }
 }
