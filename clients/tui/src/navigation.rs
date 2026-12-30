@@ -33,13 +33,27 @@ impl Workspace {
         match self {
             Self::Overview => "Overview",
             Self::Matrix => "Spec Matrices",
-            Self::Cases => "Cases",
+            Self::Cases => "Test Cases",
             Self::Campaigns => "Campaigns",
-            Self::Runs => "Runs & jobs",
-            Self::Hosts => "Hosts & resources",
+            Self::Runs => "Runs",
+            Self::Hosts => "Resources",
             Self::Agents => "Agents",
             Self::Programs => "Programs",
             Self::Incidents => "Incidents",
+        }
+    }
+
+    pub const fn page_key(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::Matrix => "matrix",
+            Self::Cases => "cases",
+            Self::Campaigns => "campaigns",
+            Self::Runs => "runs",
+            Self::Hosts => "hosts",
+            Self::Agents => "agents",
+            Self::Programs => "programs",
+            Self::Incidents => "incidents",
         }
     }
 

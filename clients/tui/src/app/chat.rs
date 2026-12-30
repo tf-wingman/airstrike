@@ -5,15 +5,28 @@ use crate::{draft::Section, state::Matrix};
 use airstrike_model::{ChatAction, ChatView, Definition, SendMessage, digest};
 use anyhow::{Context, Result};
 
+pub(super) fn page_label(key: &str) -> &str {
+    match key {
+        "results" => "Results",
+        "settings" => "Settings",
+        _ => Workspace::ALL
+            .into_iter()
+            .find(|ws| ws.page_key() == key)
+            .map(Workspace::label)
+            .unwrap_or(key),
+    }
+}
+
 pub(super) fn context_label(view: &ChatView) -> String {
     let mut parts = vec![format!("r{}", view.revision)];
     if view.dirty || view.run_id.is_some() {
         parts.push("Read-only".into());
     }
-    parts.push(if view.kind.is_empty() {
-        view.page.clone()
-    } else {
-        format!("{} {}", view.kind, view.key)
+    parts.push(match view.kind.as_str() {
+        "" => page_label(&view.page).into(),
+        "case" => format!("test case {}", view.key),
+        "row" => format!("configuration in {}", view.key),
+        _ => format!("{} {}", view.kind, view.key),
     });
     if view.kind == "cell" {
         parts.push(format!(
@@ -42,17 +55,7 @@ fn page_name(page: &Page) -> &'static str {
         Page::Report(..) | Page::Replay(_) | Page::Calibration(_) | Page::ReferenceHistory(_) => {
             "results"
         }
-        _ => match page.workspace() {
-            Workspace::Overview => "overview",
-            Workspace::Matrix => "matrix",
-            Workspace::Hosts => "hosts",
-            Workspace::Cases => "cases",
-            Workspace::Agents => "agents",
-            Workspace::Campaigns => "campaigns",
-            Workspace::Runs => "runs",
-            Workspace::Programs => "programs",
-            Workspace::Incidents => "incidents",
-        },
+        _ => page.workspace().page_key(),
     }
 }
 

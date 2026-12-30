@@ -216,3 +216,40 @@ fn ask_links_do_not_overwrite_a_paused_draft_and_empty_composers_do_not_pin_cont
     assert_eq!(app.dialog.as_mut().unwrap().form.values(), original);
     assert!(render(&mut app, 120, 28).contains("Resumed your draft"));
 }
+
+#[test]
+fn workspace_names_keep_number_keys_and_chat_page_identifiers() {
+    let mut app = ready(Access::Owner);
+    for (key, name, page) in [
+        ('1', "Overview", "overview"),
+        ('2', "Spec Matrices", "matrix"),
+        ('3', "Test Cases", "cases"),
+        ('4', "Campaigns", "campaigns"),
+        ('5', "Runs", "runs"),
+        ('6', "Resources", "hosts"),
+        ('8', "Agents", "agents"),
+        ('9', "Programs", "programs"),
+        ('0', "Incidents", "incidents"),
+    ] {
+        press(&mut app, key);
+        assert_eq!(app.work.route.page.workspace().label(), name);
+        assert!(
+            app.work.sheet.title.starts_with(name),
+            "{}",
+            app.work.sheet.title
+        );
+        let view = app.chat_view().unwrap();
+        assert_eq!(view.page, page);
+        assert_eq!(super::super::chat::page_label(page), name);
+    }
+    for (route, name) in [
+        (Page::Revisions, "Settings"),
+        (Page::Members, "Settings"),
+        (Page::Replay(Uuid::new_v4()), "Results"),
+        (Page::Report(Uuid::new_v4(), ReportFormat::Text), "Results"),
+    ] {
+        app.work.open(route);
+        assert!(app.work.sheet.title.starts_with(name));
+        assert_eq!(app.chat_view().unwrap().page, name.to_ascii_lowercase());
+    }
+}

@@ -38,7 +38,7 @@ fn group_row(group: &CalibrationGroup) -> Row {
 impl Context<'_> {
     pub fn calibration(&self, id: Uuid) -> Sheet {
         let mut page = Sheet::new(
-            format!("Judge review · Run {}", short(id)),
+            format!("Results · Judge review · Run {}", short(id)),
             "Human references leave the original assessment unchanged.",
             "Loading comparisons…",
         );
@@ -122,7 +122,10 @@ impl Context<'_> {
 
     pub fn reference_history(&self, subject: &Subject) -> Sheet {
         let mut page = Sheet::new(
-            format!("Human references · Trial {}", short(subject.trial)),
+            format!(
+                "Results · Human references · Trial {}",
+                short(subject.trial)
+            ),
             "Up to 100 entries · newest first",
             "Loading review history…",
         );

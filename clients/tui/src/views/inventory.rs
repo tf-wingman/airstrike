@@ -11,16 +11,16 @@ pub(super) fn provenance(origin: Option<Origin>, note: String) -> String {
 
 fn title(section: Section) -> &'static str {
     match section {
-        Section::Hosts => "Resources",
+        Section::Hosts => Workspace::Hosts.label(),
         Section::Resources => "Other resources",
-        Section::Cases => "Test Cases",
+        Section::Cases => Workspace::Cases.label(),
         Section::Campaigns => "Campaigns",
         Section::Actions => "Operations",
         Section::Behaviors => "Expected Behaviors",
         Section::Dimensions => "Parameters",
         Section::Exclusions => "Exclusions",
         Section::Agents => "Agents",
-        Section::Programs => "Programs",
+        Section::Programs => Workspace::Programs.label(),
     }
 }
 

@@ -15,7 +15,7 @@ pub fn can_chat(role: AgentRole) -> bool {
 impl Context<'_> {
     pub fn programs(&self) -> Sheet {
         let mut page = Sheet::new(
-            "Deterministic Programs",
+            Workspace::Programs.label(),
             "Core is read-only. Clone a default into this Target to customize it.",
             "No catalog loaded yet.",
         );

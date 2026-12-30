@@ -1,10 +1,12 @@
 Navigate
-1 Overview     2 Spec Matrices    3 Cases      4 Campaigns
-5 Runs & jobs  6 Hosts            8 Agents
-9 Programs     0 Incidents        t Targets
+1 Overview          t Targets
+Test Design         6 Resources, 2 Spec Matrices, 3 Test Cases, 4 Campaigns
+Test Execution      5 Runs, v Results on a run, 0 Incidents
+Automation          8 Agents, 9 Programs
+Settings            z Revisions or w Members on Overview
 
 Tab / Shift+Tab     Next or previous workspace
-m / h               Matrix or Hosts
+m / h               Spec Matrices or Resources
 c or 7              Show or hide the chat panel
 F6                  Switch focus between chat and workspace
 ↑ ↓ or k j          Move the selection
@@ -77,7 +79,7 @@ Previews and frozen results are read-only.
 w drafts /iterate with an optional goal. The Coordinator can
 use evidence to add checks and repeat the steps once. Choose
 fixtures safe to run twice. x interrupts the current Agent turn.
-Accepted runs continue until stopped in Runs & jobs.
+Accepted runs continue until stopped in Runs.
 /approve behavior KEY endorses one behavior via the Coordinator.
 Actions and cases also support approval. Owners can approve
 inferred unbound Hosts, disabled resources, dimensions, matrices, active

@@ -381,7 +381,7 @@ impl Context<'_> {
                     format!("{unavailable} disabled or unbound"),
                 )
                 .badge(Tone::Warn, "! Attention")
-                .open("Inventory", Cmd::Go(Page::Collection(Section::Hosts))),
+                .open("Resources", Cmd::Go(Page::Collection(Section::Hosts))),
             );
         }
         let subtitle = if target.archived {
@@ -444,7 +444,7 @@ impl Context<'_> {
 
     pub fn revisions(&self) -> Sheet {
         let mut sheet = Sheet::new(
-            "Definition history",
+            "Settings · Definition history",
             "Open a revision to inspect and compare its contents.",
             "No revision history available.",
         );
@@ -468,7 +468,10 @@ impl Context<'_> {
 
     pub fn revision(&self, rev: i32) -> Sheet {
         let mut sheet = Sheet::new(
-            format!("r{rev} → working r{}", self.detail.target.revision),
+            format!(
+                "Settings · r{rev} → working r{}",
+                self.detail.target.revision
+            ),
             "Select a collection to compare definitions. Press i for full-screen reading.",
             "Loading this revision…",
         );
@@ -512,7 +515,7 @@ impl Context<'_> {
 
     pub fn members(&self) -> Sheet {
         let mut sheet = Sheet::new(
-            "Target members",
+            "Settings · Target members",
             "Access applies only to this Target.",
             "No membership records available.",
         );
@@ -566,7 +569,7 @@ impl Context<'_> {
 
     pub fn runs(&self) -> Sheet {
         let mut sheet = Sheet::new(
-            "Runs & jobs",
+            Workspace::Runs.label(),
             format!(
                 "{} · {} unfinished · newest first",
                 self.run_count(self.store.history.rows.len()),

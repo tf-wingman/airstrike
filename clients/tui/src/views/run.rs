@@ -607,7 +607,7 @@ impl Context<'_> {
 
     pub fn report(&self, run: Uuid, format: ReportFormat) -> Sheet {
         let mut page = Sheet::new(
-            format!("Report · {}", short(run)),
+            format!("Results · Report · {}", short(run)),
             "Press i to scroll the complete report.",
             "Loading report…",
         );
@@ -647,7 +647,7 @@ impl Context<'_> {
 
     pub fn replay(&self, id: Uuid) -> Sheet {
         let mut page = Sheet::new(
-            format!("Decision replay · {}", short(id)),
+            format!("Results · Replay · {}", short(id)),
             "Re-evaluated from recorded evidence.",
             "Loading replay…",
         );

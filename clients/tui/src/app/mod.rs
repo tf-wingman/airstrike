@@ -274,7 +274,7 @@ impl App {
                 text: format!(
                     "Target  {}\nPage  {}\n\n{}",
                     view.target_id,
-                    view.page,
+                    chat::page_label(&view.page),
                     chat::context_label(view)
                 ),
                 offset: 0,
