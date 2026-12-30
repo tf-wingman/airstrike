@@ -1,7 +1,7 @@
 //! One authenticated chat request, pinned to a working revision and Agent.
 
 use airstrike_model::{
-    Access, Agent, Message, MessageRole, MessageStatus, SendMessage, TargetDetail,
+    Access, Agent, ChatView, Message, MessageRole, MessageStatus, SendMessage, TargetDetail,
 };
 use airstrike_storage::{Error, Result};
 use chrono::Utc;
@@ -18,6 +18,7 @@ mod iteration;
 mod outcome;
 mod provider;
 mod queue;
+mod view;
 
 struct Pending {
     detail: TargetDetail,
@@ -26,6 +27,7 @@ struct Pending {
     mode: Mode,
     prompt: String,
     reference: String,
+    view: Option<ChatView>,
     endorsement: Option<Outcome>,
 }
 
@@ -48,6 +50,12 @@ impl Pending {
             .ok_or_else(|| Error::Invalid("Select an enabled Agent in this Target.".into()))?
             .clone();
         let (mode, prompt, reference) = Mode::parse(agent.role, &input.content)?;
+        if let Some(view) = &input.view {
+            view::check(&detail, view)?;
+        }
+        if input.action.is_some() {
+            return Err(Error::Invalid("Unsupported chat action.".into()));
+        }
         let endorsement = if mode == Mode::Chat {
             approval::approve(
                 agent.role,
@@ -60,11 +68,14 @@ impl Pending {
         } else {
             None
         };
-        let content = sanitize(&input.content);
+        let mut content = sanitize(&input.content);
         if content != input.content && (mode != Mode::Chat || endorsement.is_some()) {
             return Err(Error::Invalid(
                 "Remove credentials and control characters from the request.".into(),
             ));
+        }
+        if let Some(view) = &input.view {
+            view::record(&mut content, view)?;
         }
         let now = Utc::now();
         let mut message = Message {
@@ -93,6 +104,7 @@ impl Pending {
             mode,
             prompt: sanitize(prompt),
             reference: sanitize(reference),
+            view: input.view,
             endorsement,
         })
     }

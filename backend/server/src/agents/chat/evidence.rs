@@ -1,13 +1,21 @@
 //! Build a bounded view of the requested run from canonical results.
 //! The view contains no raw logs, attachments or private provider receipts.
 
-use airstrike_model::{Run, Verdict};
-use airstrike_storage::{Result, Scope};
+use airstrike_model::{ChatView, Run, Verdict};
+use airstrike_storage::{Error, Result, Scope};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub(super) async fn history(scope: &Scope, request: &str, reference: &str) -> Result<Value> {
-    let ids = requested_runs(request, reference);
+pub(super) async fn history(
+    scope: &Scope,
+    request: &str,
+    reference: &str,
+    view: Option<&ChatView>,
+) -> Result<Value> {
+    if view.is_some_and(|view| view.target_id != scope.target_id()) {
+        return Err(Error::Forbidden);
+    }
+    let ids = requested_runs(request, view.and_then(|v| v.run_id), reference);
     let history = scope.chat_history(&ids).await?;
     let report = match history.selected_run {
         Some(id) => report(&scope.run(id).await?),
@@ -34,12 +42,13 @@ pub(super) async fn history(scope: &Scope, request: &str, reference: &str) -> Re
 
 /// Explicit user references take precedence over references supplied by
 /// the client. Storage resolves them in order within this Target only.
-fn requested_runs(request: &str, reference: &str) -> Vec<Uuid> {
-    [request, reference]
-        .into_iter()
-        .flat_map(|input| input.split(|c: char| c != '-' && !c.is_ascii_hexdigit()))
-        .filter_map(|word| word.parse::<Uuid>().ok())
-        .collect()
+fn requested_runs(request: &str, selected: Option<Uuid>, reference: &str) -> Vec<Uuid> {
+    fn ids(input: &str) -> impl Iterator<Item = Uuid> + '_ {
+        input
+            .split(|c: char| c != '-' && !c.is_ascii_hexdigit())
+            .filter_map(|word| word.parse().ok())
+    }
+    ids(request).chain(selected).chain(ids(reference)).collect()
 }
 
 fn excerpt(input: &str) -> String {
@@ -87,13 +96,14 @@ mod tests {
     fn explicit_target_runs_precede_attached_client_references() {
         let user = Uuid::now_v7();
         let other = Uuid::now_v7();
+        let selected = Uuid::now_v7();
         let attached = Uuid::now_v7();
         let question = format!("Summarize run {user}. Compare with ({other}).");
         assert_eq!(
-            requested_runs(&question, &format!("Run {attached}")),
-            [user, other, attached]
+            requested_runs(&question, Some(selected), &format!("Run {attached}")),
+            [user, other, selected, attached]
         );
-        assert!(requested_runs("Summarize the latest run", "").is_empty());
+        assert!(requested_runs("Summarize the latest run", None, "").is_empty());
     }
 
     #[test]
