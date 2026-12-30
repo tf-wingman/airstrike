@@ -38,15 +38,22 @@ impl Section {
         }
     }
 
+    /// The API and /approve use the singular collection key, independent of
+    /// display labels such as "Expected Behavior".
+    pub fn protocol_kind(self) -> &'static str {
+        let collection = self.collection();
+        collection.strip_suffix('s').unwrap_or(collection)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Hosts => "Host",
             Self::Resources => "Resource",
-            Self::Dimensions => "Dimension",
+            Self::Dimensions => "Parameter",
             Self::Exclusions => "Exclusion",
-            Self::Actions => "Action",
-            Self::Behaviors => "Behavior",
-            Self::Cases => "Case",
+            Self::Actions => "Operation",
+            Self::Behaviors => "Expected Behavior",
+            Self::Cases => "Test Case",
             Self::Campaigns => "Campaign",
             Self::Agents => "Agent",
             Self::Programs => "Program",

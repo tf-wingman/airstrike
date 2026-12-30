@@ -80,7 +80,7 @@ fn inventory(view: &mut ChatView, def: &Definition, section: Section, key: &str)
     };
     if enabled.is_some() {
         view.key = key.into();
-        view.kind = section.label().to_ascii_lowercase();
+        view.kind = section.protocol_kind().into();
         view.enabled = enabled;
     }
 }

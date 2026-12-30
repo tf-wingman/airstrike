@@ -11,16 +11,16 @@ pub(super) fn provenance(origin: Option<Origin>, note: String) -> String {
 
 fn title(section: Section) -> &'static str {
     match section {
-        Section::Hosts => "Hosts & resources",
-        Section::Resources => "Resources",
-        Section::Cases => "Cases",
+        Section::Hosts => "Resources",
+        Section::Resources => "Other resources",
+        Section::Cases => "Test Cases",
         Section::Campaigns => "Campaigns",
-        Section::Actions => "Actions",
-        Section::Behaviors => "Behaviors",
-        Section::Dimensions => "Dimensions",
+        Section::Actions => "Operations",
+        Section::Behaviors => "Expected Behaviors",
+        Section::Dimensions => "Parameters",
         Section::Exclusions => "Exclusions",
         Section::Agents => "Agents",
-        Section::Programs => "Deterministic Programs",
+        Section::Programs => "Programs",
     }
 }
 
@@ -40,7 +40,7 @@ impl Context<'_> {
     fn approval(&self, section: Section, key: &str, origin: Origin, record: &Value) -> Button {
         let request = format!(
             "/approve {} {key} @{}",
-            section.label().to_ascii_lowercase(),
+            section.protocol_kind(),
             self.detail.target.revision
         );
         let mut button = self.coordinator_draft('U', "Draft approval", request);
@@ -217,7 +217,10 @@ impl Context<'_> {
                 "Working r{} · edits apply to future plans",
                 self.detail.target.revision
             ),
-            format!("No {} yet. Use a to add one.", section.collection()),
+            format!(
+                "No {}s yet. Use a to add one.",
+                section.label().to_ascii_lowercase()
+            ),
         );
         page.actions.push(self.write_entry(
             section,
@@ -232,7 +235,7 @@ impl Context<'_> {
                 page.action('b', "Bindings", Cmd::Go(Page::Bindings));
                 page.action(
                     'x',
-                    "Resources",
+                    "Other resources",
                     Cmd::Go(Page::Collection(Section::Resources)),
                 );
                 for host in &def.hosts {
@@ -756,6 +759,43 @@ pub(super) fn rule_actions(page: &mut Sheet) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn product_names_keep_the_original_approval_keys() {
+        let session = Session::default();
+        let store = Store::default();
+        let mut detail = TargetDetail::default();
+        detail.target.revision = 12;
+        detail.definition.agents.push(Agent {
+            role: AgentRole::Coordinator,
+            key: "lead".into(),
+            ..Default::default()
+        });
+        let ctx = Context {
+            session: &session,
+            store: &store,
+            detail: &detail,
+        };
+        for (section, label, kind) in [
+            (Section::Dimensions, "Parameter", "dimension"),
+            (Section::Actions, "Operation", "action"),
+            (Section::Behaviors, "Expected Behavior", "behavior"),
+            (Section::Cases, "Test Case", "case"),
+        ] {
+            let page = ctx.inventory(section);
+            assert_eq!(page.title, format!("{label}s"));
+            assert!(
+                page.actions
+                    .iter()
+                    .any(|b| b.label == format!("Add {label}"))
+            );
+            assert_eq!(section.collection(), format!("{kind}s"));
+            let button = ctx.approval(section, "entry", Origin::Inferred, &Value::Null);
+            assert!(
+                matches!(button.action, Cmd::Compose(_, prompt) if prompt == format!("/approve {kind} entry @12"))
+            );
+        }
+    }
 
     #[test]
     fn all_eight_protected_collections_explain_manual_correction_without_elevating_approval() {
