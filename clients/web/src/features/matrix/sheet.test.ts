@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import type { SpecMatrix } from '../../generated'
 import { preparedRun } from './__tests__/run'
 import { attachResults } from './projection'
+import { pageView } from './product'
 import { changes, rowKey, setIntent, sheetResults, tally } from './sheet'
 
 const run = preparedRun()
@@ -24,6 +25,37 @@ const matrix: SpecMatrix = {
   ],
 }
 const area = { rows: [0, 1, 2, 3], columns: [behavior] }
+
+it('shows only the assertions explicitly mapped to a product operation', () => {
+  const page = pageView(
+    { ...matrix, product: { default: 'required' }, variants: [], columns: [action] },
+    {
+      revision: 1,
+      matrix: matrix.key,
+      offset: 0,
+      total: 1,
+      columns: [action],
+      totals: { rows: 1, required: 1, off: 0, undecided: 0, not_applicable: 0 },
+      rows: [
+        {
+          config: facts[0].config,
+          cells: {
+            [action]: { intent: 'required', expected: { text: 'Ask', behaviors: ['ask'] } },
+          },
+        },
+      ],
+    },
+  )
+  const current = (items: typeof facts) =>
+    sheetResults(definition, page, items, true).get(0)?.get(action)
+  expect(current(facts)).toBeUndefined()
+  expect(current([{ ...facts[0], behavior: 'ask' }])).toBeDefined()
+  page.page!.rows[0].cells[action].expected = { text: 'Ask' }
+  expect(current(facts)).toBeUndefined()
+  expect(
+    current([{ ...facts[0], behavior: '', disposition: 'unspecified', result: undefined }])?.gap,
+  ).toBe(true)
+})
 
 it('counts a sparse grid and refuses a bulk edit larger than the definition budget', () => {
   const columns = Array.from({ length: 4096 }, (_, i) => 'behavior:item-' + i)

@@ -2,6 +2,7 @@ import type { Behavior, CellIntent, Definition, Labels, SpecMatrix } from '../..
 import { displayReason } from '../../terms'
 import { matchesFilters } from './case-link'
 import { disabledCaseLookup } from './disabled'
+import { expectedAt, matchesExpectation } from './product'
 import { summarize, type Fact, type Selection } from './projection'
 
 export function rowKey(axes: string[], config: Labels) {
@@ -17,6 +18,19 @@ export function rowKey(axes: string[], config: Labels) {
 // include only the behaviors the planner would request on this variant.
 export function appliesToAction(rule: Behavior | undefined, config: Labels) {
   return !!rule && rule.expectation !== 'not_applicable' && matchesFilters(rule.when, config)
+}
+
+export function actionIncludes(
+  matrix: SpecMatrix,
+  index: number,
+  column: string,
+  behavior: string,
+  rules: ReadonlyMap<string, Behavior>,
+) {
+  const expected = expectedAt(matrix, index, column)
+  return expected
+    ? matchesExpectation(expected, behavior)
+    : !behavior || appliesToAction(rules.get(behavior), matrix.variants[index].config)
 }
 
 export function sheetColumns(definition: Definition, matrix: SpecMatrix) {
@@ -66,8 +80,8 @@ export function sheetResults(
       records.set(index, row)
     }
     if (fact.behavior) add('behavior:' + fact.behavior)
-    if (!fact.behavior || appliesToAction(behaviors.get(fact.behavior), fact.config))
-      add('action:' + fact.action)
+    const action = 'action:' + fact.action
+    if (actionIncludes(matrix, index, action, fact.behavior, behaviors)) add(action)
   }
   const results = new Map<number, Map<string, SheetResult>>()
   for (const [index, row] of records) {

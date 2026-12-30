@@ -26,7 +26,7 @@ import { count } from '../resources/shared'
 import { caseLink, commandFor, matchesCase, matchesFilters } from './case-link'
 import { matrixSelection } from './chatSelection'
 import { resolveCell } from './links'
-import { appliesToAction, rowKey } from './sheet'
+import { actionIncludes, rowKey } from './sheet'
 import { newBehavior, requiresCheck } from './declarations'
 import { disabledCaseLookup } from './disabled'
 import { Light } from './Grid'
@@ -250,16 +250,10 @@ function inspectColumn(
   const planned: Fact[] = []
   if (!matrix.columns.includes(column)) return { rows, planned }
 
-  // An explicit behavior outside its conditions creates a gap only in
-  // that column. A grouped action requests the applicable rules instead.
-  const includesRule = (rule: Behavior | undefined, config: Labels) =>
-    explicit || appliesToAction(rule, config)
-
   const identity = (config: Labels) => rowKey(matrix.dimensions, config)
   const exact = selection.configuration && identity(selection.configuration)
   const byRow = new Map<string, Fact[]>()
   for (const fact of facts) {
-    if (fact.behavior && !includesRule(rules.get(fact.behavior), fact.config)) continue
     const key = identity(fact.config)
     if (key === undefined) continue
     const records = byRow.get(key) ?? []
@@ -269,12 +263,15 @@ function inspectColumn(
   const candidates = [...rules.values()].filter((rule) =>
     selection.behavior ? rule.key === selection.behavior : rule.action === action,
   )
-  for (const { config, cells } of matrix.variants) {
+  for (const [i, { config, cells }] of matrix.variants.entries()) {
     const key = identity(config)
     if (key === undefined || (selection.configuration && exact !== key)) continue
     const intent = cells[column]
-    const records = intent === 'required' && byRow.get(key)
-    if (records) {
+    const includes = (behavior: string) =>
+      explicit || actionIncludes(matrix, i, column, behavior, rules)
+    const records =
+      intent === 'required' ? byRow.get(key)?.filter((fact) => includes(fact.behavior)) : undefined
+    if (records?.length) {
       for (const fact of records) {
         planned.push(fact)
         if (rows.length <= limit) rows.push({ config, behavior: fact.behavior, fact, intent })
@@ -284,7 +281,7 @@ function inspectColumn(
       // obligations and cannot acquire a verdict or a job.
       const before = rows.length
       for (const rule of candidates) {
-        if (!includesRule(rule, config)) continue
+        if (!includes(rule.key)) continue
         rows.push({ config, behavior: rule.key, intent })
         if (rows.length > limit) break
       }
@@ -339,6 +336,7 @@ function RuleFacts({ rule }: { rule: Behavior }) {
 export function Inspector({
   selection,
   matrix: draft,
+  page,
   plan,
   run,
   facts,
@@ -349,6 +347,7 @@ export function Inspector({
 }: {
   selection: Selection | null
   matrix?: SpecMatrix
+  page?: SpecMatrix
   plan: Plan
   run?: Run
   facts: Fact[]
@@ -371,7 +370,7 @@ export function Inspector({
     (item) => item.key === (selection?.action ?? behavior?.action),
   )
   const unsaved = !run && draft && draft.key === selection?.matrix
-  const saved = definition.matrices?.find((item) => item.key === selection?.matrix)
+  const saved = page ?? definition.matrices?.find((item) => item.key === selection?.matrix)
   const matrix = unsaved ? draft : saved
   const { rows, planned } = !selection?.matrix
     ? {
@@ -573,7 +572,9 @@ export function Inspector({
                         icon={Pencil}
                         onClick={() => edit({ section: 'behaviors', value: rule })}
                       >
-                        Edit expected behavior
+                        {matrix?.product
+                          ? 'Edit shared expected behavior'
+                          : 'Edit expected behavior'}
                       </Button>
                       {applicable && (
                         <Button
