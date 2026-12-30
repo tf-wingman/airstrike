@@ -78,14 +78,18 @@ export function resolveMatrix(
 // The inspector and chat must refer to the same exact cell, including
 // behaviors grouped under an action column.
 export function resolveCell(definition: Definition, matrix: SpecMatrix, selection: Selection) {
-  if (!selection.configuration) return
+  if (!selection.configuration || (selection.matrix && selection.matrix !== matrix.key)) return
+  const behavior = definition.behaviors.find((b) => b.key === selection.behavior)
+  if (selection.behavior !== undefined && !behavior) return
+  if (behavior && selection.action !== undefined && behavior.action !== selection.action) return
+  const action = behavior?.action ?? selection.action
+  if (!action) return
+  const explicit = 'behavior:' + behavior?.key
+  const column = behavior && matrix.columns.includes(explicit) ? explicit : 'action:' + action
+  if (!matrix.columns.includes(column)) return
   const key = rowKey(matrix.dimensions, selection.configuration)
+  if (key === undefined) return
   const index = matrix.variants.findIndex((row) => rowKey(matrix.dimensions, row.config) === key)
-  const action =
-    selection.action ?? definition.behaviors.find((b) => b.key === selection.behavior)?.action
-  const explicit = 'behavior:' + selection.behavior
-  const column =
-    selection.behavior && matrix.columns.includes(explicit) ? explicit : 'action:' + action
-  if (index < 0 || key === undefined || !matrix.columns.includes(column)) return
+  if (index < 0) return
   return { index, column }
 }
