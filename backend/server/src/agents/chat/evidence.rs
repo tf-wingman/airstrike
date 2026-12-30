@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod focus;
+mod incident;
 
 pub(super) async fn history(
     scope: &Scope,
@@ -17,6 +18,13 @@ pub(super) async fn history(
     if view.is_some_and(|view| view.target_id != scope.target_id()) {
         return Err(Error::Forbidden);
     }
+    let incident = if let Some(view) = view.filter(|v| v.kind == "incident") {
+        let id = view.key.parse().map_err(|_| Error::NotFound)?;
+        Some(incident::resolve(view, &scope.incident(id).await?)?)
+    } else {
+        None
+    };
+    let view = incident.as_ref().map(|(focus, _)| focus).or(view);
     let ids = requested_runs(request, view.and_then(|v| v.run_id), reference);
     let history = scope.chat_history(&ids).await?;
     let report = match history.selected_run {
@@ -45,6 +53,7 @@ pub(super) async fn history(
         })
         .collect();
     Ok(json!({
+        "reviewed_incident":incident.map(|(_, summary)| summary),
         "reviewed_run":report,
         "recent_runs":recent, "total_runs":history.run_count,
         "recent_revisions":history.revisions,
