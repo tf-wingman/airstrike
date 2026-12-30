@@ -13,6 +13,9 @@ import type {
   JudgeReference,
   LaunchScope,
   LogPage,
+  MatrixDraftPage,
+  MatrixPage,
+  MatrixPageRequest,
   Me,
   Member,
   Message,
@@ -25,6 +28,7 @@ import type {
   Run,
   RunSummary,
   SaveDefinition,
+  SaveMatrixCells,
   SendMessage,
   StartRun,
   Target,
@@ -107,6 +111,28 @@ export class TargetApi {
 
   save(data: SaveDefinition, signal?: AbortSignal) {
     return this.#request<TargetDetail>('/definition', { method: 'PUT', data, signal })
+  }
+
+  matrixPage(data: MatrixPageRequest, signal?: AbortSignal) {
+    return this.#request<MatrixPage>('/matrix/page', {
+      method: 'POST',
+      data,
+      signal,
+      readOnly: true,
+    })
+  }
+
+  previewMatrix(data: MatrixDraftPage, signal?: AbortSignal) {
+    return this.#request<MatrixPage>('/matrix/preview', {
+      method: 'POST',
+      data,
+      signal,
+      readOnly: true,
+    })
+  }
+
+  saveMatrixCells(data: SaveMatrixCells, signal?: AbortSignal) {
+    return this.#request<TargetDetail>('/matrix/cells', { method: 'POST', data, signal })
   }
 
   revisions(signal?: AbortSignal) {

@@ -8,6 +8,41 @@ const prefix = origin + '/api/v1/targets/' + id
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('reads pinned matrix pages and keys only the actual cell edit for replay', async () => {
+  const fetch = vi.fn().mockImplementation(() => Response.json({}))
+  vi.stubGlobal('fetch', fetch)
+  const target = api.target(id)
+  const query = { revision: 9, matrix: 'editing', offset: 64, limit: 32, when: {}, columns: [] }
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  await expect(target.matrixPage(query)).rejects.toThrow()
+  await target.matrixPage(query)
+  const data = {
+    revision: 9,
+    reason: 'Enable',
+    edits: [
+      {
+        matrix: 'editing',
+        column: 'action:open',
+        config: { os: 'Linux' },
+        from: null,
+        intent: 'required' as const,
+        reset_expected: false,
+      },
+    ],
+  }
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  await expect(target.saveMatrixCells(data)).rejects.toThrow()
+  await target.saveMatrixCells(data)
+  const [attempt, read, first, write] = fetch.mock.calls
+  expect(read[0]).toBe(prefix + '/matrix/page')
+  expect(read[1].body).toBe(JSON.stringify(query))
+  expect(read[1].headers.get('Idempotency-Key')).not.toBe(attempt[1].headers.get('Idempotency-Key'))
+  expect(write[0]).toBe(prefix + '/matrix/cells')
+  expect(write[1].body).toBe(JSON.stringify(data))
+  expect(write[1].headers.get('Idempotency-Key')).toBeTruthy()
+  expect(write[1].headers.get('Idempotency-Key')).toBe(first[1].headers.get('Idempotency-Key'))
+})
+
 it('reads and records human references against the exact Target, run, check and attempt', async () => {
   const fetch = vi.fn().mockImplementation(() => Response.json({}))
   vi.stubGlobal('fetch', fetch)
