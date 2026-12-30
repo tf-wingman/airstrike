@@ -55,6 +55,9 @@ fn apply(detail: &TargetDetail, view: &ChatView, action: ChatAction) -> Definiti
     let outcome = change(detail, view, action).unwrap();
     assert!(outcome.launch.is_none());
     assert!(outcome.answer.contains("record"));
+    if view.kind == "case" {
+        assert!(outcome.answer.contains("test case record"));
+    }
     let next = outcome.changes.unwrap();
     crate::validate_edit(detail.target.access, &detail.definition, &next).unwrap();
     next

@@ -65,6 +65,37 @@ pub(super) fn saved_row(detail: &TargetDetail, view: &ChatView) -> Option<usize>
         .map(|index| index + 1)
 }
 
+fn page_name(page: &str) -> &str {
+    match page {
+        "overview" => "Overview",
+        "chat" => "Chat",
+        "hosts" => "Resources",
+        "matrix" => "Spec Matrices",
+        "cases" => "Test Cases",
+        "campaigns" => "Campaigns",
+        "runs" => "Runs",
+        "results" => "Results",
+        "incidents" => "Incidents",
+        "agents" => "Agents",
+        "programs" => "Programs",
+        "settings" => "Settings",
+        _ => page,
+    }
+}
+
+pub(super) fn item_name(kind: &str) -> &str {
+    match kind {
+        "case" => "test case",
+        "row" | "variant" => "configuration",
+        "dimension" => "parameter",
+        "action" => "operation",
+        "behavior" => "expected behavior",
+        "check" => "assertion",
+        "program_role" => "program role",
+        _ => kind,
+    }
+}
+
 /// Keep a small, legible reference with the user's message. Never copy
 /// arbitrary parameter values, status messages or UI text into history.
 pub(super) fn record(
@@ -78,8 +109,12 @@ pub(super) fn record(
     } else {
         MARKER
     });
-    let mut text = format!("{} · revision {}", view.page, view.revision);
-    for part in [&view.kind, &view.key, &view.column] {
+    let mut text = format!("{} · revision {}", page_name(&view.page), view.revision);
+    let column = match view.column.split_once(':') {
+        Some((kind @ ("action" | "behavior"), key)) => format!("{} {key}", item_name(kind)),
+        _ => view.column.clone(),
+    };
+    for part in [item_name(&view.kind), &view.key, &column] {
         if !part.is_empty() {
             text.push_str(" · ");
             text.push_str(part);
@@ -162,9 +197,27 @@ mod tests {
         assert_eq!(turn.prompt, "What is this?");
         assert_eq!(turn.mode, crate::agents::Mode::Chat);
         assert!(turn.direct.is_none());
-        assert!(turn.message.content.contains("publish · action:save"));
+        assert!(
+            turn.message
+                .content
+                .contains("Spec Matrices · revision 14 · cell · publish · operation save")
+        );
         assert!(!turn.message.content.contains("/run all"));
         assert_eq!(turn.view, Some(view));
+    }
+
+    #[test]
+    fn transcript_uses_workspace_names_without_rewriting_keys_or_column_ids() {
+        let (_, mut view) = example();
+        view.key = "action".into();
+        view.column = "behavior:check".into();
+        let mut content = String::new();
+        record(&mut content, &view, Some(7)).unwrap();
+        assert!(content.contains("action · expected behavior check · saved row 7"));
+        assert_eq!(view.column, "behavior:check");
+        assert_eq!(page_name("hosts"), "Resources");
+        assert_eq!(page_name("cases"), "Test Cases");
+        assert_eq!(item_name("row"), "configuration");
     }
 
     #[test]

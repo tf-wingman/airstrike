@@ -275,7 +275,10 @@ fn switch(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
     let name = label(name).unwrap_or(key);
     Ok((
         before != after,
-        format!("The {} {name} is {status} {state}.", view.kind),
+        format!(
+            "The {} {name} is {status} {state}.",
+            super::view::item_name(&view.kind)
+        ),
     ))
 }
 
