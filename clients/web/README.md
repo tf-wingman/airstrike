@@ -30,13 +30,13 @@ When browser storage is disabled, the current page keeps both in memory.
 Open one Target to see its navigation. **Chat** is available from the
 header while you work on any page.
 
-| Navigation | Where to go |
-| --- | --- |
-| **Overview** | See recent runs, coverage gaps and items needing attention. |
-| **Test Design** | **Resources** for Hosts and capacity, **Spec Matrices** for requirements, **Test Cases** for executable steps and **Campaigns** for saved selections. |
-| **Test Execution** | **Runs** for jobs and logs, **Results** for evidence and comparisons, **Incidents** for blocked work and recovery. |
-| **Automation** | **Agents** for model connections and roles, **Programs** for built-in procedures and Target-owned clones. |
-| **Settings** | Review the Target definition, revisions and access. |
+| Navigation         | Where to go                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview**       | See recent runs, coverage gaps and items needing attention.                                                                                           |
+| **Test Design**    | **Resources** for Hosts and capacity, **Spec Matrices** for requirements, **Test Cases** for executable steps and **Campaigns** for saved selections. |
+| **Test Execution** | **Runs** for jobs and logs, **Results** for evidence and comparisons, **Incidents** for blocked work and recovery.                                    |
+| **Automation**     | **Agents** for model connections and roles, **Programs** for built-in procedures and Target-owned clones.                                             |
+| **Settings**       | Review the Target definition, revisions and access.                                                                                                   |
 
 ## First run
 
