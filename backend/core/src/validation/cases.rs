@@ -34,14 +34,14 @@ pub(super) fn check(
             return Err(format!("Invalid step key at position {}", i + 1));
         }
         if !actions.contains_key(step.action.as_str()) {
-            return Err(format!("Unknown action for step '{}'", step.key));
+            return Err(format!("Unknown operation for step '{}'", step.key));
         }
         if step.timeout_ms > 86_400_000 {
             return Err(format!("Timeout exceeds 24 hours for step '{}'", step.key));
         }
         // Step order is executable. Every dependency must already be reachable.
         let inputs = references("earlier step", &step.requires, &prior)
-            .and_then(|_| references("behavior", &step.behaviors, behaviors))
+            .and_then(|_| references("expected behavior", &step.behaviors, behaviors))
             .and_then(|_| step_inputs(step))
             .map_err(|e| format!("{e} at step '{}'", step.key))?;
         for input in inputs {
@@ -58,7 +58,7 @@ pub(super) fn check(
         for key in &step.behaviors {
             if behaviors[key.as_str()].action != step.action {
                 return Err(format!(
-                    "Behavior '{key}' belongs to a different action than step '{}'",
+                    "Expected behavior '{key}' belongs to a different operation than step '{}'",
                     step.key
                 ));
             }
@@ -119,7 +119,7 @@ mod tests {
         assert!(
             validate_case(&case)
                 .unwrap_err()
-                .contains("different action")
+                .contains("different operation")
         );
         case.steps[1].behaviors.clear();
         case.steps[0].key = "_build".into();

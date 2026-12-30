@@ -39,19 +39,19 @@ fn columns<'m>(
         match column.split_once(':') {
             Some(("action", key)) if valid_key(key) => {
                 if !actions.contains_key(key) {
-                    return Err(format!("Unknown action '{key}'"));
+                    return Err(format!("Unknown operation '{key}'"));
                 }
                 grouped.insert(key);
             }
             Some(("behavior", key)) if valid_key(key) => {
                 let behavior = behaviors
                     .get(key)
-                    .ok_or_else(|| format!("Unknown behavior '{key}'"))?;
+                    .ok_or_else(|| format!("Unknown expected behavior '{key}'"))?;
                 individual.insert(behavior.action.as_str());
             }
             _ => {
                 return Err(format!(
-                    "Expected action:<key> or behavior:<key> at column {}",
+                    "Column {} needs an operation (action:<key>) or expected behavior (behavior:<key>)",
                     i + 1
                 ));
             }
@@ -63,7 +63,7 @@ fn columns<'m>(
     // Two distinct cells must never govern the same underlying requirement.
     if let Some(key) = grouped.intersection(&individual).next() {
         return Err(format!(
-            "Action '{key}' overlaps one of its behavior columns"
+            "Operation '{key}' overlaps one of its expected behavior columns"
         ));
     }
     Ok(columns)
@@ -222,11 +222,11 @@ mod tests {
     #[test]
     fn require_known_non_overlapping_columns_regardless_of_order() {
         for (name, reason) in [
-            ("open", "Expected action:"),
-            ("case:save", "Expected action:"),
-            ("action:save:extra", "Expected action:"),
-            ("action:missing", "Unknown action"),
-            ("behavior:absent", "Unknown behavior"),
+            ("open", "needs an operation (action:<key>)"),
+            ("case:save", "needs an operation (action:<key>)"),
+            ("action:save:extra", "needs an operation (action:<key>)"),
+            ("action:missing", "Unknown operation"),
+            ("behavior:absent", "Unknown expected behavior"),
             ("action:open", "Duplicate column"),
             ("behavior:denied", "Duplicate column"),
             ("action:save", "overlaps"),

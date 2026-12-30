@@ -30,10 +30,15 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
     if encoded.split(r"\\").any(|s| s.contains(r"\u0000")) {
         return Err("Definitions cannot contain NUL characters".into());
     }
-    let actions = index("action", &definition.actions, limits::ACTIONS, |v| &v.key)?;
-    let behaviors = index("behavior", &definition.behaviors, limits::BEHAVIORS, |v| {
+    let actions = index("operation", &definition.actions, limits::ACTIONS, |v| {
         &v.key
     })?;
+    let behaviors = index(
+        "expected behavior",
+        &definition.behaviors,
+        limits::BEHAVIORS,
+        |v| &v.key,
+    )?;
     let cases = index("case", &definition.cases, limits::CASES, |v| &v.key)?;
     dependencies::check(&cases)?;
     inventory::check(definition)?;
@@ -86,24 +91,27 @@ pub fn validate(definition: &Definition) -> Result<(), String> {
     let mut patterns = BTreeSet::new();
     for behavior in &definition.behaviors {
         if !actions.contains_key(behavior.action.as_str()) {
-            return Err(format!("Unknown action in behavior '{}'", behavior.key));
+            return Err(format!(
+                "Unknown operation in expected behavior '{}'",
+                behavior.key
+            ));
         }
         domains
             .check(&behavior.when)
-            .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
+            .map_err(|e| format!("{e} in expected behavior '{}'", behavior.key))?;
         if matches!(
             behavior.expectation,
             Expectation::Allow | Expectation::Refuse
         ) {
             matchers::check(&behavior.check, &sample, &mut patterns)
-                .map_err(|e| format!("{e} in behavior '{}'", behavior.key))?;
+                .map_err(|e| format!("{e} in expected behavior '{}'", behavior.key))?;
         }
     }
     for campaign in &definition.campaigns {
         domains
             .check(&campaign.when)
             .and_then(|_| references("case", &campaign.cases, &cases))
-            .and_then(|_| references("behavior", &campaign.behaviors, &behaviors))
+            .and_then(|_| references("expected behavior", &campaign.behaviors, &behaviors))
             .map_err(|e| format!("{e} in campaign '{}'", campaign.key))?;
     }
     for exclusion in &definition.exclusions {
@@ -244,7 +252,7 @@ mod tests {
             expectation: Expectation::Unspecified,
             ..Default::default()
         });
-        assert!(validate(&d).unwrap_err().contains("Unknown action"));
+        assert!(validate(&d).unwrap_err().contains("Unknown operation"));
         d.actions.push(Action {
             key: "save".into(),
             ..Default::default()
@@ -259,7 +267,11 @@ mod tests {
         assert!(validate(&d).unwrap_err().contains("Unknown case"));
         d.campaigns[0].cases.clear();
         d.behaviors.clear();
-        assert!(validate(&d).unwrap_err().contains("Unknown behavior"));
+        assert!(
+            validate(&d)
+                .unwrap_err()
+                .contains("Unknown expected behavior")
+        );
     }
 
     #[test]
@@ -276,7 +288,7 @@ mod tests {
         });
         validate(&d).unwrap();
         d.actions.push(d.actions[0].clone());
-        assert_eq!(validate(&d).unwrap_err(), "Duplicate action key 'save'");
+        assert_eq!(validate(&d).unwrap_err(), "Duplicate operation key 'save'");
     }
 
     #[test]

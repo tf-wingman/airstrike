@@ -32,13 +32,13 @@ pub(super) fn check(d: &Definition) -> Result<(), String> {
         }
         if !has_role(&m.judge, AgentRole::Judge) || m.rubric.trim().is_empty() {
             return Err(format!(
-                "Behavior '{}' needs a Judge agent and rubric",
+                "Expected behavior '{}' needs a Judge agent and rubric",
                 behavior.key
             ));
         }
         if m.comparison != Comparison::Equals || !matches!(m.value.as_str(), "" | "pass") {
             return Err(format!(
-                "Behavior '{}' must compare a judge verdict to pass",
+                "Expected behavior '{}' must compare a judge verdict to pass",
                 behavior.key
             ));
         }
