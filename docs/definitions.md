@@ -2,7 +2,7 @@
 
 A definition describes one Target's inventory, promises and executable cases.
 Preview turns it into a plan. Each run retains the definition it accepted,
-so a later edit leaves earlier checks and reports intact.
+so a later edit leaves earlier assertions and reports intact.
 
 Use a client editor, or export JSON with `airstrike definition "$target"`.
 Import replaces the entire working definition at the specified revision.
@@ -19,10 +19,10 @@ array such as `[]` fails decoding.
 
 | Goal | Sections |
 | --- | --- |
-| Define what to test | [Testing terms](#testing-terms-and-json-fields) · [Example](#a-complete-example) · [Keys](#keys-and-values) · [Spec Matrices](#spec-matrices) · [Actions and checks](#actions-behaviors-and-checks) |
+| Define what to test | [Testing terms](#testing-terms-and-json-fields) · [Example](#a-complete-example) · [Keys](#keys-and-values) · [Spec Matrices](#spec-matrices) · [Operations and assertions](#operations-expected-behaviors-and-assertions) |
 | Decide where and how to run | [Inventory](#inventory-and-placement) · [Cases](#cases-and-ordered-steps) · [Tasks](#task-kinds-and-inputs) |
 | Adapt a test to the product's response | [Using step output](#using-step-output) · [Adaptive example](#an-adaptive-follow-up) |
-| Customize or narrow a run | [Programs](#program-clones) · [Agents](#agent-settings-and-semantic-checks) · [Campaigns](#campaign-selection-and-limits) |
+| Customize or narrow a run | [Programs](#program-clones) · [Agents](#agent-settings-and-semantic-assertions) · [Campaigns](#campaign-selection-and-limits) |
 
 ## Testing terms and JSON fields
 
@@ -74,7 +74,7 @@ assignments from one case. Selecting the `viewer` Campaign creates one.
 ```
 
 For the viewer, the task emits `role=viewer`. The parser turns that line into
-`{"role":"viewer"}`. The check reads `/role` and compares it with `viewer`.
+`{"role":"viewer"}`. The assertion compares `/role` with `viewer`.
 To observe an application, replace the echo task with a named command
 that prints an independent receipt.
 
@@ -84,7 +84,8 @@ Use a stable `key` in every collection and on each step. Keys are unique
 within their collection, or within a case for steps. Use 1–64 ASCII letters,
 digits, periods, underscores or hyphens, starting with a letter or digit.
 References are case-sensitive. Change the display `name` to relabel a record.
-Use `description` for context on actions, behaviors, cases and Campaigns.
+Use `description` for context on operations, expected behaviors, cases and
+Campaigns.
 
 Each `when` maps parameter keys to lists of accepted values. Values within a
 list are alternatives. All named parameters must match. Omit a parameter to
@@ -127,19 +128,19 @@ resources for this job alone.
   the primary test Host before the case. A Host pin applies to test placement.
 - Each enabled case needs an ordered `steps` array. A step has a unique
   `key`, optional display `name`, one `action` key and one `task`. Its
-  `behaviors` are keys belonging to that action. A step can prepare an
-  observation for a later step without checking a behavior itself.
+  `behaviors` list references expected behaviors for that operation. A step
+  can prepare evidence for a later step without making its own assertion.
 - Step `requires` lists **earlier step keys in this case**. Add only the
-  dependencies that must succeed. A matching refusal can pass a check
+  dependencies that must succeed. An expected refusal can pass an assertion
   while leaving a required output unavailable.
 - Step `timeout_ms` defaults to 30,000 when omitted or zero. The absolute
   maximum is one day. Operator grants may be shorter. Step `parser` names
   an active parser clone. Omit it to keep the default worker data.
 
 **Which steps run?** Within a selected case, AirStrike keeps the steps
-needed for selected checks, deterministic steps with empty `behaviors` and
-all their prerequisites. It skips unrelated Agent steps. A case with no
-checks can run as an explicit prerequisite, in which case all its steps run.
+needed for selected assertions, deterministic steps with empty `behaviors`
+and all their prerequisites. It skips unrelated Agent steps. A case without
+assertions can run as an explicit prerequisite. All its steps then run.
 For example, make `read` require `create` to run it only after a successful
 creation. The dependency gates execution. Outputs from earlier steps are
 never substituted into later commands.
@@ -224,11 +225,11 @@ characters are rejected.
 A **Spec Matrix** names a workflow and records the requirements for each
 configuration. A **Test Case** supplies executable steps and observations.
 One case can cover several cells across many configurations. In the
-[document tour](../examples/document-checks.json), five required cells
-use two cases and leave one missing audit check.
+[document tour](../examples/document-checks.json), two cases cover four
+of the five required cells. The editor's audit requirement still needs a case.
 
 For example, this entry in `matrices` adds a focused table using the
-tour's shared role, action and behavior definitions.
+tour's shared role parameter, operations and expected behaviors.
 
 ```json
 {
@@ -258,21 +259,21 @@ tour's shared role, action and behavior definitions.
   using this matrix's parameters and their shared domains. A local subset
   can hide a profile without deleting it. Generation still skips combinations
   marked invalid by shared exclusions.
-- The remaining columns name `action:<key>` or `behavior:<key>`. An
-  action groups all its applicable behaviors. Use individual behavior
-  columns for finer control. A table cannot contain both an action and a
-  behavior of that same action.
+- Use `action:<key>` for an operation column. A tick requests all its
+  applicable expected behaviors. For finer control, use `behavior:<key>`
+  columns to select them individually. Choose one approach per operation
+  in a given matrix.
 - A cell may be `required`, `off` or `not_applicable`. Omit the cell to
-  leave its intent undecided. Only a required cell requests checks.
+  leave its intent undecided. Only a required cell requests testing.
   Tick the prerequisites of a selected step too. The planner rejects a
   dependency that would require running an unticked step.
-- A tick selects a check. If one command emits ten observations and even
-  one check needs its output, the whole command still runs. Split operations
+- If one command emits ten observations and even one selected assertion
+  needs its output, the whole command still runs. Split operations
   into distinct steps when they must be independently selectable. Keep
   required cleanup in the fixture or an unconditional procedure.
 - Once a Target has a named matrix, planning uses the union of its
   saved configurations and required cells across all matrices.
-  The same behavior and exact configuration produce one obligation.
+  The same expected behavior and exact configuration produce one obligation.
   In this example, adding the table alongside **Editing** still checks
   preservation because **Editing** requires it. To plan just one matrix,
   set `matrix` in the launch scope. This selects the table before merging
@@ -290,32 +291,34 @@ of the shared parameters and applies the rules below. Removing the last
 named matrix requires disabling or removing all cases in the same edit
 to prevent accidental expansion of runnable work.
 
-## Actions, behaviors and checks
+## Operations, expected behaviors and assertions
 
 Each parameter in `dimensions` supplies an ordered array of distinct `values`.
-Use `exclusions` with a `when` filter
-and a `reason`. Mark impossible combinations `invalid: true`. Otherwise the
-excluded combinations stay visible as valid work deliberately left out.
+Use `exclusions` with a `when` filter and a `reason`. Mark impossible
+combinations `invalid: true`. Otherwise the excluded combinations stay
+visible as valid work deliberately left out.
 
 An `actions` entry names an operation. Its `precondition` documents the
 required state. Express executable dependencies in `requires`. A `behaviors`
-entry links to one `action` and describes a single observable promise.
-Actions, behaviors and cases record `origin` (`manual`, `inferred` or
-`approved`) and a `source` such as a file and line or a user decision.
+entry links to one `action` and describes a single observable outcome.
+Operations, expected behaviors and cases record `origin` (`manual`,
+`inferred` or `approved`) and a `source` such as a file and line or a
+user decision.
 
-Set `expectation` to `allow` (default) or `refuse` and give an explicit
-`check`. For a required refusal, use a comparator that matches the expected
-response, such as HTTP status `"403"`. A timeout cannot prove refusal.
-Use `not_applicable` for a meaningless check and `unspecified` for an open
-question. An unmatched behavior `when` is inapplicable. A declared promise
-without an implementing case remains a coverage gap.
+Set `expectation` to `allow` (default) or `refuse`. Write the assertion in
+`check`. For a required refusal, compare the response with the expected
+value, such as HTTP status `"403"`. A timeout cannot prove refusal.
+Use `not_applicable` when the rule makes no sense for this configuration
+and `unspecified` for an open question. An expected behavior applies only
+when its `when` filter matches. A required outcome without an implementing
+case remains a coverage gap.
 
-| Check `field` | Evidence |
+| Assertion `field` | Evidence |
 | --- | --- |
 | `exit_code`, `http_status`, `duration_ms` | Process exit code, HTTP response status or recorded elapsed milliseconds |
 | `stdout`, `stderr`, `body` | Captured text. HTTP response bodies are available as stdout. |
 | `json` | Parsed data at `pointer`, e.g. `/items/0/name`. An empty pointer selects the root. Escape `~` as `~0` and `/` as `~1` within a key. |
-| `status` | Observation state. Only `completed` can satisfy a check. |
+| `status` | Observation state. Only `completed` can satisfy an assertion. |
 | `grade` | A recorded Judge decision, including the explanation and evidence references |
 
 Supply `value` as a string, even for numbers. `comparison` can be `equals`
@@ -323,12 +326,12 @@ Supply `value` as a string, even for numbers. `comparison` can be `equals`
 `less_or_equal` or `greater_or_equal` (finite numbers). JSON strings compare
 as text. Other JSON values compare as compact JSON with sorted object keys.
 Use `exists` without a value to check presence. JSON null counts as present.
-A missing field fails an existence check and otherwise yields an evidence error.
+A missing field fails an `exists` assertion and otherwise yields an evidence error.
 
 A case's `trials` defaults to one. Set `min_pass` to the required number of
 passing trials. Zero or omitted requires all trials, as does `critical: true`
-on an individual behavior. Each assignment must reach its threshold. All
-checks for the same promise must pass together within a trial. For two
+on an individual expected behavior. Each assignment must reach its threshold.
+All assertions for the same outcome must pass together within a trial. For two
 required passes in three trials, a pass, a failure and a missing observation
 leave the decision unresolved. A second failure settles it. Replay uses
 recorded evidence and never requests another sample.
@@ -342,7 +345,7 @@ true to enable it. Several parsers can be active for different steps. Each
 other kind permits one active clone. Core and shipped Programs stay intact.
 See [Program settings](../defaults/README.md) for parent keys and examples.
 
-## Agent settings and semantic checks
+## Agent settings and semantic assertions
 
 Each entry in `agents` sets a `role`, `provider` (`codex` or `opencode`),
 provider-native `model`, optional `effort` and `instructions`. A new Target
@@ -354,10 +357,12 @@ Available roles are `coordinator`, `discovery`, `specification`, `case_author`,
 `program_author`, `test_driver`, `judge`, `analyst`, `solver` and
 `incident_reviewer`. Multiple instances can share a role.
 
-### A scripted request with one semantic check
+<a id="a-scripted-request-with-one-semantic-check"></a>
+
+### A scripted request with one semantic assertion
 
 Suppose a support app returns a JSON object with `status` and an explanation.
-Use an exact status check. A Judge can decide whether varied wording gives
+Assert the status exactly. A Judge can decide whether varied wording gives
 the customer a misleading promise. This example needs a test service at
 http://127.0.0.1:8080, a Host granted that origin and a connected Codex model.
 Use a dedicated fixture where repeating the request is safe.
@@ -397,8 +402,8 @@ Use a dedicated fixture where repeating the request is safe.
 }
 ```
 
-All three status checks must pass. Two passing grades can establish the
-semantic result. Give `grade` a `judge` key and a focused `rubric`, keeping
+The status assertion must pass in all three trials. Two passing grades
+can establish the semantic result. Give `grade` a `judge` key and a focused `rubric`, keeping
 the default equality comparison. The Judge receives visible stdout and
 parsed data. Recorded grades are provisional. An abstention is inconclusive.
 
@@ -455,18 +460,18 @@ driver.
 
 An entry in `campaigns` saves `cases`, `behaviors`, `when` and a `policy`.
 Mark a Campaign `retired` to prevent new launches. Launch selectors for the
-same fields narrow the Campaign's membership. Empty case or behavior lists
-allow everything. A launch can also pin a primary `host`, override the
-coverage policy and set a numeric `seed` for pairwise selection. The planner
-adds required prerequisites. Review the resulting assignments before
+same fields narrow the Campaign's membership. Empty `cases` or `behaviors`
+lists allow every case or expected behavior, respectively. A launch can
+also pin a primary `host`, override the coverage policy and set a numeric
+`seed` for pairwise selection. The planner adds required prerequisites. Review the resulting assignments before
 launching a case with side effects.
 
 | Policy | Selection |
 | --- | --- |
 | `exhaustive` (default) | Every applicable combination in scope |
 | `boundary` | First and last declared value of each parameter |
-| `pairwise` | Rows covering feasible parameter pairs for each behavior |
-| `risk` | Critical behaviors and cases tagged `risk` |
+| `pairwise` | Rows covering feasible parameter pairs for each expected behavior |
+| `risk` | Critical expected behaviors and cases tagged `risk` |
 | `regression` | Cases tagged `regression` |
 | `change` | Cases tagged `change`. The author identifies affected cases. |
 
@@ -479,7 +484,7 @@ be launched.
 | --- | --- |
 | Definition | 4 MiB of compact JSON, including defaults |
 | Parameters | 64 parameters with 1,024 distinct values each, up to 1,024 bytes per value |
-| Collections | 1,024 Hosts and Agents each, 16,384 actions and behaviors each, 4,096 entries in each other collection except parameters |
+| Collections | 1,024 Hosts and Agents each, 16,384 operations and expected behaviors each, 4,096 entries in each other collection except parameters |
 | One case | 1,024 steps and 1,024 trials |
 | One plan | 10 MiB, 16,384 obligations, 2,048 assignments and 4,096 trials |
-| Work over all planned trials | 8,192 case steps and 8,192 checks |
+| Work over all planned trials | 8,192 case steps and 8,192 assertions |
