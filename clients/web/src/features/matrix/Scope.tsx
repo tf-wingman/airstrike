@@ -5,43 +5,9 @@ import { Button, Dialog, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Selection } from '../resources/editor'
 import { Filters } from './Editor'
-import { isMatrixKey, readSelection, type Selection as CellSelection } from './projection'
+import type { MatrixLink, Scope } from './links'
 
-type Scope = Pick<LaunchScope, 'when' | 'cases' | 'behaviors'>
-type MatrixLink = { matrix?: string; scope?: Scope; selection?: CellSelection }
-
-function strings(value: unknown) {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string')
-}
-
-export function readLink(value?: string): MatrixLink | null {
-  if (!value) return {}
-  if (!value.startsWith('{')) return { selection: { behavior: value } }
-  try {
-    const { matrix, scope, action, behavior } = JSON.parse(value)
-    if (matrix !== undefined) {
-      if (!isMatrixKey(matrix) || scope !== undefined) return null
-      if (action === undefined && behavior === undefined) return { matrix }
-    }
-    if (scope !== undefined) {
-      if (
-        !scope ||
-        !strings(scope.cases) ||
-        !strings(scope.behaviors) ||
-        !scope.when ||
-        typeof scope.when !== 'object' ||
-        Array.isArray(scope.when) ||
-        !Object.values(scope.when).every(strings)
-      )
-        return null
-      if (action === undefined && behavior === undefined) return { scope }
-    }
-    const selection = readSelection(value)
-    return selection ? { matrix, selection, scope } : null
-  } catch {
-    return null
-  }
-}
+export { readLink } from './links'
 
 export function usePreview(
   enabled: boolean,

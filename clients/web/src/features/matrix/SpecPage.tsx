@@ -20,13 +20,15 @@ import { caseMatrixIndex } from './case-link'
 import { updateEntries } from './declarations'
 import type { MatrixDraft } from './drafts'
 import { Inspector } from './Inspector'
+import { resolveCell } from './links'
 import { attachResults, type Selection } from './projection'
 import { RuleEditor, type RuleEdit } from './RuleEditor'
 import { usePreview } from './Scope'
-import { changes, rowKey, setIntent, sheetResults, type Area } from './sheet'
+import { changes, setIntent, type Area } from './sheet'
 import { SpecGrid } from './SpecGrid'
 import './spec-page.css'
 
+export { resolveMatrix } from './links'
 export const matrixLink = (key: string) => JSON.stringify({ matrix: key })
 
 const compactDate = new Intl.DateTimeFormat(undefined, {
@@ -42,43 +44,6 @@ function runLabel(run: Pick<Run, 'id' | 'created_at'>) {
     : shortId(run.id)
 }
 
-export function resolveMatrix(
-  definition: Definition,
-  key?: string,
-  selection?: Selection,
-  run?: Run,
-) {
-  const matrices = definition.matrices ?? []
-  if (key) return matrices.find((m) => m.key === key)
-  if (!matrices.length) return
-  // Carry older links into a named sheet only when it contains the same
-  // requirement. Partial pivots remain available in the legacy grid.
-  if (selection) {
-    const action =
-      selection.action ?? definition.behaviors.find((b) => b.key === selection.behavior)?.action
-    return matrices.find((m) => {
-      const columns = [
-        selection.behavior && 'behavior:' + selection.behavior,
-        action && 'action:' + action,
-      ]
-      const variant = selection.configuration
-      const wanted = variant && rowKey(m.dimensions, variant)
-      return m.variants.some(
-        (v) =>
-          (!variant || (wanted !== undefined && rowKey(m.dimensions, v.config) === wanted)) &&
-          columns.some((column) => column && v.cells[column] === 'required'),
-      )
-    })
-  }
-  if (run) {
-    if (run.plan.scope.matrix) return matrices.find((m) => m.key === run.plan.scope.matrix)
-    const selected = run.plan.obligations.filter((item) => item.disposition === 'selected')
-    if (selected.length)
-      return matrices.find((m) => sheetResults(definition, m, selected, true).size) ?? matrices[0]
-  }
-  return matrices[0]
-}
-
 function Decision({
   selection,
   matrix,
@@ -90,15 +55,9 @@ function Decision({
   definition: Definition
   change: (area: Area, intent?: CellIntent, individual?: boolean) => void
 }) {
-  if (!selection.configuration) return null
-  const key = rowKey(matrix.dimensions, selection.configuration)
-  const index = matrix.variants.findIndex((row) => rowKey(matrix.dimensions, row.config) === key)
-  const action =
-    selection.action ?? definition.behaviors.find((b) => b.key === selection.behavior)?.action
-  const explicit = 'behavior:' + selection.behavior
-  const column =
-    selection.behavior && matrix.columns.includes(explicit) ? explicit : 'action:' + action
-  if (index < 0 || key === undefined || !matrix.columns.includes(column)) return null
+  const cell = resolveCell(definition, matrix, selection)
+  if (!cell) return null
+  const { index, column } = cell
   return (
     <label className="spec-decision">
       {column.startsWith('action:') ? 'Action coverage' : 'Coverage'}
