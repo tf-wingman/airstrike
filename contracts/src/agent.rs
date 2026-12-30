@@ -2,6 +2,8 @@ use super::*;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+mod controls;
+
 record!(Member {
     id: Uuid,
     name: String,
