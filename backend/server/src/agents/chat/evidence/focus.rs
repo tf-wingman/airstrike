@@ -142,10 +142,8 @@ fn requirements<'a>(
         .iter()
         .find(|m| m.key == view.key)
         .ok_or(Error::NotFound)?;
-    let row = matrix
-        .variants
-        .iter()
-        .find(|row| row.config == view.config)
+    let (_, row) = matrix
+        .saved_row(definition, &view.config)
         .ok_or(Error::NotFound)?;
     summary["matrix"] = json!(matrix.key);
     let columns = if view.kind == "cell" {
@@ -168,10 +166,25 @@ fn requirements<'a>(
         return Ok(Vec::new());
     }
     let mut actions = HashSet::new();
+    let mut gaps = HashSet::new();
     let mut behaviors = HashSet::new();
     for column in columns {
         if row.cells.get(column) != Some(&CellIntent::Required) {
             continue;
+        }
+        if let Some(expected) = matrix
+            .product
+            .as_ref()
+            .and_then(|p| p.cell(&row.config, column).1)
+        {
+            if !expected.behaviors.is_empty() {
+                behaviors.extend(expected.behaviors.iter().map(String::as_str));
+                continue;
+            }
+            if let Some(key) = column.strip_prefix("action:") {
+                gaps.insert(key);
+                continue;
+            }
         }
         if let Some(key) = column.strip_prefix("action:") {
             actions.insert(key);
@@ -198,7 +211,9 @@ fn requirements<'a>(
         .filter(|o| {
             o.config == row.config
                 && (behaviors.contains(o.behavior.as_str())
-                    || o.behavior.is_empty() && actions.contains(o.action.as_str()))
+                    || o.behavior.is_empty()
+                        && (actions.contains(o.action.as_str())
+                            || gaps.contains(o.action.as_str())))
         })
         .collect())
 }

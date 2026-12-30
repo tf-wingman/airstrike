@@ -104,11 +104,7 @@ fn matrix_preview(
         return Err(MISSING);
     }
     let matrix = selected(&def.matrices, &view.key, |m| &m.key)?;
-    let row = matrix
-        .variants
-        .iter()
-        .find(|r| r.config == view.config)
-        .ok_or(MISSING)?;
+    let (_, row) = matrix.saved_row(def, &view.config).ok_or(MISSING)?;
     let columns = match view.kind.as_str() {
         "cell" if matrix.columns.contains(&view.column) => {
             if row.cells.get(&view.column).copied() != view.from {

@@ -115,14 +115,13 @@ fn column_label<'a>(def: &'a Definition, column: &'a str) -> &'a str {
     name.and_then(|n| label(n)).unwrap_or(key)
 }
 
-fn location(matrix: &SpecMatrix, index: usize) -> String {
+fn location(matrix: &SpecMatrix, config: &airstrike_model::Labels, index: u64) -> String {
     let name = label(&matrix.name).unwrap_or(&matrix.key);
-    let row = &matrix.variants[index];
     let mut text = name.to_owned();
     let mut masked = false;
     // Never display a truncated configuration that could name several rows.
     for axis in &matrix.dimensions {
-        let Some(value) = row.config.get(axis).and_then(|s| label(s)) else {
+        let Some(value) = config.get(axis).and_then(|s| label(s)) else {
             return format!("{name}, row {}", index + 1);
         };
         // Formatting a configuration as plain labels must not bypass the
@@ -148,14 +147,12 @@ fn matrix(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
     if view.enabled.is_some() {
         return Err(missing());
     }
-    let matrix = selected(&mut def.matrices, &view.key, |m| &m.key)?;
-    manual(&mut matrix.origin)?;
-    let (index, row) = matrix
-        .variants
-        .iter_mut()
-        .enumerate()
-        .find(|(_, row)| row.config == view.config)
+    let matrix = def
+        .matrices
+        .iter()
+        .find(|m| m.key == view.key)
         .ok_or_else(missing)?;
+    let (index, row) = matrix.saved_row(def, &view.config).ok_or_else(missing)?;
     let columns = match view.kind.as_str() {
         "cell" if matrix.columns.contains(&view.column) => {
             if row.cells.get(&view.column).copied() != view.from {
@@ -186,14 +183,22 @@ fn matrix(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
     } else {
         (CellIntent::Off, "Unticked", "unticked")
     };
-    let mut changed = 0;
-    for column in applicable {
-        if row.cells.get(column) != Some(&intent) {
-            row.cells.insert(column.clone(), intent);
-            changed += 1;
+    let edits = applicable
+        .into_iter()
+        .filter(|key| row.cells.get(*key) != Some(&intent))
+        .cloned()
+        .collect::<Vec<_>>();
+    let changed = edits.len();
+    let place = location(matrix, &view.config, index);
+    let matrix = selected(&mut def.matrices, &view.key, |m| &m.key)?;
+    manual(&mut matrix.origin)?;
+    for column in edits {
+        if let Some(product) = &mut matrix.product {
+            product.set_intent(&view.config, &column, Some(intent));
+        } else {
+            matrix.variants[index as usize].cells.insert(column, intent);
         }
     }
-    let place = location(matrix, index);
     let answer = if view.kind == "cell" {
         let column = column_label(def, &view.column);
         if changed == 0 {

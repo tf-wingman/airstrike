@@ -350,3 +350,37 @@ fn behavior_columns_display_the_saved_behavior_specific_name() {
         "Ticked Verify data in record · image."
     );
 }
+
+#[test]
+fn product_controls_address_virtual_rows_and_keep_their_expected_behavior() {
+    let mut detail = fixture();
+    let matrix = &mut detail.definition.matrices[0];
+    matrix.variants.clear();
+    matrix.product = Some(serde_json::from_value(json!({
+        "default":"off", "columns":{"action:print":{"intent":"not_applicable"}},
+        "overrides":[{"config":{"format":"image"},"cells":{"action:read":{"expected":{"text":"Read one frame"}}}}]
+    })).unwrap());
+    let mut selection = cell(&detail);
+    let next = apply(&detail, &selection, Toggle);
+    assert!(next.matrices[0].variants.is_empty());
+    let product = next.matrices[0].product.as_ref().unwrap();
+    let (intent, expected) = product.cell(&selection.config, "action:read");
+    assert_eq!(intent, airstrike_model::ProductIntent::Required);
+    assert_eq!(expected.unwrap().text, "Read one frame");
+    detail.definition = next;
+    assert!(matches!(
+        change(&detail, &selection, Enable),
+        Err(Error::Conflict(_))
+    ));
+    selection.kind = "row".into();
+    selection.from = None;
+    selection.column.clear();
+    let next = apply(&detail, &selection, Toggle);
+    let (_, row) = next.matrices[0]
+        .saved_row(&next, &selection.config)
+        .unwrap();
+    assert_eq!(row.cells["action:write"], Required);
+    assert_eq!(row.cells["action:print"], NotApplicable);
+    selection.config.clear();
+    assert!(change(&detail, &selection, Enable).is_err());
+}

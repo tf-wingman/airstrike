@@ -58,11 +58,8 @@ pub(super) fn saved_row(detail: &TargetDetail, view: &ChatView) -> Option<usize>
     if view.kind == "cell" && !matrix.columns.contains(&view.column) {
         return None;
     }
-    matrix
-        .variants
-        .iter()
-        .position(|v| v.config == view.config)
-        .map(|index| index + 1)
+    let (index, _) = matrix.saved_row(&detail.definition, &view.config)?;
+    usize::try_from(index).ok()?.checked_add(1)
 }
 
 fn page_name(page: &str) -> &str {
