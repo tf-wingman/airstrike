@@ -414,6 +414,67 @@ mod tests {
     }
 
     #[test]
+    fn coordinator_routes_one_authored_step_under_the_current_host_grants() {
+        let mut detail = TargetDetail::default();
+        detail.target.id = Uuid::now_v7();
+        detail.target.access = Access::Owner;
+        detail.target.revision = 1;
+        detail.definition =
+            serde_json::from_str(include_str!("../../../../../examples/document-checks.json"))
+                .unwrap();
+        detail.definition.agents = crate::agents::defaults();
+        detail.definition.cases.clear();
+        let pending = Pending::new(
+            Uuid::now_v7(),
+            detail,
+            SendMessage {
+                agent: "coordinator".into(),
+                content: "/run Check Save for each role.".into(),
+            },
+        )
+        .unwrap();
+        let proposal = r#"{
+            "answer":"Check the save decision.",
+            "changes":{"cases":[{"key":"save","source":"User request","steps":[{
+                "key":"attempt","action":"save","behaviors":["accepted","refused"],
+                "task":{"kind":"command_map","routes":[
+                    {"when":{"role":["editor"]},"command":"write"},
+                    {"when":{"role":["viewer"]},"command":"check-refusal"}
+                ]}
+            }]}]},
+            "launch":{"cases":["save"]}
+        }"#;
+        let reply = pending.decode(proposal).unwrap();
+        let completion = Completion {
+            reply: pending.reply(reply.answer, "model".into(), "high".into()),
+            changes: reply.changes,
+            launch: reply.launch,
+        };
+        let binding = Binding {
+            key: "local".into(),
+            enabled: true,
+            commands: vec!["check-refusal".into()],
+            ..Default::default()
+        };
+        let service = Agents::new(Default::default(), Default::default()).with_bindings(
+            Arc::new(BTreeMap::from([(binding.key.clone(), binding)])),
+            Arc::default(),
+        );
+        let staged = pending.stage(&service, completion).unwrap();
+        let plan = staged.run.unwrap().plan;
+        assert_eq!(plan.definition, staged.save.unwrap().0.definition);
+        assert_eq!(plan.assignments.len(), 2);
+        let assignments: BTreeMap<_, _> = plan
+            .assignments
+            .iter()
+            .map(|job| (job.config["role"].as_str(), job))
+            .collect();
+        assert_eq!(assignments["viewer"].hosts, ["local"]);
+        assert!(assignments["editor"].hosts.is_empty());
+        assert!(assignments["editor"].blocked.contains("write"));
+    }
+
+    #[test]
     fn launch_is_compiled_against_the_proposed_revision_and_current_grants() {
         let mut detail = TargetDetail::default();
         detail.target.id = Uuid::now_v7();
