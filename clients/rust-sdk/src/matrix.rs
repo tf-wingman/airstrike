@@ -143,9 +143,16 @@ impl SpecGrid {
     }
 
     fn build(plan: &Plan, run: Option<&Run>, key: &str) -> Self {
+        if plan.scope.matrix.as_deref().is_some_and(|name| name != key) {
+            return Self::default();
+        }
         let Some(matrix) = plan.definition.matrices.iter().find(|m| m.key == key) else {
             return Self::default();
         };
+        let coordinates = matrix
+            .product
+            .as_ref()
+            .and_then(|_| matrix.product_index(&plan.definition, &Filters::new()).ok());
         let rows: HashMap<_, _> = matrix
             .variants
             .iter()
@@ -168,11 +175,34 @@ impl SpecGrid {
             .map(|b| (b.key.as_str(), b))
             .collect();
         Self(project(plan, run, |fact| {
-            let &row = rows.get(&fact.config)?;
-            let column = if let Some(&index) = behaviors.get(fact.behavior.as_str()) {
-                index
+            let row = match &coordinates {
+                Some(index) => usize::try_from(index.position(&fact.config)?).ok()?,
+                None => *rows.get(&fact.config)?,
+            };
+            let direct = behaviors.get(fact.behavior.as_str());
+            let column = *direct.or_else(|| actions.get(fact.action.as_str()))?;
+            let key = &matrix.columns[column];
+            let (intent, expected) = match &matrix.product {
+                Some(product) => product.cell(&fact.config, key),
+                None => (matrix.variants[row].cells.get(key).copied().into(), None),
+            };
+            if intent != ProductIntent::Required {
+                return None;
+            }
+            if direct.is_some() {
+                return Some((row, column));
+            }
+            if let Some(expected) = expected {
+                // Prose alone creates a gap with no assertion key. An explicit
+                // mapping can also request a rule outside its conditions.
+                if expected.behaviors.is_empty() {
+                    return fact.behavior.is_empty().then_some((row, column));
+                }
+                expected
+                    .behaviors
+                    .contains(&fact.behavior)
+                    .then_some((row, column))
             } else {
-                let &index = actions.get(fact.action.as_str())?;
                 // A different matrix can explicitly require an Expected Behavior
                 // outside its conditions, creating a gap only there.
                 if let Some(rule) = rules.get(fact.behavior.as_str())
@@ -183,10 +213,8 @@ impl SpecGrid {
                 {
                     return None;
                 }
-                index
-            };
-            let intent = matrix.variants[row].cells.get(&matrix.columns[column]);
-            (intent == Some(&CellIntent::Required)).then_some((row, column))
+                Some((row, column))
+            }
         }))
     }
 }

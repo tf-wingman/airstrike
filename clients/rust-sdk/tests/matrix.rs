@@ -324,3 +324,42 @@ fn explicitly_requested_gaps_do_not_leak_into_overlapping_action_columns() {
     assert_eq!(explicit.get(0, 0).unwrap().status_label(), "Unspecified");
     assert_eq!(explicit.get(0, 1).unwrap().status_label(), "Unspecified");
 }
+
+#[test]
+fn product_evidence_follows_exact_coordinates_and_local_expectations() {
+    use airstrike_sdk::SpecGrid;
+    let mut plan: Plan = serde_json::from_value(serde_json::json!({
+        "definition":{
+            "dimensions":[{"key":"os","values":["mac","linux","bsd","win"]}],
+            "behaviors":[{"key":"opens","action":"open"},{"key":"denies","action":"open"}],
+            "matrices":[{"key":"docs","dimensions":["os"],"columns":["action:open"],
+                "product":{"default":"required","overrides":[
+                    {"config":{"os":"mac"},"cells":{"action:open":{"intent":"off"}}},
+                    {"config":{"os":"linux"},"cells":{"action:open":{"expected":{"behaviors":["denies"]}}}},
+                    {"config":{"os":"bsd"},"cells":{"action:open":{"expected":{"text":"Ask for a password"}}}}
+                ]}}]
+        }
+    })).unwrap();
+    for os in ["mac", "linux", "bsd", "win"] {
+        for key in ["opens", "denies"] {
+            plan.obligations.push(Obligation {
+                key: format!("{os}-{key}"),
+                config: Labels::from([("os".into(), os.into())]),
+                ..obligation(key)
+            });
+        }
+    }
+    plan.obligations.push(Obligation {
+        config: Labels::from([("os".into(), "bsd".into())]),
+        behavior: String::new(),
+        disposition: Disposition::Unspecified,
+        ..obligation("gap")
+    });
+    let grid = SpecGrid::preview(&plan, "docs");
+    assert!(grid.get(0, 0).is_none());
+    assert_eq!(grid.get(1, 0).unwrap().obligations, ["linux-denies"]);
+    assert_eq!(grid.get(2, 0).unwrap().obligations, ["gap"]);
+    assert_eq!(grid.get(3, 0).unwrap().obligations.len(), 2);
+    plan.scope.matrix = Some("another".into());
+    assert_eq!(SpecGrid::preview(&plan, "docs").iter().count(), 0);
+}
