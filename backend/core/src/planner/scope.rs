@@ -130,7 +130,7 @@ pub fn resolve_scope<'a>(
             def.behaviors.iter().map(|b| b.key.as_str()),
             &scope.behaviors,
             campaign.map(|c| c.behaviors.as_slice()),
-            "behavior",
+            "expected behavior",
         )?,
     })
 }
@@ -145,7 +145,7 @@ fn members<'a>(
     if !requested.is_empty() {
         let keys: BTreeSet<_> = requested.iter().map(String::as_str).collect();
         if keys.len() != requested.len() || !keys.is_subset(&selected) {
-            return Err(format!("Unknown or repeated launch {kind}"));
+            return Err(format!("Unknown or repeated {kind} in launch scope"));
         }
         selected.retain(|k| keys.contains(k));
     }

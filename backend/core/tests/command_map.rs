@@ -85,13 +85,16 @@ fn selected_variants_need_one_unambiguous_command_even_offline() {
     let second = routes(&mut detail).pop().unwrap();
     let scope = LaunchScope::default();
     let err = compile(&detail, &scope).unwrap_err();
-    assert!(err.contains("No command route") && err.contains("write"));
+    assert!(err.contains("No command route matches this configuration") && err.contains("write"));
     routes(&mut detail).extend([second.clone(), second]);
     for err in [
         compile(&detail, &scope).unwrap_err(),
         compile_with_bindings(&detail, &scope, &[]).unwrap_err(),
     ] {
-        assert!(err.contains("Multiple command routes") && err.contains("write"));
+        assert!(
+            err.contains("Multiple command routes match this configuration")
+                && err.contains("write")
+        );
     }
 }
 

@@ -95,7 +95,7 @@ impl Matrix {
                     || test.steps.iter().any(|step| !step.behaviors.is_empty()))
             {
                 return Err(format!(
-                    "No applicable prerequisite check for case '{}'",
+                    "No applicable prerequisite assertion for case '{}'",
                     test.key
                 ));
             }
@@ -108,7 +108,7 @@ impl Matrix {
                         && !job.checks.iter().any(|check| check.step == step.key)
                     {
                         return Err(format!(
-                            "Prerequisite step '{}' in case '{}' needs a ticked, applicable behavior for this variant",
+                            "Prerequisite step '{}' in case '{}' needs a ticked, applicable expected behavior for this configuration",
                             step.key, test.key
                         ));
                     }

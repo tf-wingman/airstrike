@@ -153,7 +153,11 @@ fn prerequisites_cannot_borrow_ticks_from_another_matrix() {
         .push("decision".into());
     compile(&detail, &Default::default()).unwrap();
     let error = compile(&detail, &scope).unwrap_err();
-    assert!(error.contains("decision") && error.contains("ticked"));
+    assert!(
+        error.contains("decision")
+            && error.contains("ticked")
+            && error.contains("expected behavior for this configuration")
+    );
 
     detail.definition.cases[0].steps[1].requires.clear();
     let mut prepare = detail.definition.cases[0].clone();
@@ -165,7 +169,7 @@ fn prerequisites_cannot_borrow_ticks_from_another_matrix() {
     detail.definition.cases.push(prepare);
     compile(&detail, &Default::default()).unwrap();
     let error = compile(&detail, &scope).unwrap_err();
-    assert!(error.contains("prerequisite") && error.contains("prepare"));
+    assert!(error.contains("prerequisite assertion") && error.contains("prepare"));
 }
 
 #[test]
@@ -327,7 +331,11 @@ fn dependencies_may_restore_scoped_checks_but_cannot_activate_unticked_steps() {
         }
     }
     let error = compile(&detail, &scope).unwrap_err();
-    assert!(error.contains("decision") && error.contains("ticked"));
+    assert!(
+        error.contains("decision")
+            && error.contains("ticked")
+            && error.contains("expected behavior for this configuration")
+    );
     let mut prepare = detail.definition.cases[0].clone();
     prepare.key = "prepare".into();
     prepare.steps.truncate(1);

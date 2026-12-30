@@ -78,7 +78,7 @@ pub fn check_limits(plan: &Plan) -> Result<(), String> {
         checks = checks.saturating_add(assignment.checks.len().saturating_mul(count));
         if trials > MAX_TRIALS || operations > MAX_TRIAL_STEPS || checks > MAX_TRIAL_CHECKS {
             return Err(format!(
-                "Narrow the launch to {MAX_TRIALS} trials, {MAX_TRIAL_STEPS} steps and {MAX_TRIAL_CHECKS} checks across trials"
+                "Narrow the launch to {MAX_TRIALS} trials, {MAX_TRIAL_STEPS} steps and {MAX_TRIAL_CHECKS} assertions across trials"
             ));
         }
     }

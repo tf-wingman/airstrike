@@ -31,7 +31,7 @@ pub(super) fn validate(plan: &Plan) -> Result<(), String> {
         for check in &job.checks {
             if let Some(matcher) = matchers.get(&check.behavior) {
                 validate_matcher(matcher, &job.config)
-                    .map_err(|e| format!("{e} in behavior '{}'", check.behavior))?;
+                    .map_err(|e| format!("{e} in expected behavior '{}'", check.behavior))?;
             }
         }
     }

@@ -82,7 +82,9 @@ impl Matrix {
         let mut columns = Vec::new();
         for behavior in &def.behaviors {
             let action = &behavior.action;
-            let parent = actions.get(action).ok_or("Unknown action for behavior")?;
+            let parent = actions
+                .get(action)
+                .ok_or("Unknown operation for expected behavior")?;
             bound.insert(action);
             columns.push(parent.with_behavior(behavior));
         }
@@ -93,7 +95,7 @@ impl Matrix {
         }
         if columns.is_empty() {
             if selection.slice.is_some() {
-                return Err("Declare an action before slicing the matrix".into());
+                return Err("Declare an operation before slicing the matrix".into());
             }
             return Ok(Self::default());
         }

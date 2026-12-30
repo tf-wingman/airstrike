@@ -15,9 +15,9 @@ pub(super) fn command_for<'a>(
         .filter(|route| super::obligations::matches(&route.when, config));
     let route = matching
         .next()
-        .ok_or("No command route matches this variant")?;
+        .ok_or("No command route matches this configuration")?;
     if matching.next().is_some() {
-        return Err("Multiple command routes match this variant".into());
+        return Err("Multiple command routes match this configuration".into());
     }
     if route.when.is_empty() || !crate::validation::valid_key(&route.command) {
         return Err("Expected a fixed command and nonempty route conditions".into());
@@ -181,10 +181,10 @@ pub fn expand_text(value: &str, config: &Labels) -> Result<String, String> {
         }
         let (parameter, suffix) = tail
             .split_once("}}")
-            .ok_or("Unterminated dimension placeholder")?;
+            .ok_or("Unterminated parameter placeholder")?;
         let replacement = config
             .get(parameter.trim())
-            .ok_or("Unknown dimension placeholder")?;
+            .ok_or("Unknown parameter placeholder")?;
         append(&mut result, prefix)?;
         append(&mut result, replacement)?;
         rest = suffix;
@@ -283,8 +283,14 @@ mod tests {
     #[test]
     fn reject_unbound_malformed_or_oversized_expansions() {
         let config = Labels::from([("long".into(), "x".repeat(MAX_TEXT_BYTES))]);
-        assert!(expand_text("{{missing}}", &config).is_err());
-        assert!(expand_text("{{long", &config).is_err());
+        assert_eq!(
+            expand_text("{{missing}}", &config).unwrap_err(),
+            "Unknown parameter placeholder"
+        );
+        assert_eq!(
+            expand_text("{{long", &config).unwrap_err(),
+            "Unterminated parameter placeholder"
+        );
         assert!(expand_text("{{long}}", &config).is_ok());
         assert!(expand_text("{{long}}!", &config).is_err());
     }
