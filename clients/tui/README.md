@@ -20,19 +20,19 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 ## First session
 
 1. Choose a Target with ↑ or ↓, then Enter. An administrator can press `a` on the picker to register one. Target owners can edit metadata with `e` on Overview, manage membership with `w` and restore archived Targets.
-2. Press `h` for Hosts, then `b` for trusted connection profiles. Select a profile and press `a` to register a dedicated Host. Owners can declare unbound Hosts for planning. Execution needs an enabled profile on the server. Select a Host and press `v` to request verification. Enter shows associated resources and run history. On the inventory, `x` opens the flat resource list.
-3. Press `m` for Spec Matrices. Use `A` for actions, `B` for behaviors, `X` for dimensions and `Z` for exclusions. Add an action and a behavior, then open the behavior's detail and press `a` to prefill a case with its action and behavior keys. Review the task, matcher and required Host grants before launching.
-4. Press `1` then `s` to preview the Target. To preview one Campaign, Host, case or behavior, select it in the corresponding list and press `s`. Use `S` for a narrower scope, such as a Campaign pinned to a Host. Inspect omissions, placements and blockers. On the preview press `s` again, then `y`, to start exactly that plan.
-5. Open a run, then a job and an attempt to see the steps, expected values, observations and evidence. Press `M` on a run to open its live matrix. Reports and results stay in their workspaces until requested.
+2. Press `h` for Resources, then `b` for trusted connection profiles. Select a profile and press `a` to register a dedicated Host. Owners can declare unbound Hosts for planning. Execution needs an enabled profile on the server. Select a Host and press `v` to request verification. Enter shows associated resources and run history. Use **Capabilities** to describe which jobs a Host can run. Press `x` for the list of other resources.
+3. Press `m` for Spec Matrices. Use `A` for Operations, `B` for Expected Behaviors, `X` for Parameters and `Z` for Exclusions. Add an operation and an expected behavior. Open the expected behavior and press `a` to create a test case with both keys filled in. Review the task, matcher and required Host grants before launching.
+4. Press `1` then `s` to preview the Target. To preview one Campaign, Host, test case or expected behavior, select it in the corresponding list and press `s`. Use `S` for a narrower scope, such as a Campaign pinned to a Host. Inspect omissions, placements and blockers. On the preview press `s` again, then `y`, to start exactly that plan.
+5. Open a run, then a job and an attempt to see the steps, expected values, observations and evidence. Press `M` on a run to open its live matrix. Press `v` for the report under Results.
 
 ## Keyboard reference
 
 | Keys | Effect |
 | --- | --- |
 | `Space`, `?`, `!` | Open contextual actions with disabled reasons, keyboard help or the last notification |
-| `1` to `5` | Overview, Spec Matrices, cases, campaigns and runs |
-| `6`, `8`, `9`, `0` | Inventory, Agents, deterministic Programs and incidents |
-| `m`, `h`, `t` | Open the matrix, Hosts or Target picker |
+| `1` to `5` | Overview, Spec Matrices, Test Cases, Campaigns and Runs |
+| `6`, `8`, `9`, `0` | Resources, Agents, Programs and Incidents |
+| `m`, `h`, `t` | Open Spec Matrices, Resources or the Target picker |
 | `c` or `7`, F6 | Toggle the chat panel, switch focus between chat and workspace |
 | F4, F6 while composing | Inspect the attached selection or pause the message |
 | Tab, Shift+Tab | Next or previous workspace, or move between editor fields |
@@ -43,44 +43,55 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 | `a`, `e`, `E`, `y`, `D` | Add, edit, edit JSON, duplicate or remove the selected working record where available |
 | Ctrl+A, F2 or Ctrl+S | Select the current field or submit the editor. Esc twice discards a changed draft |
 | `r`, `R` | Refresh or reconcile an uncertain request with the same body and request key |
-| `T`, Ctrl+T | Cycle Material, Monokai and Solarized in light and dark variants. Ctrl+T works in an editor |
+| `T`, Ctrl+T | Cycle Material, Monokai and Solarized in light and dark themes. Ctrl+T works in an editor |
 | `q`, Ctrl+C | Quit. Accepted runs continue on the server |
 
-The active row and workspace determine the commands. Press Space to see them. Text entry takes precedence over navigation, so typing `q` in a field edits the field. Use ← or → on choices and Space on toggles. List fields accept comma-separated keys. Object fields and ordered case steps accept JSON. The complete record remains available with `E`. On Overview, `u` opens the entire working definition. Use `z` to compare earlier revisions and open a historical version in the editor. Saving creates a revision for future plans.
+The active row and workspace determine the commands. Press Space to see them. Text entry takes precedence over navigation, so typing `q` in a field edits the field. Use ← or → on choices and Space on toggles. List fields accept comma-separated keys. Object fields and ordered test case steps accept JSON. The complete record remains available with `E`. On Overview, `u` opens the entire working definition. For Settings, use `z` to compare revisions or `w` to manage members. You can open a historical revision in the editor. Saving creates a revision for future plans.
 
-When creating a case, press F2 to move from its metadata to the first step. Select a command, HTTP request, browser workflow, sandbox script, Agent or echo driver with ← or →. Press Enter to configure its inputs. The final F2 submits the case and step together. Later, open a case and press `a` to append a step. Select a step and press `w` to change its driver or inputs, or `X` to remove it. Edit the case's ordered steps as JSON when renaming or reordering dependencies together.
+When creating a test case, press F2 to move from its metadata to the first step. Select a command, HTTP request, browser workflow, sandbox script, Agent or echo driver with ← or →. Press Enter to configure its inputs. The final F2 submits the test case and step together. Later, open a test case and press `a` to append a step. Select a step and press `w` to change its driver or inputs, or `X` to remove it. Edit the test case's ordered steps as JSON when renaming or reordering dependencies together.
 
-Open an entry to see whether it is manual, inferred or approved. Saving direct edits to an inferred or approved Host, resource, dimension, action, behavior, case, Campaign or Program marks the changed entry as manual unless you explicitly change its origin. This includes adding, editing or removing case steps. Unchanged entries retain their origin. Duplicates start as manual entries.
+Open an entry to see whether it is manual, inferred or approved. Saving direct edits to an inferred or approved Host, resource, parameter, operation, expected behavior, test case, Campaign or Program marks the changed entry as manual unless you explicitly change its origin. This includes adding, editing or removing test case steps. Unchanged entries retain their origin. Duplicates start as manual entries.
+
+When editing JSON with `E` or `u`, use the existing field names.
+
+| Terminal label | JSON field |
+| --- | --- |
+| Parameters | `dimensions` |
+| Configurations | `variants` in a Spec Matrix |
+| Operations | `actions` |
+| Expected Behaviors | `behaviors` |
+| Assertion | `check` in an expected behavior |
+| Capabilities | `labels` on a Host or test case |
 
 ## Preview one configuration slice
 
-For a large grid, press `S` on Overview, a Host or a Campaign. Set the Campaign, Host and dimension filters, then enter **Slice number** (1–4294967295) and **Rows per slice** (1–16384, default 64). Shift+Tab twice from the first field jumps to the slice number. Leave both fields blank for an ordinary preview. Pairwise coverage needs the full grid, including when inherited from a Campaign.
+For a large grid, press `S` on Overview, a Host or a Campaign. Set the Campaign, Host and parameter filters, then enter **Slice number** (1–4294967295) and **Rows per slice** (1–16384, default 64). Shift+Tab twice from the first field jumps to the slice number. Leave both fields blank for an ordinary preview. Pairwise coverage needs the full grid, including when inherited from a Campaign.
 
 Press F2 to preview. `Slice 3/3 · rows 129–141 of 141` means the last slice of a filtered grid with 64 rows per slice. Row numbers include both endpoints and precede exclusions and applicability checks. Results and coverage describe the displayed slice. If a preview is truncated, reduce its size or narrow the filters.
 
 Use `e` to edit the requested scope or `p` to recompute it. Press `s`, then `y`, to launch just the reviewed slice. Other slices require separate previews and launches. Retrying a run reuses its frozen slice. Retrying one job narrows the linked run to that job and its original prerequisites.
 
-## Matrix and evidence
+## Spec Matrices, runs and results
 
-Workspace `5` loads the 50 newest runs and every unfinished run, including stopped work. Press `n` to add 50 older runs at a time. The same shortcut expands history on Host, case and Campaign detail pages. Filters and comparison views use the runs loaded so far. A count labeled “loaded” excludes unseen history. Refresh keeps earlier pages and the selected row. Opening Activity with `g` on Overview reads a recent window of event sequences. Live updates start at the cursor captured before the workspace opened.
+Workspace `5` loads the 50 newest runs and every unfinished run, including stopped work. Press `n` to add 50 older runs at a time. The same shortcut expands history on Host, test case and Campaign detail pages. Filters and comparison views use the runs loaded so far. A count labeled “loaded” excludes unseen history. Refresh keeps earlier pages and the selected row. Opening Activity with `g` on Overview reads a recent window of event sequences. Live updates start at the cursor captured before the workspace opened.
 
 Press `G` on the run list to open a known run UUID in this Target, even before loading that part of the history. Press `P` on a linked rerun to see its parent. A run lists linked successors from loaded history. Use `n` on that run to include older pages.
 
-Each named Spec Matrix defines the requirements for one capability. Cases implement those requirements. Press `m`, choose a table and press Enter. Use ↑ ↓ for variants and ← → for actions or behaviors. The pinned columns show the dimensions of each row. Use `/` to filter by dimension name or value and `i` to read details, including names clipped to fit the terminal. Press `g` for the matrix list.
+Each named Spec Matrix defines the requirements for one capability. Test cases implement those requirements. Press `m`, choose a table and press Enter. Use ↑ ↓ to select a configuration and ← → to choose an operation or expected behavior. The pinned columns show the parameter values of each configuration. Use `/` to filter by parameter name or value and `i` to read details, including names clipped to fit the terminal. Press `g` for the matrix list.
 
-Press `a` in the list to create a matrix or `e` to rename it and edit its layout. Enter dimension keys in the order you want them displayed. Add columns such as `action:save` or `behavior:persists`. Choose either a whole action or individual behaviors belonging to it. The value subsets field defaults to all dimension values. A subset such as `{"role":["Viewer"]}` narrows just this table.
+Press `a` in the list to create a matrix or `e` to rename it and edit its layout. Enter parameter keys in the order you want them displayed. Use `action:save` for a whole operation or `behavior:persists` for an individual expected behavior. Select one level per operation. The value subsets field defaults to all parameter values. A subset such as `{"role":["Viewer"]}` narrows just this table.
 
 Editing a matrix's value subsets adds supported combinations unticked. Select **Keep existing rows only** to preserve a sparse selection. When the matrix has profiles, every new row must match at least one complete profile.
 
-Inside a table press `a` to choose one variant or `G` to generate all missing variants. Choose whether new rows start undecided, ticked or unticked. Reordering columns preserves existing decisions. Removing columns or changing dimensions can drop decisions without matching rows and columns. Review the counts with F2 before confirming. Creating the first matrix limits future plans to ticked requirements. Cases remain separate and reusable.
+Inside a table press `a` to choose one configuration or `G` to generate all missing configurations. Choose whether new rows start undecided, ticked or unticked. Reordering columns preserves existing decisions. Removing columns or changing parameters can drop decisions without matching rows and columns. Review the counts with F2 before confirming. Creating the first matrix limits future plans to ticked requirements. Test cases remain separate and reusable.
 
-Press `D` on a matrix in the list to retire it. Earlier results and revisions stay available. Removing the last matrix restores implicit coverage across shared dimensions. If any cases are active, choose whether to disable them in the same edit or cancel retirement.
+Press `D` on a matrix in the list to retire it. Earlier results and revisions stay available. Removing the last matrix restores implicit coverage across shared parameters. If any test cases are active, choose whether to disable them in the same edit or cancel retirement.
 
 Press `C` on a matrix or cell to draft a Coordinator question with its revision and selection. A frozen cell includes the full run ID. Owners can press `U` on an inferred working matrix to draft `/approve matrix KEY @REVISION`. Direct edits mark the matrix as manual.
 
 In the working table, `x` saves a tick or untick at the displayed revision. Press `v` to choose any state for one cell, including undecided and inapplicable. Press `b` for an entire row or column. After filtering, you can also edit a single column or all cells in matching rows. The entire-column option includes hidden rows. Press F2 to review counts and `y` to confirm. Bulk edits skip inapplicable cells.
 
-The Specification view shows the working revision. Press `M` for the latest Execution or choose a run in workspace `5` and press `M`. Results use the table frozen with the run. Enter opens the exact obligations, contributing cases and jobs for the selected cell. Press `l` on a single-job cell or on one of its jobs to open logs. Press `w` in Execution to switch back to the working table.
+The Specification view shows the working revision. Press `M` for the latest Execution or choose a run in workspace `5` and press `M`. Results use the table frozen with the run. Enter opens the exact obligations, contributing test cases and jobs for the selected cell. Press `l` on a single-job cell or on one of its jobs to open logs. Press `w` in Execution to switch back to the working table.
 
 Targets without named tables retain the grouped preview. Press `g` to switch between its list of cells and a grid grouped by configuration. The filter count is only a count of matching rows.
 
@@ -88,14 +99,14 @@ Targets without named tables retain the grouped preview. Press `g` to switch bet
 | --- | --- |
 | ✓ Green | All selected obligations passed |
 | ! Yellow | Blocked, error, inconclusive, partial evaluation or missing result |
-| × Red | At least one failed. A separate blue ▶ marks other checks still running |
+| × Red | At least one failed. A separate blue ▶ marks other assertions still running |
 | ○ White | Selected but unstarted |
 | ▶ Blue | Evaluation in progress |
 | – Dash | No selected result. Review the mapping, exclusion or coverage gap |
 
-“Provisional AI” flags a recorded model judgment in a run, job or check. Open its attempt to see the grade, model, reasoning setting, rationale and citations. Replay uses recorded evidence.
+“Provisional AI” flags a recorded model judgment in a run, job or assertion. Open its attempt to see the grade, model, reasoning setting, rationale and citations. Replay uses recorded evidence.
 
-Press `K` on a completed run or job with provisional pass, fail or inconclusive decisions to compare them with the latest human references for the run. The list focuses on your selected eligible check, attempt or job. Press Enter for evidence or `H` for up to 100 references for that trial, newest first. Press End for comparison counts by behavior, Judge, model and rubric. Only reviewed trials contribute to agreement and disagreement counts. Review uses frozen evidence, calls no model and leaves run results and Judge qualification unchanged.
+Press `K` on a completed run or job with provisional pass, fail or inconclusive decisions to compare them with the latest human references for the run. The list focuses on your selected eligible assertion, attempt or job. Press Enter for evidence or `H` for up to 100 references for that trial, newest first. Press End for comparison counts by expected behavior, Judge, model and rubric. Only reviewed trials contribute to agreement and disagreement counts. Review uses frozen evidence, calls no model and leaves run results and Judge qualification unchanged.
 
 On an active Target, operators and owners can press `e` on a trial to record a human verdict or correct the previous reference. Choose pass, fail or inconclusive with the arrow keys. New reviews start as inconclusive. Press Tab and explain the decision in 1–1024 UTF-8 bytes. Press F2 to review, then `y` to confirm. Corrections retain the prior reference in history. If a reviewer updates the same trial while you edit, close the draft, refresh with `r` and inspect the latest decision before proceeding.
 
@@ -107,17 +118,17 @@ Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pa
 
 Press `c` or `7` from any Target view to open or collapse chat on the right. F6 moves focus between the conversation and workspace. Below 80 columns, F6 switches which one is visible. Each has its own selection and filter. Chat initially selects the enabled Coordinator. Press `b` in the panel to choose a different Agent.
 
-Press `a` to compose a message. AirStrike attaches the Target revision, workspace and selected item when you open the composer. Press F4 to inspect the reference in full, including every dimension of a selected matrix row. A run or job link identifies frozen evidence. The attachment contains no terminal capture, logs or unsaved form text. Plain questions are read-only. Press `C` on a Host, cell, case or incident to draft a question for the Coordinator.
+Press `a` to compose a message. AirStrike attaches the Target revision, workspace and selected item when you open the composer. Press F4 to inspect the reference in full, including all parameter values for a selected configuration. A run or job link identifies frozen evidence. The attachment contains no terminal capture, logs or unsaved form text. Plain questions are read-only. Press `C` on a Host, cell, test case or incident to draft a question for the Coordinator.
 
 **Try a matrix change as a Target owner.**
 
-1. Open a working Spec Matrix. Choose a variant with ↑ ↓ and a column with ← →.
+1. Open a working Spec Matrix. Choose a configuration with ↑ ↓ and a column with ← →.
 2. Focus Coordinator chat with F6. Press `a` and type `Turn on this button in this matrix`.
-3. Press F2 to review the table, dimensions, column and requested change. Press `y` to apply it or `n` to keep editing.
+3. Press F2 to review the table, parameter values, column and requested change. Press `y` to apply it or `n` to keep editing.
 
-The backend checks the revision and saves the decision without calling a model or starting a run. To change every applicable cell in the variant, explicitly ask `Untick this row`. Previews, frozen results, approved entries and inapplicable cells stay protected. If the Target revision changes, select the item in the new revision and start a fresh message.
+The backend checks the revision and saves the decision without calling a model or starting a run. To change every applicable cell in the configuration, explicitly ask `Untick this row`. Previews, frozen results, approved entries and inapplicable cells stay protected. If the Target revision changes, select the item in the new revision and start a fresh message.
 
-Owners can also ask the Coordinator to switch a selected Host, resource, Campaign or custom Program. Operators and owners can switch cases and non-Coordinator Agents. Use the management views for Coordinators and recovery Programs.
+Owners can also ask the Coordinator to switch a selected Host, resource, Campaign or custom Program. Operators and owners can switch test cases and non-Coordinator Agents. Use the management views for Coordinators and recovery Programs.
 
 F6 while composing leaves a draft in memory for that Agent. Navigate, collapse the panel or switch Agents. Press `a` in the original conversation to resume with the **original selection**. Esc twice discards a changed draft. Switching Targets or losing access clears drafts.
 
@@ -125,13 +136,13 @@ F6 while composing leaves a draft in memory for that Agent. Navigate, collapse t
 
 Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to open its panel. Choose a starter for `/review`, `/discover` or `/edit` where supported. Nothing is sent until you submit.
 
-Press `U` in entry detail to draft a Coordinator approval pinned to the displayed revision. Inspect the message, submit it and confirm. In Coordinator chat, `/approve behavior KEY`, `/approve action KEY` and `/approve case KEY` endorse individual entries. Add a revision such as `@7` to prevent approval if that Target changes.
+Press `U` in entry detail to draft a Coordinator approval pinned to the displayed revision. Inspect the message, submit it and confirm. In Coordinator chat, use `/approve behavior KEY` for an expected behavior, `/approve action KEY` for an operation or `/approve case KEY` for a test case. Add a revision such as `@7` to prevent approval if that Target changes.
 
-Target owners can use the same syntax with `host`, `resource`, `dimension`, `campaign` and `program` for inferred drafts. Hosts must be unbound, resources disabled, Campaigns unretired and Program clones inactive. Approval records endorsement without binding a Host, activating a Program or invoking a model.
+Target owners can use `/approve dimension KEY` for a parameter. Inferred drafts also support `host`, `resource`, `campaign` and `program` with the same syntax. Hosts must be unbound, resources disabled, Campaigns unretired and Program clones inactive. Approval records endorsement without binding a Host, activating a Program or invoking a model.
 
-Press `s` for `/run` to request one launch. Press `w` for `/iterate` with an optional goal. After confirmation the Coordinator can launch a scoped run, inspect its evidence, add deterministic checks and repeat the steps once. Use fixtures that are safe to run twice. Press `x` to interrupt the Agent turn. Accepted runs keep their own controls under `5`.
+Press `s` for `/run` to request one launch. Press `w` for `/iterate` with an optional goal. After confirmation the Coordinator can launch a scoped run, inspect its evidence, add deterministic assertions and repeat the steps once. Use fixtures that are safe to run twice. Press `x` to interrupt the Agent turn. Accepted runs keep their own controls under `5`.
 
-On `9`, inspect core roles or press `y` on a shipped extension to clone it into the Target. Give it a fresh key and edit its content. Activate a clone to change future plans. Parsers are also selected by key in case steps. A parser can change structured observations. Report layouts preserve the recorded verdict.
+On `9`, inspect core roles or press `y` on a shipped extension to clone it into the Target. Give it a fresh key and edit its content. Activate a clone to change future plans. Parsers are also selected by key in test case steps. A parser can change structured observations. Report layouts preserve the recorded verdict.
 
 On `0`, inspect an incident and its timeline. Explicit Solver and Reviewer requests can invoke a model. An owner can approve the displayed proposal or record independent verification and resolve a quarantine. Read the action and revision in the confirmation before pressing `y`.
 
