@@ -19,10 +19,60 @@ pub(super) fn routes() -> Router<Service> {
         .route("/targets/{target}/matrix/page", post(matrix_page))
         .route("/targets/{target}/matrix/cases", post(product_cases))
         .route("/targets/{target}/matrix/preview", post(preview_matrix))
+        .route("/targets/{target}/matrix/generate", post(preview_product))
         .route("/targets/{target}/matrix/cells", post(save_cells))
         .route("/targets/{target}/revisions", get(history))
         .route("/targets/{target}/revisions/{number}", get(revision))
         .route("/targets/{target}/preview", post(plan))
+}
+
+// Preview the exact replacement for one saved table. A separate, revision-
+// guarded definition save commits it only after the operator reviews it.
+async fn preview_product(
+    State(server): State<Service>,
+    Extension(me): Extension<Me>,
+    Path(id): Path<Uuid>,
+    Input(query): Input<MatrixProductRequest>,
+) -> Result<Json<MatrixProductPreview>> {
+    let current = server.store.scope(me.id, id).detail().await?;
+    if current.target.access == Access::Viewer {
+        return Err(Error::Forbidden.into());
+    }
+    if current.target.revision != query.revision {
+        return Err(Error::Conflict("Target changed. Reload before previewing.".into()).into());
+    }
+    let preview = server
+        .compute(move || {
+            let mut definition = current.definition;
+            let i = definition
+                .matrices
+                .iter()
+                .position(|m| m.key == query.matrix)
+                .ok_or_else(|| Error::Invalid("Unknown Spec Matrix".into()))?;
+            if definition.matrices[i].product.is_some() {
+                return Err(Error::Invalid(
+                    "This matrix already uses all combinations.".into(),
+                ));
+            }
+            let added = generate_product(&mut definition, &query.matrix, query.default.into())
+                .map_err(Error::Invalid)?;
+            airstrike_core::validation::validate(&definition).map_err(Error::Invalid)?;
+            let matrix = &definition.matrices[i];
+            let totals = matrix.totals(&definition).map_err(Error::Invalid)?;
+            if !totals.fits_json_numbers(matrix.columns.len()) {
+                return Err(Error::Invalid(
+                    "Narrow the matrix to preview exact coverage.".into(),
+                ));
+            }
+            Ok(MatrixProductPreview {
+                revision: query.revision,
+                matrix: definition.matrices.swap_remove(i),
+                totals,
+                added: added as u64,
+            })
+        })
+        .await?;
+    Ok(Json(preview))
 }
 
 // A draft can introduce shared parameters, operations and assertions together.

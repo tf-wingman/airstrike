@@ -52,6 +52,11 @@ impl SpecMatrix {
 }
 
 impl MatrixTotals {
+    /// Keep JSON counts exact when read as JavaScript numbers.
+    pub fn fits_json_numbers(&self, columns: usize) -> bool {
+        self.rows.saturating_mul(columns.max(1) as u64) < (1 << 53)
+    }
+
     fn count(&mut self, intent: ProductIntent) -> &mut u64 {
         match intent {
             ProductIntent::Required => &mut self.required,
@@ -122,7 +127,6 @@ impl MatrixPageRequest {
     /// For a pinned definition. Route handlers load the given revision before
     /// invoking this method. Any focus is resolved after applying all filters.
     pub fn read(&self, def: &Definition) -> Result<MatrixPage, String> {
-        const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
         if !(1..=512).contains(&self.limit) {
             return Err("Request 1 to 512 configurations per page".into());
         }
@@ -177,7 +181,7 @@ impl MatrixPageRequest {
             _ => MatrixTotals::explicit(explicit.iter().copied(), columns),
         };
         let total = totals.rows;
-        if total.saturating_mul(columns.len().max(1) as u64) > MAX_SAFE_INTEGER {
+        if !totals.fits_json_numbers(columns.len()) {
             return Err("Narrow the matrix filters to get exact page and cell counts".into());
         }
         // Launch covers every column and coordinate even when the sheet is
@@ -194,12 +198,7 @@ impl MatrixPageRequest {
                 &matrix.columns,
             ))
         }
-        .filter(|counts| {
-            counts
-                .rows
-                .saturating_mul(matrix.columns.len().max(1) as u64)
-                <= MAX_SAFE_INTEGER
-        });
+        .filter(|counts| counts.fits_json_numbers(matrix.columns.len()));
         let offset = match &self.focus {
             Some(config) => {
                 let n = match &index {

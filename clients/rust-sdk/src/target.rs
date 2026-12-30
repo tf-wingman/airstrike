@@ -57,6 +57,17 @@ impl Client {
             .await
     }
 
+    /// Preview a handpicked table as a product without saving it.
+    pub async fn preview_product(
+        &self,
+        target: Uuid,
+        query: &MatrixProductRequest,
+    ) -> Result<MatrixProductPreview, Error> {
+        let path = format!("targets/{target}/matrix/generate");
+        self.json(self.request(Method::POST, &path).json(query))
+            .await
+    }
+
     /// Read implementation links for Cartesian matrices at one revision.
     pub async fn product_cases(
         &self,

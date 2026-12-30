@@ -214,6 +214,58 @@ fn product_definition() -> Value {
 }
 
 #[tokio::test]
+async fn preview_product_preserves_picks_and_requires_a_separate_current_revision_save()
+-> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Generate a product").await?;
+        app.grant(&path, "viewer").await?;
+        let mut original = document_cases();
+        original["dimensions"][0]["values"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("guest"));
+        app.save(&path, 1, original.clone()).await?;
+        let endpoint = format!("{path}/matrix/generate");
+        let body = json!({"revision":2,"matrix":"editing","default":"off"});
+        let member = write(Request::post(&endpoint), &app.member, Uuid::now_v7());
+        app.json(member, body.clone(), StatusCode::FORBIDDEN)
+            .await?;
+        let outsider = write(Request::post(&endpoint), &app.outsider, Uuid::now_v7());
+        app.json(outsider, body.clone(), StatusCode::NOT_FOUND)
+            .await?;
+        let review = app.post(&endpoint, body.clone(), StatusCode::OK).await?;
+        assert_eq!(review["added"], 1);
+        assert_eq!(
+            review["totals"],
+            json!({"rows":3,"required":5,"not_applicable":1,"off":3,"undecided":0})
+        );
+        assert_eq!(review["matrix"]["variants"], json!([]));
+        assert_eq!(review["matrix"]["product"]["default"], "off");
+        let mut another = body.clone();
+        another["default"] = json!("required");
+        let dense = app.post(&endpoint, another, StatusCode::OK).await?;
+        assert_eq!(dense["totals"]["required"], 8);
+        assert_eq!(
+            dense["matrix"]["product"]["overrides"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        original["matrices"][0] = review["matrix"].clone();
+        app.save(&path, 2, original).await?;
+        app.post(&endpoint, body.clone(), StatusCode::CONFLICT)
+            .await?;
+        let mut current = body;
+        current["revision"] = json!(3);
+        app.post(&endpoint, current, StatusCode::UNPROCESSABLE_ENTITY)
+            .await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn draft_matrix_pages_validate_without_writing_a_revision() -> Result<()> {
     with_app(async |app| {
         let path = app.target("Draft pages").await?;

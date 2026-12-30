@@ -325,6 +325,17 @@ declaration!(required MatrixDraftPage {
     definition: Definition,
     query: MatrixPageRequest
 });
+declaration!(required MatrixProductRequest {
+    revision: i32,
+    matrix: String,
+    default: ProductIntent
+});
+record!(MatrixProductPreview {
+    revision: i32,
+    matrix: SpecMatrix,
+    totals: MatrixTotals,
+    added: u64
+});
 declaration!(required ProductCaseQuery {
     revision: i32,
     #[serde(default)]

@@ -63,6 +63,7 @@ fields! {
     MatrixPageRequest => ["revision","matrix","offset","limit"],
     ProductCaseQuery => ["revision","offset"],
     MatrixDraftPage => ["definition","query"],
+    MatrixProductRequest => ["revision","matrix","default"],
     SaveMatrixCells => ["revision","reason","edits"],
     ChangeMembership => ["access"],
     ProbeRequest => ["host"],
