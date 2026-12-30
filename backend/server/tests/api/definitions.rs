@@ -214,6 +214,28 @@ fn product_definition() -> Value {
 }
 
 #[tokio::test]
+async fn draft_matrix_pages_validate_without_writing_a_revision() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Draft pages").await?;
+        let endpoint = format!("{path}/matrix/preview");
+        let body = json!({"definition":product_definition(),"query":{
+            "revision":1,"matrix":"editing","offset":0,"limit":1
+        }});
+        let page = app.post(&endpoint, body.clone(), StatusCode::OK).await?;
+        assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(page["totals"]["rows"], 2);
+        let mut invalid = body.clone();
+        invalid["definition"]["matrices"][0]["columns"][0] = json!("action:unknown");
+        app.post(&endpoint, invalid, StatusCode::UNPROCESSABLE_ENTITY)
+            .await?;
+        app.save(&path, 1, document_cases()).await?;
+        app.post(&endpoint, body, StatusCode::CONFLICT).await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn read_a_pinned_matrix_page_from_the_target_revision() -> Result<()> {
     with_app(async |app| {
         let path = app.target("Product pages").await?;

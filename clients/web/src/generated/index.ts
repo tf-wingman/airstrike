@@ -37,6 +37,7 @@ export type ProductCell = { intent?: ProductIntent, expected?: CellExpectation, 
 export type ProductRow = { config: { [key in string]: string }, cells: { [key in string]: ProductCell }, };
 export type MatrixProduct = { default: ProductIntent, columns?: { [key in string]: ProductCell }, overrides?: Array<ProductRow>, };
 export type MatrixPageRequest = { revision: number, matrix: string, offset: number, limit: number, when: { [key in string]: Array<string> }, columns: Array<string>, focus?: { [key in string]: string }, };
+export type MatrixDraftPage = { definition: Definition, query: MatrixPageRequest, };
 export type MatrixTotals = { rows: number, required: number, off: number, not_applicable: number, undecided: number, };
 export type MatrixPage = { revision: number, matrix: string, offset: number, total: number, totals: MatrixTotals, columns: Array<string>, rows: Array<ProductRow>, };
 export type MatrixCellEdit = { matrix: string, config: { [key in string]: string }, column: string, from: CellIntent | null, intent?: ProductIntent, expected?: CellExpectation, reset_expected: boolean, };

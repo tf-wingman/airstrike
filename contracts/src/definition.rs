@@ -316,6 +316,10 @@ declaration!(required MatrixPageRequest {
     #[ts(optional)]
     focus: Option<Labels>
 });
+declaration!(required MatrixDraftPage {
+    definition: Definition,
+    query: MatrixPageRequest
+});
 record!(MatrixTotals {
     rows: u64,
     required: u64,

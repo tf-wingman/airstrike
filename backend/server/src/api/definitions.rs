@@ -17,10 +17,35 @@ pub(super) fn routes() -> Router<Service> {
     Router::new()
         .route("/targets/{target}/definition", put(save))
         .route("/targets/{target}/matrix/page", post(matrix_page))
+        .route("/targets/{target}/matrix/preview", post(preview_matrix))
         .route("/targets/{target}/matrix/cells", post(save_cells))
         .route("/targets/{target}/revisions", get(history))
         .route("/targets/{target}/revisions/{number}", get(revision))
         .route("/targets/{target}/preview", post(plan))
+}
+
+// A draft can introduce shared parameters, operations and assertions together.
+// Check them as a unit and read a page without writing a revision or running a plan.
+async fn preview_matrix(
+    State(server): State<Service>,
+    Extension(me): Extension<Me>,
+    Path(id): Path<Uuid>,
+    Input(MatrixDraftPage { definition, query }): Input<MatrixDraftPage>,
+) -> Result<Json<MatrixPage>> {
+    let current = server.store.scope(me.id, id).detail().await?;
+    if current.target.access == Access::Viewer {
+        return Err(Error::Forbidden.into());
+    }
+    if current.target.revision != query.revision {
+        return Err(Error::Conflict("Target changed. Reload before previewing.".into()).into());
+    }
+    let page = server
+        .compute(move || {
+            validate_edit(current.target.access, &current.definition, &definition)?;
+            query.read(&definition).map_err(Error::Invalid)
+        })
+        .await?;
+    Ok(Json(page))
 }
 
 async fn matrix_page(
