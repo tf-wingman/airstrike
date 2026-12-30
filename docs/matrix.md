@@ -139,6 +139,13 @@ cannot contain both a product and a nonempty row list. Handpicked rows use
 shared behavior rules. Convert to all combinations before attaching local
 expectations. Review the new rows in the preview.
 
+Open the saved table in **Specification → Use all combinations**. Choose
+the default for new configurations. Existing cells keep all four states,
+including undecided and inapplicable. A default that matches most existing
+cells needs fewer exceptions. Review the number of added rows and required
+cells before saving. If a previously picked row is now invalid, resolve the
+affected row before converting. Cancelling leaves the picked table intact.
+
 ## Read and change one cell
 
 The [Rust model](../contracts/src/definition/product.rs) and
@@ -151,6 +158,7 @@ Target revision. Call these HTTP endpoints with POST under
 | --- | --- | --- |
 | `page` | `revision`, `matrix`, zero-based `offset`, `limit`, optional `when`, `columns`, `focus` | A page of coordinates and effective cells. A complete `focus` selects its containing page. |
 | `preview` | Candidate `definition` and page request in `query` | The same view after validating the draft, without saving. |
+| `generate` | `revision`, `matrix`, `default` | A proposed product for a saved handpicked table, with counts and added rows. Review it before saving the definition. |
 | `cases` | `revision`, `offset`, optional `matrix` or `case` | Reusable case links across the product. A coordinate appears only for a unique match. |
 | `cells` | `revision`, `reason` and `edits` | One atomic change to the working definition. |
 

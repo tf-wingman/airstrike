@@ -115,9 +115,10 @@ Use `--dry-run` to preview the counts. `added_variants` counts new combinations.
 `changed_cells` counts decisions in those new combinations, so it is zero
 when the new cells are undecided.
 
-Rust clients can call `Client::matrix_page`, `Client::product_cases` and
-`Client::save_matrix_cells`. For a local definition, use
-`MatrixPageRequest::read` and `matrix_changes` from `airstrike_model`.
+Rust clients can call `Client::matrix_page`, `Client::preview_product`,
+`Client::product_cases` and `Client::save_matrix_cells`. For a local
+definition, use `MatrixPageRequest::read`, `generate_product` and
+`matrix_changes` from `airstrike_model`.
 Send an entire coordinate with each cell edit. Whole-column updates can
 change a product default, including how future rows start. Filtered edits
 write exceptions for the selected coordinates.

@@ -107,6 +107,10 @@ when editing an export.
   inherits it, including future combinations. Review affected exceptions
   before narrowing a domain. For a handpicked table, use **Pick rows** and
   **Add configuration**. Check **New cells** before generating more rows.
+- In **Specification**, choose **Use all combinations** to convert a saved
+  handpicked table to a product. Review the added configurations and required
+  count. Existing decisions survive conversion. The default applies to new
+  combinations. Choose **Save changes** to apply the preview.
 - **Save changes** records a revision. Save or discard a product draft
   before paging or filtering. Unsaved ticks survive switching views and Targets
   in the current session. Reloading or signing out clears the draft.
