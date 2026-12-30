@@ -90,7 +90,10 @@ from the table. To change a whole column, supply `--all-rows`. For a whole
 row, specify `--all-columns`. Inapplicable cells retain their status.
 
 `airstrike matrix TARGET generate KEY --revision N --reason TEXT` appends
-valid missing combinations. Existing rows keep their decisions. New cells
+missing combinations from the matrix's selected values. When the matrix
+declares `profiles`, each new row must match at least one whole profile.
+Overlapping profiles produce a single row. Shared invalid combinations are
+always skipped. Existing rows keep their decisions. New cells
 start undecided unless you supply `--fill required` or `--fill off`.
 Use `--dry-run` to preview the counts. `added_variants` counts new rows.
 `changed_cells` counts explicit decisions in those rows, so it is zero

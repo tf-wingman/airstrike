@@ -70,10 +70,14 @@ async fn matrix_reports_working_intent_and_uses_only_run_evidence_for_execution(
 async fn matrix_edit_respects_explicit_scope_and_replays_against_the_reviewed_revision() {
     let target = Uuid::new_v4().to_string();
     let key = Uuid::new_v4().to_string();
+    let profiles = serde_json::json!([
+        {"name":"Active roles","when":{"role":["viewer","editor","owner"]}}
+    ]);
     let base = serde_json::json!({
-        "dimensions":[{"key":"role","values":["viewer","editor","owner"]}],
+        "dimensions":[{"key":"role","values":["viewer","editor","owner","guest"]}],
         "actions":[{"key":"save"},{"key":"restore"}],
         "matrices":[{"key":"editing","dimensions":["role"],"columns":["action:save","action:restore"],
+            "profiles":profiles,
             "variants":[
                 {"config":{"role":"editor"},"cells":{"action:save":"required"}},
                 {"config":{"role":"viewer"},"cells":{"action:restore":"not_applicable"}}
@@ -145,6 +149,7 @@ async fn matrix_edit_respects_explicit_scope_and_replays_against_the_reviewed_re
             let body: serde_json::Value = serde_json::from_str(&requests[i].body).unwrap();
             assert_eq!(body["revision"], 9);
             assert_eq!(body["reason"], "Review scope");
+            assert_eq!(body["definition"]["matrices"][0]["profiles"], profiles);
             body["definition"]["matrices"][0]["variants"].clone()
         })
         .into();
