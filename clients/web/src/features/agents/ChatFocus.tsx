@@ -57,8 +57,11 @@ export function useChatFocus() {
   }, [selected, pinned, clear])
   useEffect(() => setHidden(false), [route.page, route.id, route.sub, selected])
   const active = pinned ?? (hidden ? undefined : page)
-  const dirty = active?.page === 'matrix' && !active.run_id && !!drafts.get(active.key)
-  const view = dirty && active ? { ...active, dirty: true } : active
+  // A pick records saved values. The user can still start or discard a
+  // local draft after picking, without changing the saved revision.
+  const dirty =
+    active?.page === 'matrix' && !active.run_id ? !!drafts.get(active.key) : active?.dirty
+  const view = active && active.dirty !== dirty ? { ...active, dirty: !!dirty } : active
   return {
     view,
     pinned: pinned ? view : undefined,
