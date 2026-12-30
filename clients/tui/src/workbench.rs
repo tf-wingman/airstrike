@@ -107,6 +107,7 @@ impl Workbench {
                 && a == b
             {
                 // Stable identities keep working and historical selections aligned.
+                next.position.matrix_offset = self.route.position.matrix_offset;
                 next.position.filter = self.route.position.filter.clone();
                 next.position.cursor = self.route.position.cursor.clone();
                 next.position.column = self.route.position.column.clone();
@@ -187,9 +188,12 @@ impl Workbench {
                 Page::Detail(section, key) => ctx.detail(*section, key),
                 Page::Bindings => ctx.bindings(),
                 Page::Matrix(source) => ctx.matrix(*source, None),
-                Page::Spec(source, key) => {
-                    ctx.spec(*source, key, self.route.position.column.as_deref())
-                }
+                Page::Spec(source, key) => ctx.spec(
+                    *source,
+                    key,
+                    self.route.position.column.as_deref(),
+                    self.route.position.matrix_offset,
+                ),
                 Page::SpecCell(source, key, row, column) => {
                     ctx.spec_cell(*source, key, row, column)
                 }

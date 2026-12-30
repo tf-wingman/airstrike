@@ -2,7 +2,7 @@
 //! go to chat, never screen text, log output or unsaved form contents.
 use super::*;
 use crate::{draft::Section, state::Matrix};
-use airstrike_model::{ChatAction, ChatView, Definition, SendMessage, digest};
+use airstrike_model::{ChatAction, ChatView, Definition, SendMessage};
 use anyhow::{Context, Result};
 
 pub(super) fn page_label(key: &str) -> &str {
@@ -250,8 +250,7 @@ impl App {
         };
         view.kind = "matrix".into();
         view.key = matrix.key.clone();
-        let Some(row) = row.and_then(|id| matrix.variants.iter().find(|v| digest(&v.config) == id))
-        else {
+        let Some((_, row)) = row.and_then(|id| crate::state::matrix_row(def?, matrix, id)) else {
             return;
         };
         if let Some(column) = column {

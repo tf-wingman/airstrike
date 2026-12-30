@@ -81,6 +81,13 @@ impl App {
             Command::Tick => self.tick_requirement()?,
             Command::SetIntent => self.intent_dialog()?,
             Command::BulkTick => self.bulk_dialog()?,
+            Command::MatrixOffset(offset) => {
+                let position = &mut self.work.route.position;
+                position.matrix_offset = offset;
+                position.cursor.reset();
+                position.detail_scroll = 0;
+                self.work.rebuild();
+            }
             Command::Design(mode) => self.design_matrix(mode)?,
             Command::RetireMatrix(key) => self.retire_matrix(key)?,
             Command::Review(subject) => self.open_review(subject)?,

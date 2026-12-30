@@ -1,10 +1,14 @@
 //! Resolve edits from the working table's stable identities at its displayed revision.
 //! The caller supplies no hidden row or column numbers and frozen routes cannot edit.
 use super::*;
-use crate::state::Matrix;
+use crate::state::{Matrix, matrix_row, matrix_row_id};
 use crate::views::quantity;
-use airstrike_model::{Access, CellIntent, SaveDefinition, SpecMatrix, TargetDetail, digest};
-use airstrike_sdk::{column_label, intent_label, set_requirements};
+use airstrike_model::{
+    Access, CellIntent, MatrixVariant, SaveDefinition, SpecMatrix, TargetDetail,
+};
+use airstrike_sdk::{
+    ProductWindow, column_label, intent_label, set_product_requirements, set_requirements,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -22,6 +26,7 @@ const INTENTS: [Option<CellIntent>; 4] = [
 
 struct Selection<'a> {
     matrix: &'a SpecMatrix,
+    variant: std::borrow::Cow<'a, MatrixVariant>,
     row: usize,
     column: usize,
 }
@@ -54,10 +59,7 @@ impl App {
             .sheet
             .selected(&position.cursor)
             .context("Choose a configuration")?;
-        let row = matrix
-            .variants
-            .iter()
-            .position(|v| digest(&v.config) == selected.id)
+        let (row, variant) = matrix_row(&self.detail()?.definition, matrix, &selected.id)
             .context("Configuration no longer available")?;
         let column = matrix
             .columns
@@ -68,6 +70,7 @@ impl App {
             matrix,
             row,
             column,
+            variant,
         })
     }
 
@@ -76,18 +79,32 @@ impl App {
             matrix,
             row,
             column,
+            variant,
         } = self.selection()?;
-        let intent = matrix.variants[row].cells.get(&matrix.columns[column]);
+        let intent = variant.cells.get(&matrix.columns[column]);
         let required = intent != Some(&CellIntent::Required);
         let mut body = self.working_copy()?;
-        let edit = set_requirements(
-            in_matrix(&mut body, &matrix.key)?,
-            &[row],
-            &[column],
-            required,
-        )
-        .map_err(anyhow::Error::msg)?;
-        ensure!(edit.changed == 1, "This requirement is inapplicable");
+        let draft = in_matrix(&mut body, &matrix.key)?;
+        if let Some(product) = &mut draft.product {
+            ensure!(
+                intent != Some(&CellIntent::NotApplicable),
+                "This requirement is inapplicable"
+            );
+            product.set_intent(
+                &variant.config,
+                &matrix.columns[column],
+                Some(if required {
+                    CellIntent::Required
+                } else {
+                    CellIntent::Off
+                }),
+            );
+            draft.origin = Some(airstrike_model::Origin::Manual);
+        } else {
+            let edit =
+                set_requirements(draft, &[row], &[column], required).map_err(anyhow::Error::msg)?;
+            ensure!(edit.changed == 1, "This requirement is inapplicable");
+        }
         body.reason = format!(
             "{} {} in {} · configuration {}",
             if required { "Tick" } else { "Untick" },
@@ -113,12 +130,12 @@ impl App {
     pub(super) fn intent_dialog(&mut self) -> Result<()> {
         let Selection {
             matrix,
-            row,
             column,
+            variant,
+            ..
         } = self.selection()?;
         let revision = self.detail()?.target.revision;
         let column = &matrix.columns[column];
-        let variant = &matrix.variants[row];
         self.edit(
             Purpose::SetIntent(revision),
             Form::new(
@@ -143,6 +160,7 @@ impl App {
             matrix,
             row,
             column,
+            variant,
         } = self.selection()?;
         let intent = INTENTS
             .into_iter()
@@ -150,12 +168,13 @@ impl App {
             .context("Choose a cell state.")?;
         let column = &matrix.columns[column];
         let draft = in_matrix(&mut body, &matrix.key)?;
-        let cells = &mut draft.variants[row].cells;
-        ensure!(cells.get(column).copied() != intent, "No changes.");
-        if let Some(intent) = intent {
-            cells.insert(column.clone(), intent);
+        ensure!(variant.cells.get(column).copied() != intent, "No changes.");
+        if let Some(product) = &mut draft.product {
+            product.set_intent(&variant.config, column, intent);
+        } else if let Some(intent) = intent {
+            draft.variants[row].cells.insert(column.clone(), intent);
         } else {
-            cells.remove(column);
+            draft.variants[row].cells.remove(column);
         }
         draft.origin = Some(airstrike_model::Origin::Manual);
         body.reason = format!(
@@ -174,9 +193,13 @@ impl App {
             scopes.extend([FILTER_COL, FILTER_ALL]);
         }
         let summary = format!(
-            "Matching rows  {} of {} · Entire column includes hidden rows.",
+            "Matching rows  {} of {} · Filters cover the displayed block. Entire column includes hidden rows.",
             self.work.sheet.rows.len(),
-            selection.matrix.variants.len()
+            selection
+                .matrix
+                .totals(&self.detail()?.definition)
+                .map_err(anyhow::Error::msg)?
+                .rows
         );
         self.edit(
             Purpose::BulkTick(revision),
@@ -203,6 +226,7 @@ impl App {
             matrix,
             row,
             column,
+            variant,
         } = self.selection()?;
         let scope = value["scope"].as_str().context("Choose the rows to edit")?;
         let required = match value["change"].as_str() {
@@ -210,16 +234,28 @@ impl App {
             Some("Untick") => false,
             _ => bail!("Choose Tick or Untick"),
         };
+        let mut window = if matrix.product.is_some() && scope != COLUMN {
+            Some(
+                ProductWindow::read(&self.detail()?.definition, matrix, row)
+                    .map_err(anyhow::Error::msg)?,
+            )
+        } else {
+            None
+        };
+        let visible = window.as_ref().map_or(matrix, |w| &w.table);
         let rows = match scope {
-            ROW => vec![row],
+            ROW => vec![row - window.as_ref().map_or(0, |w| w.offset)],
             COLUMN => (0..matrix.variants.len()).collect(),
             FILTER_COL | FILTER_ALL => {
                 let keys: HashSet<_> = self.work.sheet.keys().into_iter().collect();
-                matrix
+                visible
                     .variants
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, v)| keys.contains(digest(&v.config).as_str()).then_some(i))
+                    .filter_map(|(i, v)| {
+                        keys.contains(matrix_row_id(&v.config).as_str())
+                            .then_some(i)
+                    })
                     .collect()
             }
             _ => bail!("Choose a scope"),
@@ -230,17 +266,51 @@ impl App {
         };
         let mut body = self.working_copy()?;
         let description = match scope {
-            ROW => crate::views::labels(&matrix.variants[row].config),
+            ROW => crate::views::labels(&variant.config),
             FILTER_ALL => format!("Filter  {}", self.work.route.position.filter),
             _ => column_label(&body.definition, &matrix.columns[column]),
         };
-        let edit = set_requirements(
-            in_matrix(&mut body, &matrix.key)?,
-            &rows,
-            &columns,
-            required,
-        )
-        .map_err(anyhow::Error::msg)?;
+        let (edit, row_count) = if let Some(w) = &mut window {
+            let edit = set_requirements(&mut w.table, &rows, &columns, required)
+                .map_err(anyhow::Error::msg)?;
+            let draft = in_matrix(&mut body, &matrix.key)?;
+            let product = draft.product.as_mut().context("Matrix format changed")?;
+            for &r in &rows {
+                let variant = &w.table.variants[r];
+                for &c in &columns {
+                    let key = &matrix.columns[c];
+                    let intent = variant.cells.get(key).copied();
+                    if product.cell(&variant.config, key).0 != intent.into() {
+                        product.set_intent(&variant.config, key, intent);
+                    }
+                }
+            }
+            draft.origin = Some(airstrike_model::Origin::Manual);
+            (edit, rows.len())
+        } else if matrix.product.is_some() {
+            let total = matrix
+                .totals(&body.definition)
+                .map_err(anyhow::Error::msg)?
+                .rows;
+            let edit = set_product_requirements(
+                &mut body.definition,
+                &matrix.key,
+                &Default::default(),
+                std::slice::from_ref(&matrix.columns[column]),
+                required,
+            )
+            .map_err(anyhow::Error::msg)?;
+            (edit, total.try_into()?)
+        } else {
+            let edit = set_requirements(
+                in_matrix(&mut body, &matrix.key)?,
+                &rows,
+                &columns,
+                required,
+            )
+            .map_err(anyhow::Error::msg)?;
+            (edit, rows.len())
+        };
         ensure!(
             edit.changed > 0,
             "No changes. Skipped as inapplicable  {}",
@@ -253,7 +323,7 @@ impl App {
             format!("{verb} requirements · {} · r{revision}", matrix.key),
             format!(
                 "{scope} · {description}\n{} × {}\n\n{changes} will change.\nSkipped as inapplicable  {}\n\nExisting plans keep their requirements.",
-                quantity(rows.len(), "row"),
+                quantity(row_count, "row"),
                 quantity(columns.len(), "column"),
                 edit.skipped
             ),

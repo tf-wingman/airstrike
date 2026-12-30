@@ -161,6 +161,66 @@ fn definition_write(request: &Request) -> &airstrike_model::SaveDefinition {
 }
 
 #[test]
+fn products_page_and_keep_cell_identity_across_chat_ticks_and_bulk_scopes() {
+    use airstrike_model::ProductIntent;
+    let mut app = ready(Access::Operator);
+    let mut def = example();
+    def.dimensions[0].values = (0..40).map(|i| format!("OS-{i:02}")).collect();
+    let m = &mut def.matrices[0];
+    m.variants.clear();
+    m.product = Some(
+        serde_json::from_value(json!({
+            "default":"off","overrides":[
+              {"config":{"os":"OS-32","role":"Viewer"},"cells":{
+                "behavior:response":{"expected":{"text":"Deny save"}},
+                "behavior:bytes":{"intent":"not_applicable"}
+              }}
+            ]
+        }))
+        .unwrap(),
+    );
+    app.work.store.detail.as_mut().unwrap().definition = def;
+    press(&mut app, 'm');
+    press(&mut app, '\n');
+    assert_eq!(app.work.sheet.rows.len(), 64);
+    press(&mut app, ']');
+    assert_eq!(app.work.sheet.rows.len(), 16);
+    let view = app.chat_view().unwrap();
+    assert_eq!(view.config["os"], "OS-32");
+    assert!(app.work.sheet.rows[0].detail.contains("Deny save"));
+    app.work.route.position.search("OS-32 Viewer".into());
+    app.work.rebuild();
+    assert_eq!(app.work.sheet.rows.len(), 1);
+    press(&mut app, 'b');
+    key(&mut app, KeyCode::Left);
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 25).contains("1 cell will change"));
+    press(&mut app, 'y');
+    let request = app.work.queue.outgoing.pop_back().unwrap();
+    let body = definition_write(&request);
+    let matrix = &body.definition.matrices[0];
+    let product = matrix.product.as_ref().unwrap();
+    let (intent, expected) = product.cell(&view.config, "behavior:response");
+    assert_eq!(intent, ProductIntent::Required);
+    assert_eq!(expected.unwrap().text, "Deny save");
+    assert_eq!(matrix.totals(&body.definition).unwrap().required, 1);
+    assert!(matrix.variants.is_empty());
+    let mut detail = app.work.store.detail.as_ref().unwrap().clone();
+    detail.target.revision += 1;
+    detail.definition = body.definition.clone();
+    response(&mut app, request, Reply::Saved(detail));
+    press(&mut app, 'b');
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::F(2));
+    assert!(render(&mut app, 100, 25).contains("79 cells will change"));
+    press(&mut app, 'y');
+    let body = definition_write(app.work.queue.outgoing.back().unwrap());
+    let matrix = &body.definition.matrices[0];
+    assert_eq!(matrix.product.as_ref().unwrap().overrides.len(), 1);
+    assert_eq!(matrix.totals(&body.definition).unwrap().required, 80);
+}
+
+#[test]
 fn a_tick_is_revision_bound_and_updates_only_after_acknowledgment() {
     use airstrike_model::{CellIntent, Origin};
     let mut app = open(Access::Operator);

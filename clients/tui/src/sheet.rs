@@ -256,6 +256,7 @@ pub struct Position {
     /// Anchor on the column ID, so a refresh cannot redirect a cell edit.
     pub column: Option<String>,
     pub filter: String,
+    pub matrix_offset: usize,
     pub fullscreen: bool,
     pub detail_scroll: u16,
     pub page_size: usize,

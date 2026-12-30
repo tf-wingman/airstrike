@@ -144,6 +144,22 @@ pub enum MatrixDraft {
     OneVariant(String),
 }
 
+/// The coordinate survives sorting, paging and revisions. Always resolve it
+/// against the displayed definition before inspecting or writing a cell.
+pub(crate) fn matrix_row_id(config: &airstrike_model::Labels) -> String {
+    serde_json::to_string(config).expect("configuration is a string map")
+}
+
+pub(crate) fn matrix_row<'a>(
+    definition: &airstrike_model::Definition,
+    matrix: &'a airstrike_model::SpecMatrix,
+    id: &str,
+) -> Option<(usize, std::borrow::Cow<'a, airstrike_model::MatrixVariant>)> {
+    let config = serde_json::from_str(id).ok()?;
+    let (ordinal, row) = matrix.saved_row(definition, &config)?;
+    Some((ordinal.try_into().ok()?, row))
+}
+
 /// Operations that appear in the active row or page's action list.
 #[derive(Clone)]
 pub enum Command {
@@ -160,6 +176,7 @@ pub enum Command {
     Tick,
     SetIntent,
     BulkTick,
+    MatrixOffset(usize),
     Design(MatrixDraft),
     RetireMatrix(String),
     Remove(Section, String),

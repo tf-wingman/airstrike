@@ -3,22 +3,14 @@
 use super::*;
 use crate::sheet::{Mark, Table, TableRow};
 use crate::state::MatrixDraft;
-use airstrike_sdk::{SpecGrid, column_label, intent_label, intent_symbol};
+use airstrike_sdk::{ProductWindow, SpecGrid, column_label, intent_label, intent_symbol};
 
-fn totals(matrix: &SpecMatrix) -> String {
-    let mut required = 0;
-    let mut undecided = matrix.columns.len() * matrix.variants.len();
-    for variant in &matrix.variants {
-        undecided = undecided.saturating_sub(variant.cells.len());
-        required += variant
-            .cells
-            .values()
-            .filter(|&&intent| intent == CellIntent::Required)
-            .count();
-    }
+fn totals(totals: &MatrixTotals) -> String {
     format!(
-        "{} · {required} required · {undecided} undecided",
-        quantity(matrix.variants.len(), "configuration")
+        "{} · {} required · {} undecided",
+        quantity(totals.rows as usize, "configuration"),
+        totals.required,
+        totals.undecided
     )
 }
 
@@ -54,7 +46,8 @@ impl Context<'_> {
         }
     }
 
-    fn design_tools(&self, key: &str) -> [Button; 2] {
+    fn design_tools(&self, matrix: &SpecMatrix) -> impl Iterator<Item = Button> {
+        let key = matrix.key.as_str();
         [
             self.operator(Button::new(
                 'e',
@@ -67,6 +60,8 @@ impl Context<'_> {
                 Cmd::Design(MatrixDraft::Generate(key.into())),
             )),
         ]
+        .into_iter()
+        .take(if matrix.product.is_some() { 1 } else { 2 })
     }
 
     pub(super) fn spec_definition(&self, source: Matrix) -> Option<&Definition> {
@@ -93,7 +88,10 @@ impl Context<'_> {
             let mut row = Row::new(
                 &matrix.key,
                 optional(&matrix.name, &matrix.key),
-                inventory::provenance(matrix.origin, totals(matrix)),
+                inventory::provenance(
+                    matrix.origin,
+                    matrix.totals(def).map_or_else(|err| err, |t| totals(&t)),
+                ),
             )
             .detail(format!(
                 "{}\n\nParameters\n{}\n\nColumns\n{}\n\nKey  {}",
@@ -107,7 +105,7 @@ impl Context<'_> {
                 Cmd::Go(Page::Spec(source, matrix.key.clone())),
             );
             if source == Matrix::Working {
-                row.actions.extend(self.design_tools(&matrix.key));
+                row.actions.extend(self.design_tools(matrix));
                 row = row.button(self.operator(Button::new(
                     'D',
                     "Retire matrix",
@@ -142,7 +140,7 @@ impl Context<'_> {
         .unwrap_or_default()
     }
 
-    pub fn spec(&self, source: Matrix, key: &str, selected: Option<&str>) -> Sheet {
+    pub fn spec(&self, source: Matrix, key: &str, selected: Option<&str>, offset: usize) -> Sheet {
         let plan = self.store.plan(source);
         let frozen = matches!(source, Matrix::Frozen(_));
         let mut page = Sheet::new("Spec Matrix", "", "Waiting for the selected revision…");
@@ -174,8 +172,21 @@ impl Context<'_> {
                 format!("Matrix {key} is absent from this revision. Press g to list its matrices.");
             return page;
         };
+        let window = if matrix.product.is_some() {
+            match ProductWindow::read(def, matrix, offset) {
+                Ok(w) => Some(w),
+                Err(reason) => {
+                    page.empty = reason;
+                    return page;
+                }
+            }
+        } else {
+            None
+        };
         if source == Matrix::Working {
-            page.actions.splice(1..1, self.design_tools(key));
+            page.actions.splice(1..1, self.design_tools(matrix));
+        }
+        if source == Matrix::Working && window.is_none() {
             page.actions.push(self.operator(Button::new(
                 'a',
                 "Add configuration",
@@ -203,10 +214,33 @@ impl Context<'_> {
             } else {
                 ""
             },
-            totals(matrix)
+            window.as_ref().map_or_else(
+                || matrix.totals(def).map_or_else(|err| err, |t| totals(&t)),
+                |w| totals(&w.totals)
+            )
         );
-        if matrix.columns.is_empty() || matrix.variants.is_empty() {
-            page.empty = if source == Matrix::Working {
+        if let Some(w) = &window
+            && w.totals.rows > w.limit as u64
+        {
+            if let Some(offset) = w.previous() {
+                page.action('[', "Previous rows", Cmd::MatrixOffset(offset));
+            }
+            if let Some(offset) = w.next() {
+                page.action(']', "Next rows", Cmd::MatrixOffset(offset));
+            }
+            page.subtitle = format!(
+                "Rows {}–{} · [ ] blocks · filter this block · {}",
+                w.offset + 1,
+                w.offset + w.table.variants.len(),
+                page.subtitle
+            );
+        }
+        let offset = window.as_ref().map_or(0, |w| w.offset);
+        let variants = &window.as_ref().map_or(matrix, |w| &w.table).variants;
+        if matrix.columns.is_empty() || variants.is_empty() {
+            page.empty = if window.is_some() {
+                "No supported configurations or columns. Review the matrix definition."
+            } else if source == Matrix::Working {
                 "No cells yet. Press e for columns, a for one configuration or G to generate combinations."
             } else {
                 "No cells yet in this revision."
@@ -253,8 +287,8 @@ impl Context<'_> {
             .map(|(i, k)| (k, i))
             .collect();
         let cells = self.spec_grid(source, key);
-        for (i, variant) in matrix.variants.iter().enumerate() {
-            let id = digest(&variant.config);
+        for (i, variant) in variants.iter().enumerate() {
+            let id = crate::state::matrix_row_id(&variant.config);
             let title = labels(&variant.config);
             let marks = variant
                 .cells
@@ -262,7 +296,7 @@ impl Context<'_> {
                 .filter_map(|(k, &intent)| {
                     let &j = indexes.get(k)?;
                     let mark = if frozen {
-                        result_mark(cells.get(i, j))
+                        result_mark(cells.get(offset + i, j))
                     } else {
                         intent_mark(Some(intent))
                     };
@@ -287,7 +321,7 @@ impl Context<'_> {
             };
             let (column, label) = &table.columns[j];
             let intent = variant.cells.get(column).copied();
-            let cell = cells.get(i, j);
+            let cell = cells.get(offset + i, j);
             let marker = if frozen {
                 result_mark(cell)
             } else {
@@ -346,6 +380,18 @@ impl Context<'_> {
             if source == Matrix::Working {
                 row = row.button(self.operator(Button::new('v', "Cell state", Cmd::SetIntent)));
             }
+            if let Some(expected) = matrix
+                .product
+                .as_ref()
+                .and_then(|p| p.cell(&variant.config, column).1)
+            {
+                let checks = expected.behaviors.join(", ");
+                let detail = format!(
+                    "Expected behavior\n{}\n{}\n\n{}",
+                    expected.text, checks, row.detail
+                );
+                row = row.detail(detail);
+            }
             row = row.button(self.coordinator_draft('C', "Ask Coordinator", prompt));
             page.push(row);
         }
@@ -361,11 +407,7 @@ impl Context<'_> {
         let Some(matrix) = plan.definition.matrices.iter().find(|m| m.key == key) else {
             return absent();
         };
-        let Some(i) = matrix
-            .variants
-            .iter()
-            .position(|v| digest(&v.config) == row)
-        else {
+        let Some((i, _)) = crate::state::matrix_row(&plan.definition, matrix, row) else {
             return absent();
         };
         let Some(j) = matrix.columns.iter().position(|c| c == column) else {
