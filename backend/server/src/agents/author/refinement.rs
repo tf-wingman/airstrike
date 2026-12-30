@@ -1,5 +1,5 @@
 //! A request to run tests can fill gaps in an inferred specification. It
-//! must never turn a failed product check into a pass by moving its goal.
+//! must never turn a failed assertion into a pass by moving its goal.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +21,7 @@ pub(super) fn preserve_checks(current: &Definition, changes: &Definition) -> Res
             || (!fills_gap && (next.expectation != old.expectation || next.check != old.check))
         {
             return Err(format!(
-                "Run requests preserve the check and coverage for '{}'. Use /edit to correct an inferred expectation.",
+                "Run requests preserve the assertion and coverage for '{}'. Use /edit to correct an inferred expected behavior.",
                 old.key
             ));
         }
@@ -53,7 +53,7 @@ mod tests {
         next.source = "Product brief".into();
         let propose = |mode, next: &Behavior, current: &Definition| {
             let reply = serde_json::json!({
-                "answer":"Refine the greeting check.",
+                "answer":"Refine the greeting assertion.",
                 "changes":{"behaviors":[next]}
             });
             parse(AgentRole::Coordinator, mode, &reply.to_string(), current)
@@ -74,7 +74,9 @@ mod tests {
         ] {
             let mut changed = next.clone();
             edit(&mut changed);
-            assert!(propose(Mode::Run, &changed, &current).is_err());
+            assert!(propose(Mode::Run, &changed, &current).is_err_and(|error| {
+                error.contains("assertion") && error.contains("expected behavior")
+            }));
             assert!(propose(Mode::Edit, &changed, &current).is_ok());
         }
     }

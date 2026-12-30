@@ -1,4 +1,4 @@
-//! One opt-in follow-up may add checks to already exercised steps.
+//! One opt-in follow-up may add assertions to already exercised steps.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +9,7 @@ use airstrike_model::{
 };
 
 /// A finished run can still contain an aborted job, skipped observations,
-/// failed recovery attempts or a threshold masking an unresolved check.
+/// failed recovery attempts or a threshold masking an unresolved assertion.
 pub(super) fn reviewable(run: &Run) -> bool {
     if run.status != State::Finished
         || run.parent_run_id.is_some()
@@ -76,8 +76,10 @@ pub(super) fn reviewable(run: &Run) -> bool {
     }) && evaluator::replay(run).is_ok()
 }
 
-const SCOPE: &str = "The follow-up must preserve the first run's scope, steps and existing checks.";
-const NEW_CHECK: &str = "Add a distinct deterministic check to a step with a selected check.";
+const SCOPE: &str =
+    "The follow-up must preserve the first run's scope, steps and existing assertions.";
+const NEW_CHECK: &str =
+    "Add a distinct deterministic assertion to a step that already has a selected assertion.";
 type Reference<'a> = (&'a str, &'a str, &'a str);
 
 /// Compare complete definitions after projecting only the permitted edits.
@@ -131,7 +133,7 @@ fn extensions<'a>(
 }
 
 /// Compare the actual predicate for this assignment. Names, descriptions and
-/// configuration placeholders are not evidence of another product check.
+/// configuration placeholders are not evidence of another assertion.
 fn predicate(step: &str, m: &Matcher, config: &Labels) -> Result<String, String> {
     let field = if m.field == Field::Body {
         Field::Stdout
@@ -164,7 +166,7 @@ fn predicate(step: &str, m: &Matcher, config: &Labels) -> Result<String, String>
     Ok(digest(&(step, field, &m.pointer, m.comparison, value)))
 }
 
-/// Check digests include the entire case, so adding a sibling check changes
+/// Assertion digests include the entire test case, so adding a sibling assertion changes
 /// them. Preserve stable identities and the original declarations instead.
 fn identity(c: &PlannedCheck) -> (&str, &str, &str, &str) {
     (&c.key, &c.step, &c.behavior, &c.obligation)
@@ -221,7 +223,7 @@ pub(super) fn improvement(previous: &Run, next: &Run) -> Result<(), String> {
             return Err(SCOPE.into());
         }
         let mut preserved: BTreeSet<_> = before.checks.iter().map(identity).collect();
-        // The first check on a procedural step would replace the evaluator's
+        // The first assertion on a procedural step would replace the evaluator's
         // implicit success rule for supplying prerequisite state.
         let checked: BTreeSet<_> = before.checks.iter().map(|c| &c.step).collect();
         let mut seen = BTreeSet::new();
@@ -257,7 +259,9 @@ pub(super) fn improvement(previous: &Run, next: &Run) -> Result<(), String> {
         return Err(NEW_CHECK.into());
     }
     if !evaluator::can_evaluate(previous, new) {
-        return Err("The first run lacks evidence needed to decide the proposed checks.".into());
+        return Err(
+            "The first run lacks the evidence needed to evaluate the proposed assertions.".into(),
+        );
     }
     Ok(())
 }

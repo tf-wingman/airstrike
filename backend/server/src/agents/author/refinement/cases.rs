@@ -8,7 +8,7 @@ pub(super) fn preserve(current: &[TestCase], changes: &[TestCase]) -> Result<(),
             && !retains_case(old, next)
         {
             return Err(format!(
-                "Run requests preserve the steps, checks and coverage of '{}'. Use /edit to change an inferred case's scope.",
+                "Run requests preserve the steps, assertions and coverage of '{}'. Use /edit to change an inferred test case's scope.",
                 old.key
             ));
         }
@@ -39,7 +39,7 @@ fn retains_case(old: &TestCase, new: &TestCase) -> bool {
     }
 
     // Existing operations stay in order. A repair can add steps between
-    // them, update a locator or add deterministic checks to an existing step.
+    // them, update a locator or add deterministic assertions to an existing step.
     let mut steps = new.steps.iter();
     old.steps.iter().all(|step| {
         steps.find(|s| s.key == step.key).is_some_and(|next| {
