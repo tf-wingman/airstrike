@@ -4,6 +4,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod changes;
+pub use changes::{CellState, ChangeKind, MatrixChange, matrix_changes};
 mod coordinates;
 pub use coordinates::{CoordinateBuilder, CoordinateIndex};
 mod decode;
