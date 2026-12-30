@@ -67,10 +67,7 @@ impl Kind {
                 ..Default::default()
             }),
             Self::Matrix => definition.matrices.push(SpecMatrix {
-                product: Some(MatrixProduct {
-                    default: ProductIntent::Off,
-                    ..Default::default()
-                }),
+                product: Some(MatrixProduct::default()),
                 origin: Some(Origin::Manual),
                 ..Default::default()
             }),

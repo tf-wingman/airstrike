@@ -396,7 +396,7 @@ mod tests {
         let new = Editor::create(&detail, Kind::Matrix);
         assert_eq!(
             new.draft.matrices[1].product.as_ref().unwrap().default,
-            ProductIntent::Off
+            ProductIntent::Undecided
         );
         let mut editor = Editor::existing(&detail, Kind::Matrix, "post").unwrap();
         let d = &mut editor.draft;
