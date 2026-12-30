@@ -1,0 +1,106 @@
+.chat-layout {
+  min-height: 100dvh;
+}
+.chat-layout[data-docked] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(332px, var(--chat-width), min(640px, 100vw - 640px));
+}
+.chat-layout > :first-child {
+  min-width: 0;
+}
+#chat-sidebar {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  max-height: none;
+  max-width: none;
+  height: 100dvh;
+  width: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  inset: 0 0 auto auto;
+  overflow: visible;
+  font-size: 13px;
+}
+#chat-sidebar[open] {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  z-index: 21;
+  animation: chat-arrive 130ms ease-out;
+}
+#chat-sidebar[aria-modal='true'] {
+  position: fixed;
+  width: min(100%, 440px);
+  margin-left: auto;
+}
+#chat-sidebar::backdrop {
+  background-color: rgb(10 15 25 / 30%);
+}
+@keyframes chat-arrive {
+  from {
+    opacity: 0.5;
+    translate: 7px 0;
+  }
+}
+.chat-grip {
+  position: absolute;
+  cursor: col-resize;
+  touch-action: none;
+  inset: 0 auto 0 -5px;
+  width: 9px;
+  z-index: 2;
+}
+.chat-grip:is(:hover, :active, :focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: var(--accent);
+}
+.chat-toggle[aria-expanded='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.chat-layout[data-docked] .work-content {
+  padding-inline: clamp(18px, 1.8vw, 36px);
+}
+.chat-layout[data-docked] .work-header {
+  padding-inline: clamp(18px, 1.8vw, 36px);
+}
+.chat-layout[data-docked] .quick-find kbd {
+  display: none;
+}
+@media (max-width: 1450px) {
+  .chat-layout[data-docked] .workbench {
+    grid-template-columns: 194px minmax(0, 1fr);
+  }
+  .chat-layout[data-docked] :is(.quick-find span, .work-access) {
+    display: none;
+  }
+}
+@media (max-width: 1240px) {
+  .chat-layout[data-docked] .workbench {
+    display: block;
+  }
+  .chat-layout[data-docked] .workbench > aside {
+    display: none;
+  }
+  .chat-layout[data-docked] .nav-mobile.btn {
+    display: inline-flex;
+    margin-left: -8px;
+  }
+}
+@media (max-width: 680px) {
+  .chat-toggle span {
+    display: none;
+  }
+  .chat-toggle.btn {
+    padding-inline: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #chat-sidebar[open] {
+    animation: none;
+  }
+}

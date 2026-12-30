@@ -15,6 +15,8 @@ import { MatrixDrafts } from './features/matrix/drafts'
 import { TargetDirectory } from './features/targets/directory'
 import { pages, pathFor, useRoute, type Page, type TargetRoute } from './routes'
 import { Appearance } from './shell/appearance'
+import { ChatDockContext, useDockState } from './shell/chatDock'
+import { ChatLayout } from './shell/ChatLayout'
 import { useTargetMonitor } from './shell/monitor'
 import { Frame } from './shell/navigation'
 import { Loading, SessionGate, type Session } from './shell/session'
@@ -41,23 +43,27 @@ const views = {
   results: view(() => import('./features/execution'), 'ResultsPage'),
   agents: view(() => import('./features/agents'), 'AgentsPage'),
   programs: view(() => import('./features/agents'), 'ProgramsPage'),
-  chat: view(() => import('./features/agents'), 'ChatPage'),
   incidents: view(() => import('./features/agents'), 'IncidentsPage'),
   settings: view(() => import('./features/settings'), 'SettingsPage'),
-} satisfies Record<Page, ComponentType>
+} satisfies Record<Exclude<Page, 'chat'>, ComponentType>
+const Chat = view(() => import('./features/agents'), 'ChatPage')
 const Launch = lazy(async () => ({ default: (await import('./features/launch')).LaunchDialog }))
 
 type Feedback = { message: string; tone: Parameters<Notify>[1] }
 
-function TargetWorkspace({ route, session }: { route: TargetRoute; session: Session }) {
-  const { targetId, page } = route
+function TargetWorkspace({ route: requested, session }: { route: TargetRoute; session: Session }) {
+  const { targetId } = requested
+  // Old bookmarks can still open a conversation, but chat is never a page.
+  const page = requested.page === 'chat' ? 'overview' : requested.page
+  const route: TargetRoute = requested.page === 'chat' ? { targetId, page } : requested
+  const dock = useDockState(targetId, page)
+  const { show } = dock
   const { data, feed, error, eventTick, loadingOlder, olderError } = useTargetMonitor(
     session.api,
     targetId,
   )
   const [selection, setSelection] = useState<Selection>()
   const [feedback, setFeedback] = useState<Feedback>()
-  const [chatContext, setChatContext] = useState('')
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -67,8 +73,13 @@ function TargetWorkspace({ route, session }: { route: TargetRoute; session: Sess
   }, [])
   useEffect(() => {
     setSelection(undefined)
-    if (page !== 'chat') setChatContext('')
   }, [page])
+  useEffect(() => {
+    if (requested.page === 'chat') {
+      show(requested.id, requested.sub, '')
+      window.location.replace(pathFor(targetId))
+    }
+  }, [requested.page, requested.id, requested.sub, show, targetId])
   useEffect(() => {
     if (!feedback) return
     const timer = setTimeout(
@@ -80,9 +91,11 @@ function TargetWorkspace({ route, session }: { route: TargetRoute; session: Sess
 
   const navigate = useCallback<Navigate>(
     (next, id, sub) => {
-      if (mounted.current) location.hash = pathFor(targetId, next, id, sub)
+      if (!mounted.current) return
+      if (next === 'chat') show(id, sub, '')
+      else location.hash = pathFor(targetId, next, id, sub)
     },
-    [targetId],
+    [targetId, show],
   )
   const notice = useCallback<Notify>(
     (message, tone = 'success') => setFeedback({ message, tone }),
@@ -134,15 +147,9 @@ function TargetWorkspace({ route, session }: { route: TargetRoute; session: Sess
     launch: (scope) => {
       if (canWrite) setSelection(scope ?? {})
     },
-    chatContext,
-    clearChatContext: () => setChatContext(''),
-    ask: (context) => {
-      setChatContext(context)
-      const coordinator = data.snapshot.definition.agents.find(
-        (a) => a.role === 'coordinator' && !a.disabled,
-      )
-      navigate('chat', coordinator?.key)
-    },
+    chatContext: dock.reference,
+    clearChatContext: dock.clear,
+    ask: (context) => show(undefined, undefined, context),
     saveDefinition: async (definition, reason, revision = target.revision) => {
       if (!canWrite) throw new Error('Reconnect and verify operator access to save changes.')
       if (revision !== target.revision)
@@ -160,18 +167,30 @@ function TargetWorkspace({ route, session }: { route: TargetRoute; session: Sess
   const View = views[page]
   return (
     <WorkspaceContext.Provider value={workspace}>
-      <Frame session={session} error={error}>
-        <Boundary key={page}>
-          <Suspense fallback={<Loading label={'Opening ' + pages[page]} />}>
-            <View />
-          </Suspense>
-          {selection && (
-            <Suspense fallback={<Loading label="Opening launch controls" />}>
-              <Launch selection={selection} onClose={() => setSelection(undefined)} />
-            </Suspense>
-          )}
-        </Boundary>
-      </Frame>
+      <ChatDockContext.Provider value={dock}>
+        <ChatLayout
+          chat={
+            <Boundary>
+              <Suspense fallback={<Loading label="Opening chat" />}>
+                <Chat />
+              </Suspense>
+            </Boundary>
+          }
+        >
+          <Frame session={session} error={error}>
+            <Boundary key={page}>
+              <Suspense fallback={<Loading label={'Opening ' + pages[page]} />}>
+                <View />
+              </Suspense>
+              {selection && (
+                <Suspense fallback={<Loading label="Opening launch controls" />}>
+                  <Launch selection={selection} onClose={() => setSelection(undefined)} />
+                </Suspense>
+              )}
+            </Boundary>
+          </Frame>
+        </ChatLayout>
+      </ChatDockContext.Provider>
       {feedback && (
         <div className="feedback">
           <Notice tone={feedback.tone}>

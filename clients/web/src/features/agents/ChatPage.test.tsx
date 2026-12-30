@@ -3,7 +3,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Message } from '../../generated'
-import { ChatPage } from './ChatPage'
+import { ChatPage as Conversation } from './ChatPage'
+import { ChatDockContext, useChatDock } from '../../shell/chatDock'
+
+function ChatPage() {
+  const dock = useChatDock()
+  return (
+    <ChatDockContext.Provider
+      value={{ ...dock, request: { agent: route.id, seed: route.sub, focus: 0 } }}
+    >
+      <Conversation />
+    </ChatDockContext.Provider>
+  )
+}
 
 const agent = {
   key: 'coordinator',

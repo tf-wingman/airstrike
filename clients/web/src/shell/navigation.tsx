@@ -31,6 +31,7 @@ import { Button, Dialog, Drawer, IconButton, Notice, humanize, shortId } from '.
 import { useWorkspace } from '../workspace'
 import { AccountButton } from './account'
 import { Brand, ThemeButton } from './appearance'
+import { ChatToggle } from './ChatLayout'
 import { HistoryControl } from './HistoryControl'
 import type { Session } from './session'
 import './navigation.css'
@@ -51,7 +52,7 @@ const icons: Record<Page, LucideIcon> = {
 }
 
 const groups: [string, Page[]][] = [
-  ['', ['overview', 'chat']],
+  ['', ['overview']],
   ['Testing', ['hosts', 'matrix', 'cases', 'campaigns']],
   ['Execution', ['runs', 'results', 'incidents']],
   ['Automation', ['agents', 'programs']],
@@ -267,12 +268,14 @@ function QuickFind({ close }: { close: () => void }) {
     hasOlderRuns,
     openRuns,
   } = useWorkspace()
-  const items: Place[] = (Object.keys(pages) as Page[]).map((page) => ({
-    name: pages[page],
-    section: 'Page',
-    href: pathFor(target.id, page),
-    icon: icons[page],
-  }))
+  const items: Place[] = (Object.keys(pages) as Page[])
+    .filter((page) => page !== 'chat')
+    .map((page) => ({
+      name: pages[page],
+      section: 'Page',
+      href: pathFor(target.id, page),
+      icon: icons[page],
+    }))
   for (const key of ['cases', 'hosts', 'campaigns', 'agents'] as const) {
     for (const item of definition[key])
       items.push({
@@ -352,7 +355,7 @@ export function Frame({
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
-      if (document.querySelector('dialog[open]')) return
+      if (document.querySelector('dialog[open][aria-modal="true"]')) return
       event.preventDefault()
       setPanel('find')
     }
@@ -422,6 +425,7 @@ export function Frame({
             >
               Start run
             </Button>
+            <ChatToggle />
           </div>
         </header>
         <main className="work-content" id="content" ref={content} tabIndex={-1}>

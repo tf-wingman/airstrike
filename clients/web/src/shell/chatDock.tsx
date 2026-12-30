@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ChatView } from '../generated'
 import type { Page } from '../routes'
 
@@ -7,6 +7,7 @@ type Dock = {
   open: boolean
   request: Request
   show: (agent?: string, seed?: string, reference?: string) => void
+  resume: () => void
   close: () => void
   reference: string
   selected?: ChatView
@@ -22,6 +23,7 @@ export const ChatDockContext = createContext<Dock>({
   open: false,
   request: { focus: 0 },
   show: noop,
+  resume: noop,
   close: noop,
   reference: '',
   pick: noop,
@@ -72,7 +74,7 @@ export function useDockState(targetId: string, page: Page | 'targets'): Dock {
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [picking])
-  function show(agent?: string, seed?: string, context?: string) {
+  const show = useCallback((agent?: string, seed?: string, context?: string) => {
     if (context !== undefined || seed) {
       setSelection(undefined)
       setReference(context ?? '')
@@ -80,11 +82,12 @@ export function useDockState(targetId: string, page: Page | 'targets'): Dock {
     setRequest((previous) => ({ agent, seed, focus: previous.focus + 1 }))
     setOpen(true)
     setPicking(false)
-  }
+  }, [])
   return {
     open,
     request,
     show,
+    resume: () => setOpen(true),
     close: () => {
       setOpen(false)
       setPicking(false)

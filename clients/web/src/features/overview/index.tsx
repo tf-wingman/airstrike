@@ -8,7 +8,6 @@ import {
   Grid3X3,
   Layers,
   ListChecks,
-  MessageCircle,
   Play,
   Server,
   type LucideIcon,
@@ -471,18 +470,10 @@ function RecentRuns() {
 }
 
 export function OverviewPage() {
-  const { target, latestRun, navigate } = useWorkspace()
+  const { target, latestRun } = useWorkspace()
   return (
     <div className="overview">
-      <PageHeader
-        title="Overview"
-        description={target.description || target.source || undefined}
-        actions={
-          <Button icon={MessageCircle} onClick={() => navigate('chat')}>
-            Open chat
-          </Button>
-        }
-      />
+      <PageHeader title="Overview" description={target.description || target.source || undefined} />
       {latestRun && <Latest run={latestRun} />}
       <div className="overview-split">
         {latestRun ? <Attention run={latestRun} /> : <Setup />}

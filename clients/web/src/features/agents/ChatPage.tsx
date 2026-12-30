@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUpRight,
   Bot,
   MessageSquare,
+  PanelRightClose,
   RefreshCw,
   Send,
   Settings2,
@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-react'
 import type { Agent, Message, SpecMatrix } from '../../generated'
-import { Button, Empty, IconButton, Notice, PageHeader, Status, errorMessage } from '../../ui'
+import { useChatDock } from '../../shell/chatDock'
+import { Button, Empty, IconButton, Notice, Status, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Output } from '../execution/output'
 import { count } from '../resources/shared'
@@ -65,7 +66,9 @@ function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
   )
 }
 
-function Thread({ agent }: { agent: Agent }) {
+type Drafts = Map<string, { text: string; revision: number }>
+function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: Drafts }) {
+  const dock = useChatDock()
   const {
     target,
     catalog,
@@ -77,7 +80,6 @@ function Thread({ agent }: { agent: Agent }) {
     eventTick,
     canWrite,
     stale,
-    route,
     navigate,
     chatContext,
     clearChatContext,
@@ -99,17 +101,22 @@ function Thread({ agent }: { agent: Agent }) {
   const messages =
     thread.data?.filter((m) => m.target_id === target.id && m.agent === agent.key) ?? []
   const modes = availableModes(agent.role)
-  const [draftRevision, setDraftRevision] = useState(revision)
+  const draftKey = JSON.stringify([agent.key, seed])
+  const [draftRevision, setDraftRevision] = useState(drafts.get(draftKey)?.revision ?? revision)
   const [draft, updateDraft] = useState(() => {
-    const approval = route.sub?.match(
+    const saved = drafts.get(draftKey)
+    if (saved) return saved.text
+    const approval = seed?.match(
       /^~approve-(program|matrix)~([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})~([1-9]\d{0,9})$/,
     )
     if (approval && isOwner && agent.role === 'coordinator')
       return '/approve ' + approval[1] + ' ' + approval[2] + ' @' + approval[3]
     const discover = modes.find((m) => m.command === '/discover')
-    return route.sub === '~discover' && discover ? starterFor(discover, agent.role) : ''
+    return seed === '~discover' && discover ? starterFor(discover, agent.role) : ''
   })
   function setDraft(value: string) {
+    if (value) drafts.set(draftKey, { text: value, revision })
+    else drafts.delete(draftKey)
     updateDraft(value)
     setDraftRevision(revision)
   }
@@ -157,6 +164,9 @@ function Thread({ agent }: { agent: Agent }) {
 
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
+    if (dock.open && !dock.picking) input.current?.focus({ preventScroll: true })
+  }, [dock.open, dock.request.focus, dock.picking])
+  useEffect(() => {
     if (!needsRefresh || stale) return
     const timer = window.setInterval(thread.reload, 4000)
     return () => window.clearInterval(timer)
@@ -165,7 +175,7 @@ function Thread({ agent }: { agent: Agent }) {
   useLayoutEffect(() => {
     if (messages.length && following && log.current)
       log.current.scrollTop = log.current.scrollHeight
-  }, [following, latest?.id, latest?.updated_at, latest?.content, messages.length])
+  }, [following, latest?.id, latest?.updated_at, latest?.content, messages.length, dock.open])
 
   function insertExample(example: Mode) {
     setDraft(starterFor(example, agent.role))
@@ -499,72 +509,61 @@ function Chat() {
     snapshot: {
       definition: { agents },
     },
-    route,
     navigate,
-    chatContext,
   } = useWorkspace()
+  const dock = useChatDock()
+  const { agent: requested, seed } = dock.request
+  const [drafts] = useState<Drafts>(() => new Map())
   const choices = agents.filter((agent) => chatRole(agent.role))
-  const selected = route.id
-    ? choices.find((a) => a.key === route.id)
+  const selected = requested
+    ? choices.find((a) => a.key === requested)
     : choices.find((a) => a.role === 'coordinator' && !a.disabled)
-  const [hasOrigin] = useState(!!chatContext)
+  function manage() {
+    if (window.matchMedia?.('(max-width: 999px)').matches) dock.close()
+    navigate('agents')
+  }
   return (
     <section className="agents-chat">
-      <PageHeader
-        title="Chat"
-        actions={
-          <>
-            {hasOrigin && (
-              <Button
-                className="agents-chat-button"
-                aria-label="Back"
-                title="Back"
-                icon={ArrowLeft}
-                onClick={() => window.history.back()}
-              >
-                <span>Back</span>
-              </Button>
+      <header className="agents-chat-header">
+        <h2>Chat</h2>
+        {!!choices.length && (
+          <select
+            aria-label="Chat Agent"
+            className="agents-chat-selector"
+            value={selected?.key ?? ''}
+            onChange={(e) => dock.show(e.target.value, undefined, '')}
+          >
+            {!selected && (
+              <option value="" disabled>
+                Select an Agent
+              </option>
             )}
-            {!!choices.length && (
-              <select
-                aria-label="Chat Agent"
-                className="agents-chat-selector"
-                value={selected?.key ?? ''}
-                onChange={(e) => navigate('chat', e.target.value)}
-              >
-                {!selected && (
-                  <option value="" disabled>
-                    Select an Agent
-                  </option>
-                )}
-                {choices.map((agent) => (
-                  <option key={agent.key} value={agent.key}>
-                    {agent.name} · {agent.key}
-                    {agent.disabled && ' · Suspended'}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Button
-              className="agents-chat-button"
-              aria-label="Manage Agents"
-              title="Manage Agents"
-              icon={Bot}
-              onClick={() => navigate('agents')}
-            >
-              <span>Manage Agents</span>
-            </Button>
-          </>
-        }
-      />
+            {choices.map((agent) => (
+              <option key={agent.key} value={agent.key}>
+                {agent.name || agent.key}
+                {choices.some((a) => a.key !== agent.key && agent.name && a.name === agent.name) &&
+                  ' · ' + agent.key}
+                {agent.disabled && ' · Suspended'}
+              </option>
+            ))}
+          </select>
+        )}
+        <IconButton icon={Bot} label="Manage Agents" onClick={manage} />
+        <IconButton icon={PanelRightClose} label="Collapse chat" onClick={dock.close} />
+      </header>
       {selected ? (
-        <Thread key={selected.key + '/' + (route.sub ?? '')} agent={selected} />
+        <Thread
+          key={JSON.stringify([selected.key, seed])}
+          agent={selected}
+          seed={seed}
+          drafts={drafts}
+        />
       ) : (
         <Empty
-          title={route.id ? 'Conversation unavailable' : 'No enabled Coordinator'}
+          title={requested ? 'Conversation unavailable' : 'No enabled Coordinator'}
           icon={MessageSquare}
           description="Enable a Coordinator to manage this Target, or choose another available Agent above."
-          action={<Button onClick={() => navigate('agents')}>View Agents</Button>}
+          action={<Button onClick={manage}>View Agents</Button>}
         />
       )}
     </section>
