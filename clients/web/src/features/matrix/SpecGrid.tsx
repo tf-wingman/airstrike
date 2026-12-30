@@ -534,7 +534,7 @@ export function SpecGrid({
             </span>
             <span>
               {picking
-                ? 'Select a cell or row to attach it to chat.'
+                ? 'Arrow keys move between cells. Enter or Space selects.'
                 : frozen
                   ? 'Select a light for checks and logs. A dash has no verdict.'
                   : editable
