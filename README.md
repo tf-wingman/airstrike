@@ -25,6 +25,10 @@ and change the second response to `document v2`. **Reopen** turns red while
 **Save** stays green. The yellow cell marks a separate risk. No test checks
 who made the edit.
 
+For a larger grid, [write a Cartesian product](docs/matrix.md). Set one
+default, tick individual exceptions and give each cell its own expected
+behavior. An Agent can read just the changes between two revisions.
+
 ## Flight plan
 
 Launch by **Target**, **Campaign** or **Host**. Inspect a job's logs as it

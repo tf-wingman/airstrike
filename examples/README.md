@@ -5,6 +5,10 @@ tour checks the decision and the reopened document separately. The local
 worker emits fixed sample receipts using `echo`. AirStrike plans, executes,
 logs and evaluates the assertions. No document service or model is involved.
 
+To try a compressed matrix, follow the [product walkthrough](../docs/matrix.md).
+It adds document formats, edits one cell and compares two saved revisions.
+Run one walkthrough at a time so the local Host is free.
+
 For an AI product, try [the refund reply](refund-reply.md). Two fields
 pass while the assistant promises a payout that nobody approved.
 
