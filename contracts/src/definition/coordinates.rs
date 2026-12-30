@@ -244,7 +244,6 @@ impl<'a> CoordinateBuilder<'a> {
         if axes.windows(2).any(|p| p[0].0 == p[1].0) {
             return Err("Repeated matrix parameter".into());
         }
-        let width = 1 + axes.iter().map(|a| a.1.len()).sum::<usize>();
         let mut add = |when: &Filters, exclude| -> Result<(), String> {
             self.work.charge(1 + when.len())?;
             if when.keys().any(|key| !matrix.dimensions.contains(key)) {
@@ -253,16 +252,34 @@ impl<'a> CoordinateBuilder<'a> {
                 }
                 return Err("Unused matrix parameter in profile".into());
             }
-            self.work.charge(width)?;
-            let mut selected = axes.clone();
-            for (axis, values) in &mut selected {
+            // A profile may pick just one value out of a thousand. Only
+            // copy the intersection, retaining shared domain order.
+            let mut selected = Vec::with_capacity(axes.len());
+            for (axis, domain) in &axes {
                 let key = &self.domains.dimensions[*axis].key;
-                if let Some(allowed) = when.get(key) {
-                    restrict(values, allowed, &self.domains.ranks[*axis])?;
+                let values = if let Some(allowed) = when.get(key) {
+                    self.work.charge(allowed.len())?;
+                    let ranks = &self.domains.ranks[*axis];
+                    let mut values = Vec::new();
+                    for value in allowed {
+                        let rank = *ranks
+                            .get(value.as_str())
+                            .ok_or("Unknown parameter value in matrix filter")?;
+                        if domain.binary_search(&rank).is_ok() {
+                            values.push(rank);
+                        }
+                    }
                     if values.is_empty() {
                         return Ok(());
                     }
-                }
+                    values.sort_unstable();
+                    values.dedup();
+                    values
+                } else {
+                    self.work.charge(domain.len())?;
+                    domain.clone()
+                };
+                selected.push((*axis, values));
             }
             self.terms.push(Term {
                 source,

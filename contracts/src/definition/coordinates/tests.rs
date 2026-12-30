@@ -53,6 +53,31 @@ fn constant_depth_lookups_even_at_the_end_of_a_trillion_rows() {
 }
 
 #[test]
+fn a_thousand_sparse_profiles_fit_without_copying_the_full_domains() {
+    let mut def = grid(3);
+    for axis in &mut def.dimensions {
+        axis.values = (0..1024).map(|i| i.to_string()).collect();
+    }
+    def.matrices[0].profiles = (0..1024)
+        .rev()
+        .map(|i| crate::MatrixProfile {
+            when: Filters::from([
+                ("d00".into(), vec![i.to_string()]),
+                ("d01".into(), vec![i.to_string()]),
+                ("d02".into(), vec!["2".into(), "1".into()]),
+            ]),
+            ..Default::default()
+        })
+        .collect();
+    let index = index(&def, &Filters::new());
+    assert_eq!(index.total(), Some(2048));
+    let (last, _) = index.get(2047).unwrap();
+    assert_eq!(last["d00"], "1023");
+    assert_eq!(last["d01"], "1023");
+    assert_eq!(last["d02"], "2");
+}
+
+#[test]
 fn exact_filtered_counts_survive_unrepresentable_unfiltered_sizes() {
     let def = grid(64);
     let broad = index(&def, &Filters::new());
