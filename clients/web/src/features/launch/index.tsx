@@ -9,22 +9,10 @@ import { Selection as Filter } from '../resources/editor'
 import { policyHints, policyNames } from '../resources/records'
 import { PlanPreview } from './plan'
 import { SliceFields } from './SliceFields'
-import { effectivePolicy, invalidScope, maxNumber, verifyPreview } from './scope'
+import { effectivePolicy, initialScope, invalidScope, maxNumber, verifyPreview } from './scope'
 import './launch.css'
 
 const policies = Object.keys(policyNames) as Coverage[]
-
-function initialScope(selection: Selection): LaunchScope {
-  return {
-    campaign: selection.campaign_id ?? '',
-    host: selection.host_id ?? '',
-    cases: selection.case_id ? [selection.case_id] : [],
-    behaviors: [],
-    when: {},
-    policy: null,
-    seed: 0,
-  }
-}
 
 function Filters({
   draft,
@@ -176,7 +164,11 @@ export function LaunchDialog({
   const [removedSlice, setRemovedSlice] = useState(false)
   const current = preview?.scope === draft ? preview : undefined
   const plan = current?.plan
-  const invalid = invalidScope(draft, snapshot.definition)
+  const variant = selection.variant
+  const invalid =
+    draft.matrix !== selection.matrix_id
+      ? 'The matrix selection changed. Reopen the saved matrix.'
+      : invalidScope(draft, snapshot.definition, variant)
   const changed = plan && (plan.revision !== target.revision || plan.target_id !== target.id)
   const allowed =
     canWrite &&
@@ -205,7 +197,7 @@ export function LaunchDialog({
         .preview(draft, request.signal)
         .then((value) => {
           if (!request.signal.aborted)
-            setPreview({ scope: draft, plan: verifyPreview(draft, value) })
+            setPreview({ scope: draft, plan: verifyPreview(draft, value, variant) })
         })
         .catch((reason) => {
           if (!request.signal.aborted) setPreview({ scope: draft, error: errorMessage(reason) })
@@ -215,7 +207,7 @@ export function LaunchDialog({
       clearTimeout(timer)
       request.abort()
     }
-  }, [api, draft, attempt, invalid])
+  }, [api, draft, attempt, invalid, variant])
 
   const reload = async () => {
     setError('')

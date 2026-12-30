@@ -3,6 +3,7 @@ import type {
   Binding,
   Catalog,
   Definition,
+  Labels,
   Me,
   Run,
   RunSummary,
@@ -12,7 +13,13 @@ import type {
 import type { TargetApi } from './api'
 import type { Page, TargetRoute } from './routes'
 
-export type Selection = { host_id?: string; campaign_id?: string; case_id?: string }
+export type Selection = {
+  host_id?: string
+  campaign_id?: string
+  case_id?: string
+  matrix_id?: string
+  variant?: Labels
+}
 export type Navigate = (page: Page, id?: string, sub?: string) => void
 export type Notify = (message: string, tone?: 'success' | 'danger' | 'info') => void
 

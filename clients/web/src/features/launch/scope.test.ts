@@ -1,6 +1,80 @@
 import { expect, it } from 'vitest'
 import { sample } from '../execution/tests/sample'
-import { invalidScope, maxNumber, maxRows, verifyPreview } from './scope'
+import { initialScope, invalidScope, maxNumber, maxRows, verifyPreview } from './scope'
+
+function selectedRow() {
+  const plan = sample().plan
+  const variant = { mode: 'safe' }
+  const scope = initialScope({ matrix_id: 'access', variant })
+  plan.scope = scope
+  plan.assignments[0].config = variant
+  plan.definition.matrices = [
+    {
+      key: 'access',
+      name: 'Access',
+      description: '',
+      dimensions: ['mode'],
+      columns: ['action:send'],
+      values: {},
+      variants: [
+        { config: variant, cells: { 'action:send': 'required' } },
+        { config: { mode: 'fast' }, cells: { 'action:send': 'required' } },
+      ],
+    },
+  ]
+  return { plan, variant, scope, matrix: plan.definition.matrices[0] }
+}
+
+it('locks the matrix and every selected dimension even if the response echoes a broader scope', () => {
+  const { plan, variant, scope } = selectedRow()
+  expect(scope.when).toEqual({ mode: ['safe'] })
+  expect(verifyPreview(scope, plan, variant)).toBe(plan)
+  const changes: Partial<typeof scope>[] = [
+    { matrix: undefined },
+    { matrix: 'other' },
+    { when: {} },
+    { when: { mode: ['safe', 'fast'] } },
+  ]
+  for (const changed of changes)
+    expect(() =>
+      verifyPreview(scope, { ...plan, scope: { ...scope, ...changed } }, variant),
+    ).toThrow('scope')
+  plan.assignments[0].config = { mode: 'fast' }
+  expect(() => verifyPreview(scope, plan, variant)).toThrow('outside')
+})
+
+it('rejects a retired matrix, a changed row or a lost filter before preview and start', () => {
+  const { plan, variant, scope, matrix } = selectedRow()
+  const { definition } = plan
+  expect(invalidScope({ ...scope, matrix: undefined }, definition, variant)).toContain('matrix')
+  expect(invalidScope({ ...scope, when: {} }, definition, variant)).toContain('row')
+  expect(invalidScope({ ...scope, slice: { rows: 2, number: 1 } }, definition, variant)).toContain(
+    'row',
+  )
+  matrix.dimensions.push('platform')
+  expect(invalidScope(scope, definition, variant)).toContain('row')
+  matrix.dimensions.pop()
+  matrix.variants[0].cells['action:send'] = 'off'
+  expect(() => verifyPreview(scope, plan, variant)).toThrow('no ticked cells')
+  expect(() =>
+    verifyPreview({ ...scope, when: {} }, { ...plan, scope: { ...scope, when: {} } }),
+  ).toThrow('outside')
+  matrix.variants.shift()
+  expect(() => verifyPreview(scope, plan, variant)).toThrow('row')
+  definition.matrices = []
+  expect(invalidScope(scope, definition)).toContain('matrix')
+  expect(() => verifyPreview(scope, plan)).toThrow('matrix')
+})
+
+it('preserves an exact dimensionless row but rejects it after a dimension is added', () => {
+  const { plan, matrix } = selectedRow()
+  const scope = initialScope({ matrix_id: 'access', variant: {} })
+  matrix.dimensions = []
+  matrix.variants = [{ config: {}, cells: { 'action:send': 'required' } }]
+  expect(invalidScope(scope, plan.definition, {})).toBe('')
+  matrix.dimensions.push('format')
+  expect(invalidScope(scope, plan.definition, {})).toContain('row')
+})
 
 function sliced() {
   const plan = sample().plan
