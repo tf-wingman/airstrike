@@ -152,7 +152,7 @@ export function SpecPage({
   const conflict = !!draft && draft.revision !== revision
   const disabled = busy || conflict || !canWrite || stale
   const canLaunch = !disabled && !draft && !run
-  const preview = usePreview(!run && !conflict)
+  const preview = usePreview(!run && !conflict, { matrix: matrix.key })
   const plan = run?.plan ?? preview.plan
   const facts = useMemo(
     () => attachResults(plan?.obligations ?? [], run?.assessment.cells),

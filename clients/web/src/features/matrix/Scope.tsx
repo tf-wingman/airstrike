@@ -43,7 +43,10 @@ export function readLink(value?: string): MatrixLink | null {
   }
 }
 
-export function usePreview(enabled: boolean, scope?: Scope) {
+export function usePreview(
+  enabled: boolean,
+  { scope, matrix }: Pick<MatrixLink, 'scope' | 'matrix'>,
+) {
   const { api, target, revision } = useWorkspace()
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<{
@@ -51,22 +54,27 @@ export function usePreview(enabled: boolean, scope?: Scope) {
     plan?: Plan
     error?: string
   }>()
-  const selection = JSON.stringify(scope)
+  const selection = JSON.stringify({
+    campaign: '',
+    host: '',
+    cases: scope?.cases ?? [],
+    behaviors: scope?.behaviors ?? [],
+    when: scope?.when ?? {},
+    policy: 'exhaustive',
+    seed: 0,
+    matrix,
+  } satisfies LaunchScope)
   const key = JSON.stringify([target.id, revision, selection])
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
     async function read() {
       try {
-        const { cases, behaviors, when }: Scope = selection
-          ? JSON.parse(selection)
-          : { cases: [], behaviors: [], when: {} }
-        const plan = await api.preview(
-          { campaign: '', host: '', cases, behaviors, when, policy: 'exhaustive', seed: 0 },
-          controller.signal,
-        )
+        const plan = await api.preview(JSON.parse(selection), controller.signal)
         if (plan.target_id !== target.id || plan.revision !== revision)
           throw new Error('This target changed. Refresh to inspect the latest matrix.')
+        if ((plan.scope.matrix || undefined) !== matrix)
+          throw new Error('The preview did not match this matrix. Refresh to try again.')
         if (!controller.signal.aborted) setResult({ key, plan })
       } catch (error) {
         if (!controller.signal.aborted) setResult({ key, error: errorMessage(error) })
@@ -74,7 +82,7 @@ export function usePreview(enabled: boolean, scope?: Scope) {
     }
     void read()
     return () => controller.abort()
-  }, [api, target.id, revision, enabled, retry, key, selection])
+  }, [api, target.id, revision, enabled, retry, key, selection, matrix])
   const current = enabled && result?.key === key ? result : undefined
   return {
     plan: current?.plan,

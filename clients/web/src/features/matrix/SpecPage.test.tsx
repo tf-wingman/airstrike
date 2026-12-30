@@ -47,7 +47,7 @@ beforeEach(() => {
   workspace.route = {}
   workspace.revision = 1
   workspace.canWrite = true
-  workspace.api.preview.mockResolvedValue(run.plan)
+  workspace.api.preview.mockImplementation(async (scope) => ({ ...run.plan, scope }))
 })
 afterEach(() => {
   cleanup()
@@ -107,6 +107,24 @@ it('explains an unselected sheet and keeps the working link at the same matrix',
   expect(screen.getByText('2 matrices')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'View specification' }))
   expect(workspace.navigate).toHaveBeenCalledWith('matrix', undefined, sub)
+})
+
+it('plans only the open specification and rejects facts from a broader preview', async () => {
+  workspace.route = { sub: key }
+  workspace.api.preview.mockResolvedValueOnce(run.plan)
+  const view = render(<MatrixPage />)
+  expect(await screen.findByText(/preview did not match this matrix/i)).toBeTruthy()
+  expect(workspace.api.preview).toHaveBeenCalledWith(
+    expect.objectContaining({ matrix: 'reader', policy: 'exhaustive' }),
+    expect.any(AbortSignal),
+  )
+  workspace.route = { sub: JSON.stringify({ matrix: 'outside' }) }
+  view.rerender(<MatrixPage />)
+  expect(workspace.api.preview).toHaveBeenLastCalledWith(
+    expect.objectContaining({ matrix: 'outside' }),
+    expect.any(AbortSignal),
+  )
+  expect(screen.queryByText(/preview did not match this matrix/i)).toBeNull()
 })
 
 it('opens a preview for this matrix or one exact saved row and never runs an unsaved tick', async () => {
@@ -198,7 +216,11 @@ it('does not display a different named matrix for a missing link or old revision
   expect(screen.getByText('Matrix not found')).toBeTruthy()
   workspace.route = {}
   workspace.revision = 2
-  workspace.api.preview.mockResolvedValueOnce({ ...run.plan, revision: 2 })
+  workspace.api.preview.mockImplementationOnce(async (scope) => ({
+    ...run.plan,
+    scope,
+    revision: 2,
+  }))
   view.rerender(<MatrixPage />)
   expect(screen.getByRole('table', { name: 'Other specification' })).toBeTruthy()
 })

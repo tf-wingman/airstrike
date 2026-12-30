@@ -113,7 +113,7 @@ function RuleCatalog({
   const link = useMemo(() => readLink(rules ? undefined : route.sub), [route.sub, rules])
   const selection = link?.selection
   const scope = !frozen ? link?.scope : undefined
-  const preview = usePreview(!rules && !frozen && !!link && !!definition?.actions.length, scope)
+  const preview = usePreview(!rules && !frozen && !!link && !!definition?.actions.length, { scope })
   const plan = frozen ? run?.plan : preview.plan
   const error = frozen ? history.error : preview.error
   const facts = useMemo(
