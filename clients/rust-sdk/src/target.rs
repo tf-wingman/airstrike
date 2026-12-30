@@ -57,6 +57,17 @@ impl Client {
             .await
     }
 
+    /// Read implementation links for Cartesian matrices at one revision.
+    pub async fn product_cases(
+        &self,
+        target: Uuid,
+        query: &ProductCaseQuery,
+    ) -> Result<ProductCasePage, Error> {
+        let path = format!("targets/{target}/matrix/cases");
+        self.json(self.request(Method::POST, &path).json(query))
+            .await
+    }
+
     /// Operator-trusted Host profiles visible within this Target.
     pub async fn bindings(&self, target: Uuid) -> Result<Vec<Binding>, Error> {
         let path = format!("targets/{target}/bindings");

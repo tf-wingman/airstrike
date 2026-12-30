@@ -61,6 +61,7 @@ fields! {
     UpdateTarget => ["name","revision","source","source_revision","description","archived"],
     SaveDefinition => ["revision","definition","reason"],
     MatrixPageRequest => ["revision","matrix","offset","limit"],
+    ProductCaseQuery => ["revision","offset"],
     MatrixDraftPage => ["definition","query"],
     SaveMatrixCells => ["revision","reason","edits"],
     ChangeMembership => ["access"],

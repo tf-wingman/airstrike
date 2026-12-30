@@ -257,6 +257,28 @@ async fn read_a_pinned_matrix_page_from_the_target_revision() -> Result<()> {
 }
 
 #[tokio::test]
+async fn case_links_are_scoped_to_the_target_revision_and_viewer_access() -> Result<()> {
+    with_app(async |app| {
+        let path = app.target("Linked cases").await?;
+        app.grant(&path, "viewer").await?;
+        app.save(&path,1,product_definition()).await?;
+        app.save(&path,2,document_cases()).await?;
+        let endpoint = format!("{path}/matrix/cases");
+        let query = json!({"revision":2,"matrix":"editing","case":"viewer-save","offset":0});
+        let member = write(Request::post(&endpoint),&app.member,Uuid::now_v7());
+        let page = app.json(member,query.clone(),StatusCode::OK).await?;
+        assert_eq!(page["revision"],2);
+        assert_eq!(page["links"].as_array().unwrap().len(),2);
+        assert_eq!(page["links"][0],json!({"matrix":"editing","case":"viewer-save","behavior":"refused","config":{"role":"viewer"}}));
+        let outsider = write(Request::post(&endpoint),&app.outsider,Uuid::now_v7());
+        app.json(outsider,query,StatusCode::NOT_FOUND).await?;
+        let explicit=app.post(&endpoint,json!({"revision":3,"offset":0}),StatusCode::OK).await?;
+        assert_eq!(explicit["links"],json!([]));
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
 async fn matrix_patches_are_atomic_replayable_and_never_expand_the_target() -> Result<()> {
     with_app(async |app| {
         let path = app.target("Edit product").await?;

@@ -17,6 +17,7 @@ pub(super) fn routes() -> Router<Service> {
     Router::new()
         .route("/targets/{target}/definition", put(save))
         .route("/targets/{target}/matrix/page", post(matrix_page))
+        .route("/targets/{target}/matrix/cases", post(product_cases))
         .route("/targets/{target}/matrix/preview", post(preview_matrix))
         .route("/targets/{target}/matrix/cells", post(save_cells))
         .route("/targets/{target}/revisions", get(history))
@@ -54,6 +55,23 @@ async fn matrix_page(
     Path(id): Path<Uuid>,
     Input(query): Input<MatrixPageRequest>,
 ) -> Result<Json<MatrixPage>> {
+    let def = server
+        .store
+        .scope(me.id, id)
+        .definition(query.revision)
+        .await?;
+    let page = server
+        .compute(move || query.read(&def).map_err(Error::Invalid))
+        .await?;
+    Ok(Json(page))
+}
+
+async fn product_cases(
+    State(server): State<Service>,
+    Extension(me): Extension<Me>,
+    Path(id): Path<Uuid>,
+    Input(query): Input<ProductCaseQuery>,
+) -> Result<Json<ProductCasePage>> {
     let def = server
         .store
         .scope(me.id, id)
