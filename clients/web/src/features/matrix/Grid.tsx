@@ -66,12 +66,14 @@ export function Pager({
   size,
   unit,
   onChange,
+  disabled,
 }: {
   page: number
   total: number
   size: number
   unit: string
   onChange: (page: number) => void
+  disabled?: boolean
 }) {
   if (total <= size) return null
   return (
@@ -81,14 +83,14 @@ export function Pager({
         small
         icon={ChevronLeft}
         label={`Previous ${unit}`}
-        disabled={!page}
+        disabled={disabled || !page}
         onClick={() => onChange(page - 1)}
       />
       <IconButton
         small
         icon={ChevronRight}
         label={`Next ${unit}`}
-        disabled={(page + 1) * size >= total}
+        disabled={disabled || (page + 1) * size >= total}
         onClick={() => onChange(page + 1)}
       />
     </div>

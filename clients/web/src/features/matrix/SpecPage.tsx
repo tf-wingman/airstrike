@@ -21,6 +21,8 @@ import { updateEntries } from './declarations'
 import type { MatrixDraft } from './drafts'
 import { Inspector } from './Inspector'
 import { resolveCell } from './links'
+import { matrixEdits } from './product'
+import { useProductPage } from './ProductPages'
 import { attachResults, type Selection } from './projection'
 import { RuleEditor, type RuleEdit } from './RuleEditor'
 import { usePreview } from './Scope'
@@ -81,7 +83,7 @@ function Decision({
 }
 
 export function SpecPage({
-  matrix: current,
+  matrix: item,
   draft,
   setDraft,
   run,
@@ -106,17 +108,30 @@ export function SpecPage({
     notice,
     canWrite,
     saveDefinition,
+    refresh,
+    api,
     route,
     launch,
   } = useWorkspace()
   const [edit, setEdit] = useState<RuleEdit>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const base = draft?.base ?? current
-  const matrix = draft?.next ?? current
-  const delta = changes(base, matrix)
   const definition = draft?.definition ?? run?.plan.definition ?? snapshot.definition
   const matrices = definition.matrices ?? []
+  const saved = matrices.find((m) => m.key === item.key) ?? item
+  const navigation = useProductPage(
+    saved,
+    definition,
+    draft?.revision ?? run?.plan.revision ?? revision,
+    selection,
+    draft?.base,
+    run?.plan.scope.matrix === item.key
+      ? run.plan.obligations.find((o) => o.disposition === 'selected')?.config
+      : undefined,
+  )
+  const base = draft?.base ?? navigation?.view ?? saved
+  const matrix = draft?.next ?? base
+  const delta = changes(base, matrix)
   const currentItem = snapshot.definition.matrices?.find((m) => m.key === matrix.key)
   const conflict = !!draft && draft.revision !== revision
   const disabled = busy || conflict || !canWrite || stale
@@ -124,8 +139,11 @@ export function SpecPage({
   const preview = usePreview(!run && !conflict, { matrix: matrix.key })
   const plan = run?.plan ?? preview.plan
   const facts = useMemo(
-    () => attachResults(plan?.obligations ?? [], run?.assessment.cells),
-    [plan, run],
+    () =>
+      plan?.scope.matrix && plan.scope.matrix !== matrix.key
+        ? []
+        : attachResults(plan?.obligations ?? [], run?.assessment.cells),
+    [plan, run, matrix.key],
   )
   const cases = useMemo(() => {
     const matches = caseMatrixIndex(definition)
@@ -140,7 +158,7 @@ export function SpecPage({
   const chooseRun = (id: string) => navigate('matrix', id, matrixLink(matrix.key))
 
   function change(area: Area, intent?: CellIntent, individual = false) {
-    if (disabled || run) return
+    if (disabled || run || (navigation && !navigation.view)) return
     try {
       const next = setIntent(matrix, area, intent, individual)
       setFailure('')
@@ -154,20 +172,27 @@ export function SpecPage({
     setFailure('')
     setBusy(true)
     try {
-      const next = updateEntries(matrices, matrix.key, draft.next)
-      await saveDefinition(
-        { ...definition, matrices: next },
+      const reason =
         'Update ' +
-          matrix.key +
-          ' · ' +
-          count(delta.changed, 'cell') +
-          ' changed · ' +
-          delta.added +
-          ' ticked · ' +
-          delta.removed +
-          ' unticked',
-        draft.revision,
-      )
+        matrix.key +
+        ' · ' +
+        count(delta.changed, 'cell') +
+        ' changed · ' +
+        delta.added +
+        ' ticked · ' +
+        delta.removed +
+        ' unticked'
+      if (saved.product) {
+        await api.saveMatrixCells({
+          revision: draft.revision,
+          reason,
+          edits: matrixEdits(draft.base, draft.next),
+        })
+        await refresh()
+      } else {
+        const next = updateEntries(matrices, matrix.key, draft.next)
+        await saveDefinition({ ...definition, matrices: next }, reason, draft.revision)
+      }
       setDraft(undefined)
       notice(count(delta.changed, 'decision') + ' saved.')
     } catch (error) {
@@ -193,7 +218,8 @@ export function SpecPage({
             >
               {matrices.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {m.name || m.key} · {count(m.variants.length, 'configuration')}
+                  {m.name || m.key} ·{' '}
+                  {m.product ? 'All combinations' : count(m.variants.length, 'configuration')}
                 </option>
               ))}
             </select>
@@ -227,7 +253,16 @@ export function SpecPage({
               icon={Play}
               disabled={
                 !canLaunch ||
-                !matrix.variants.some(({ cells }) => Object.values(cells).includes('required'))
+                !(saved.product
+                  ? saved.columns.some(
+                      (key) =>
+                        (saved.product?.columns?.[key]?.intent ?? saved.product?.default) ===
+                        'required',
+                    ) ||
+                    saved.product.overrides?.some((r) =>
+                      Object.values(r.cells).some((v) => v.intent === 'required'),
+                    )
+                  : matrix.variants.some(({ cells }) => Object.values(cells).includes('required')))
               }
               title={
                 draft
@@ -312,7 +347,7 @@ export function SpecPage({
               Shared rules
             </Button>
             {canWrite && (
-              <Button icon={Pencil} disabled={disabled} onClick={() => editMatrix(matrix)}>
+              <Button icon={Pencil} disabled={disabled} onClick={() => editMatrix(saved)}>
                 Edit matrix
               </Button>
             )}
@@ -343,6 +378,7 @@ export function SpecPage({
         </Notice>
       )}
       <SpecGrid
+        navigation={navigation}
         launchRow={canLaunch ? (variant) => launch({ matrix_id: matrix.key, variant }) : undefined}
         showSpecification={run && currentItem ? working : undefined}
         matrix={matrix}
@@ -350,18 +386,19 @@ export function SpecPage({
         definition={definition}
         facts={facts}
         source={{ target_id: target.id, revision, run_id: run?.id, dirty: !!draft }}
-        focusRun={run?.plan.scope.matrix === matrix.key}
+        focusRun={!navigation && run?.plan.scope.matrix === matrix.key}
         disabled={disabled}
         change={change}
         inspect={inspect}
       />
-      {plan && selection && !edit && (
+      {plan && selection && !edit && (!navigation || navigation.view) && (
         <Inspector
           key={route.sub}
           plan={plan}
           facts={facts}
           run={run}
           matrix={draft?.next}
+          page={navigation ? base : undefined}
           selection={{ ...selection, matrix: matrix.key }}
           close={() => show(matrix.key, run?.id)}
           edit={setEdit}

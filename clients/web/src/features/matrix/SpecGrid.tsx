@@ -6,6 +6,7 @@ import { Button, Empty, IconButton, Notice, Search, Status } from '../../ui'
 import { count } from '../resources/shared'
 import { matrixSelection, type MatrixSource } from './chatSelection'
 import { Pager } from './Grid'
+import { ProductPages, type ProductNavigation } from './ProductPages'
 import { type Fact, type Selection, configLabel } from './projection'
 import { Box, BulkTick, SpecCell, type SetArea } from './SpecCell'
 import { lights, rowKey, sheetColumns, sheetResults, tally, type Light } from './sheet'
@@ -30,6 +31,7 @@ function qualifiers({ dimensions, variants }: SpecMatrix) {
 }
 
 export function SpecGrid({
+  navigation,
   launchRow,
   showSpecification,
   definition,
@@ -42,6 +44,7 @@ export function SpecGrid({
   inspect,
   change,
 }: {
+  navigation?: ProductNavigation
   launchRow?: (variant: Labels) => void
   showSpecification?: () => void
   definition: Definition
@@ -89,7 +92,9 @@ export function SpecGrid({
   const attach = (index: number, column?: string) =>
     pick(matrixSelection(source, base, index, column))
   const [query, setQuery] = useState('')
-  const [filters, setFilters] = useState<Labels>({})
+  const [localFilters, setLocalFilters] = useState<Labels>({})
+  const filters = navigation?.filters ?? localFilters
+  const setFilters = navigation?.setFilters ?? setLocalFilters
   const [runOnly, setRunOnly] = useState(focusRun)
   const [expanded, setExpanded] = useState(false)
   const [allDimensions, setAllDimensions] = useState(false)
@@ -127,7 +132,11 @@ export function SpecGrid({
       dims.map((key) => ({
         key,
         label: definition.dimensions.find((item) => item.key === key)?.name || key,
-        values: [...new Set(matrix.variants.map((v) => v.config[key]))],
+        values: matrix.product
+          ? Object.hasOwn(matrix.values, key)
+            ? matrix.values[key]
+            : (definition.dimensions.find((d) => d.key === key)?.values ?? [])
+          : [...new Set(matrix.variants.map((v) => v.config[key]))],
       })),
     [definition, matrix, dims],
   )
@@ -174,6 +183,10 @@ export function SpecGrid({
   const filterCount = Object.keys(filters).length
   const editable = !frozen && !disabled
   const paged = rows.length > pageSize || columns.length > columnSize
+  const partialPage =
+    !!navigation?.page &&
+    (navigation.page.total > matrix.variants.length ||
+      navigation.columnCount > matrix.columns.length)
   const reset = () => {
     setFilters({})
     setQuery('')
@@ -188,9 +201,9 @@ export function SpecGrid({
       data-picking={picking || undefined}
       aria-label={matrix.name + ' grid'}
     >
-      {frozen && !runRows.size && (
+      {frozen && !runRows.size && !navigation?.loading && !navigation?.error && (
         <Notice>
-          This run selected no requirements from this matrix.{' '}
+          This run selected no requirements from {partialPage ? 'this page' : 'this matrix'}.{' '}
           {showSpecification && (
             <Button small onClick={showSpecification}>
               View specification
@@ -202,7 +215,7 @@ export function SpecGrid({
         <div className="toolbar">
           <Search
             label="Filter configurations"
-            placeholder="Filter configurations…"
+            placeholder={partialPage ? 'Search this page…' : 'Filter configurations…'}
             value={query}
             onChange={(text) => {
               setQuery(text)
@@ -245,7 +258,7 @@ export function SpecGrid({
             </Button>
           )}
           {(filterCount > 0 || light) && (
-            <Button variant="quiet" small onClick={reset}>
+            <Button variant="quiet" small onClick={reset} disabled={navigation?.disabled}>
               Clear
             </Button>
           )}
@@ -312,6 +325,7 @@ export function SpecGrid({
             <label key={key}>
               {label}
               <select
+                disabled={navigation?.disabled}
                 value={Object.hasOwn(filters, key) ? filters[key] : ''}
                 onChange={(e) => {
                   const next = { ...filters, [key]: e.target.value }
@@ -331,18 +345,25 @@ export function SpecGrid({
           ))}
         </div>
       )}
-      {rows.length === 0 || !columns.length ? (
+      {navigation && <ProductPages navigation={navigation} />}
+      {navigation?.loading || navigation?.error ? null : rows.length === 0 || !columns.length ? (
         <Empty
           title={
-            matrix.variants.length && columns.length ? 'No matching configurations' : 'No cells yet'
+            (matrix.variants.length || filterCount) && columns.length
+              ? 'No matching configurations'
+              : 'No cells yet'
           }
           description={
-            matrix.variants.length && columns.length
+            (matrix.variants.length || filterCount) && columns.length
               ? 'Adjust or clear the filters.'
               : 'Edit the matrix to add columns and generate configurations.'
           }
           action={
-            !!(query || light || filterCount) && <Button onClick={reset}>Clear filters</Button>
+            !!(query || light || filterCount) && (
+              <Button onClick={reset} disabled={navigation?.disabled}>
+                Clear filters
+              </Button>
+            )
           }
         />
       ) : (
@@ -388,7 +409,7 @@ export function SpecGrid({
                         {editable && i === 0 && (
                           <BulkTick
                             matrix={matrix}
-                            label={paged ? 'This page only' : 'All matching rows'}
+                            label={paged || partialPage ? 'This page only' : 'All matching rows'}
                             area={{ rows: visible, columns: shown.map((c) => c.column) }}
                             change={change}
                             disabled={disabled || picking}
@@ -396,7 +417,7 @@ export function SpecGrid({
                         )}
                         <span>
                           {label}
-                          {editable && paged && i === 0 && (
+                          {editable && (paged || partialPage) && i === 0 && (
                             <small className="spec-page-only">This page</small>
                           )}
                         </span>
@@ -427,7 +448,12 @@ export function SpecGrid({
                         {editable && (
                           <BulkTick
                             matrix={matrix}
-                            label={name + ' for all ' + count(rows.length, 'matching row')}
+                            label={
+                              name +
+                              ' for all ' +
+                              count(rows.length, 'matching row') +
+                              (partialPage ? ' on this page' : '')
+                            }
                             area={{ rows, columns: [column] }}
                             change={change}
                             disabled={disabled || picking}
@@ -480,7 +506,10 @@ export function SpecGrid({
                               {editable && !picking && i === 0 && (
                                 <BulkTick
                                   matrix={matrix}
-                                  label={'All columns for ' + description}
+                                  label={
+                                    (partialPage ? 'Visible columns for ' : 'All columns for ') +
+                                    description
+                                  }
                                   area={{ rows: [index], columns: matrix.columns }}
                                   change={change}
                                   disabled={disabled}

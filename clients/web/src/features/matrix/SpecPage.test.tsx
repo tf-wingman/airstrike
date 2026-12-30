@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SpecMatrix } from '../../generated'
@@ -36,7 +36,8 @@ const workspace = {
   latestRun: run,
   canWrite: true,
   stale: false,
-  api: { preview: vi.fn(), run: vi.fn() },
+  api: { preview: vi.fn(), run: vi.fn(), matrixPage: vi.fn(), saveMatrixCells: vi.fn() },
+  refresh: vi.fn(),
   notice: vi.fn(),
   navigate: vi.fn(),
   launch: vi.fn(),
@@ -53,6 +54,60 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   workspace.target.id = run.target_id
+  workspace.snapshot.definition = definition
+})
+
+it('pages a product and saves only the edited coordinate at the reviewed revision', async () => {
+  const user = userEvent.setup()
+  const product: SpecMatrix = { ...matrix, variants: [], product: { default: 'required' } }
+  workspace.snapshot.definition = { ...definition, matrices: [product] }
+  workspace.route = { sub: key }
+  workspace.api.matrixPage.mockImplementation(async ({ revision, offset, columns }) => ({
+    matrix: matrix.key,
+    revision,
+    total: 1_000_000,
+    offset,
+    columns,
+    rows: [
+      {
+        config: { mode: offset ? 'last' : 'safe' },
+        cells: { 'behavior:denied': { intent: 'required' } },
+      },
+    ],
+  }))
+  render(<MatrixPage />)
+  await screen.findByRole('checkbox', { name: /Denies access · mode=safe/ })
+  const page = screen.getByRole('spinbutton', { name: 'Configuration page' })
+  await user.clear(page)
+  await user.type(page, '31250')
+  await user.click(screen.getByRole('button', { name: 'Go' }))
+  await user.click(await screen.findByRole('checkbox', { name: /Denies access · mode=last/ }))
+  expect(workspace.api.matrixPage.mock.lastCall![0]).toMatchObject({
+    revision: 1,
+    offset: 999968,
+    limit: 32,
+  })
+  expect(
+    (screen.getByRole('button', { name: 'Previous configurations' }) as HTMLButtonElement).disabled,
+  ).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(workspace.refresh).toHaveBeenCalledOnce())
+  expect(workspace.api.saveMatrixCells).toHaveBeenCalledExactlyOnceWith({
+    revision: 1,
+    reason: expect.any(String),
+    edits: [
+      {
+        matrix: matrix.key,
+        config: { mode: 'last' },
+        column: 'behavior:denied',
+        from: 'required',
+        intent: 'off',
+        reset_expected: false,
+      },
+    ],
+  })
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  expect(product.variants).toEqual([])
 })
 
 it('restores unsaved ticks after navigation, isolated by Target and cleared on sign-out', async () => {

@@ -109,6 +109,12 @@
 .spec-paging > span {
   margin-right: auto;
 }
+.spec-paging input {
+  width: 8em;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-variant-numeric: tabular-nums;
+}
 .spec-scroll {
   max-height: max(360px, calc(100dvh - 316px));
   position: relative;
