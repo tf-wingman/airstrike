@@ -5,7 +5,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(332px, var(--chat-width), min(640px, 100vw - 640px));
 }
-.chat-layout > :first-child {
+.chat-layout[data-docked] > .chat-workspace {
+  container: workspace / inline-size;
   min-width: 0;
 }
 #chat-sidebar {
@@ -71,7 +72,7 @@
 .chat-layout[data-docked] .quick-find kbd {
   display: none;
 }
-@media (max-width: 1450px) {
+@container workspace (max-width: 1060px) {
   .chat-layout[data-docked] .workbench {
     grid-template-columns: 194px minmax(0, 1fr);
   }
@@ -79,7 +80,7 @@
     display: none;
   }
 }
-@media (max-width: 1240px) {
+@container workspace (max-width: 850px) {
   .chat-layout[data-docked] .workbench {
     display: block;
   }

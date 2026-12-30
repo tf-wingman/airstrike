@@ -147,7 +147,7 @@ export function ChatLayout({ children, chat }: { children: ReactNode; chat: Reac
       data-docked={(visible && !small) || undefined}
       style={{ '--chat-width': width + 'px' } as CSSProperties}
     >
-      {children}
+      <div className="chat-workspace">{children}</div>
       <dialog
         id="chat-sidebar"
         role={small ? 'dialog' : 'complementary'}

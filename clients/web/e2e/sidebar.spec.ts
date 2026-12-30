@@ -142,6 +142,27 @@ test('preserves drafts across views and legacy links without leaking them to ano
   expect(failures).toEqual([])
 })
 
+test('collapses navigation when resizing chat leaves too little workspace', async ({ page }) => {
+  await page.setViewportSize({ width: 1260, height: 835 })
+  const { panel, toggle } = await workspace(page)
+  await toggle.click()
+  const grip = panel.getByRole('separator', { name: 'Resize chat' })
+  const link = page.getByRole('link', { name: 'Spec matrices' })
+  const menu = page.getByRole('button', { name: 'Navigation' })
+  await expect(link).toBeVisible()
+  await grip.press('End')
+  await expect(link).toBeHidden()
+  await expect(menu).toBeVisible()
+  const main = page.getByRole('main')
+  expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await menu.click()
+  await link.click()
+  await expect(page).toHaveURL(/\/matrix/)
+  await grip.press('Home')
+  await expect(link).toBeVisible()
+  await expect(menu).toBeHidden()
+})
+
 test('keeps unsaved decisions local and never sends a stale control to the Agent', async ({
   page,
 }) => {
