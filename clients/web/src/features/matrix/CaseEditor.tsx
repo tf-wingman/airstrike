@@ -8,7 +8,8 @@ import { Attributes } from '../resources/inventory-editors'
 import { Editor, Filters, type EditActions } from './Editor'
 import { keyPattern, newStep, requiresCheck } from './declarations'
 import { expected } from './RuleEditor'
-import { CommandField, TaskFields, taskNames } from './TaskFields'
+import { CommandField } from './CommandRoutes'
+import { TaskFields, taskNames } from './TaskFields'
 import './case-editor.css'
 
 function Steps({
@@ -196,6 +197,7 @@ function Steps({
           )}
           <TaskFields
             task={step.task}
+            dimensions={definition.dimensions}
             sources={outputs.filter((item) => step.requires.includes(item.key))}
             agents={definition.agents}
             onChange={(task) => patch({ task })}

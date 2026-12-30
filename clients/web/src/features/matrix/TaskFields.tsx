@@ -1,13 +1,14 @@
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import type { Agent, JsonValue, Step, Task } from '../../generated'
+import type { Agent, Dimension, JsonValue, Step, Task } from '../../generated'
 import { Button, Field, IconButton, Notice } from '../../ui'
-import { useWorkspace } from '../../workspace'
-import { keyPattern, newTask } from './declarations'
+import { CommandField, CommandRoutes } from './CommandRoutes'
+import { newTask } from './declarations'
 import './task.css'
 
 export const taskNames: Record<Task['kind'], string> = {
   command: 'Bound command',
+  command_map: 'Command by variant',
   http: 'HTTP request',
   browser: 'Browser',
   script: 'Sandbox script',
@@ -278,50 +279,16 @@ function Operation({
   )
 }
 
-export function CommandField({
-  label,
-  value,
-  onChange,
-  required,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  required?: boolean
-}) {
-  const { bindings } = useWorkspace()
-  const commands = new Set(
-    bindings.filter((binding) => binding.enabled).flatMap((binding) => binding.commands),
-  )
-  const id = useId()
-  return (
-    <Field label={label} hint="Command key from a host binding">
-      <input
-        className="mono"
-        required={required}
-        list={id}
-        value={value}
-        pattern={keyPattern}
-        maxLength={64}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <datalist id={id}>
-        {Array.from(commands, (key) => (
-          <option key={key} value={key} />
-        ))}
-      </datalist>
-    </Field>
-  )
-}
-
 export function TaskFields({
   task,
   agents,
+  dimensions = [],
   sources = [],
   onChange,
 }: {
   task: Task
   agents: Agent[]
+  dimensions?: Dimension[]
   sources?: Step[]
   onChange: (task: Task) => void
 }) {
@@ -333,10 +300,15 @@ export function TaskFields({
       <Field label="Task">
         <select
           value={task.kind}
-          onChange={(e) => onChange(newTask(e.target.value as Task['kind']))}
+          onChange={(e) => {
+            const kind = e.target.value as Task['kind']
+            if (kind === 'command_map' && task.kind === 'command')
+              onChange({ kind, routes: [{ command: task.command, when: {} }] })
+            else onChange(newTask(kind))
+          }}
         >
           {Object.entries(taskNames).map(([kind, label]) => (
-            <option value={kind} key={kind}>
+            <option value={kind} key={kind} disabled={kind === 'command_map' && !dimensions.length}>
               {label}
             </option>
           ))}
@@ -348,6 +320,12 @@ export function TaskFields({
           value={task.command}
           required
           onChange={(command) => onChange({ ...task, command })}
+        />
+      )}
+      {task.kind === 'command_map' && (
+        <CommandRoutes
+          routes={task.routes}
+          edit={{ dimensions, change: (routes) => onChange({ ...task, routes }) }}
         />
       )}
       {task.kind === 'script' && (

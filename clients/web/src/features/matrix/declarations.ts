@@ -55,7 +55,13 @@ export function references(definition: Definition, section: Section, key: string
   for (const test of cases) {
     if (
       (section === 'cases' && test.requires.includes(key)) ||
-      (section === 'dimensions' && Object.hasOwn(test.when, key)) ||
+      (section === 'dimensions' &&
+        (Object.hasOwn(test.when, key) ||
+          test.steps.some(
+            ({ task }) =>
+              task.kind === 'command_map' &&
+              task.routes.some(({ when }) => Object.hasOwn(when, key)),
+          ))) ||
       (section === 'actions' && test.steps.some((step) => step.action === key)) ||
       (section === 'behaviors' && test.steps.some((step) => step.behaviors.includes(key)))
     )
@@ -103,6 +109,8 @@ export function newTask(kind: Task['kind']): Task {
       return { kind, url: '', steps: [], screenshot: false }
     case 'command':
       return { kind, command: '' }
+    case 'command_map':
+      return { kind, routes: [{ command: '', when: {} }] }
     case 'echo':
       return { kind, text: '', delay_ms: 0 }
     case 'http':

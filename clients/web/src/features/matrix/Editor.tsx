@@ -73,6 +73,13 @@ function hasShape(value: unknown, sample: object) {
       const task = newTask(field.kind as Task['kind'])
       return !!task && hasShape(field, task)
     }
+    if (key === 'routes')
+      return (
+        Array.isArray(field) &&
+        field.length > 0 &&
+        field.length <= 1024 &&
+        field.every((route) => hasShape(route, { command: '', when: {} }))
+      )
     if (key === 'when') return object(field) && Object.values(field).every(strings)
     if (key === 'labels' || key === 'claims')
       return (

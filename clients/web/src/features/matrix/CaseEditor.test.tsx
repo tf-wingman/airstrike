@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CaseEditor } from './CaseEditor'
@@ -127,4 +127,50 @@ it('inserts only an explicit earlier output in an HTTP JSON value, never its fie
     requires: ['step-1'],
     task: { body: field.value },
   })
+})
+
+it('keeps a bound command while adding variant conditions and restores the map from JSON', async () => {
+  const user = userEvent.setup()
+  const draft = newCase(definition.behaviors[0])
+  draft.name = 'Read by mode'
+  draft.key = 'read-mode'
+  draft.steps[0].task = { kind: 'command', command: 'read-safe' }
+  render(<CaseEditor creating value={draft} onSaved={vi.fn()} onClose={vi.fn()} />)
+  await user.selectOptions(screen.getByLabelText('Task'), 'command_map')
+  const routes = within(screen.getByRole('region', { name: 'Command routes' }))
+  expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe('read-safe')
+  await user.click(screen.getByRole('button', { name: 'Done editing route' }))
+  await user.click(screen.getByRole('button', { name: 'Add test case' }))
+  expect(workspace.saveDefinition).not.toHaveBeenCalled()
+  await user.click(routes.getByRole('checkbox', { name: 'safe' }))
+  await user.click(screen.getByRole('button', { name: 'Done editing route' }))
+  await user.click(screen.getByRole('button', { name: 'Add route' }))
+  await user.type(screen.getByLabelText('Command'), 'bad argument')
+  await user.click(routes.getByRole('checkbox', { name: 'safe' }))
+  await user.click(screen.getByRole('button', { name: 'Done editing route' }))
+  expect(screen.getByText('Route 2 of 2')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Remove route' }))
+  await user.click(screen.getByRole('button', { name: 'JSON' }))
+  await user.click(screen.getByRole('button', { name: 'Form' }))
+  expect(screen.getByText('read-safe')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Add test case' }))
+  expect(workspace.saveDefinition.mock.calls[0][0].cases.at(-1).steps[0].task).toEqual({
+    kind: 'command_map',
+    routes: [{ command: 'read-safe', when: { mode: ['safe'] } }],
+  })
+})
+
+it('guards route inputs when returning from JSON', async () => {
+  const user = userEvent.setup()
+  const draft = newCase(definition.behaviors[0])
+  render(<CaseEditor creating value={draft} onSaved={vi.fn()} onClose={vi.fn()} />)
+  await user.click(screen.getByRole('button', { name: 'JSON' }))
+  for (const routes of [[], [null], [{ command: 'read', when: { mode: 'safe' } }]]) {
+    const task = { kind: 'command_map', routes }
+    fireEvent.change(screen.getByLabelText('Test case JSON'), {
+      target: { value: JSON.stringify({ ...draft, steps: [{ ...draft.steps[0], task }] }) },
+    })
+    await user.click(screen.getByRole('button', { name: 'Form' }))
+    expect(screen.getByRole('alert').textContent).toContain('Check the JSON')
+  }
 })

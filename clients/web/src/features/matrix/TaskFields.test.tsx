@@ -118,3 +118,40 @@ it('offers prerequisite outputs for goals and browser fills, keeping assertions 
   await user.selectOptions(screen.getByLabelText('Insert step output into Value'), 'step-1')
   expect(current().steps[0].value).toEqual('{{step:step-1.stdout}}')
 })
+
+it('edits the matching route in a large list without changing hidden routes', async () => {
+  const user = userEvent.setup()
+  const dimensions = [
+    { key: 'os', name: 'OS', values: ['Linux', 'macOS'] },
+    { key: 'fs', name: 'Format', values: Array.from({ length: 62 }, (_, i) => 'fmt-' + i) },
+  ]
+  const routes = dimensions[1].values.map((format, i) => ({
+    command: 'read-' + i,
+    when: { fs: [format] },
+  }))
+  function SetupRoutes() {
+    const [task, set] = useState<Task>({ kind: 'command_map', routes })
+    return (
+      <form>
+        <TaskFields task={task} agents={[]} dimensions={dimensions} onChange={set} />
+        <output>{JSON.stringify(task)}</output>
+      </form>
+    )
+  }
+  render(<SetupRoutes />)
+  expect(screen.getAllByRole('button', { name: /Edit route/ })).toHaveLength(6)
+  expect(screen.queryByLabelText('Command')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Next routes' }))
+  expect(screen.getByText('read-6')).toBeTruthy()
+  await user.type(screen.getByLabelText('Filter routes'), 'FMT-61')
+  await user.click(screen.getByRole('button', { name: 'Edit route 62' }))
+  await user.type(screen.getByLabelText('Command'), '-new')
+  await user.selectOptions(screen.getByLabelText('Route dimension'), 'os')
+  await user.click(screen.getByLabelText('Linux'))
+  await user.click(screen.getByRole('button', { name: 'Done editing route' }))
+  expect(screen.getByText('read-61-new')).toBeTruthy()
+  expect(current().routes).toEqual([
+    ...routes.slice(0, 61),
+    { command: 'read-61-new', when: { os: ['Linux'], fs: ['fmt-61'] } },
+  ])
+})

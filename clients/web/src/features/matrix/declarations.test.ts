@@ -73,6 +73,17 @@ describe('editing a working declaration', () => {
       'Campaign · Smoke',
     ])
     expect(references(definition, 'cases', test.key)).toEqual([])
+    definition.cases[0].steps[0] = {
+      ...test.steps[0],
+      task: {
+        kind: 'command_map',
+        routes: [
+          { command: 'by-user', when: { role: ['user'] } },
+          { command: 'by-owner', when: { role: ['owner'] } },
+        ],
+      },
+    }
+    expect(references(definition, 'dimensions', 'role')).toEqual(['Case · Read an item'])
   })
 
   it('starts a case from the selected behavior and avoids reusing a remaining step key', () => {

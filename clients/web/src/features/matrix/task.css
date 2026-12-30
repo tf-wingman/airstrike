@@ -18,3 +18,12 @@ select.case-insert {
   color: var(--accent-ink);
   font-size: 12px;
 }
+.command-routes {
+  overflow-wrap: anywhere;
+}
+.command-routes .inventory-line > div {
+  flex: 1 1 0;
+}
+.command-routes .inventory-pager {
+  flex-wrap: wrap;
+}
