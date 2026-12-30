@@ -1,4 +1,4 @@
-//! Keep dimension headers fixed while paging through wide sets of actions.
+//! Keep parameter headers fixed while paging through operation columns.
 //! A row and a column refer to the original matrix indices, even under a filter.
 use super::*;
 use airstrike_sdk::{Palette, SpecGrid, column_label, intent_label};
@@ -250,7 +250,7 @@ impl Table<'_> {
                 .add(
                     TextEdit::singleline(filter)
                         .desired_width(204.)
-                        .hint_text("Filter variants"),
+                        .hint_text("Filter configurations"),
                 )
                 .changed()
             {
@@ -267,7 +267,7 @@ impl Table<'_> {
                     && ui
                         .button(format!("Review {}", quantity(self.gaps.len(), "gap")))
                         .on_hover_text(
-                            "Inspect required cells missing cases or expectations in this matrix.",
+                            "Inspect required cells missing test cases or expected behaviors in this matrix.",
                         )
                         .clicked()
                 {
@@ -280,7 +280,7 @@ impl Table<'_> {
         });
         let rows = filter_rows(m, filter);
         if rows.is_empty() {
-            ui.weak("No matching variants.");
+            ui.weak("No matching configurations.");
             return None;
         }
         let dim_size = ((width * 0.68 / 74.) as usize).max(1);
@@ -290,7 +290,7 @@ impl Table<'_> {
         let fixed = row_toggle + dim_width * dim_count as f32;
         let col_size = (((width - fixed) / 62.) as usize).clamp(1, PAGE_COLUMNS);
         // Work in content coordinates so scrolling cannot change which
-        // variants belong to a page or to an edit made on that page.
+        // configurations belong to a page or to an edit made on that page.
         let controls = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
         let room = ui.clip_rect().height()
             - (ui.cursor().top() - ui.min_rect().top())
@@ -330,7 +330,7 @@ impl Table<'_> {
                 pages(ui, "Columns", &mut page.columns, m.columns.len(), col_size);
                 pages(
                     ui,
-                    "Dimensions",
+                    "Parameters",
                     &mut page.dimensions,
                     m.dimensions.len(),
                     dim_size,
@@ -406,7 +406,7 @@ impl Table<'_> {
             )
         };
         for i in 0..dimensions.len().max(1) {
-            let text = dimensions.get(i).map_or("Variant", |k| {
+            let text = dimensions.get(i).map_or("Configuration", |k| {
                 self.def
                     .dimensions
                     .iter()

@@ -174,7 +174,9 @@ impl Session {
         }
         section(ui, "Latest activity");
         if self.work.history.rows.is_empty() {
-            ui.weak("No runs yet. Define a Host, an action and a case to plan the first run.");
+            ui.weak(
+                "No runs yet. Define a Host, an operation and a test case to plan the first run.",
+            );
         }
         let runs = self.work.history.rows.clone();
         if !runs.is_empty() {
@@ -217,16 +219,16 @@ impl Session {
                 format!(
                     "{}    ·    {}    ·    {}    ·    {}",
                     quantity(d.matrices.len(), "table"),
-                    quantity(d.actions.len(), "action"),
-                    quantity(d.behaviors.len(), "behavior"),
-                    quantity(d.dimensions.len(), "dimension")
+                    quantity(d.actions.len(), "operation"),
+                    quantity(d.behaviors.len(), "expected behavior"),
+                    quantity(d.dimensions.len(), "parameter")
                 ),
             ),
             (
                 Page::Cases,
                 format!(
                     "{}    ·    {} disabled",
-                    quantity(d.cases.len(), "case"),
+                    quantity(d.cases.len(), "test case"),
                     d.cases.iter().filter(|c| c.disabled).count()
                 ),
             ),

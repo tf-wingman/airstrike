@@ -2,26 +2,40 @@
 //! editor fields, Agent instructions, host notes or potentially sensitive logs.
 use super::*;
 
+impl Page {
+    fn chat_key(self) -> &'static str {
+        match self {
+            Page::Overview => "overview",
+            Page::Hosts => "hosts",
+            Page::Matrix => "matrix",
+            Page::Cases => "cases",
+            Page::Campaigns => "campaigns",
+            Page::Plan => "plan",
+            Page::Runs => "runs",
+            Page::Results => "results",
+            Page::Incidents => "incidents",
+            Page::Agents => "agents",
+            Page::Programs => "programs",
+            Page::Settings => "settings",
+        }
+    }
+}
+
+fn page_title(key: &str) -> &str {
+    navigation::GROUPS
+        .iter()
+        .flat_map(|(_, pages)| pages.iter().copied())
+        .chain([Page::Plan])
+        .find(|p| p.chat_key() == key)
+        .map_or(key, |page| page.title())
+}
+
 impl Workspace {
     pub(in crate::app) fn chat_view(&self, current: &TargetDetail) -> ChatView {
         let mut view = ChatView {
             target_id: current.target.id,
             revision: current.target.revision,
-            page: match self.page {
-                Page::Overview => "overview",
-                Page::Hosts => "hosts",
-                Page::Matrix => "matrix",
-                Page::Cases => "cases",
-                Page::Campaigns => "campaigns",
-                Page::Plan => "plan",
-                Page::Runs => "runs",
-                Page::Results => "results",
-                Page::Incidents => "incidents",
-                Page::Agents => "agents",
-                Page::Programs => "programs",
-                Page::Settings => "settings",
-            }
-            .into(),
+            page: self.page.chat_key().into(),
             dirty: self.editor.is_some() || self.matrix.pending(),
             ..Default::default()
         };
@@ -169,11 +183,16 @@ impl Composer {
     pub(super) fn show_view(&mut self, ui: &mut Ui, here: &ChatView) -> ChatView {
         let mut view = self.pinned.as_ref().unwrap_or(here).clone();
         view.dirty |= here.dirty;
-        let mut label = format!("{} · r{}", view.page, view.revision);
+        let mut label = format!("{} · r{}", page_title(&view.page), view.revision);
         if view.kind == view.page {
             label.push_str(&format!(" · {}", view.key));
         } else if !view.kind.is_empty() {
-            label.push_str(&format!(" · {} {}", view.kind, view.key));
+            let kind = if view.kind == "case" {
+                "test case"
+            } else {
+                &view.kind
+            };
+            label.push_str(&format!(" · {kind} {}", view.key));
         }
         if let Some(on) = view.enabled {
             label.push_str(if on { " · On" } else { " · Off" });
@@ -190,7 +209,7 @@ impl Composer {
         if !view.column.is_empty() {
             label.push_str(&format!(
                 "\n{} · {}",
-                view.column,
+                crate::inputs::column_reference(&view.column),
                 airstrike_sdk::intent_label(view.from)
             ));
         }
@@ -384,7 +403,7 @@ mod tests {
                 "Select for chat",
                 "windows",
                 "Save PDF",
-                "matrix · r13",
+                "Spec Matrices · r13",
                 "Tick this cell.",
                 "Apply change",
             ] {

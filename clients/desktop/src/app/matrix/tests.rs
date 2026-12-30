@@ -149,20 +149,23 @@ fn frozen_light_opens_only_its_own_checks_and_log_links() {
     assert!(!text.iter().any(|s| s == "Tick all"));
     click(&ctx, Light::Green.symbol(), |ui| app.matrix(ui, &current));
     let text = screen(&ctx, &mut app, &current).join("\n");
-    for expected in ["Case   basic", "Log context", "mapped-value"] {
+    for expected in ["Test case   basic", "Log context", "mapped-value"] {
         assert!(text.contains(expected), "{expected} absent in {text}");
     }
     assert!(!text.contains("other-value"));
     current.definition.cases[0].name = "Revised".into();
     let text = screen(&ctx, &mut app, &current);
-    assert!(text.iter().any(|s| s == "Working case   basic   ·   r7"));
+    assert!(
+        text.iter()
+            .any(|s| s == "Working test case   basic   ·   r7")
+    );
     current.definition.cases.clear();
-    click(&ctx, "Frozen case   basic   ·   r6", |ui| {
+    click(&ctx, "Frozen test case   basic   ·   r6", |ui| {
         app.matrix(ui, &current)
     });
     let text = screen(&ctx, &mut app, &current).join("\n");
     assert!(text.contains("Definition JSON"));
-    assert!(!text.contains("Working case"));
+    assert!(!text.contains("Working test case"));
     assert!(text.contains("Log context"));
 }
 
@@ -189,10 +192,10 @@ fn gaps_lead_to_the_specific_missing_rule_or_case() {
     click(&ctx, "Review 2 gaps", |ui| app.matrix(ui, &current));
     let text = screen(&ctx, &mut app, &current).join("\n");
     assert!(text.contains("Unspecified"));
-    assert!(text.contains("+ Behavior for this cell"));
+    assert!(text.contains("+ Expected behavior for this cell"));
     click(&ctx, "Next gap", |ui| app.matrix(ui, &current));
     let text = screen(&ctx, &mut app, &current).join("\n");
-    assert!(text.contains("Missing case"));
+    assert!(text.contains("Missing test case"));
     click(&ctx, "+ Test case", |ui| app.matrix(ui, &current));
     let editor = app.work.editor.as_ref().unwrap();
     assert_eq!(editor.kind, Kind::Case);
@@ -208,7 +211,7 @@ fn visible_reference(ctx: &Context, app: &mut Session, current: &TargetDetail) -
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("matrix · r7") => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Spec Matrices · r7") => {
                 Some(t.galley.text().into())
             }
             _ => None,
@@ -266,7 +269,10 @@ async fn selecting_a_filtered_row_or_cell_for_chat_does_not_change_ticks() {
         for value in [selection, "windows", "pdf"] {
             assert!(attached.contains(value), "{attached}");
         }
-        assert_eq!(attached.contains("behavior:public"), label == "?");
+        assert_eq!(
+            attached.contains("Expected behavior · public"),
+            label == "?"
+        );
     }
 }
 
@@ -287,7 +293,9 @@ async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
     board.selected = Some((config.clone(), "behavior:public".into()));
     let focus = app.work.chat_view(&current);
     assert_eq!(focus.config, config);
+    assert_eq!(focus.page, "matrix");
     assert_eq!(focus.kind, "cell");
+    assert_eq!(focus.column, "behavior:public");
     assert_eq!(focus.key, "basic");
     assert!(focus.from.is_none() && focus.run_id.is_none());
     screen(&ctx, &mut app, &current);
@@ -297,7 +305,7 @@ async fn chat_reference_identifies_even_an_undecided_cell_without_sending() {
     assert_eq!(app.work.chat.agent, "guide");
     assert!(app.net.write_key().is_none());
     let reference = visible_reference(&ctx, &mut app, &current);
-    for value in ["basic", "behavior:public", "windows", "pdf"] {
+    for value in ["basic", "Expected behavior · public", "windows", "pdf"] {
         assert!(reference.contains(value), "{reference}");
     }
 }

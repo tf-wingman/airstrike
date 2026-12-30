@@ -205,7 +205,7 @@ impl Session {
                                 .on_hover_text(format!(
                                     "{}\n{}",
                                     m.description,
-                                    quantity(m.variants.len(), "variant")
+                                    quantity(m.variants.len(), "configuration")
                                 ));
                         }
                     });
@@ -258,7 +258,7 @@ impl Session {
             if !frozen {
                 ui.set_min_height(32.);
             }
-            ui.strong(quantity(m.variants.len(), "variant"));
+            ui.strong(quantity(m.variants.len(), "configuration"));
             ui.weak(quantity(ticks, "requirement"));
             if unknown > 0 {
                 ui.weak(format!("{unknown} undecided"));
@@ -301,17 +301,19 @@ impl Session {
         if plan.is_some_and(|p| p.truncated) {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "Partial plan. Some variants have no coverage data.",
+                "Partial plan. Some configurations have no coverage data.",
             );
         }
         if !frozen && plan.is_none() && !self.net.busy(Slot::Matrix) {
-            ui.weak("Case mappings are unavailable. The saved specification is still visible.");
+            ui.weak(
+                "Test case mappings are unavailable. The saved specification is still visible.",
+            );
         }
         if m.variants.is_empty() || m.columns.is_empty() {
             ui.weak(if frozen {
-                "This run has no variants or requirement columns for this table."
+                "This run has no configurations or requirement columns for this table."
             } else {
-                "Use Edit matrix to choose columns and generate variants."
+                "Use Edit matrix to choose columns and generate configurations."
             });
         }
         let outcome = table::Table {
@@ -365,7 +367,7 @@ impl Session {
             Some((row, col, column_label(def, column), intent))
         });
         if board.selected.is_some() && inspected.is_none() {
-            ui.weak("The selected variant or column is absent from this revision.");
+            ui.weak("The selected configuration or column is absent from this revision.");
         }
         if let Some(table::Gesture::Edit(rows, cols, required)) = outcome
             && !frozen
@@ -416,12 +418,13 @@ impl Session {
                         self.cell(ui, current, cell, run);
                     } else if let Some((config, column)) = &self.work.matrix.board.selected {
                         ui.label(format!(
-                            "{column}   ·   {}",
+                            "{}   ·   {}",
+                            crate::inputs::column_reference(column),
                             super::super::plan::configuration(config)
                         ));
                         if intent == Some(CellIntent::Required) {
                             ui.weak(if pending && !frozen {
-                                "Save the specification to preview updated case mappings."
+                                "Save the specification to preview updated test case mappings."
                             } else {
                                 "No mapping in the displayed plan."
                             });

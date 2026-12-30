@@ -278,7 +278,7 @@ impl Session {
                 .add(
                     TextEdit::singleline(&mut state.filter)
                         .desired_width(272.)
-                        .hint_text("Filter action, configuration or status"),
+                        .hint_text("Filter operation, configuration or status"),
                 )
                 .changed()
             {
@@ -334,7 +334,7 @@ impl Session {
             }
         });
         if grid.rows.is_empty() {
-            ui.weak("No matching cells. Review the rules and case mappings.");
+            ui.weak("No matching cells. Review the rules and test case mappings.");
             return;
         }
         let cols = grid
@@ -348,7 +348,7 @@ impl Session {
                 .spacing([16., 8.])
                 .show(ui, |ui| {
                     ui.strong(if state.transpose {
-                        "Action"
+                        "Operation"
                     } else {
                         "Configuration"
                     });
@@ -397,7 +397,7 @@ impl Session {
             count_label(ui, &cell.counts);
             if definition.matrices.is_empty() && ui.button("Ask Coordinator").clicked() {
                 self.ask_coordinator(Some(format!(
-                    "Action {} at {} • {}",
+                    "Operation {} at {} • {}",
                     cell.action,
                     cell.row_label(),
                     run.map_or_else(
@@ -408,7 +408,7 @@ impl Session {
             }
             if run.is_none() && !self.work.matrix.board.pending() {
                 self.edit_button(ui, current, Kind::Action, &cell.action);
-                if action(ui, "+ Behavior for this cell", self.denial(false)) {
+                if action(ui, "+ Expected behavior for this cell", self.denial(false)) {
                     let mut editor = Editor::create(current, Kind::Behavior);
                     let b = editor.draft.behaviors.last_mut().unwrap();
                     b.action.clone_from(&cell.action);
@@ -459,7 +459,7 @@ impl Session {
                             && ui.button("Ask Case Author").clicked()
                         {
                             self.conversation(Some(&author.key), Some(format!(
-                                "Missing case for behavior {} on action {} in {} at revision {}",
+                                "Missing test case for expected behavior {} on operation {} in {} at revision {}",
                                 behavior.key, behavior.action, cell.row_label(), current.target.revision
                             )));
                         }
@@ -469,13 +469,13 @@ impl Session {
         }
         for key in &cell.cases {
             let working = current.definition.cases.iter().find(|c| &c.key == key);
-            let mut caption = format!("Case   {key}");
+            let mut caption = format!("Test case   {key}");
             if let Some(run) = run
                 && let Some(frozen) = definition.cases.iter().find(|c| &c.key == key)
                 && working != Some(frozen)
             {
                 ui.collapsing(
-                    format!("Frozen case   {key}   ·   r{}", run.plan.revision),
+                    format!("Frozen test case   {key}   ·   r{}", run.plan.revision),
                     |ui| {
                         ui.strong(&frozen.name);
                         for (index, step) in frozen.steps.iter().enumerate() {
@@ -489,9 +489,12 @@ impl Session {
                         ui.collapsing("Definition JSON", |ui| json(ui, frozen));
                     },
                 );
-                caption = format!("Working case   {key}   ·   r{}", current.target.revision);
+                caption = format!(
+                    "Working test case   {key}   ·   r{}",
+                    current.target.revision
+                );
             } else if working.is_none() {
-                ui.label(format!("Case   {key}   ·   definition unavailable"));
+                ui.label(format!("Test case   {key}   ·   definition unavailable"));
             }
             if working.is_some() && ui.link(caption).clicked() {
                 self.open_case(key);
@@ -545,14 +548,14 @@ impl Session {
                     self.entry_origin(ui, m.origin, Kind::Matrix, &m.key, true);
                     self.edit_button(ui, current, Kind::Matrix, &m.key);
                     self.duplicate_button(ui, current, Kind::Matrix, &m.key);
-                    ui.weak(quantity(m.variants.len(), "variant"));
+                    ui.weak(quantity(m.variants.len(), "configuration"));
                 });
                 if !m.description.is_empty() {
                     ui.weak(&m.description);
                 }
             }
         }
-        section(ui, "Actions and expected behaviors");
+        section(ui, "Operations and expected behaviors");
         for a in &d.actions {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(&a.name);
@@ -580,7 +583,7 @@ impl Session {
             }
             ui.separator();
         }
-        section(ui, "Dimensions and exceptions");
+        section(ui, "Parameters and exceptions");
         for dimension in &d.dimensions {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(&dimension.name);

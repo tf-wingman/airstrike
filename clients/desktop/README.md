@@ -100,10 +100,10 @@ session. Ctrl+Q or Command+Q closes the window.
    every column. **Tick matches** includes filtered rows on other pages.
    Bulk edits skip inapplicable cells. Review the counts and save or
    discard the draft. A newer revision requires a fresh edit.
-4. Select `›` to inspect a mapping. The `!` flags a missing expectation or
-   case. Use the **Review** button to step through gaps. **+ Test case**
-   prefills the configuration and behavior. Choose a task and supply a
-   unique case key before saving.
+4. Select `›` to inspect a mapping. The `!` flags a missing expected behavior
+   or test case. Use the **Review** button to step through gaps. **+ Test case**
+   prefills the configuration and expected behavior. Choose a task and supply a
+   unique test case key before saving.
 5. Choose **Select for chat** and click a cell or row label. This attaches
    the exact configuration and revision to the Coordinator draft. Esc cancels.
    **Ask about cell** in the inspector also attaches the selected cell.
