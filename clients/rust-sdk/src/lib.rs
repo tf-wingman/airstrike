@@ -3,6 +3,7 @@
 mod calibration;
 mod chat;
 mod client;
+mod controls;
 mod credentials;
 mod display;
 mod error;
@@ -18,6 +19,7 @@ mod variants;
 
 pub use airstrike_model as model;
 pub use client::{Client, DEFAULT_URL, validate_url};
+pub use controls::control_preview;
 pub use credentials::token_from_env;
 pub use display::display_text;
 pub use error::Error;
