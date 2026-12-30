@@ -59,7 +59,9 @@ impl App {
                 }
             }
             None => {
-                if let Some(dialog) = &mut self.dialog {
+                if let Some(dialog) = &mut self.dialog
+                    && !matches!(dialog.purpose, Purpose::Chat(..))
+                {
                     dialog.form.render(frame, content, ink);
                 } else {
                     let main = self.chat_panel(frame, content, ink);
@@ -112,7 +114,38 @@ impl App {
         } else {
             return area;
         };
-        sheet::render(frame, conversation, ink, &chat.sheet, &mut chat.position);
+        let history = if let Some(Dialog {
+            form,
+            purpose: Purpose::Chat(_, view),
+            ..
+        }) = &mut self.dialog
+        {
+            let label = Paragraph::new(chat::context_label(view))
+                .style(ink.title)
+                .wrap(Wrap { trim: true });
+            let lines = (label.line_count(conversation.width).min(4) as u16)
+                .min(conversation.height.saturating_sub(6));
+            let available = conversation.height - lines;
+            let input = if available >= 16 {
+                (available / 2).clamp(9, 14)
+            } else {
+                available
+            };
+            let [history, context, composer] = Layout::vertical([
+                Constraint::Min(0),
+                Constraint::Length(lines),
+                Constraint::Length(input),
+            ])
+            .areas(conversation);
+            frame.render_widget(label, context);
+            form.render(frame, composer, ink);
+            history
+        } else {
+            conversation
+        };
+        if !history.is_empty() {
+            sheet::render(frame, history, ink, &chat.sheet, &mut chat.position);
+        }
         main
     }
 
@@ -185,7 +218,15 @@ impl App {
         .areas(lower);
         frame.render_widget(Line::styled(subtitle, ink.muted), info);
         let chat = &self.work.chat;
-        let hint = if chat.visible { " c Hide " } else { " c Chat " };
+        let hint = if self.overlay.is_none() && self.chat_context().is_some() {
+            " F4 View "
+        } else if self.dialog.is_some() || self.overlay.is_some() {
+            ""
+        } else if chat.visible {
+            " c Hide "
+        } else {
+            " c Chat "
+        };
         frame.render_widget(
             Line::styled(hint, if chat.focused { ink.badge } else { ink.title }),
             toggle,
@@ -238,6 +279,7 @@ impl App {
             Some(Overlay::Commands(_)) => Some(" ↑ ↓ select   Enter use   Esc close"),
             Some(Overlay::Reader { .. }) => Some(" ↑ ↓ scroll   PgUp/PgDn page   Esc close"),
             Some(Overlay::Confirm { .. }) => Some(" y confirm   n / Esc cancel   ↑ ↓ review"),
+            None if self.chat_context().is_some() => Some(" F4 attached selection   Ctrl+C quit"),
             None if self.dialog.is_some() => Some(" Ctrl+T theme   Ctrl+C quit"),
             None if self.work.active_view().1.fullscreen => {
                 Some(" ↑ ↓ scroll   PgUp/PgDn page   Esc return")

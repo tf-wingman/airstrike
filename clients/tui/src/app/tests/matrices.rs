@@ -638,3 +638,42 @@ fn chat_uses_semantic_column_and_complete_variant_even_after_filtering() {
     app.work.open(Page::Matrix(Matrix::Preview));
     assert!(app.chat_view().unwrap().dirty);
 }
+
+#[test]
+fn chat_composer_docks_beside_the_matrix_and_can_show_the_full_selection() {
+    let mut app = open(Access::Owner);
+    add_coordinator(&mut app);
+    key(&mut app, KeyCode::Right);
+    press(&mut app, 'c');
+    press(&mut app, 'a');
+    app.paste("Explain");
+    let screen = render(&mut app, 140, 32);
+    for word in [
+        "Chat · lead",
+        "Decision",
+        "Contents",
+        "r7 · cell editing",
+        "behavior:bytes",
+        "role=Viewer",
+        "Explain",
+        "F4",
+    ] {
+        assert!(screen.contains(word), "{word} in {screen}");
+    }
+    for (width, height) in [(32, 10), (55, 14), (80, 24), (140, 32)] {
+        let screen = render(&mut app, width, height);
+        assert!(screen.contains("Explain") && screen.contains("F4"));
+        key(&mut app, KeyCode::F(4));
+        let Some(Overlay::Reader { text, .. }) = &app.overlay else {
+            panic!()
+        };
+        for word in ["r7", "behavior:bytes", "os=Linux", "role=Viewer"] {
+            assert!(text.contains(word));
+        }
+        press(&mut app, '\x1b');
+        assert_eq!(
+            app.dialog.as_mut().unwrap().form.values(),
+            Some(json!("Explain"))
+        );
+    }
+}

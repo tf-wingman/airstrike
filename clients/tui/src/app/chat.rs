@@ -5,6 +5,37 @@ use crate::{draft::Section, state::Matrix};
 use airstrike_model::{ChatView, Definition, digest};
 use anyhow::Result;
 
+pub(super) fn context_label(view: &ChatView) -> String {
+    let mut parts = vec![format!("r{}", view.revision)];
+    if view.dirty || view.run_id.is_some() {
+        parts.push("Read-only".into());
+    }
+    parts.push(if view.kind.is_empty() {
+        view.page.clone()
+    } else {
+        format!("{} {}", view.kind, view.key)
+    });
+    if view.kind == "cell" {
+        parts.push(format!(
+            "{} · {}",
+            view.column,
+            airstrike_sdk::intent_label(view.from)
+        ));
+    }
+    if matches!(view.kind.as_str(), "row" | "cell") {
+        parts.push(crate::views::labels(&view.config));
+    }
+    if let Some(enabled) = view.enabled {
+        parts.push(if enabled { "On" } else { "Off" }.into());
+    }
+    if let Some(run) = view.run_id
+        && view.kind != "run"
+    {
+        parts.push(format!("run {run}"));
+    }
+    sheet::inline(&parts.join(" · "))
+}
+
 fn page_name(page: &Page) -> &'static str {
     match page {
         Page::Revisions | Page::Revision(_) | Page::Members => "settings",
@@ -55,6 +86,13 @@ fn inventory(view: &mut ChatView, def: &Definition, section: Section, key: &str)
 }
 
 impl App {
+    pub(super) fn chat_context(&self) -> Option<&ChatView> {
+        match &self.dialog.as_ref()?.purpose {
+            Purpose::Chat(_, view) => Some(view),
+            _ => None,
+        }
+    }
+
     pub(super) fn chat_view(&self) -> Result<ChatView> {
         let detail = self.detail()?;
         let page = &self.work.route.page;

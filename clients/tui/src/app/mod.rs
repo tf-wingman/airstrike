@@ -266,6 +266,21 @@ impl App {
         if self.work.queue.busy() {
             return;
         }
+        if key.code == KeyCode::F(4)
+            && let Some(view) = self.chat_context()
+        {
+            self.overlay = Some(Overlay::Reader {
+                title: "Attached selection".into(),
+                text: format!(
+                    "Target  {}\nPage  {}\n\n{}",
+                    view.target_id,
+                    view.page,
+                    chat::context_label(view)
+                ),
+                offset: 0,
+            });
+            return;
+        }
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
