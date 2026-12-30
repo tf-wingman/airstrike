@@ -333,7 +333,7 @@ impl Context<'_> {
                 agent.effort,
                 if agent.disabled { " · Suspended" } else { "" }
             ),
-            "No conversation yet. Press a to ask a question. Plain chat is read-only.",
+            "Press a to ask about the selection. Ask a Coordinator to turn it on or off, then review the change.",
         );
         let compose = |keycode, label: &str, text: &str| {
             self.operator(

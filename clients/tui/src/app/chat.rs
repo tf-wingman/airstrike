@@ -2,8 +2,8 @@
 //! go to chat, never screen text, log output or unsaved form contents.
 use super::*;
 use crate::{draft::Section, state::Matrix};
-use airstrike_model::{ChatView, Definition, digest};
-use anyhow::Result;
+use airstrike_model::{ChatAction, ChatView, Definition, SendMessage, digest};
+use anyhow::{Context, Result};
 
 pub(super) fn context_label(view: &ChatView) -> String {
     let mut parts = vec![format!("r{}", view.revision)];
@@ -86,6 +86,65 @@ fn inventory(view: &mut ChatView, def: &Definition, section: Section, key: &str)
 }
 
 impl App {
+    pub(super) fn chat_request(
+        &self,
+        agent: &str,
+        content: &str,
+        selection: &ChatView,
+    ) -> Result<(SendMessage, Option<String>)> {
+        let mut view = selection.clone();
+        let action = if ChatAction::from_request(content).is_some() {
+            // Broaden from a cell only when the user explicitly names its row.
+            if view.kind == "cell"
+                && ChatAction::for_view(content, "cell").is_none()
+                && ChatAction::for_view(content, "row").is_some()
+            {
+                view.kind = "row".into();
+                view.column.clear();
+                view.from = None;
+            }
+            Some(
+                ChatAction::for_view(content, &view.kind)
+                    .context("Select the requested control in the workspace and compose again.")?,
+            )
+        } else {
+            None
+        };
+        let body = SendMessage {
+            agent: agent.into(),
+            content: content.into(),
+            view: Some(view),
+            action,
+        };
+        let preview = self.check_chat(&body).map_err(anyhow::Error::msg)?;
+        Ok((body, preview))
+    }
+
+    /// Recheck a paused draft and any confirmed request after a background refresh.
+    pub(super) fn check_chat(&self, body: &SendMessage) -> Result<Option<String>, &'static str> {
+        let detail = self
+            .work
+            .store
+            .detail
+            .as_ref()
+            .ok_or("Open a Target first.")?;
+        let view = body.view.as_ref().ok_or("Select a workspace first.")?;
+        if view.target_id != detail.target.id || view.revision != detail.target.revision {
+            return Err("The Target changed. Select the item again and start a new message.");
+        }
+        let Some(action) = body.action else {
+            return Ok(None);
+        };
+        let effect = airstrike_sdk::control_preview(detail, &body.agent, view, action)?;
+        Ok(Some(format!(
+            "{effect}\n\n{}\nTarget  {}\nCoordinator  {}\n\n{}",
+            context_label(view),
+            sheet::inline(&detail.target.name),
+            body.agent,
+            body.content
+        )))
+    }
+
     pub(super) fn chat_context(&self) -> Option<&ChatView> {
         match &self.dialog.as_ref()?.purpose {
             Purpose::Chat(_, view) => Some(view),

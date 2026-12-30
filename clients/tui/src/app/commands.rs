@@ -5,7 +5,7 @@ use crate::{
 };
 use airstrike_model::{
     Access, ChangeMembership, CommandKind, Control, IncidentAction, MessageStatus, ProbeRequest,
-    SendMessage, StartRun, TargetDetail, UpdateTarget,
+    StartRun, TargetDetail, UpdateTarget,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -366,7 +366,7 @@ impl App {
                     first if first.starts_with("/approve ") => {
                         "Review this key and revision. Approval preserves bindings and activation."
                     }
-                    _ => "Plain chat is read-only. Do not include secrets.",
+                    _ => "F4 shows the selection. Confirm changes before sending.",
                 };
                 let mut form = Form::new(
                     title,
@@ -527,13 +527,12 @@ impl App {
                 return Ok(());
             }
             Purpose::Chat(agent, view) => {
-                let content = text()?.trim().to_owned();
-                let body = SendMessage {
-                    agent: agent.clone(),
-                    content: content.clone(),
-                    view: Some(*view.clone()),
-                    ..Default::default()
-                };
+                let content = text()?.trim();
+                let (body, preview) = self.chat_request(agent, content, view)?;
+                if let Some(description) = preview {
+                    self.confirm("Apply this change?", description, Change::Message(body));
+                    return Ok(());
+                }
                 let mut words = content.split_whitespace();
                 let command = words.next();
                 let effect = match command {

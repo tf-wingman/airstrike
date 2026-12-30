@@ -494,6 +494,9 @@ impl App {
 
     fn submit_confirmed(&mut self, change: Change) -> Result<(), &'static str> {
         match &change {
+            Change::Message(body) => {
+                self.check_chat(body)?;
+            }
             Change::Reference(subject, ..) => {
                 self.current_review(subject)?;
             }

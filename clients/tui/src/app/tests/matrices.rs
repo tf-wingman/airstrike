@@ -677,3 +677,98 @@ fn chat_composer_docks_beside_the_matrix_and_can_show_the_full_selection() {
         );
     }
 }
+
+fn matrix_prompt(app: &mut App, prompt: &str) {
+    press(app, 'c');
+    press(app, 'a');
+    app.paste(prompt);
+    key(app, KeyCode::F(2));
+    assert!(!app.work.queue.busy());
+}
+
+#[test]
+fn direct_request_previews_the_exact_cell_and_sends_only_after_confirmation() {
+    let mut app = open(Access::Owner);
+    add_coordinator(&mut app);
+    key(&mut app, KeyCode::Down);
+    let cell = app.chat_view().unwrap();
+    let request = "Turn on this button in this matrix";
+    matrix_prompt(&mut app, request);
+    let screen = render(&mut app, 94, 25);
+    for word in [
+        "Tick this cell",
+        "behavior:response",
+        "os=BSD",
+        "role=Editor",
+        "lead",
+        "r7",
+    ] {
+        assert!(screen.contains(word), "{word} in {screen}");
+    }
+    press(&mut app, 'n');
+    assert!(app.dialog.is_some() && !app.work.queue.busy());
+    key(&mut app, KeyCode::F(2));
+    press(&mut app, 'y');
+    let Operation::Write(write) = &app.work.queue.outgoing.back().unwrap().operation else {
+        panic!()
+    };
+    let Change::Message(body) = &write.change else {
+        panic!()
+    };
+    assert_eq!(body.action, Some(airstrike_model::ChatAction::Enable));
+    assert_eq!(body.content, request);
+    assert_eq!(body.agent, "lead");
+    assert_eq!(body.view.as_ref(), Some(&cell));
+    assert_eq!(app.chat_view().unwrap(), cell);
+}
+
+#[test]
+fn row_requires_an_explicit_noun_and_refresh_invalidates_approval() {
+    let mut app = open(Access::Owner);
+    add_coordinator(&mut app);
+    matrix_prompt(&mut app, "/edit untick this row");
+    let Some(Overlay::Confirm {
+        text,
+        approval: Approval::Submit(change),
+        ..
+    }) = &app.overlay
+    else {
+        panic!()
+    };
+    assert!(text.contains("Untick 2 cells"));
+    let Change::Message(body) = change.as_ref() else {
+        panic!()
+    };
+    let view = body.view.as_ref().unwrap();
+    assert_eq!(view.kind, "row");
+    assert_eq!(view.config, example().matrices[0].variants[0].config);
+    assert!(view.column.is_empty() && view.from.is_none() && view.enabled.is_none());
+    app.work.store.detail.as_mut().unwrap().target.revision += 1;
+    press(&mut app, 'y');
+    assert!(app.work.notice.1.contains("Target changed"));
+    assert!(!app.work.queue.busy());
+}
+
+#[test]
+fn protected_wrong_kind_and_frozen_selections_never_send_an_action() {
+    let mut app = open(Access::Owner);
+    add_coordinator(&mut app);
+    let view = app.chat_view().unwrap();
+    assert!(app.chat_request("lead", "Enable this host", &view).is_err());
+    assert!(app.chat_request("other", "Enable this", &view).is_err());
+    let mut preview = view.clone();
+    preview.dirty = true;
+    assert!(app.chat_request("lead", "Enable this", &preview).is_err());
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Right);
+    assert!(
+        app.chat_request("lead", "Turn on this cell", &app.chat_view().unwrap())
+            .is_err()
+    );
+    let (run, _) = past_run(&mut app);
+    press(&mut app, 'M');
+    assert_eq!(app.chat_view().unwrap().run_id, Some(run));
+    matrix_prompt(&mut app, "Turn off this button");
+    assert!(app.overlay.is_none() && app.dialog.is_some());
+    assert!(render(&mut app, 135, 30).contains("read-only"));
+}
