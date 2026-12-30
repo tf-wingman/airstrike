@@ -7,11 +7,17 @@ import type { TargetRoute } from '../../routes'
 import { ChatPage as Conversation } from './ChatPage'
 import { ChatDockContext, useChatDock } from '../../shell/chatDock'
 
-function ChatPage() {
+function ChatPage({ open = true }: { open?: boolean }) {
   const dock = useChatDock()
   return (
     <ChatDockContext.Provider
-      value={{ ...dock, selected, clear, request: { agent: route.id, seed: route.sub, focus: 0 } }}
+      value={{
+        ...dock,
+        open,
+        selected,
+        clear,
+        request: { agent: route.id, seed: route.sub, focus: 0 },
+      }}
     >
       <Conversation />
     </ChatDockContext.Provider>
@@ -176,6 +182,21 @@ afterEach(cleanup)
 function typeRequest(content: string) {
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: content } })
 }
+
+it('keeps a draft but pauses history reads while the panel is collapsed', async () => {
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  typeRequest('Unsaved question')
+  rerender(<ChatPage open={false} />)
+  tick++
+  rerender(<ChatPage open={false} />)
+  expect(api.messages).toHaveBeenCalledOnce()
+  api.messages.mockResolvedValue([{ ...turn, status: 'completed', content: 'While away' }])
+  rerender(<ChatPage />)
+  await screen.findByText('While away')
+  expect(api.messages).toHaveBeenCalledTimes(2)
+  expect(screen.getByDisplayValue('Unsaved question')).toBeTruthy()
+})
 
 it('shows the exact selected cell and attaches only saved identifiers to a question', async () => {
   const user = userEvent.setup()

@@ -98,8 +98,10 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     if (editable) setEditing(true)
     else navigate('agents', agent.key)
   }
+  // Leave the composer mounted, but stop reading history on every Target
+  // event while collapsed. Reopening reconciles any intervening replies.
   const thread = useRead(
-    target.id + '/' + agent.key,
+    dock.open ? target.id + '/' + agent.key : undefined,
     (signal) => api.messages(agent.key, signal),
     eventTick,
   )
@@ -187,10 +189,10 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     if (dock.open && !dock.picking) input.current?.focus({ preventScroll: true })
   }, [dock.open, dock.request.focus, dock.picking])
   useEffect(() => {
-    if (!needsRefresh || stale) return
+    if (!dock.open || !needsRefresh || stale) return
     const timer = window.setInterval(thread.reload, 4000)
     return () => window.clearInterval(timer)
-  }, [needsRefresh, stale, thread.reload])
+  }, [dock.open, needsRefresh, stale, thread.reload])
 
   useLayoutEffect(() => {
     if (messages.length && following && log.current)
