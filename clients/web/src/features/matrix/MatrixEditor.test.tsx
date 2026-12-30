@@ -54,7 +54,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
-const preview = () => within(screen.getByRole('table', { name: 'Variant preview' }))
+const preview = () => within(screen.getByRole('table', { name: 'Configuration preview' }))
 const saved = () => workspace.saveDefinition.mock.calls[0][0] as Definition
 function editor(create = false, current = matrix) {
   const onSaved = vi.fn()
@@ -107,16 +107,16 @@ it('immediately regenerates supported combinations when the operator selects all
   })
 })
 
-it('previews a dimension checkbox change without widening on reopen and protects removals', async () => {
+it('previews a parameter checkbox change without widening on reopen and protects removals', async () => {
   const { user, click } = editor()
-  expect(screen.getByText('2 variants')).toBeTruthy()
+  expect(screen.getByText('2 configurations')).toBeTruthy()
   await user.click(screen.getByText('OS', { selector: 'summary' }))
   await user.click(screen.getByLabelText('A'))
-  expect(screen.getByText('5 variants')).toBeTruthy()
+  expect(screen.getByText('5 configurations')).toBeTruthy()
   expect(screen.getByText('5 added · 2 removed')).toBeTruthy()
   expect(button('Save changes').disabled).toBe(true)
   await user.click(screen.getByLabelText('A'))
-  expect(screen.getByText('7 variants')).toBeTruthy()
+  expect(screen.getByText('7 configurations')).toBeTruthy()
   await click('Save changes')
   expect(saved().matrices![0].variants.slice(0, 2)).toEqual(matrix.variants)
 })
@@ -126,7 +126,7 @@ it('rejects an unsupported manual row and explains an empty automatic result', a
   workspace.snapshot.definition.matrices = [current]
   const { user, click, choose } = editor(false, current)
   await choose('OS', 'B')
-  await click('Add variant')
+  await click('Add configuration')
   expect(screen.getByRole('alert').textContent).toContain('No supported combination')
   await user.click(screen.getByText('OS', { selector: 'summary' }))
   await user.click(screen.getByLabelText('A'))
@@ -169,19 +169,19 @@ it('defines a compatibility profile independently of the selected local values',
   ).toBe(true)
 })
 
-it('creates visible variants, shared declarations and the matrix in one revision', async () => {
+it('creates visible configurations, shared declarations and the matrix in one revision', async () => {
   delete workspace.snapshot.definition.matrices
   const { user, click, choose, onSaved } = editor(true)
   expect(screen.getByText(/first matrix is saved/)).toBeTruthy()
   await user.type(screen.getByLabelText('Matrix name'), 'Opening files')
-  await click('Add dimension')
-  await choose('Choose dimension', '+')
-  await user.type(screen.getByLabelText('Dimension name'), 'Format')
+  await click('Add parameter')
+  await choose('Choose parameter', '+')
+  await user.type(screen.getByLabelText('Parameter name'), 'Format')
   await user.type(screen.getByLabelText('Values'), 'Text, Image')
   expect(button('Create matrix').disabled).toBe(true)
   await click('Add to matrix')
-  await click('Add action')
-  await choose('Choose action', 'read')
+  await click('Add operation')
+  await choose('Choose operation', 'read')
   await click('Add to matrix')
   expect(preview().getAllByText('Undecided')).toHaveLength(2)
   await choose('New cells', 'required')
@@ -220,15 +220,15 @@ it('creates visible variants, shared declarations and the matrix in one revision
 it('retains the exact sparse selection when editing metadata and adding manual rows', async () => {
   const { user, click, choose, onSaved } = editor()
   expect(screen.getByText(/Inferred matrix/)).toBeTruthy()
-  expect(screen.getByText('2 variants')).toBeTruthy()
-  await click('Add variant')
+  expect(screen.getByText('2 configurations')).toBeTruthy()
+  await click('Add configuration')
   expect(screen.getByRole('alert').textContent).toContain('already in the table')
   await choose('OS', 'D')
   await choose('Role', 'Viewer')
-  await click('Add variant')
+  await click('Add configuration')
   expect(screen.getByRole('alert').textContent).toContain('Unsupported viewer')
   await choose('Role', 'Editor')
-  await click('Add variant')
+  await click('Add configuration')
   await user.type(screen.getByLabelText('Matrix name'), ' policy')
   await click('Save changes')
   expect(saved().matrices).toEqual([
@@ -245,17 +245,17 @@ it('retains the exact sparse selection when editing metadata and adding manual r
 it('previews constraints and additions and persists the reviewed page-independent selection', async () => {
   const { click, choose } = editor()
   expect(screen.queryByText(/Review compatibility/)).toBeNull()
-  await click('Generate variants')
-  expect(screen.getByText('7 variants')).toBeTruthy()
-  expect(screen.getByText(/Review compatibility for 5 new variants/)).toBeTruthy()
+  await click('Generate configurations')
+  expect(screen.getByText('7 configurations')).toBeTruthy()
+  expect(screen.getByText(/Review compatibility for 5 new configurations/)).toBeTruthy()
   expect(screen.getByText('1 omitted as invalid')).toBeTruthy()
   expect(preview().getAllByRole('row')).toHaveLength(6)
   await choose('New cells', 'required')
   expect(preview().getAllByText('Ticked')).toHaveLength(4)
   expect(preview().getByText('Unticked')).toBeTruthy()
-  await click('Next variants')
-  await click('Remove variant 7')
-  expect(screen.getByText('6 variants')).toBeTruthy()
+  await click('Next configurations')
+  await click('Remove configuration 7')
+  expect(screen.getByText('6 configurations')).toBeTruthy()
   await click('Save changes')
   const variants = saved().matrices![0].variants
   expect(variants).toHaveLength(6)
@@ -263,7 +263,7 @@ it('previews constraints and additions and persists the reviewed page-independen
   expect(variants.some((v) => v.config.os === 'D')).toBe(false)
 })
 
-it('previews explicit behavior columns and carries decisions only to applicable checks', async () => {
+it('previews expected behavior columns and carries decisions only to matching columns', async () => {
   const [denied] = workspace.snapshot.definition.behaviors
   workspace.snapshot.definition.behaviors = [
     {
@@ -276,15 +276,15 @@ it('previews explicit behavior columns and carries decisions only to applicable 
     { ...denied, when: { role: ['Viewer'] } },
   ]
   const { click } = editor()
-  await click('Expand Read into behaviors')
-  expect(screen.getByText(/Behaviors added later/)).toBeTruthy()
+  await click('Expand Read into expected behaviors')
+  expect(screen.getByText(/Expected behaviors added later/)).toBeTruthy()
   expect(preview().getByText('Allows access')).toBeTruthy()
   expect(preview().getByText('Denies access')).toBeTruthy()
   expect(preview().getAllByText('Inapplicable')).toHaveLength(2)
   expect(workspace.saveDefinition).not.toHaveBeenCalled()
   await click('Keep Read grouped')
   expect(preview().getByText('Read')).toBeTruthy()
-  await click('Expand Read into behaviors')
+  await click('Expand Read into expected behaviors')
   await click('Save changes')
   expect(saved().matrices![0]).toMatchObject({
     columns: ['behavior:allowed', 'behavior:denied'],
@@ -295,22 +295,22 @@ it('previews explicit behavior columns and carries decisions only to applicable 
   })
 })
 
-it('blocks expansion that would hide a required group with no matching behavior', async () => {
+it('blocks expansion that would hide a required group with no matching expected behavior', async () => {
   workspace.snapshot.definition.behaviors[0].when = { role: ['Viewer'] }
   const { click } = editor()
-  await click('Expand Read into behaviors')
+  await click('Expand Read into expected behaviors')
   expect(screen.getByRole('alert').textContent).toContain(
-    'Keep Read grouped. No behavior matches 1 row',
+    'Keep Read grouped. No expected behavior matches 1 row',
   )
   expect(button('Save changes').disabled).toBe(true)
   await click('Review issue')
-  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Variants' }))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Configurations' }))
   await click('Keep Read grouped')
   await click('Save changes')
   expect(saved().matrices![0].variants).toEqual(matrix.variants)
 })
 
-it('recovers from oversized dimension splits without losing saved decisions', async () => {
+it('recovers from oversized parameter splits without losing saved decisions', async () => {
   const extra = ['Platform', 'Version']
   for (const name of extra) {
     workspace.snapshot.definition.dimensions.push({
@@ -321,14 +321,14 @@ it('recovers from oversized dimension splits without losing saved decisions', as
   }
   const { click, choose, user } = editor()
   for (const name of extra) {
-    await click('Add dimension')
-    await choose('Choose dimension', name.toLowerCase())
+    await click('Add parameter')
+    await choose('Choose parameter', name.toLowerCase())
     await click('Add to matrix')
   }
   expect(screen.getByText(/exceeds 16,384/)).toBeTruthy()
   expect(button('Save changes').disabled).toBe(true)
   await click('Pick rows from scratch')
-  await click('Add variant')
+  await click('Add configuration')
   expect(preview().getByText('Ticked')).toBeTruthy()
   expect(button('Save changes').disabled).toBe(true)
   await user.click(screen.getByLabelText(/Apply the changes/))
@@ -352,7 +352,7 @@ it('shows merge conflicts and requires acknowledgement for the specific change',
   await user.click(screen.getByLabelText(/Apply the changes/))
   expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull()
   expect(button('Save changes').disabled).toBe(false)
-  await click('Generate variants')
+  await click('Generate configurations')
   expect(button('Save changes').disabled).toBe(true)
   await user.click(screen.getByLabelText(/Apply the changes/))
   await click('Save changes')

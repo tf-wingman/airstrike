@@ -60,7 +60,7 @@ export function MatrixProfiles({
           <>
             <Field
               label="Profile name"
-              hint="Choose at least one value. Empty dimensions allow all values."
+              hint="Choose at least one value. Unfiltered parameters allow all values."
             >
               <input
                 autoFocus

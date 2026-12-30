@@ -18,7 +18,7 @@ export function dimensionsFor(shape: Shape, catalog: Catalog): Dimension[] {
   const shared = new Map(catalog.dimensions.map((item) => [item.key, item]))
   return shape.dimensions.map((key) => {
     const dimension = shared.get(key)
-    if (!dimension) throw new Error(`Unknown dimension “${key}”.`)
+    if (!dimension) throw new Error(`Unknown parameter “${key}”.`)
     return Object.hasOwn(shape.values, key)
       ? { ...dimension, values: shape.values[key] }
       : dimension
@@ -109,10 +109,10 @@ function profileIndex(shape: Shape, axes: Dimension[], catalog: Catalog) {
     const bit = 1n << BigInt(i)
     const label = profile.name || String(i + 1)
     const filters = Object.entries(profile.when)
-    if (!filters.length) throw new Error(`Profile “${label}” needs a dimension filter.`)
+    if (!filters.length) throw new Error(`Profile “${label}” needs a parameter filter.`)
     for (const [key, values] of filters) {
       const pos = shape.dimensions.indexOf(key)
-      if (pos < 0) throw new Error(`Profile “${label}” needs the “${key}” dimension.`)
+      if (pos < 0) throw new Error(`Profile “${label}” needs the “${key}” parameter.`)
       const valid = shared.get(key)!
       if (
         !values.length ||
@@ -188,7 +188,8 @@ export function generateVariants(
   const columns = shape.columns.flatMap((column) => {
     const group = expanded.get(column)
     if (!group) return [column]
-    if (!group.length) throw new Error('An action needs at least one behavior to expand.')
+    if (!group.length)
+      throw new Error('An operation needs at least one expected behavior to expand.')
     return group.map((rule) => 'behavior:' + rule.key)
   })
   if (columns.length > 16_384) throw new Error('A matrix can have at most 16,384 columns.')
@@ -315,7 +316,7 @@ export function generateVariants(
       bytes += encoder.encode(JSON.stringify(row)).length
       if (variants.length >= 16_384 || bytes > 4 * 1024 * 1024)
         throw new Error(
-          'This selection exceeds 16,384 variants or 4 MiB. Choose fewer values or add individual rows.',
+          'This selection exceeds 16,384 configurations or 4 MiB. Choose fewer values or add individual rows.',
         )
       variants.push(row)
     }

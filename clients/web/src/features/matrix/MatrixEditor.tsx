@@ -219,14 +219,14 @@ export function MatrixEditor({
           <form className="stack" id={formId} onSubmit={save}>
             <p>
               Remove <strong>{original.name || original.key}</strong> and its{' '}
-              {count(original.variants.length, 'variant')} from this target? Earlier revisions and
-              results remain available.
+              {count(original.variants.length, 'configuration')} from this target? Earlier revisions
+              and results remain available.
             </p>
             {lastWithCases && (
               <>
                 <Notice tone="warning">
                   This is the last matrix. Without it, enabled cases would run across the target's
-                  shared dimensions.
+                  shared parameters.
                 </Notice>
                 <label className="matrix-confirm">
                   <input
@@ -303,12 +303,16 @@ export function MatrixEditor({
               ref={variants}
               tabIndex={-1}
               className="matrix-preview stack"
-              aria-label="Variants"
+              aria-label="Configurations"
             >
               <div className="toolbar">
-                <div className="row matrix-generation" role="group" aria-label="Variant source">
+                <div
+                  className="row matrix-generation"
+                  role="group"
+                  aria-label="Configuration source"
+                >
                   <Button small aria-pressed={auto} onClick={() => setAuto(true)}>
-                    Generate variants
+                    Generate configurations
                   </Button>
                   <Button
                     small
@@ -335,8 +339,8 @@ export function MatrixEditor({
                 preview.added > 0 &&
                 !draft.matrix.profiles?.length && (
                   <Notice tone="warning">
-                    Review compatibility for {count(preview.added, 'new variant')}. Generation skips
-                    only combinations marked invalid.
+                    Review compatibility for {count(preview.added, 'new configuration')}. Generation
+                    skips only combinations marked invalid.
                   </Notice>
                 )}
               {auto && preview && !preview.variants.length && (

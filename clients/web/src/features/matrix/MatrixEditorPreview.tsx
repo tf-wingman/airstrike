@@ -46,7 +46,7 @@ function ManualRow({
     const data = new FormData(event.currentTarget)
     const config = Object.fromEntries(axes.map(({ key }) => [key, String(data.get('axis:' + key))]))
     if (rows.some((row) => axes.every(({ key }) => row.config[key] === config[key])))
-      return setError('That variant is already in the table.')
+      return setError('That configuration is already in the table.')
     const preview = generateVariants(matrix, catalog, undefined, [config], 'undecided')
     for (const rule of preview.skipped.keys())
       return setError('Invalid combination. ' + rule.reason)
@@ -68,7 +68,7 @@ function ManualRow({
         </Field>
       ))}
       <Button icon={Plus} type="submit" disabled={!axes.length && rows.length > 0}>
-        Add variant
+        Add configuration
       </Button>
       {error && (
         <div className="field-error" role="alert">
@@ -92,8 +92,8 @@ export function MatrixEditorPreview({
 }) {
   const { matrix, catalog } = draft
   const { variants, unsupported, skipped, conflicts, removedDecisions, added, removed } = preview
-  const rows = usePage(variants, 'Variants', 5)
-  const columns = usePage(preview.columns, 'Checks', 20)
+  const rows = usePage(variants, 'Configurations', 5)
+  const columns = usePage(preview.columns, 'Columns', 20)
   const names = columnNames(catalog)
   const axes = dimensionsFor(matrix, catalog)
   return (
@@ -102,15 +102,15 @@ export function MatrixEditorPreview({
         <Notice tone="danger">
           {Array.from(preview.unresolved, ([key, size]) => (
             <p key={key}>
-              Keep {names.get(key)} grouped. No behavior matches {count(size, 'row')} with a ticked
-              or unticked decision.
+              Keep {names.get(key)} grouped. No expected behavior matches {count(size, 'row')} with
+              a ticked or unticked decision.
             </p>
           ))}
         </Notice>
       ) : draft.expanded?.size ? (
         <Notice>
-          Saving replaces expanded actions with individual behavior columns. Matching behaviors
-          inherit each decision. Behaviors added later need their own columns.
+          Saving splits the selected operations into expected behavior columns. Each decision
+          carries over to matching columns. Expected behaviors added later need their own columns.
         </Notice>
       ) : null}
       {manual && (
@@ -122,7 +122,7 @@ export function MatrixEditorPreview({
       )}
       <div className="toolbar matrix-preview-counts">
         <span className="muted">Preview</span>
-        <strong aria-live="polite">{count(variants.length, 'variant')}</strong>
+        <strong aria-live="polite">{count(variants.length, 'configuration')}</strong>
         {(added > 0 || removed > 0) && (
           <span className="muted small-text">
             {added.toLocaleString()} added · {removed.toLocaleString()} removed
@@ -159,7 +159,7 @@ export function MatrixEditorPreview({
       )}
       {!!variants.length && (
         <div className="table-wrap matrix-preview-table">
-          <table aria-label="Variant preview">
+          <table aria-label="Configuration preview">
             <thead>
               <tr>
                 {axes.length ? (
@@ -169,7 +169,7 @@ export function MatrixEditorPreview({
                     </th>
                   ))
                 ) : (
-                  <th scope="col">Variant</th>
+                  <th scope="col">Configuration</th>
                 )}
                 {columns.visible.map((key) => (
                   <th className="matrix-preview-decision" scope="col" key={key}>
@@ -197,7 +197,7 @@ export function MatrixEditorPreview({
                   <td>
                     <IconButton
                       icon={X}
-                      label={'Remove variant ' + (rows.start + i + 1)}
+                      label={'Remove configuration ' + (rows.start + i + 1)}
                       small
                       onClick={() =>
                         choose(

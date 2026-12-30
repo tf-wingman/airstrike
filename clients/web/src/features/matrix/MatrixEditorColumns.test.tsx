@@ -56,13 +56,13 @@ function open() {
   }
 }
 
-it('orders reusable and inline dimensions and limits their values locally', async () => {
+it('orders reusable and inline parameters and limits their values locally', async () => {
   const { click, choose, type, user, current, selected } = open()
-  await click('Add dimension')
-  await choose('Choose dimension', 'mode')
+  await click('Add parameter')
+  await choose('Choose parameter', 'mode')
   await click('Add to matrix')
-  await click('Add dimension')
-  await type('Dimension name', 'OS')
+  await click('Add parameter')
+  await type('Parameter name', 'OS')
   await type('Values', 'Linux, BSD, Linux')
   await click('Add to matrix')
   expect(screen.getByRole('alert').textContent).toContain('distinct values')
@@ -80,11 +80,11 @@ it('orders reusable and inline dimensions and limits their values locally', asyn
   expect(selected().dimensions).toEqual(preparedRun().plan.definition.dimensions)
 })
 
-it('lets the author correct oversized and invalid dimension values before adding the column', async () => {
+it('lets the author correct oversized and invalid parameter values before adding the column', async () => {
   const { click, choose, type, user, current } = open()
-  await click('Add dimension')
-  await choose('Choose dimension', '+')
-  await type('Dimension name', 'Location')
+  await click('Add parameter')
+  await choose('Choose parameter', '+')
+  await type('Parameter name', 'Location')
   const input = screen.getByLabelText('Values')
   for (const [text, message] of [
     [Array.from({ length: 1025 }, (_, i) => String(i)).join(','), '1,024 values'],
@@ -103,11 +103,11 @@ it('lets the author correct oversized and invalid dimension values before adding
   expect(current().dimensions).toEqual(['location'])
 })
 
-it('limits a large dimension to all matching values across pages without editing the shared list', async () => {
+it('limits a large parameter to all matching values across pages without editing the shared list', async () => {
   const { click, choose, type, current, selected, user } = open()
-  await click('Add dimension')
-  await choose('Choose dimension', '+')
-  await type('Dimension name', 'Location')
+  await click('Add parameter')
+  await choose('Choose parameter', '+')
+  await type('Parameter name', 'Location')
   const east = Array.from({ length: 49 }, (_, i) => 'East ' + i)
   const all = ['West', ...east]
   await user.click(screen.getByLabelText('Values'))
@@ -127,29 +127,29 @@ it('limits a large dimension to all matching values across pages without editing
   expect(screen.getByLabelText('West')).toBeTruthy()
 })
 
-it('keeps grouped actions separate from individual behaviors and only saves referenced additions', async () => {
+it('keeps grouped operations separate from individual expected behaviors and only saves referenced additions', async () => {
   const { click, choose, type, current, selected } = open()
-  await click('Add action')
-  await choose('Choose action', 'read')
+  await click('Add operation')
+  await choose('Choose operation', 'read')
   await click('Add to matrix')
-  await click('Add behavior')
-  expect(screen.getByText(/All actions are grouped/)).toBeTruthy()
-  await click('Cancel behavior')
+  await click('Add expected behavior')
+  expect(screen.getByText(/All operations are grouped/)).toBeTruthy()
+  await click('Cancel expected behavior')
   await click('Remove Read')
-  await click('Add behavior')
-  await choose('Choose behavior', 'denied')
+  await click('Add expected behavior')
+  await choose('Choose expected behavior', 'denied')
   await click('Add to matrix')
-  await click('Add action')
-  expect(screen.queryByLabelText('Choose action')).toBeNull()
-  await type('Action name', 'Print')
+  await click('Add operation')
+  expect(screen.queryByLabelText('Choose operation')).toBeNull()
+  await type('Operation name', 'Print')
   await click('Add to matrix')
   await click('Move Print up')
   expect(current().columns).toEqual(['action:print', 'behavior:denied'])
   await click('Remove Print')
   expect(selected().actions).toHaveLength(1)
-  await click('Add behavior')
-  await type('Behavior name', 'Private output')
-  await choose('Parent action', 'print')
+  await click('Add expected behavior')
+  await type('Expected behavior name', 'Private output')
+  await choose('Parent operation', 'print')
   await click('Add to matrix')
   expect(current().columns).toEqual(['behavior:denied', 'behavior:private-output'])
   expect(selected().actions[1].key).toBe('print')

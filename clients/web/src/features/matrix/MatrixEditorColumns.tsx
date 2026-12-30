@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
 import type { Behavior, Definition, Dimension, SpecMatrix } from '../../generated'
-import { Button, Field, IconButton, Notice } from '../../ui'
+import { Button, Field, IconButton, Notice, humanize } from '../../ui'
 import { count, usePage } from '../resources/shared'
-import { blankEntries, keyPattern, newBehavior, suggestKey } from './declarations'
+import { blankEntries, keyPattern, newBehavior, sections, suggestKey } from './declarations'
 import './matrix-editor.css'
 
 export type Draft = {
@@ -11,7 +11,12 @@ export type Draft = {
   catalog: Definition
   expanded?: ReadonlyMap<string, Behavior[]>
 }
-export type ColumnKind = 'dimension' | 'action' | 'behavior'
+const columnLabel = {
+  dimension: sections.dimensions,
+  action: sections.actions,
+  behavior: sections.behaviors,
+}
+export type ColumnKind = keyof typeof columnLabel
 
 // Only save inline declarations that survived the draft. A removed action
 // can still be the parent of an individually selected behavior.
@@ -93,8 +98,8 @@ function ColumnPicker({
           .map((s) => s.trim())
           .filter(Boolean)
         if (!items.length || new Set(items).size !== items.length)
-          return setError('Enter distinct values for this dimension.')
-        if (items.length > 1024) return setError('Enter up to 1,024 values for this dimension.')
+          return setError('Enter distinct values for this parameter.')
+        if (items.length > 1024) return setError('Enter up to 1,024 values for this parameter.')
         const encoder = new TextEncoder()
         if (items.some((value) => /\p{Cc}/u.test(value) || encoder.encode(value).length > 1024))
           return setError('Use up to 1,024 UTF-8 bytes per value and remove control characters.')
@@ -124,13 +129,13 @@ function ColumnPicker({
       {unavailable ? (
         <p className="muted">
           {catalog.actions.length
-            ? 'All actions are grouped. Remove an action column to select its individual behaviors.'
-            : 'Define a parent action before adding a behavior.'}
+            ? 'All operations are grouped. Remove an operation column to select its individual expected behaviors.'
+            : 'Define a parent operation before adding an expected behavior.'}
         </p>
       ) : (
         <>
           {available.length > 0 && (
-            <Field label={'Choose ' + kind}>
+            <Field label={'Choose ' + columnLabel[kind]}>
               <select
                 autoFocus
                 required
@@ -141,7 +146,7 @@ function ColumnPicker({
                 }}
               >
                 <option value="">Select from this target…</option>
-                <option value="+">+ Create new {kind}</option>
+                <option value="+">+ Create new {columnLabel[kind]}</option>
                 {available.map((item) => (
                   <option key={item.key} value={item.key}>
                     {item.name && item.name !== item.key ? item.name + ' · ' + item.key : item.key}
@@ -153,7 +158,7 @@ function ColumnPicker({
           {source === '+' && (
             <>
               <div className="matrix-form-pair">
-                <Field label={kind[0].toUpperCase() + kind.slice(1) + ' name'}>
+                <Field label={humanize(columnLabel[kind]) + ' name'}>
                   <input
                     autoFocus
                     required
@@ -183,9 +188,12 @@ function ColumnPicker({
                 </Field>
               )}
               {kind === 'behavior' && (
-                <Field label="Parent action" hint="Set the expectation in Behaviors after saving.">
+                <Field
+                  label="Parent operation"
+                  hint="Set the expectation in Expected behaviors after saving."
+                >
                   <select required value={parent} onChange={(e) => setParent(e.target.value)}>
-                    <option value="">Select an action…</option>
+                    <option value="">Select an operation…</option>
                     {parents.map((item) => (
                       <option key={item.key} value={item.key}>
                         {item.name || item.key}
@@ -201,7 +209,7 @@ function ColumnPicker({
       {error && <Notice tone="danger">{error}</Notice>}
       <div className="row">
         <Button small variant="quiet" onClick={cancel}>
-          Cancel {kind}
+          Cancel {columnLabel[kind]}
         </Button>
         {!unavailable && (
           <Button small type="submit" disabled={!source}>
@@ -332,7 +340,7 @@ export function MatrixEditorColumns({
         <span>
           {label}{' '}
           <span className="muted small-text">
-            {key.startsWith('action:') ? 'action · no behaviors' : 'behavior'}
+            {key.startsWith('action:') ? 'operation · no expected behaviors' : columnLabel.behavior}
           </span>
         </span>
       )
@@ -342,7 +350,9 @@ export function MatrixEditorColumns({
         <Button
           small
           variant="quiet"
-          aria-label={active ? 'Keep ' + label + ' grouped' : 'Expand ' + label + ' into behaviors'}
+          aria-label={
+            active ? 'Keep ' + label + ' grouped' : 'Expand ' + label + ' into expected behaviors'
+          }
           onClick={() => {
             const expanded = new Map(draft.expanded)
             if (active) expanded.delete(key)
@@ -350,7 +360,7 @@ export function MatrixEditorColumns({
             onChange({ ...draft, expanded })
           }}
         >
-          {active ? 'Keep grouped' : 'Expand ' + count(group.length, 'behavior')}
+          {active ? 'Keep grouped' : 'Expand ' + count(group.length, columnLabel.behavior)}
         </Button>
       </div>
     )
@@ -388,7 +398,7 @@ export function MatrixEditorColumns({
     }
     return (
       <section>
-        <h3>{isAxis ? 'Dimensions' : 'Actions & behaviors'}</h3>
+        <h3>{isAxis ? 'Parameters' : 'Operations & expected behaviors'}</h3>
         {isAxis && visible.length > 0 && regenerate && (
           <p className="matrix-row-count small-text" role="status">
             <strong>{rowCount === undefined ? 'Check selection' : count(rowCount, 'row')}</strong>
@@ -397,7 +407,9 @@ export function MatrixEditorColumns({
         )}
         {!visible.length && (
           <span className="muted small-text">
-            {isAxis ? 'Choose what varies between rows.' : 'Choose what to test for each variant.'}
+            {isAxis
+              ? 'Choose what varies between rows.'
+              : 'Choose what to test for each configuration.'}
           </span>
         )}
         <div className={isAxis ? undefined : 'matrix-action-columns'}>
@@ -429,7 +441,7 @@ export function MatrixEditorColumns({
                   disabled={constrained}
                   title={
                     constrained
-                      ? 'Remove this dimension from the supported profiles first'
+                      ? 'Remove this parameter from the supported profiles first'
                       : 'Remove ' + label
                   }
                   icon={X}
@@ -461,7 +473,7 @@ export function MatrixEditorColumns({
                 disabled={!!adding}
                 onClick={() => setAdding(kind)}
               >
-                Add {kind}
+                Add {columnLabel[kind]}
               </Button>
             ))}
           </div>

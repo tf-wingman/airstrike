@@ -87,7 +87,7 @@ it('signals unrepresentable grouped decisions so a missing match stays visible',
       'required',
       new Map([['action:save', []]]),
     ),
-  ).toThrow(/at least one behavior/)
+  ).toThrow(/at least one expected behavior/)
 })
 
 it('generates only the chosen dimensions and preserves sparse selections, including an empty one', () => {
@@ -217,7 +217,7 @@ it('counts unsupported combinations separately from invalid rows in either axis 
   }
 })
 
-it('reports profiles referring to removed dimensions or invalid shared values before widening scope', () => {
+it('reports profiles referring to removed parameters or invalid shared values before widening scope', () => {
   const missing = { ...profiled, dimensions: ['os', 'role'] }
   expect(() => generateVariants(missing, catalog, saved, [], 'off')).toThrow(
     /Active editing.*state/,
@@ -347,6 +347,6 @@ it('skips invalid subtrees and never saves a truncated generation when there are
   expect(result.skipped.get(rule)).toBe(100n ** 10n)
   expect(result.variants).toEqual([])
   expect(() => generateVariants(draft, { ...catalog, dimensions }, undefined, null, 'off')).toThrow(
-    /16,384 variants/,
+    /16,384 configurations/,
   )
 })

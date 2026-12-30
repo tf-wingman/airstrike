@@ -85,6 +85,8 @@
 }
 .matrix-action-label .btn {
   color: var(--accent-ink);
+  white-space: normal;
+  line-height: 1.3;
 }
 .matrix-values summary:hover {
   color: var(--accent-ink);
@@ -247,6 +249,17 @@
   }
 }
 @media (max-width: 480px) {
+  .matrix-generation,
+  .matrix-preview-counts .inventory-pager {
+    max-width: 100%;
+  }
+  .matrix-generation .btn {
+    white-space: normal;
+    line-height: 1.3;
+  }
+  .matrix-preview-counts .inventory-pager {
+    flex-wrap: wrap;
+  }
   .matrix-form-pair:not(.matrix-identity) {
     grid-template-columns: minmax(0, 1fr);
   }
