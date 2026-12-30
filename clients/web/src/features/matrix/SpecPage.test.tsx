@@ -95,6 +95,37 @@ it('uses the whole matrix count when exceptions untick every required default', 
   )
 })
 
+it('can leave a stale product cell link and return to the first page', async () => {
+  const user = userEvent.setup()
+  const product = { ...matrix, variants: [], product: { default: 'off' as const } }
+  workspace.snapshot.definition = { ...definition, matrices: [product] }
+  workspace.route = {
+    sub: JSON.stringify({
+      matrix: matrix.key,
+      configuration: { mode: 'removed' },
+      behavior: 'denied',
+    }),
+  }
+  workspace.api.matrixPage.mockImplementation(async ({ focus }) => {
+    if (focus) throw new Error('Outside this matrix view')
+    return {
+      revision: 1,
+      matrix: matrix.key,
+      columns: matrix.columns,
+      total: 1,
+      offset: 0,
+      rows: [{ config: { mode: 'safe' }, cells: { 'behavior:denied': { intent: 'off' } } }],
+    }
+  })
+  const view = render(<MatrixPage />)
+  await user.click(await screen.findByRole('button', { name: 'Reset view' }))
+  expect(workspace.navigate).toHaveBeenCalledWith('matrix', undefined, key)
+  workspace.route = { sub: key }
+  view.rerender(<MatrixPage />)
+  await screen.findByRole('checkbox', { name: /Denies access · mode=safe/ })
+  expect(workspace.api.matrixPage.mock.lastCall![0].focus).toBeUndefined()
+})
+
 it('pages a product and saves only the edited coordinate at the reviewed revision', async () => {
   const user = userEvent.setup()
   const product: SpecMatrix = { ...matrix, variants: [], product: { default: 'required' } }

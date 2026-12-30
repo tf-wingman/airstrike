@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Definition, Labels, MatrixPage, MatrixPageRequest, SpecMatrix } from '../../generated'
 import { Button, Notice, errorMessage } from '../../ui'
 import { useWorkspace } from '../../workspace'
@@ -21,7 +21,8 @@ export function useProductPage(
   pinned?: MatrixView,
   initial?: Labels,
 ) {
-  const { api, target } = useWorkspace()
+  const { api, target, navigate, route } = useWorkspace()
+  const resetting = useRef<string | undefined>(undefined)
   const enabled = !!matrix.product
   function columnFor(selection?: Selection) {
     const column = selection && resolveColumn(definition, matrix, selection)
@@ -72,6 +73,10 @@ export function useProductPage(
   // page number. Opening an inspector on the current page needs no round trip.
   useEffect(() => {
     const focus = selection?.configuration
+    // Hash navigation completes after the local cursor change. Do not bring
+    // back a missing coordinate while clearing its deep link.
+    if (resetting.current && resetting.current === route.sub) return
+    resetting.current = undefined
     if (!enabled || pinned || !focus) return
     const column = columnFor(selection)
     if (
@@ -81,7 +86,7 @@ export function useProductPage(
     )
       return
     move({ offset: 0, column, filters: {}, focus })
-  }, [enabled, selection, pinned, page, columns, cursor.focus])
+  }, [enabled, selection, pinned, page, columns, cursor.focus, route.sub])
   if (!enabled) return
   return {
     view,
@@ -92,6 +97,10 @@ export function useProductPage(
     disabled: !!pinned,
     setFilters: (filters: Labels) => move({ offset: 0, filters, column: columns }),
     reset: () => {
+      if (selection?.configuration) {
+        resetting.current = route.sub
+        navigate('matrix', route.id, JSON.stringify({ matrix: matrix.key }))
+      }
       setResponse(undefined)
       setRetry((n) => n + 1)
       move({ offset: 0, column: 0, filters: {} })
