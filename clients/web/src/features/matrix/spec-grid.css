@@ -74,9 +74,6 @@
   outline: 1px dashed var(--accent);
   outline-offset: -3px;
 }
-.spec-scroll tbody tr[data-chat-selected] {
-  --row-color: var(--accent-soft);
-}
 .spec-scroll tr[data-chat-selected] > th {
   box-shadow: inset 3px 0 var(--accent);
 }
@@ -137,6 +134,9 @@
 }
 .spec-scroll tbody tr:is(:hover, :focus-within) {
   --row-color: color-mix(in srgb, var(--accent-soft) 58%, var(--bg));
+}
+.spec-scroll tbody tr[data-chat-selected] {
+  --row-color: var(--accent-soft);
 }
 .spec-scroll tr {
   background: var(--row-color);
