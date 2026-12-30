@@ -31,6 +31,8 @@ const core = {
 const saveDefinition = vi.fn()
 const notice = vi.fn()
 const navigate = vi.fn()
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 const agents = [{ role: 'coordinator', key: 'lead', disabled: false }]
 const api = {
   revisions: vi.fn(async () => [{ revision: 1, reason: 'Earlier' }]),
@@ -126,7 +128,31 @@ it('opens a pinned Coordinator draft for an inactive inferred Program without ed
   render(<ProgramsPage />)
   expect(screen.getByText('/approve program custom @2')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Review in Chat' }))
+  expect(navigate).toHaveBeenCalledWith('programs')
   expect(navigate).toHaveBeenCalledWith('chat', 'lead', '~approve-program~custom~2')
+  expect(pick).not.toHaveBeenCalled()
+  expect(saveDefinition).not.toHaveBeenCalled()
+})
+
+it.each([
+  { id: role.key, sub: program.key, kind: 'program', enabled: true },
+  { id: role.key, sub: undefined, kind: 'program_role', enabled: undefined },
+  { id: core.key, sub: undefined, kind: 'program_role', enabled: undefined },
+])('pins $id / $sub to chat and keeps built-ins read-only', async ({ id, sub, kind, enabled }) => {
+  route = { id, sub }
+  render(<ProgramsPage />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ask in chat' }))
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({
+      target_id: 'target',
+      revision: 2,
+      page: 'programs',
+      kind,
+      key: sub ?? id,
+      enabled,
+    }),
+  )
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('programs')
   expect(saveDefinition).not.toHaveBeenCalled()
 })
 

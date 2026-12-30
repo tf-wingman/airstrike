@@ -14,6 +14,7 @@ import {
   timestamp,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from './AskInChat'
 import { extension, newProgram, replacedBy, type Extension } from './definitions'
 import { editRestriction, RevisionDiff, RevisionEditor } from './Revisions'
 import { ProgramFields, validateProgram } from './ProgramFields'
@@ -165,11 +166,12 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
       : []
   const restriction = editRestriction(canWrite, stale)
   const coordinator = definition.agents.find((a) => a.role === 'coordinator' && !a.disabled)
+  const close = () => navigate('programs')
   return (
     <Drawer
       title={program?.name ?? role.name}
       description={owner(row) + ' · ' + (program?.key ?? role.key)}
-      onClose={() => navigate('programs')}
+      onClose={close}
       footer={
         extension(role) ? (
           <>
@@ -243,6 +245,16 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
           <Notice>AirStrike maintains this Program through code releases.</Notice>
         )}
         {extension(role) && <Notice>{impact[role.kind]}</Notice>}
+        <AskInChat
+          small
+          focus={{
+            page: 'programs',
+            kind: program ? 'program' : 'program_role',
+            key: program?.key ?? role.key,
+            enabled: program?.active,
+          }}
+          close={close}
+        />
         {program?.origin === 'inferred' && !program.active && (
           <Notice>
             A Target owner can approve this draft in Coordinator chat. Approval leaves it inactive.
@@ -254,13 +266,14 @@ function ProgramDetails({ row, start }: { row: Row; start: (edit: Edit) => void 
                 {coordinator ? (
                   <Button
                     small
-                    onClick={() =>
+                    onClick={() => {
+                      close()
                       navigate(
                         'chat',
                         coordinator.key,
                         '~approve-program~' + program.key + '~' + revision,
                       )
-                    }
+                    }}
                   >
                     Review in Chat
                   </Button>
