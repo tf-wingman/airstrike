@@ -6,6 +6,8 @@ use airstrike_storage::{Error, Result, Scope};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod focus;
+
 pub(super) async fn history(
     scope: &Scope,
     request: &str,
@@ -18,7 +20,17 @@ pub(super) async fn history(
     let ids = requested_runs(request, view.and_then(|v| v.run_id), reference);
     let history = scope.chat_history(&ids).await?;
     let report = match history.selected_run {
-        Some(id) => report(&scope.run(id).await?),
+        Some(id) => {
+            let run = scope.run(id).await?;
+            if run.id != id
+                || run.target_id != scope.target_id()
+                || run.plan.target_id != run.target_id
+            {
+                return Err(Error::NotFound);
+            }
+            let selection = view.map(|v| focus::select(&run, v)).transpose()?.flatten();
+            summarize(&run, selection)
+        }
         None => Value::Null,
     };
     let recent: Vec<_> = history
@@ -27,7 +39,7 @@ pub(super) async fn history(
         .map(|r| {
             json!({
                 "id":r.id, "status":r.status, "created_at":r.created_at,
-                "campaign":r.scope.campaign,"host":r.scope.host,
+                "matrix":r.scope.matrix,"campaign":r.scope.campaign,"host":r.scope.host,
                 "jobs":r.job_count, "counts":r.counts,
             })
         })
@@ -52,25 +64,33 @@ fn requested_runs(request: &str, selected: Option<Uuid>, reference: &str) -> Vec
 }
 
 fn excerpt(input: &str) -> String {
+    let input = crate::agents::sanitize(input);
     if input.len() <= 512 {
-        return input.to_owned();
+        return input;
     }
     format!("{}…", &input[..input.floor_char_boundary(512)])
 }
 
 pub(super) fn report(run: &Run) -> Value {
+    summarize(run, None)
+}
+
+fn summarize(run: &Run, selection: Option<focus::Focus<'_>>) -> Value {
     let assessment = &run.assessment;
     let mut details = Vec::new();
+    let (checks, summary) = match selection {
+        Some(focus) => (focus.checks, Some(focus.summary)),
+        None => (assessment.checks.iter().collect(), None),
+    };
     for passing in [false, true] {
-        for check in assessment
-            .checks
+        for check in checks
             .iter()
             .filter(|c| (c.verdict == Verdict::Pass && !c.provisional) == passing)
             .take(24 - details.len())
         {
             details.push(json!({
                 "key":check.key,"behavior":check.behavior,"step":check.step,
-                "assignment":check.assignment_key,"attempt":check.attempt_id,
+                "assignment":check.assignment_key,"trial":check.trial_id,"attempt":check.attempt_id,
                 "verdict":check.verdict,"provisional":check.provisional,
                 "reason":excerpt(&check.reason),
                 "expected":excerpt(&check.expected),"actual":excerpt(&check.actual),
@@ -83,6 +103,8 @@ pub(super) fn report(run: &Run) -> Value {
         "source_revision":run.plan.source_revision,
         "created_at":run.created_at,"finished_at":run.finished_at,
         "verdict":assessment.verdict,"counts":assessment.counts,"coverage":assessment.coverage,
+        "check_sample_scope":if summary.is_some() { "selection" } else { "run" },
+        "selection":summary,
         "check_sample":details,"total_checks":assessment.checks.len()
     })
 }
