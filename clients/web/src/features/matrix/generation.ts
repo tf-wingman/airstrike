@@ -10,7 +10,7 @@ import type {
 import { appliesToAction } from './sheet'
 
 type Configuration = MatrixVariant['config']
-type Shape = Pick<SpecMatrix, 'columns' | 'dimensions' | 'values'>
+type Shape = Pick<SpecMatrix, 'columns' | 'dimensions' | 'values' | 'profiles'>
 type Catalog = Pick<Definition, 'dimensions' | 'exclusions'>
 export type Fill = 'undecided' | 'required' | 'off'
 
@@ -91,6 +91,60 @@ export type VariantPreview = {
   removedDecisions: number
   conflicts: number
   skipped: Map<Exclusion, bigint>
+  unsupported: bigint
+}
+
+// One bit per supported profile. Intersecting the masks along a prefix keeps
+// the profiles that can still match. A row matching several is visited once.
+function profileIndex(shape: Shape, axes: Dimension[], catalog: Catalog) {
+  if (!shape.profiles?.length) return
+  if (shape.profiles.length > 1024) throw new Error('A matrix can have at most 1,024 profiles.')
+  const shared = new Map(catalog.dimensions.map((axis) => [axis.key, new Set(axis.values)]))
+  const all = (1n << BigInt(shape.profiles.length)) - 1n
+  const wildcard = axes.map(() => all)
+  const masks = axes.map(() => new Map<string, bigint>())
+  const order = axes.map(({ values }) => new Map(values.map((value, i) => [value, i])))
+  const options = axes.map(() => new Map<bigint, string[]>())
+  for (const [i, profile] of shape.profiles.entries()) {
+    const bit = 1n << BigInt(i)
+    const label = profile.name || String(i + 1)
+    const filters = Object.entries(profile.when)
+    if (!filters.length) throw new Error(`Profile “${label}” needs a dimension filter.`)
+    for (const [key, values] of filters) {
+      const pos = shape.dimensions.indexOf(key)
+      if (pos < 0) throw new Error(`Profile “${label}” needs the “${key}” dimension.`)
+      const valid = shared.get(key)!
+      if (
+        !values.length ||
+        new Set(values).size !== values.length ||
+        values.some((value) => !valid.has(value))
+      )
+        throw new Error(`Profile “${label}” needs distinct, valid values for “${key}”.`)
+      wildcard[pos] &= ~bit
+      const mask = masks[pos]
+      for (const value of values) mask.set(value, (mask.get(value) ?? 0n) | bit)
+      // A single surviving profile can narrow a wide axis to one value.
+      // Index its choices in the matrix's declared order.
+      const rank = order[pos]
+      options[pos].set(
+        bit,
+        values.filter((v) => rank.has(v)).sort((a, b) => rank.get(a)! - rank.get(b)!),
+      )
+    }
+  }
+  // Ignore a profile that cannot match the chosen subset of a later axis
+  // before visiting any of the potentially very large preceding subtrees.
+  let active = all
+  for (const [i, axis] of axes.entries()) {
+    let available = 0n
+    for (const value of axis.values) {
+      const allowed = wildcard[i] | (masks[i].get(value) ?? 0n)
+      masks[i].set(value, allowed)
+      available |= allowed
+    }
+    active &= available
+  }
+  return { masks, active, options }
 }
 
 // Expand only after merging rows and filling new cells. Each child inherits
@@ -129,6 +183,7 @@ export function generateVariants(
   expanded: ReadonlyMap<string, Behavior[]> = new Map(),
 ): VariantPreview {
   const axes = dimensionsFor(shape, catalog)
+  const profiles = profileIndex(shape, axes, catalog)
   const prior = priorDecisions(base, shape, fill)
   const columns = shape.columns.flatMap((column) => {
     const group = expanded.get(column)
@@ -142,6 +197,7 @@ export function generateVariants(
   const old = new Set(base?.variants.map(({ config }) => identity(config)))
   const seen = new Set<string>()
   const skipped = new Map<Exclusion, bigint>()
+  let unsupported = 0n
   let added = 0
   let bytes = 0
   const encoder = new TextEncoder()
@@ -170,6 +226,11 @@ export function generateVariants(
   }
   const seeds = new Set<string>()
   let work = 0
+  function spend(cost: number) {
+    work += cost
+    if (work > 2_000_000)
+      throw new Error('Too many combinations to preview. Narrow the values or add individual rows.')
+  }
   for (const seed of selection ?? [{}]) {
     const signature = JSON.stringify(
       axes.map(({ key }) => (Object.hasOwn(seed, key) ? seed[key] : null)),
@@ -180,26 +241,68 @@ export function generateVariants(
       !Object.hasOwn(seed, key) ? values : choices[i].has(seed[key]) ? [seed[key]] : [],
     )
     if (domain.some((values) => !values.length)) continue
-    const config: Configuration = {}
-    function visit(index: number) {
+    const remaining = new Array<bigint>(domain.length + 1)
+    remaining[domain.length] = 1n
+    for (let i = domain.length - 1; i >= 0; i--)
+      remaining[i] = remaining[i + 1] * BigInt(domain[i].length)
+    let active = profiles?.active ?? 1n
+    if (profiles) {
+      for (const [i, values] of domain.entries())
+        if (values.length === 1) active &= profiles.masks[i].get(values[0])!
+    }
+    if (!active) {
+      unsupported += remaining[0]
+      continue
+    }
+    function allowed(index: number, matching: bigint) {
+      const values = domain[index]
+      // Manual picks have already narrowed the active profiles. Every
+      // other axis uses the same choices across all seeds in this preview.
+      if (!profiles || values.length === 1) return values
+      const cache = profiles.options[index]
+      const cached = cache.get(matching)
+      if (cached) return cached
+      spend(values.length)
+      const subset = values.filter((value) => matching & profiles.masks[index].get(value)!)
+      cache.set(matching, subset)
+      return subset
+    }
+    // Count only supported leaves under an invalid prefix. Memoization
+    // collapses repeated suffixes without enumerating their products.
+    const counts: Map<bigint, bigint>[] = []
+    function supported(index: number, matching: bigint): bigint {
+      if (!profiles || index === axes.length) return remaining[index]
+      const cache = (counts[index] ??= new Map())
+      const cached = cache.get(matching)
+      if (cached !== undefined) return cached
+      const values = allowed(index, matching)
+      spend(values.length)
+      let count = 0n
+      for (const value of values)
+        count += supported(index + 1, matching & profiles.masks[index].get(value)!)
+      cache.set(matching, count)
+      return count
+    }
+    const config: Configuration = Object.create(null)
+    function visit(index: number, matching: bigint) {
       // Even a grid with no output rows can have a very large product if
       // the final axis rules out every combination. Bound preview work too.
-      work += 1 + constraints[index].length
-      if (work > 2_000_000)
-        throw new Error(
-          'Too many combinations to preview. Narrow the values or add individual rows.',
-        )
+      spend(1 + constraints[index].length)
       for (const { rule, test } of constraints[index]) {
         if (test.every(([key, values]) => values.has(config[key]))) {
-          const count = domain.slice(index).reduce((n, values) => n * BigInt(values.length), 1n)
+          const count = supported(index, matching)
+          unsupported += remaining[index] - count
           skipped.set(rule, (skipped.get(rule) ?? 0n) + count)
           return
         }
       }
       if (index < axes.length) {
-        for (const value of domain[index]) {
+        const values = allowed(index, matching)
+        if (values.length !== domain[index].length)
+          unsupported += BigInt(domain[index].length - values.length) * remaining[index + 1]
+        for (const value of values) {
           config[axes[index].key] = value
-          visit(index + 1)
+          visit(index + 1, profiles ? matching & profiles.masks[index].get(value)! : matching)
         }
         return
       }
@@ -216,7 +319,7 @@ export function generateVariants(
         )
       variants.push(row)
     }
-    visit(0)
+    visit(0, active)
   }
   return {
     variants,
@@ -227,5 +330,6 @@ export function generateVariants(
     removedDecisions: prior.removedDecisions,
     conflicts: prior.conflicts(),
     skipped,
+    unsupported,
   }
 }

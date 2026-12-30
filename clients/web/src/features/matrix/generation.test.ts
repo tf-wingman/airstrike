@@ -156,6 +156,126 @@ it('ignores shared rules outside a matrix value subset before counting preview w
   expect(result.skipped.size).toBe(0)
 })
 
+const profiled: SpecMatrix = {
+  ...saved,
+  profiles: [
+    { name: 'Linux editing', when: { os: ['Linux'], role: ['Editor'] } },
+    {
+      name: 'Active editing',
+      when: { os: ['Linux', 'macOS'], role: ['Editor'], state: ['Active'] },
+    },
+    { name: 'Preview', when: { os: ['macOS'], role: ['Viewer'], state: ['Active'] } },
+  ],
+}
+
+it('generates the union of supported combinations once in dimension order and preserves existing decisions', () => {
+  const result = generateVariants(profiled, catalog, saved, null, 'off')
+  expect(result).toMatchObject({ unsupported: 4n, added: 3, removed: 1 })
+  expect(result.variants[0]).toEqual(saved.variants[0])
+  expect(result.variants.slice(1).map((v) => v.config)).toEqual([
+    { os: 'Linux', role: 'Editor', state: 'Archived' },
+    { os: 'macOS', role: 'Viewer', state: 'Active' },
+    { os: 'macOS', role: 'Editor', state: 'Active' },
+  ])
+  for (const row of result.variants.slice(1))
+    expect(row.cells).toEqual({ 'action:save': 'off', 'behavior:reopened': 'off' })
+  const full = generateVariants({ ...shape, profiles: [] }, catalog, saved, null, 'off')
+  expect(full.unsupported).toBe(0n)
+  expect(full.variants).toHaveLength(8)
+})
+
+it('intersects profiles with local value subsets and manual picks, including no matches', () => {
+  const draft = { ...profiled, values: { state: ['Archived'] } }
+  const linux = { os: 'Linux', role: 'Editor', state: 'Archived' }
+  const mac = { ...linux, os: 'macOS' }
+  const row = { config: linux, cells: {} }
+  const preview = generateVariants(draft, catalog, saved, null, 'undecided')
+  expect(preview).toMatchObject({ variants: [row], unsupported: 3n })
+  const manual = generateVariants(draft, catalog, saved, [mac, mac], 'off')
+  expect(manual).toMatchObject({ variants: [], unsupported: 1n })
+  const split = generateVariants(draft, catalog, saved, [{ os: 'Linux' }], 'undecided')
+  expect(split).toMatchObject({ variants: [row], unsupported: 1n })
+  const empty = generateVariants(draft, catalog, saved, [], 'off')
+  expect(empty).toMatchObject({ variants: [], unsupported: 0n })
+})
+
+it('counts unsupported combinations separately from invalid rows in either axis order', () => {
+  const rule = { key: 'legacy', when: { os: ['Linux'] }, invalid: true, reason: 'Legacy' }
+  const exclusions = [rule, { ...rule, invalid: false, key: 'skip', when: { os: ['macOS'] } }]
+  for (const dimensions of [shape.dimensions, [...shape.dimensions].reverse()]) {
+    const result = generateVariants(
+      { ...profiled, dimensions },
+      { ...catalog, exclusions },
+      undefined,
+      null,
+      'off',
+    )
+    expect(result.variants).toHaveLength(2)
+    expect(result.variants.every((row) => row.config.os === 'macOS')).toBe(true)
+    expect(result.skipped).toEqual(new Map([[rule, 2n]]))
+    expect(result.unsupported).toBe(4n)
+  }
+})
+
+it('reports profiles referring to removed dimensions or invalid shared values before widening scope', () => {
+  const missing = { ...profiled, dimensions: ['os', 'role'] }
+  expect(() => generateVariants(missing, catalog, saved, [], 'off')).toThrow(
+    /Active editing.*state/,
+  )
+  const badFilters: SpecMatrix['values'][] = [
+    {},
+    { role: [] },
+    { role: ['Admin'] },
+    { role: ['Editor', 'Editor'] },
+  ]
+  for (const when of badFilters) {
+    const invalid = { ...shape, profiles: [{ name: 'Roles', when }] }
+    expect(() => generateVariants(invalid, catalog, saved, null, 'off')).toThrow(/Roles/)
+  }
+})
+
+it('prunes massive products, including profiles ruled out only by the last selected dimension', () => {
+  const values = Array.from({ length: 100 }, (_, i) => String(i))
+  const dimensions = Array.from({ length: 12 }, (_, i) => ({
+    key: 'axis' + i,
+    name: 'Axis ' + i,
+    values,
+  }))
+  const keys = dimensions.map((d) => d.key)
+  const diagonal = values.map((value) => ({
+    name: value,
+    when: Object.fromEntries(keys.map((key) => [key, [value]])),
+  }))
+  const draft: SpecMatrix = {
+    ...shape,
+    dimensions: keys,
+    values: { axis11: values.slice(1) },
+    profiles: [...diagonal, { name: 'Other', when: { axis11: ['0'] } }],
+  }
+  const result = generateVariants(draft, { dimensions, exclusions: [] }, undefined, null, 'off')
+  expect(result.variants).toHaveLength(99)
+  expect(result.variants.every((row) => new Set(Object.values(row.config)).size === 1)).toBe(true)
+  expect(result.unsupported).toBe(100n ** 11n * 99n - 99n)
+
+  const rule = { key: 'all', when: {}, invalid: true, reason: 'Invalid' }
+  const sparse = {
+    ...draft,
+    values: {},
+    profiles: [...diagonal, { name: 'One state', when: { axis11: ['0'] } }],
+  }
+  const invalid = generateVariants(
+    sparse,
+    { dimensions, exclusions: [rule] },
+    undefined,
+    null,
+    'off',
+  )
+  const supported = 100n ** 11n + 99n
+  expect(invalid.variants).toEqual([])
+  expect(invalid.skipped).toEqual(new Map([[rule, supported]]))
+  expect(invalid.unsupported).toBe(100n ** 12n - supported)
+})
+
 it.each<Fill>(['required', 'off', 'undecided'])(
   'fills only newly added rows and columns with %s',
   (fill) => {
