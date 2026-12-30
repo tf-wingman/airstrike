@@ -72,7 +72,7 @@ fn counts(value: &Counts) -> String {
         .map(|(n, label)| format!("{n} {label}"))
         .collect::<Vec<_>>();
     if labels.is_empty() {
-        "No selected checks".into()
+        "No selected assertions".into()
     } else {
         labels.join(" · ")
     }
@@ -129,7 +129,7 @@ fn run_row(run: &RunSummary) -> Row {
         quantity(run.job_count as usize, "job")
     );
     let text = format!(
-        "{}{}\n\n{} UTC\n{}\nSource  {}\nHosts  {}\nCases  {}\nActor  {}\n\nScope\n{}",
+        "{}{}\n\n{} UTC\n{}\nSource  {}\nHosts  {}\nTest cases  {}\nActor  {}\n\nScope\n{}",
         scope::requested(&run.scope).map_or_else(String::new, |s| format!("{s}\n")),
         counts(&run.counts),
         run.created_at.format("%F %T"),
@@ -293,8 +293,8 @@ impl Context<'_> {
             format!(
                 "{} · {} · {} · {}",
                 quantity(def.hosts.len(), "Host"),
-                quantity(def.cases.len(), "case"),
-                quantity(def.behaviors.len(), "behavior"),
+                quantity(def.cases.len(), "test case"),
+                quantity(def.behaviors.len(), "expected behavior"),
                 self.run_count(self.store.history.rows.len())
             ),
             "",
@@ -406,13 +406,13 @@ impl Context<'_> {
                     quantity(def.matrices.len(), "table"),
                     quantity(
                         def.matrices.iter().map(|m| m.variants.len()).sum(),
-                        "variant"
+                        "configuration"
                     )
                 ),
                 Workspace::Matrix => format!(
                     "{} · {}",
-                    quantity(def.actions.len(), "action"),
-                    quantity(def.behaviors.len(), "behavior")
+                    quantity(def.actions.len(), "operation"),
+                    quantity(def.behaviors.len(), "expected behavior")
                 ),
                 Workspace::Cases => format!(
                     "{} enabled",
@@ -597,7 +597,7 @@ mod tests {
         session.targets.push(Target::default());
         assert!(targets(&session).rows[0].note.contains("Unpinned source"));
         assert_eq!(quantity(1, "job"), "1 job");
-        assert_eq!(quantity(0, "case"), "0 cases");
+        assert_eq!(quantity(0, "test case"), "0 test cases");
         assert_eq!(quantity(2, "Host"), "2 Hosts");
     }
 

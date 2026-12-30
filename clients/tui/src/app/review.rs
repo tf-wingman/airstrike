@@ -102,7 +102,7 @@ impl App {
         self.confirm(
             "Record human reference?",
             format!(
-                "{} · Judge {} · Human {verdict}\n{previous}\n\n{reason}\n\nOriginal result and Judge qualification stay unchanged. No model call.\n\nRun  {}\nCheck  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
+                "{} · Judge {} · Human {verdict}\n{previous}\n\n{reason}\n\nOriginal result and Judge qualification stay unchanged. No model call.\n\nRun  {}\nAssertion  {}\nTrial  {}\nAttempt  {}\nAssessment  {}",
                 row.check.behavior, row.check.verdict, subject.run, subject.key, subject.trial,
                 subject.attempt, subject.digest,
             ),

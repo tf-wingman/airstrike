@@ -20,7 +20,7 @@ fn cell_id(cell: &MatrixCell) -> String {
 }
 
 fn cell_detail(cell: &MatrixCell, frozen: bool) -> String {
-    let mut lines = vec![cell.row_label(), format!("Action  {}", cell.action)];
+    let mut lines = vec![cell.row_label(), format!("Operation  {}", cell.action)];
     if frozen {
         lines.push(counts(&cell.counts));
         if cell.missing_results > 0 {
@@ -38,7 +38,7 @@ fn cell_detail(cell: &MatrixCell, frozen: bool) -> String {
             .join(" · "),
     );
     lines.push(format!(
-        "\nBehaviors  {}\nCases  {}",
+        "\nExpected behaviors  {}\nTest cases  {}",
         join(&cell.behaviors, "None"),
         join(&cell.cases, "None")
     ));
@@ -72,7 +72,7 @@ impl Context<'_> {
         let mut page = Sheet::new(
             format!("Spec Matrices · {label}"),
             "",
-            "No mappings available. Open Actions with A and Behaviors with B.",
+            "No mappings available. Open Operations with A and Expected Behaviors with B.",
         );
         if let Some(slice) = self.store.plan(source).and_then(scope::label) {
             page.title.push_str(&format!(" · {slice}"));
@@ -100,7 +100,7 @@ impl Context<'_> {
     pub fn matrix(&self, source: Matrix, configuration: Option<&str>) -> Sheet {
         let mut page = self.matrix_header(source);
         if source == Matrix::Working && configuration.is_none() {
-            page.empty = "Press a to create a Spec Matrix. A, B and X manage shared actions, behaviors and dimensions.".into();
+            page.empty = "Press a to create a Spec Matrix. A, B and X manage shared operations, expected behaviors and parameters.".into();
             page.actions.insert(
                 0,
                 self.operator(Button::new(
@@ -149,12 +149,12 @@ impl Context<'_> {
                     run::judgment(cell.status_label(), cell.provisional),
                 )
                 .detail(cell_detail(&cell, frozen))
-                .open("Checks", Cmd::Go(Page::Cell(source, key)))
+                .open("Assertions", Cmd::Go(Page::Cell(source, key)))
                 .button(self.coordinator_draft(
                     'C',
                     "Ask Coordinator",
                     format!(
-                        "Review {} for action {} with {}. ",
+                        "Review {} for operation {} with {}. ",
                         page.title,
                         cell.action,
                         cell.row_label()
@@ -164,7 +164,7 @@ impl Context<'_> {
             if source == Matrix::Working {
                 row = row.button(self.operator(Button::new(
                     'e',
-                    "Edit action",
+                    "Edit operation",
                     Cmd::Edit(Section::Actions, cell.action.clone(), false),
                 )));
             }
@@ -201,8 +201,10 @@ impl Context<'_> {
         );
         for (config, cells) in rows {
             let id = digest(config);
-            let mut row = Row::new(&id, labels(config), "")
-                .open("Actions", Cmd::Go(Page::Configuration(source, id.clone())));
+            let mut row = Row::new(&id, labels(config), "").open(
+                "Operations",
+                Cmd::Go(Page::Configuration(source, id.clone())),
+            );
             if cells.values().any(|c| c.provisional) {
                 row = row.badge(Tone::Accent, "Provisional AI");
             }
@@ -251,7 +253,7 @@ impl Context<'_> {
         let mut page = Sheet::new(
             format!("{} · {}", label, cell.row_label()),
             "",
-            "The selected cell has no matching checks.",
+            "The selected cell has no matching assertions.",
         );
         if matches!(source, Matrix::Frozen(_)) {
             legend(&mut page);
@@ -277,7 +279,7 @@ impl Context<'_> {
             seed["when"] = serde_json::json!(when(&cell.config));
             page.actions.push(self.operator(Button::new(
                 'a',
-                "Add rule",
+                "Add expected behavior",
                 Cmd::Add(Section::Behaviors, Some(seed)),
             )));
             // An empty behavior filter means all behaviors to the planner.
@@ -345,8 +347,8 @@ impl Context<'_> {
             };
             let mut text = format!(
                 "{}\n{}",
-                obligation.reason,
-                assessment.map_or("", |r| r.reason.as_str())
+                obligation.display_reason(),
+                assessment.map_or("", Cell::display_reason)
             );
             if let Some(b) = behavior {
                 text.push_str(&format!(
@@ -359,7 +361,7 @@ impl Context<'_> {
             let mut row = Row::new(
                 &obligation.key,
                 if obligation.behavior.is_empty() {
-                    "No behavior specified"
+                    "No expected behavior specified"
                 } else {
                     &obligation.behavior
                 },
@@ -370,7 +372,7 @@ impl Context<'_> {
             if source == Matrix::Working && behavior.is_some() {
                 row = row
                     .open(
-                        "Cases",
+                        "Test Cases",
                         Cmd::Go(Page::Detail(
                             Section::Behaviors,
                             obligation.behavior.clone(),
@@ -378,7 +380,7 @@ impl Context<'_> {
                     )
                     .button(self.operator(Button::new(
                         'e',
-                        "Edit behavior",
+                        "Edit expected behavior",
                         Cmd::Edit(Section::Behaviors, obligation.behavior.clone(), false),
                     )));
             } else {
@@ -430,7 +432,7 @@ impl Context<'_> {
         for case in def.cases.iter().filter(|c| cell.cases.contains(&c.key)) {
             let mut row = Row::new(
                 format!("case-{}", case.key),
-                format!("Case · {}", case.key),
+                format!("Test case · {}", case.key),
                 &case.name,
             )
             .detail(json(case));
@@ -442,7 +444,7 @@ impl Context<'_> {
                 .any(|c| c.key == case.key)
             {
                 row = row.open(
-                    "Working case",
+                    "Working test case",
                     Cmd::Go(Page::Detail(Section::Cases, case.key.clone())),
                 );
             }
@@ -544,7 +546,7 @@ impl Context<'_> {
                 Row::new(
                     "empty",
                     "Empty selection",
-                    "Check filters, enabled cases and Host eligibility",
+                    "Check filters, enabled test cases and Host eligibility",
                 )
                 .badge(Tone::Warn, "! Empty"),
             );
@@ -558,7 +560,7 @@ impl Context<'_> {
                 join(&assignment.requires, "None"),
                 assignment.min_pass,
                 quantity(assignment.trials as usize, "trial"),
-                assignment.reasons.join("\n")
+                assignment.display_reasons().collect::<Vec<_>>().join("\n")
             );
             if let Some(case) = plan
                 .definition
@@ -658,10 +660,12 @@ mod tests {
         run.assessment.cells.push(Cell {
             obligation: "one".into(),
             verdict: Verdict::Fail,
+            reason: "Missing or conflicting planned checks".into(),
             active: true,
             ..Cell::default()
         });
-        let source = Matrix::Frozen(run.id);
+        let run_id = run.id;
+        let source = Matrix::Frozen(run_id);
         store.put_run(Box::new(run));
         let ctx = Context {
             session: &session,
@@ -673,11 +677,22 @@ mod tests {
         assert_eq!(page.rows[0].lights, [(Light::Red, true)]);
         assert!(page.rows[0].status.contains("Provisional AI"));
         assert!(page.rows[0].detail.contains("1 failed"));
+        assert!(page.rows[0].detail.contains("Operation  open"));
+        assert!(page.rows[0].detail.contains("Expected behaviors  read"));
         assert_eq!(ctx.grid(source).rows[0].lights, [(Light::Red, true)]);
         assert!(ctx.grid(source).rows[0].detail.contains("Provisional AI"));
         let cell = ctx.cell(source, &page.rows[0].id);
         assert!(cell.actions.is_empty());
         assert!(cell.rows[0].status.contains("Provisional AI"));
+        assert!(
+            cell.rows[0]
+                .detail
+                .contains("Missing or conflicting planned assertions")
+        );
+        assert_eq!(
+            store.run(run_id).unwrap().assessment.cells[0].reason,
+            "Missing or conflicting planned checks"
+        );
         assert!(cell.rows[1].detail.contains("recorded"));
         assert!(!cell.rows[1].detail.contains("elsewhere"));
     }

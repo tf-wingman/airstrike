@@ -55,7 +55,7 @@ pub(super) fn check_text(check: &CheckResult) -> String {
         check.verdict,
         check.expected,
         check.actual,
-        check.reason
+        check.display_reason()
     )
 }
 
@@ -75,7 +75,7 @@ fn observation_text(obs: &Observation, checks: &[&CheckResult]) -> String {
     }
     for grade in &obs.grades {
         info.push_str(&format!(
-            "\n\nJudge  {} · {}\nBehavior  {}\nModel  {}\nReasoning  {}\n{}",
+            "\n\nJudge  {} · {}\nExpected behavior  {}\nModel  {}\nReasoning  {}\n{}",
             grade.agent,
             judgment(grade.verdict, grade.provisional),
             grade.behavior,
@@ -251,7 +251,7 @@ impl Context<'_> {
                 job.held,
                 job.quarantined,
                 quantity(job.trials.len(), "trial"),
-                quantity(checks.len(), "check")
+                quantity(checks.len(), "assertion")
             );
             for check in checks {
                 info.push_str(&format!("\n\n{}", check_text(check)));
@@ -373,21 +373,21 @@ impl Context<'_> {
                 .iter()
                 .find(|c| c.key == case.key);
             info.push_str(&format!(
-                "\n\nFrozen case · r{}\n{}",
+                "\n\nFrozen test case · r{}\n{}",
                 run.plan.revision,
                 json(case)
             ));
             match current {
                 Some(now) if now != case => {
-                    info.push_str(&format!("\n\nWorking case changed\n{}", json(now)))
+                    info.push_str(&format!("\n\nWorking test case changed\n{}", json(now)))
                 }
-                Some(_) => info.push_str("\n\nWorking case matches this run."),
-                None => info.push_str("\n\nThis case has since been removed."),
+                Some(_) => info.push_str("\n\nWorking test case matches this run."),
+                None => info.push_str("\n\nThis test case has since been removed."),
             }
             if current.is_some() {
                 page.action(
                     'd',
-                    "Case",
+                    "Test case",
                     Cmd::Go(Page::Detail(Section::Cases, case.key.clone())),
                 );
             }
@@ -433,7 +433,7 @@ impl Context<'_> {
             }
         }
         page.push(
-            Row::new("assignment", "Placement and case", job.reason.as_str())
+            Row::new("assignment", "Placement and test case", job.reason.as_str())
                 .detail(info)
                 .open("Inspect", Cmd::Inspect),
         );
@@ -721,7 +721,7 @@ mod tests {
             "HTTP  201",
             "Provisional AI",
             "Judge  reviewer",
-            "Behavior  relevance",
+            "Expected behavior  relevance",
             "Model  sample-model",
             "Reasoning  high",
             "Clear answer",

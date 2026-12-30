@@ -1,4 +1,4 @@
-//! Human references belong to one attempt of a provisional Judge check.
+//! Human references belong to one attempt of a provisional Judge assertion.
 //! Keep their identities separate from the current row and job selection.
 
 use airstrike_model::{Calibration, CheckResult, JudgeReference, ReferenceInput, Run, Verdict};
@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 pub const STALE: &str =
-    "Judge review changed. Close the editor, refresh and select the check again.";
+    "Judge review changed. Close the editor, refresh and select the assertion again.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Subject {
