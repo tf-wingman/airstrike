@@ -13,6 +13,7 @@ import {
   timestamp,
 } from '../../ui'
 import { useWorkspace } from '../../workspace'
+import { AskInChat } from './AskInChat'
 import { agentManifest, chatRole, newAgent, providerName, type AgentManifest } from './definitions'
 import {
   AgentEditor,
@@ -80,6 +81,7 @@ function AgentDetails({
     revision,
   } = useWorkspace()
   const { provider, model, problem } = availability(agent, discovery)
+  const close = () => navigate('agents')
   const modes = availableModes(agent.role)
   const last = messages.findLast((m) => m.role === 'assistant' && m.model)
   const cases = definition.cases.filter((c) =>
@@ -90,7 +92,7 @@ function AgentDetails({
     <Drawer
       title={agent.name}
       description={role.name + ' · Target revision ' + revision}
-      onClose={() => navigate('agents')}
+      onClose={close}
       footer={
         <>
           <Button
@@ -102,7 +104,13 @@ function AgentDetails({
             Remove Agent
           </Button>
           {chatRole(agent.role) && (
-            <Button icon={MessageSquare} onClick={() => navigate('chat', agent.key)}>
+            <Button
+              icon={MessageSquare}
+              onClick={() => {
+                close()
+                navigate('chat', agent.key)
+              }}
+            >
               Open chat
             </Button>
           )}
@@ -158,6 +166,12 @@ function AgentDetails({
           )}
         </dl>
         {problem && <Notice tone="warning">{problem}</Notice>}
+        <AskInChat
+          small
+          label="Ask Coordinator about this Agent"
+          focus={{ page: 'agents', kind: 'agent', key: agent.key, enabled: !agent.disabled }}
+          close={close}
+        />
         <section className="agents-compact">
           <h3>Permissions</h3>
           {modes.length ? (

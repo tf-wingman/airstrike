@@ -34,6 +34,8 @@ const api = {
 const saveDefinition = vi.fn()
 const notice = vi.fn()
 const navigate = vi.fn()
+const pick = vi.fn()
+vi.mock('../../shell/chatDock', () => ({ useChatDock: () => ({ pick }) }))
 let route: { id?: string; sub?: string }
 let stale = false
 vi.mock('../../workspace', () => ({
@@ -129,7 +131,28 @@ it('keeps messages from another Target out of the inspector', async () => {
   await dialog.findByText('Available')
   expect(dialog.queryByText('unrelated')).toBeNull()
   await user.click(dialog.getByRole('button', { name: 'Open chat' }))
+  expect(navigate).toHaveBeenCalledWith('agents')
   expect(navigate).toHaveBeenCalledWith('chat', 'case_author')
+  expect(pick).not.toHaveBeenCalled()
+})
+
+it('asks the Coordinator about one suspended Agent without sending its instructions', async () => {
+  route = { id: 'author-2' }
+  render(<AgentsPage />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ask Coordinator about this Agent' }))
+  expect(pick).toHaveBeenCalledWith({
+    page: 'agents',
+    target_id: 'target',
+    revision: 4,
+    kind: 'agent',
+    key: 'author-2',
+    enabled: false,
+    config: {},
+    column: '',
+    dirty: false,
+  })
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('agents')
+  expect(saveDefinition).not.toHaveBeenCalled()
 })
 
 it('links deterministic roles in the Program Tree to their contracts', async () => {
