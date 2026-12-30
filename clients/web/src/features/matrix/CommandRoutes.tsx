@@ -5,7 +5,7 @@ import { Button, Field, IconButton, Search } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Selection } from '../resources/editor'
 import { withFilter } from '../resources/records'
-import { count, search, usePage } from '../resources/shared'
+import { count, usePage } from '../resources/shared'
 import { keyPattern } from './declarations'
 import { filterText } from './Rules'
 
@@ -46,6 +46,7 @@ export function CommandField({
 }
 
 const limit = 1024
+const pageSize = 6
 
 function RouteEditor({
   route,
@@ -131,11 +132,15 @@ export function CommandRoutes({ routes, edit }: { routes: CommandRoute[]; edit?:
   const [position, setPosition] = useState<number | undefined>(() =>
     edit && routes.length === 1 && !Object.keys(routes[0].when).length ? 0 : undefined,
   )
-  const matches = routes
-    .map(({ command, when }, index) => ({ index, command, condition: filterText(when) }))
-    .filter(({ command, condition }) => search(query, command, condition))
-  const page = usePage(matches, 'Routes', 6, query)
   const editing = edit && position !== undefined && routes[position]
+  const terms = query.trim().toLowerCase().split(/\s+/)
+  const matches = (editing ? [] : routes)
+    .map(({ command, when }, index) => ({ index, command, condition: filterText(when) }))
+    .filter(({ command, condition }) => {
+      const text = (command + ' ' + condition).toLowerCase()
+      return terms.every((term) => text.includes(term))
+    })
+  const page = usePage(matches, 'Routes', pageSize, query)
   return (
     <section className="stack command-routes" aria-label="Command routes">
       {edit && (
@@ -182,7 +187,7 @@ export function CommandRoutes({ routes, edit }: { routes: CommandRoute[]; edit?:
         />
       ) : (
         <>
-          {(routes.length > 6 || query) && (
+          {(routes.length > pageSize || query) && (
             <div
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault()
