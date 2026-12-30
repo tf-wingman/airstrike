@@ -518,6 +518,27 @@ it('pins a single explicit approval to the reviewed revision without a model', a
   )
 })
 
+it.each(['expected_behavior', 'expected-behavior'])(
+  'recognizes /approve %s and pins the same saved entry',
+  async (alias) => {
+    const user = userEvent.setup()
+    render(<ChatPage />)
+    await screen.findByText('Ask Coordinator')
+    typeRequest('/approve ' + alias + ' save')
+    expect(
+      screen.getByRole('option', {
+        name: 'Expected behavior · Save a note · save',
+        selected: true,
+      }),
+    ).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Send /approve' }))
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      { agent: 'coordinator', content: '/approve behavior save @1' },
+      expect.any(AbortSignal),
+    )
+  },
+)
+
 it('offers owners eligible drafts and idempotent endorsements without changing bindings', async () => {
   const user = userEvent.setup()
   isOwner = true
@@ -537,7 +558,7 @@ it('offers owners eligible drafts and idempotent endorsements without changing b
     'campaign draft',
     'program draft',
   ])
-  expect(screen.getByText('host · Draft · known · Approved')).toBeTruthy()
+  expect(screen.getByText('Host · Draft · known · Approved')).toBeTruthy()
   expect(screen.getByText(/activates nothing/)).toBeTruthy()
   typeRequest('/approve program active')
   expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
@@ -562,7 +583,7 @@ it('lets owners review the matrix and explicitly approve its pinned revision off
   await user.click(screen.getByText('Review Editing in Target revision 1'))
   expect(
     screen.getByText(
-      /2 variants · 2 columns · 1 ticked · 1 unticked · 1 inapplicable · 1 undecided/,
+      /2 configurations · 2 columns · 1 ticked · 1 unticked · 1 inapplicable · 1 undecided/,
     ),
   ).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Open Spec Matrix' }))
@@ -611,7 +632,7 @@ it('blocks owner-only approval when authority changes before submission', async 
   isOwner = false
   rerender(<ChatPage />)
   expect(screen.getByText(/Other drafts require a Target owner/)).toBeTruthy()
-  expect(screen.queryByText('dimension · Draft · draft')).toBeNull()
+  expect(screen.queryByText('Parameter · Draft · draft')).toBeNull()
   expect(screen.getByRole('button', { name: 'Send /approve' }).hasAttribute('disabled')).toBe(true)
   await user.click(screen.getByLabelText('Message'))
   await user.keyboard('{Control>}{Enter}{/Control}')

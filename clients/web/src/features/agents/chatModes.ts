@@ -34,7 +34,7 @@ export const modes = [
     title: 'Approve',
     effect:
       'Approve one detail without a model call. Approval grants no permissions and activates nothing.',
-    example: 'behavior ',
+    example: 'expected_behavior ',
   },
   {
     command: '/run',
@@ -46,8 +46,8 @@ export const modes = [
     command: '/iterate',
     title: 'Iterate',
     effect:
-      'Goal optional. Use repeat-safe fixtures only. The Coordinator can revise and run a scoped test, wait for evidence, then add useful deterministic checks and repeat the same steps once. One reply confirms launches. Interrupt stops iteration. Manage accepted jobs in Runs.',
-    example: 'Test one repeat-safe workflow and improve its checks if the run reveals a gap.',
+      'Goal optional. Use repeat-safe fixtures only. The Coordinator can revise and run a scoped test, wait for evidence, then add useful deterministic assertions and repeat the same steps once. One reply confirms launches. Interrupt stops iteration. Manage accepted jobs in Runs.',
+    example: 'Test one repeat-safe workflow and improve its assertions if the run reveals a gap.',
   },
 ] as const
 
@@ -84,7 +84,7 @@ export function starterFor(mode: Mode, role: AgentRole) {
     if (role === 'specification')
       return draftFor(
         mode,
-        'Define a Spec Matrix for the main workflow with dimensions, actions and expected behaviors. Preserve existing coverage.',
+        'Define a Spec Matrix for the main workflow with parameters, operations and expected behaviors. Preserve existing coverage.',
       )
     if (role === 'program_author')
       return draftFor(
@@ -112,6 +112,26 @@ export function withContext(draft: string, context: string) {
 function endorsable(origin: Origin | undefined, ready = true) {
   return origin === 'approved' || (origin === 'inferred' && ready)
 }
+
+// Keep selectors on the original keys for existing drafts and older servers.
+const aliases = new Map([
+  ['operation', 'action'],
+  ['expected_behavior', 'behavior'],
+  ['expected-behavior', 'behavior'],
+  ['parameter', 'dimension'],
+])
+
+export function approvalKind(token: string) {
+  return aliases.get(token) ?? token
+}
+
+export const approvalNames = new Map([
+  ['action', 'Operation'],
+  ['behavior', 'Expected behavior'],
+  ['dimension', 'Parameter'],
+  ['case', 'Test case'],
+  ['matrix', 'Spec Matrix'],
+])
 
 export function approvalChoices(definition: Definition, owner: boolean) {
   const suite = [
@@ -149,8 +169,8 @@ export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
     return (
       mode.effect +
       (owner
-        ? ' Owners can also endorse inferred drafts for unbound Hosts, disabled Resources, dimensions, Spec Matrices, non-retired campaigns and inactive Programs.'
-        : ' Choose an action, behavior or case. Other drafts require a Target owner.')
+        ? ' Owners can also endorse inferred drafts for unbound Hosts, disabled Resources, parameters, Spec Matrices, non-retired campaigns and inactive Programs.'
+        : ' Choose an operation, expected behavior or test case. Other drafts require a Target owner.')
     )
   }
   if (mode.command === '/discover') {
@@ -162,7 +182,7 @@ export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
     switch (role) {
       case 'coordinator':
         return (
-          'Can add Spec Matrices, campaigns and Program clones or revise and remove inferred actions, behaviors and cases.' +
+          'Can add Spec Matrices, campaigns and Program clones or revise and remove inferred operations, expected behaviors and test cases.' +
           (owner ? ' Can tick or untick applicable cells in unapproved matrices.' : '')
         )
       case 'discovery':
@@ -170,7 +190,7 @@ export function requestEffect(mode: Mode, role: AgentRole, owner: boolean) {
           ? 'Can add resource requirements and matrix entries.'
           : 'Can add matrix entries. Only an owner can add inventory.'
       case 'specification':
-        return 'Can add dimensions and Spec Matrices or revise and remove inferred actions and behaviors.'
+        return 'Can add parameters and Spec Matrices or revise and remove inferred operations and expected behaviors.'
       case 'case_author':
         return 'Can add campaigns and change or remove inferred cases.'
       case 'program_author':

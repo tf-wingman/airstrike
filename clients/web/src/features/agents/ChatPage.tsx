@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Agent, Message, SpecMatrix } from '../../generated'
 import { useChatDock } from '../../shell/chatDock'
-import { Button, Empty, IconButton, Notice, Status, errorMessage } from '../../ui'
+import { Button, Empty, IconButton, Notice, Status, errorMessage, humanize } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Output } from '../execution/output'
 import { count } from '../resources/shared'
@@ -23,6 +23,8 @@ import { AgentEditor, ProviderSetup, availability, useProviders } from './Provid
 import { agentManifest, chatRole, providerName } from './definitions'
 import {
   approvalChoices,
+  approvalKind,
+  approvalNames,
   availableModes,
   bodyOf,
   draftFor,
@@ -53,8 +55,8 @@ function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
   return (
     <div className="agents-compact">
       <span>
-        {count(matrix.variants.length, 'variant')} · {count(matrix.columns.length, 'column')} ·{' '}
-        {totals.required} ticked
+        {count(matrix.variants.length, 'configuration')} · {count(matrix.columns.length, 'column')}{' '}
+        · {totals.required} ticked
         {' · '}
         {totals.off} unticked · {totals.not_applicable} inapplicable · {totals.undecided} undecided
       </span>
@@ -165,7 +167,8 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
       ? 'Remove the selection or exclude the current view to send a Target-wide command.'
       : undefined)
   const choices = approving ? approvalChoices(definition, isOwner) : []
-  const [kind, key, suppliedRevision, extra] = bodyOf(draft).split(/\p{White_Space}+/u)
+  const [token, key, suppliedRevision, extra] = bodyOf(draft).split(/\p{White_Space}+/u)
+  const kind = approvalKind(token)
   const choice = choices.find((item) => item.kind === kind && item.entry.key === key)
   const drifted =
     draftRevision !== revision || (!!suppliedRevision && suppliedRevision !== '@' + revision)
@@ -428,7 +431,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
                 </option>
                 {choices.map(({ kind, entry }) => (
                   <option key={kind + ' ' + entry.key} value={kind + ' ' + entry.key}>
-                    {kind} · {entry.name} · {entry.key}
+                    {approvalNames.get(kind) ?? humanize(kind)} · {entry.name} · {entry.key}
                     {entry.origin === 'approved' && ' · Approved'}
                   </option>
                 ))}

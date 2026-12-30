@@ -34,7 +34,7 @@ export function AgentRemoval({ agent, onClose }: { agent: Agent; onClose: () => 
     (base.revision !== revision
       ? 'The Target changed. Review this Agent again.'
       : linked
-        ? 'Reassign linked checks or case steps before removing this Agent.'
+        ? 'Reassign linked assertions or test steps before removing this Agent.'
         : undefined)
 
   async function remove() {
