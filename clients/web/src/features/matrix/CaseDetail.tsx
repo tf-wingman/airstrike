@@ -322,6 +322,7 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
     () =>
       assignment
         ? caseMatrixIndex(run.plan.definition)(test, {
+            matrix: run.plan.scope.matrix,
             configuration: assignment.config,
             requiredOnly: true,
           })

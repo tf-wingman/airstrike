@@ -3,12 +3,13 @@ import type {
   CommandRoute,
   Definition,
   Labels,
+  ProductCaseLink,
   Run,
   SpecMatrix,
   TestCase,
 } from '../../generated'
 import { keyPattern } from './declarations'
-import { matchesFilters } from './product'
+import { matchesExpectation, matchesFilters, productLookup } from './product'
 export { matchesFilters } from './product'
 
 // A case can have several jobs in a single run. Resolve the exact assignment
@@ -93,8 +94,12 @@ export type CaseMatrix = {
 
 // This is a definition index. Keep disabled cases and unticked cells linked
 // for inspection even though the planner omits them from execution.
-export function caseMatrixIndex(definition: Definition) {
+export function caseMatrixIndex(definition: Definition, resolved: ProductCaseLink[] = []) {
   const behaviors = new Map(definition.behaviors.map((item) => [item.key, item]))
+  const products = new Map<string, ReturnType<typeof productLookup>>()
+  const checked = new Map(
+    resolved.map((link) => [JSON.stringify([link.case, link.matrix, link.behavior]), link]),
+  )
   const columns = new Map<string, SpecMatrix[]>()
   for (const matrix of definition.matrices ?? []) {
     for (const key of matrix.columns) {
@@ -117,6 +122,28 @@ export function caseMatrixIndex(definition: Definition) {
         for (const matrix of columns.get(column) ?? []) {
           if (scope?.matrix && scope.matrix !== matrix.key) continue
           if (exact && Object.keys(exact).length !== matrix.dimensions.length) continue
+          if (matrix.product) {
+            const link = links.get(matrix.key) ?? { matrix, checks: new Map() }
+            if (exact) {
+              if (!products.has(matrix.key))
+                products.set(matrix.key, productLookup(definition, matrix))
+              const row = products.get(matrix.key)?.row(exact)
+              if (!row || !matchesCase(test, exact) || !matchesFilters(behavior.when, exact))
+                continue
+              const intent = row.intent(column)
+              const expected = row.expected(column)
+              if (intent === 'not_applicable' || (scope?.requiredOnly && intent !== 'required'))
+                continue
+              if (expected && !matchesExpectation(expected, key)) continue
+              link.checks.set(key, exact)
+            } else {
+              const match = checked.get(JSON.stringify([test.key, matrix.key, key]))
+              if (!match || scope?.requiredOnly) continue
+              link.checks.set(key, match.config)
+            }
+            links.set(matrix.key, link)
+            continue
+          }
           for (const { config, cells } of matrix.variants) {
             if (cells[column] === 'not_applicable') continue
             if (scope?.requiredOnly && cells[column] !== 'required') continue

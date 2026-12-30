@@ -80,3 +80,33 @@ it('rejects invalid filter links instead of silently widening them', () => {
   ])
     expect(readCaseFilter(raw)).toBeNull()
 })
+
+it('uses product links for unscoped cases and rechecks exact frozen assignments', () => {
+  const { definition } = preparedRun().plan
+  const config = { mode: 'safe' }
+  const test = definition.cases[0]
+  const product: SpecMatrix = {
+    ...matrix,
+    dimensions: ['mode'],
+    variants: [],
+    product: { default: 'required' },
+  }
+  definition.matrices = [product]
+  const find = caseMatrixIndex(definition, [
+    { matrix: matrix.key, case: test.key, behavior: 'denied', config },
+  ])
+  expect(find(test)[0].checks.get('denied')).toEqual(config)
+  expect(find(test, { configuration: config, requiredOnly: true })[0].checks.get('denied')).toEqual(
+    config,
+  )
+  expect(find(test, { configuration: { mode: 'unlisted' } })).toEqual([])
+  product.product!.overrides = [
+    { config, cells: { 'action:read': { expected: { text: 'Review manually' } } } },
+  ]
+  expect(caseMatrixIndex(definition)(test, { configuration: config })).toEqual([])
+  product.product!.overrides = [{ config, cells: { 'action:read': { intent: 'off' } } }]
+  expect(caseMatrixIndex(definition)(test, { configuration: config, requiredOnly: true })).toEqual(
+    [],
+  )
+  expect(caseMatrixIndex(definition)(test, { configuration: config })).toHaveLength(1)
+})
