@@ -42,13 +42,18 @@ session. Ctrl+Q or Command+Q closes the window.
 
 ## From a Target to a run
 
+Each Target opens on **Overview**. **Test Design** groups Resources, Spec
+Matrices, Test Cases and Campaigns. **Test Execution** groups Runs, Results
+and Incidents. **Automation** contains Agents and Programs. Open **Settings**
+to manage the current Target.
+
 1. Open a Target or use **New Target** as an administrator. Source metadata
    identifies the project. The server operator separately authorizes access to
    its source, Host bindings and commands. Switching Targets discards unsaved
    drafts and selections.
 2. In **Resources**, owners can declare dedicated Hosts and attach
    resources. Use **Bindings** to inspect the available local and SSH
-   connections. **Capabilities** describes what a Host provides. A test
+   connections. **Capabilities** lists what a Host provides. A test
    case can require matching capabilities. Select a Host and choose **Probe**
    to check its availability.
 3. In **Spec Matrices**, define what each configuration must do. In
@@ -56,7 +61,8 @@ session. Ctrl+Q or Command+Q closes the window.
    verify expected behaviors. One test case can cover several cells. For a
    **Browser** task, enter the starting URL and add browser interactions in
    order. Use role, label, text, test ID, placeholder or CSS locators. Uploads
-   refer to operator-staged files on the worker. **Campaigns** groups the work.
+   refer to operator-staged files on the worker. Use **Campaigns** to save a
+   selection of test cases and configurations for repeated runs.
 4. In **Runs**, open **Plan a run** or use **Start run** from Overview, a
    Host, test case or Campaign. The preview shows how the filters combine,
    which jobs would run and what would block them. Review the current revision
@@ -148,7 +154,7 @@ a linked run for its exact configuration and prerequisites.
   Switching pages or collapsing the panel keeps your draft for each Agent.
   Changing Targets or signing out clears drafts.
   **Ask Coordinator** attaches the selected item. **Use current view**
-  replaces an attachment. Direct requests such as “disable this case”
+  replaces an attachment. Direct requests such as “disable this test case”
   require **Apply change**. Ctrl+Enter or Command+Enter sends read-only
   messages. Ordinary questions and
   `/review` request read-only analysis. Depending on the role, `/discover`
