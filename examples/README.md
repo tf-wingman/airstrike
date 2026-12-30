@@ -3,7 +3,7 @@
 Can a document change even after the app reports “permission denied”? This
 tour checks the decision and the reopened document separately. The local
 worker emits fixed sample receipts using `echo`. AirStrike plans, executes,
-logs and evaluates the checks. No document service or model is involved.
+logs and evaluates the assertions. No document service or model is involved.
 
 For an AI product, try [the refund reply](refund-reply.md). Two fields
 pass while the assistant promises a payout that nobody approved.
@@ -28,9 +28,9 @@ airstrike import "$target" examples/document-checks.json --keep-agents \
 airstrike preview "$target" | jq '.obligations[] | select(.disposition == "missing") | {behavior, config}'
 ```
 
-Five promises apply across the two roles. Four have checks. The editor's
+Five promises apply across the two roles. Four have assertions. The editor's
 revision history has no observer yet, so `attributed` appears as a gap.
-Open **Document checks → Spec matrices → Editing** in a client.
+Open **Document checks → Spec Matrices → Editing** in a client.
 
 | Document role | Save changes | Reopen document | Read revision history |
 | --- | :---: | :---: | :---: |
@@ -51,7 +51,7 @@ airstrike run "$target" "$first" --check > "$tour/pass.json"
 jq '.assessment | {verdict, counts}' "$tour/pass.json"
 ```
 
-The viewer job takes about four seconds. Both checks should be green
+The viewer job takes about four seconds. Both assertions should be green
 in **Execution**. The editor row stays outside this Campaign.
 The save was refused for the expected reason and reopening returned
 `document v1`. In the client, open the job and inspect the two step logs.
@@ -74,8 +74,8 @@ airstrike run "$target" "$second" --wait | jq '.assessment.checks[] | {behavior,
 airstrike replay "$target" "$first" | jq '{verdict, counts}'
 ```
 
-The second run shows a green refusal and a red preservation check. Replay
-recomputes the first run from its original evidence. Both original checks
+The second run shows a green refusal and a red preservation assertion. Replay
+recomputes the first run from its original evidence. Both original assertions
 still pass, and replay starts no jobs.
 
 ## Release the Host

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="340" viewBox="0 0 960 340" role="img" aria-labelledby="title description">
   <title id="title">Spec Matrix for the Document checks example</title>
-  <desc id="description">Four of five applicable behaviors have checks. The editor saves and sees version 2. The viewer is refused and sees version 1. No check identifies the editor in revision history. This requirement does not apply to viewers.</desc>
+  <desc id="description">Four of five expected behaviors have assertions. The editor saves and sees version 2. The viewer is refused and sees version 1. No assertion verifies who made the edit. This requirement does not apply to viewers.</desc>
   <defs>
     <g id="pass">
       <circle r="15" fill="#008557"/>
@@ -28,7 +28,7 @@
   <path fill="none" stroke="#c3ccce" stroke-width="1.5" d="M268 76V340M609 76V340M0 136H960M0 204H960M0 272H960M1 76V339H959V76"/>
   <g font-family="Arial, Helvetica, sans-serif" font-weight="bold" fill="#10264a">
     <g font-size="22" letter-spacing="2.8" fill="#465979">
-      <text x="30" y="114">ACTION</text>
+      <text x="30" y="114">OPERATION</text>
       <text x="300" y="114">EDITOR</text>
       <text x="642" y="114">VIEWER</text>
     </g>
@@ -48,7 +48,7 @@
       <text x="689" y="248">Version 1</text>
       <path fill="#ffbf32" stroke="#9a5a00" stroke-width="1.6" d="M316 289 333 319H299Z"/>
       <path stroke="#633b00" stroke-width="3.8" d="M316 299V309M316 312V315"/>
-      <text x="347" y="316" fill="#714100">Missing check</text>
+      <text x="347" y="316" fill="#714100">No assertion</text>
       <path stroke="#727b89" stroke-width="3.2" d="M645 306H671"/>
       <text x="689" y="316" fill="#586478" font-weight="normal">Not applicable</text>
     </g>

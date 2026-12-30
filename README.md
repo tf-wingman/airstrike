@@ -18,7 +18,7 @@ Our goal is **millions of test cases simultaneously per project**.
 
 A viewer gets `permission denied`. Did the document change anyway?
 
-[![Spec Matrix. The editor saves version 2. The viewer gets a refusal and still sees version 1. Four checks pass. No check identifies the editor in revision history.](assets/matrix.svg)](examples/document-checks.json)
+[![Spec Matrix. The editor saves version 2. The viewer gets a refusal and still sees version 1. Four assertions pass. No assertion verifies who made the edit.](assets/matrix.svg)](examples/document-checks.json)
 
 The matrix shows both roles. [Run the viewer campaign](examples/README.md)
 and change the second response to `document v2`. **Reopen** turns red while
@@ -34,7 +34,7 @@ runs. Stop at a safe boundary, resume, abort or retry.
 
 In the [AI support demo](examples/refund-reply.md), a chatbot returns the
 right ticket and status, then promises a refund by Friday. Two scripted
-checks pass. [Ask a Judge](docs/agents.md#choose-when-a-model-should-run)
+assertions pass. [Ask a Judge](docs/agents.md#choose-when-a-model-should-run)
 to catch the unsupported promise. **Replay** uses the recorded evidence
 without another model call.
 

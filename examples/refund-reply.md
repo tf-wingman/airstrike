@@ -7,7 +7,7 @@ The customer has just been promised money they might never receive.
 
 The [sample](refund-reply.json) uses one fixed reply from a fictional
 support assistant. An Echo step emits JSON and a parser extracts its fields.
-There is no live chatbot or payment system. Start with two exact checks.
+There is no live chatbot or payment system. Start with two exact assertions.
 Optionally ask a Judge to assess the promise in the **same observation**.
 
 Use the [local setup](../docs/start.md), with the `local` Host free, the
@@ -35,7 +35,7 @@ jq '.jobs[].trials[].attempts[].observations[].data' "$tour/result.json"
 jq '.assessment.checks[] | {behavior, verdict, actual}' "$tour/result.json"
 ```
 
-Expect two passes. The `promise` check was outside this Campaign. To finish
+Expect two passes. The `promise` assertion was outside this Campaign. To finish
 offline, [release the Host](#release-the-host).
 
 ## Ask one Judge about the promise
@@ -75,7 +75,7 @@ The original report and replay will still show the Judge's pass.
 ## Optional exercise with missing evidence
 
 Remove only the customer-facing reply. This run requests a second judgment.
-The rubric calls for abstention. The two structured checks still have evidence.
+The rubric calls for abstention. The two structured assertions still have evidence.
 
 ```bash
 airstrike target "$target" > "$tour/current.json"
@@ -102,5 +102,5 @@ jq '.definition | .hosts[0].binding = ""' "$tour/current.json" |
 
 To exercise a real assistant, replace the sample Echo with a
 [scripted HTTP request](../docs/definitions.md#a-scripted-request-with-one-semantic-check)
-on a Host granted access to a test service. Keep direct checks for ticket
+on a Host granted access to a test service. Keep direct assertions for ticket
 state and use a separate ledger observation to verify any actual payment.
