@@ -39,6 +39,7 @@ const workspace = {
   api: { preview: vi.fn(), run: vi.fn() },
   notice: vi.fn(),
   navigate: vi.fn(),
+  launch: vi.fn(),
   saveDefinition: vi.fn(),
 }
 vi.mock('../../workspace', () => ({ useWorkspace: () => workspace }))
@@ -106,6 +107,40 @@ it('explains an unselected sheet and keeps the working link at the same matrix',
   expect(screen.getByText('2 matrices')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'View specification' }))
   expect(workspace.navigate).toHaveBeenCalledWith('matrix', undefined, sub)
+})
+
+it('opens a preview for this matrix or one exact saved row and never runs an unsaved tick', async () => {
+  const user = userEvent.setup()
+  workspace.route = { sub: key }
+  render(<MatrixPage />)
+  const button = await screen.findByRole('button', { name: 'Run matrix' })
+  await user.click(button)
+  expect(workspace.launch).toHaveBeenCalledWith({ matrix_id: 'reader' })
+  await user.click(screen.getByRole('button', { name: /Run variant · mode=safe/ }))
+  expect(workspace.launch).toHaveBeenLastCalledWith({
+    matrix_id: 'reader',
+    variant: { mode: 'safe' },
+  })
+  await user.click(screen.getByRole('checkbox', { name: /Denies access · mode=safe/ }))
+  expect(screen.queryByRole('button', { name: /Run variant/ })).toBeNull()
+  expect(button.hasAttribute('disabled')).toBe(true)
+  await user.click(button)
+  expect(workspace.launch).toHaveBeenCalledTimes(2)
+})
+
+it('opens the saved matrix selected for launch when a run contains shared checks', () => {
+  const previous = workspace.latestRun
+  workspace.latestRun = {
+    ...run,
+    plan: { ...run.plan, scope: { ...run.plan.scope, matrix: 'outside' } },
+  }
+  try {
+    render(<MatrixPage />)
+    expect(screen.getByRole('heading', { name: 'Other' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Run matrix' })).toBeNull()
+  } finally {
+    workspace.latestRun = previous
+  }
 })
 
 it('saves only the edited matrix at the reviewed revision and preserves its shared test case', async () => {

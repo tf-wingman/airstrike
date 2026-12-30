@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { SlidersHorizontal } from 'lucide-react'
+import { Play, SlidersHorizontal } from 'lucide-react'
 import type { Definition, Labels, SpecMatrix } from '../../generated'
-import { Button, Empty, Notice, Search, Status } from '../../ui'
+import { Button, Empty, IconButton, Notice, Search, Status } from '../../ui'
 import { count } from '../resources/shared'
 import { Pager } from './Grid'
 import { type Fact, type Selection, configLabel } from './projection'
@@ -28,6 +28,7 @@ function qualifiers({ dimensions, variants }: SpecMatrix) {
 }
 
 export function SpecGrid({
+  launchRow,
   showSpecification,
   definition,
   matrix,
@@ -38,6 +39,7 @@ export function SpecGrid({
   inspect,
   change,
 }: {
+  launchRow?: (variant: Labels) => void
   showSpecification?: () => void
   definition: Definition
   matrix: SpecMatrix
@@ -390,6 +392,19 @@ export function SpecGrid({
                                   </small>
                                 )}
                               </span>
+                              {i === 0 &&
+                                editable &&
+                                launchRow &&
+                                Object.values(cells).includes('required') && (
+                                  <IconButton
+                                    className="spec-launch-row"
+                                    small
+                                    icon={Play}
+                                    label={'Run variant · ' + description}
+                                    title="Preview this row’s ticked checks"
+                                    onClick={() => launchRow(config)}
+                                  />
+                                )}
                             </div>
                           </As>
                         )

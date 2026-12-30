@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ListChecks,
   Pencil,
+  Play,
   Plus,
   Settings2,
   SquareCheck,
@@ -70,6 +71,7 @@ export function resolveMatrix(
     })
   }
   if (run) {
+    if (run.plan.scope.matrix) return matrices.find((m) => m.key === run.plan.scope.matrix)
     const selected = run.plan.obligations.filter((item) => item.disposition === 'selected')
     if (selected.length)
       return matrices.find((m) => sheetResults(definition, m, selected, true).size) ?? matrices[0]
@@ -136,7 +138,7 @@ export function SpecPage({
   stale: boolean
   editMatrix: (matrix?: SpecMatrix) => void
 }) {
-  const { snapshot, revision, runs, navigate, notice, canWrite, saveDefinition, route } =
+  const { snapshot, revision, runs, navigate, notice, canWrite, saveDefinition, route, launch } =
     useWorkspace()
   const [edit, setEdit] = useState<RuleEdit>()
   const [busy, setBusy] = useState(false)
@@ -149,6 +151,7 @@ export function SpecPage({
   const currentItem = snapshot.definition.matrices?.find((m) => m.key === matrix.key)
   const conflict = !!draft && draft.revision !== revision
   const disabled = busy || conflict || !canWrite || stale
+  const canLaunch = !disabled && !draft && !run
   const preview = usePreview(!run && !conflict)
   const plan = run?.plan ?? preview.plan
   const facts = useMemo(
@@ -248,6 +251,23 @@ export function SpecPage({
           {canWrite && (
             <Button icon={Plus} disabled={!!draft || stale} onClick={() => editMatrix()}>
               New matrix
+            </Button>
+          )}
+          {canWrite && !run && (
+            <Button
+              icon={Play}
+              disabled={
+                !canLaunch ||
+                !matrix.variants.some(({ cells }) => Object.values(cells).includes('required'))
+              }
+              title={
+                draft
+                  ? 'Save changes before running'
+                  : 'Preview all ticked rows, including those outside the current filters'
+              }
+              onClick={() => launch({ matrix_id: matrix.key })}
+            >
+              Run matrix
             </Button>
           )}
         </div>
@@ -354,6 +374,7 @@ export function SpecPage({
         </Notice>
       )}
       <SpecGrid
+        launchRow={canLaunch ? (variant) => launch({ matrix_id: matrix.key, variant }) : undefined}
         showSpecification={run && currentItem ? working : undefined}
         matrix={matrix}
         base={base}

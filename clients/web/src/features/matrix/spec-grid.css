@@ -169,6 +169,11 @@
   padding-left: 14px;
   border-right: 1px solid var(--line);
 }
+.spec-axis .spec-launch-row {
+  margin-inline-start: auto;
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
 .spec-scroll thead .spec-axis > div > span {
   max-width: 85px;
 }
