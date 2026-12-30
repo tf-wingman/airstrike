@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, Copy, Pencil, Play, ScrollText } from 'lucide-react'
 import type { Definition, Run, RunSummary, TestCase } from '../../generated'
+import { displayReason } from '../../terms'
 import { HistoryControl } from '../../shell/HistoryControl'
 import {
   Button,
@@ -85,7 +86,7 @@ function DefinitionView({
       {!!definition.matrices?.length && (
         <div className="toolbar">
           <span className="muted">{links.length > 1 ? 'Spec Matrices' : 'Spec Matrix'}</span>
-          {links.length ? <MatrixLinks links={links} run={run} /> : 'No linked variants'}
+          {links.length ? <MatrixLinks links={links} run={run} /> : 'No linked configurations'}
         </div>
       )}
       <details>
@@ -105,7 +106,7 @@ function DefinitionView({
           </dd>
           {!!Object.keys(test.labels).length && (
             <>
-              <dt>Labels</dt>
+              <dt>Required capabilities</dt>
               <dd>{configLabel(test.labels)}</dd>
             </>
           )}
@@ -159,7 +160,7 @@ function DefinitionView({
               test.steps.some((step) =>
                 step.behaviors.some((key) => behaviors.get(key)?.critical),
               ) &&
-              ' · Critical behaviors require every trial'}
+              ' · Critical expected behaviors require every trial'}
           </dd>
           {!!test.tags.length && (
             <>
@@ -190,8 +191,8 @@ function DefinitionView({
               </span>
             </div>
             <div className="muted">
-              Action {action?.name || step.action} · Timeout {duration(step.timeout_ms || 30000)} ·{' '}
-              {step.parser || 'Default parser'}
+              Operation {action?.name || step.action} · Timeout {duration(step.timeout_ms || 30000)}{' '}
+              · {step.parser || 'Default parser'}
             </div>
             {action?.precondition && <p>{action.precondition}</p>}
             {!!step.requires.length && <span>Requires {step.requires.join(', ')}</span>}
@@ -230,7 +231,7 @@ function DefinitionView({
               )
             })}
             <details>
-              <summary>{rules.length ? 'Task inputs and check rules' : 'Task inputs'}</summary>
+              <summary>{rules.length ? 'Task inputs and assertion rules' : 'Task inputs'}</summary>
               {rules.map((item) => (
                 <div key={item.key} className="inventory-line">
                   <span>{item.name || item.key}</span>
@@ -258,6 +259,12 @@ function comparedInputs(test: TestCase, definition: Definition) {
   }
 }
 
+const comparedLabels: Partial<Record<keyof ReturnType<typeof comparedInputs>, string>> = {
+  actions: 'Operations',
+  behaviors: 'Expected behaviors',
+  labels: 'Required capabilities',
+}
+
 function Compare({ test, run }: { test: TestCase; run: Run }) {
   const { snapshot, revision } = useWorkspace()
   const current = snapshot.definition.cases.find((item) => item.key === test.key)
@@ -273,13 +280,17 @@ function Compare({ test, run }: { test: TestCase; run: Run }) {
     (key) => JSON.stringify(old[key]) !== JSON.stringify(next[key]),
   )
   if (!fields.length)
-    return <Notice>The case, actions and behaviors match working revision {revision}.</Notice>
+    return (
+      <Notice>
+        The case, operations and expected behaviors match working revision {revision}.
+      </Notice>
+    )
   return (
     <div className="stack">
       <h3>{count(fields.length, 'changed field')}</h3>
       {fields.map((key) => (
         <details key={key}>
-          <summary>{humanize(key)}</summary>
+          <summary>{comparedLabels[key] ?? humanize(key)}</summary>
           <div className="case-diff">
             <div>
               Frozen revision {run.plan.revision}
@@ -370,7 +381,7 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
       </div>
       {(job?.reason || assignment.blocked) && (
         <Notice tone="warning">
-          <Output text={job?.reason || assignment.blocked} />
+          <Output text={job?.reason || displayReason(assignment.blocked)} />
         </Notice>
       )}
       {!job && <Notice tone="warning">No job record is available for this assignment.</Notice>}
@@ -389,7 +400,7 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
             configuration
           </summary>
           <p className="muted small-text">
-            The plan omits steps that no selected check or prerequisite needs.
+            The plan omits steps that no selected assertion or prerequisite needs.
           </p>
           <ol>
             {test.steps.map((step) => (
@@ -403,9 +414,9 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
       )}
       {job && logs && <RunLogs run={run} job={job} />}
       <h3>
-        Checks <span className="inventory-count">{checks.length}</span>
+        Assertions <span className="inventory-count">{checks.length}</span>
       </h3>
-      {!checks.length && <p className="muted">No check results have been recorded.</p>}
+      {!checks.length && <p className="muted">No assertion results have been recorded.</p>}
       {checks.slice(0, limit).map((result, index) => (
         <div key={assignment.key + result.key + result.trial_id + index}>
           <div className="toolbar small-text muted">
@@ -418,7 +429,7 @@ function Execution({ test, run, selected }: { test: TestCase; run: Run; selected
         </div>
       ))}
       {checks.length > limit && (
-        <Button onClick={() => setLimit(limit + 12)}>Show more checks</Button>
+        <Button onClick={() => setLimit(limit + 12)}>Show more assertions</Button>
       )}
     </div>
   )
@@ -521,7 +532,7 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
   return (
     <>
       <Button variant="quiet" small icon={ArrowLeft} onClick={() => navigate('cases')}>
-        Test cases
+        Test Cases
       </Button>
       <PageHeader
         title={test.name || test.key}
@@ -630,7 +641,7 @@ function CaseView({ test, run, assignment, edit }: Detail & { edit: (value: Draf
               description={
                 hasOlderRuns
                   ? 'Load older runs to look further back.'
-                  : 'Start a run to freeze the case and collect its checks.'
+                  : 'Start a run to freeze the case and collect its assertion results.'
               }
             />
           ) : (

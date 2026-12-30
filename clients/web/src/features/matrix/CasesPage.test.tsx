@@ -116,7 +116,9 @@ it('lists enabled cases first and filters by named matrix including disabled cas
   )
   workspace.snapshot.definition = definition
   const view = render(<CasesPage />)
-  const table = screen.getByRole('table', { name: 'Test cases' })
+  expect(screen.getByRole('heading', { name: 'Test Cases' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'No assertions' })).toBeTruthy()
+  const table = screen.getByRole('table', { name: 'Test Cases' })
   const rows = within(table).getAllByRole('row')
   expect(rows[1].textContent).toContain(first.name)
   expect(within(rows[1]).getByRole('button', { name: 'Read permissions' })).toBeTruthy()
@@ -206,7 +208,7 @@ it('selects the working case or its frozen job in chat without leaving the page'
   expect(workspace.saveDefinition).not.toHaveBeenCalled()
 })
 
-it('shows the intent of each check and keeps its exact rule with technical inputs', async () => {
+it('shows the intent of each assertion and keeps its exact rule with technical inputs', async () => {
   const user = userEvent.setup()
   const definition = namedPlan()
   definition.behaviors[0].description = 'Reject reads by anonymous users.'
@@ -218,7 +220,7 @@ it('shows the intent of each check and keeps its exact rule with technical input
   expect(screen.getByText('Reject reads by anonymous users.').closest('details')).toBeNull()
   const rules = screen.getByText('Exit code equals "1"').closest('details')
   expect(rules?.open).toBe(false)
-  await user.click(screen.getByText('Task inputs and check rules'))
+  await user.click(screen.getByText('Task inputs and assertion rules'))
   expect(rules?.open).toBe(true)
 })
 
@@ -265,7 +267,7 @@ it('opens a frozen disabled case on its definition when no job was scheduled', a
   )
 })
 
-it('uses the exact frozen assignment when a behavior is shared by several variants', async () => {
+it('uses the exact frozen assignment when an expected behavior is shared by several configurations', async () => {
   const user = userEvent.setup()
   const definition = namedPlan()
   definition.dimensions[0].values.push('fast')
@@ -352,7 +354,7 @@ it('finishes a removal when the new snapshot arrives before the save acknowledge
 it('launches only the chosen case and finds historical definitions without reading every run', async () => {
   const user = userEvent.setup()
   const view = render(<CasesPage />)
-  expect(screen.getByText(/1 step · 1 check · 1 trial/)).toBeTruthy()
+  expect(screen.getByText(/1 step · 1 assertion · 1 trial/)).toBeTruthy()
   await user.click(screen.getByLabelText('Start run for Private resource'))
   expect(workspace.launch).toHaveBeenCalledWith({ case_id: 'private' })
   await user.click(screen.getByRole('button', { name: 'Private resource' }))
@@ -389,7 +391,22 @@ it('displays the selected frozen case, compares the live revision and scopes log
   expect(workspace.ask).not.toHaveBeenCalled()
 })
 
-it('preselects a behavior with the exact configuration or explains stale links', async () => {
+it('labels changed fields in the case comparison without renaming the stored data', async () => {
+  const user = userEvent.setup()
+  workspace.route = { id: 'private', sub: 'record' }
+  const { definition } = workspace.snapshot
+  definition.actions[0].name = 'Open'
+  definition.behaviors[0].name = 'Denied'
+  definition.cases[0].labels = { os: 'linux' }
+  render(<CasesPage />)
+  await user.click(screen.getByRole('button', { name: 'Compare' }))
+  for (const name of ['Operations', 'Expected behaviors', 'Required capabilities']) {
+    expect(screen.getByText(name, { selector: 'summary' })).toBeTruthy()
+  }
+  expect(definition.cases[0].labels).toEqual({ os: 'linux' })
+})
+
+it('preselects an expected behavior with the exact configuration or explains stale links', async () => {
   const context = JSON.stringify({ behavior: 'denied', configuration: { mode: 'safe' } })
   workspace.route = { id: '~new', sub: context }
   const view = render(<CasesPage />)
@@ -409,7 +426,9 @@ it('distinguishes critical expectations from the case threshold and explains exc
   definition.behaviors[0].critical = true
   Object.assign(definition.cases[0], { trials: 5, min_pass: 3, exclusive: true })
   render(<CasesPage />)
-  expect(screen.getByText('3 of 5 trials · Critical behaviors require every trial')).toBeTruthy()
+  expect(
+    screen.getByText('3 of 5 trials · Critical expected behaviors require every trial'),
+  ).toBeTruthy()
   expect(screen.getByText(/Exclusive host and claimed resources/)).toBeTruthy()
   expect(screen.getByText(/Refuse · Exit code equals "1" · Critical/)).toBeTruthy()
 })

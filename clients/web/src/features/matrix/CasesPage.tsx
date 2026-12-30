@@ -113,13 +113,13 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
   return (
     <>
       <PageHeader
-        title="Test cases"
+        title="Test Cases"
         description={`Working revision ${revision} · ${enabled} enabled · ${cases.length - enabled} disabled`}
         actions={
           <>
             <Button
               icon={MessageSquare}
-              onClick={() => ask('Test cases · Working revision ' + revision)}
+              onClick={() => ask('Test Cases · Working revision ' + revision)}
             >
               Ask in chat
             </Button>
@@ -176,7 +176,7 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
               <option value="">All cases</option>
               <option value="enabled">Enabled</option>
               <option value="disabled">Disabled</option>
-              <option value="unmapped">No checks</option>
+              <option value="unmapped">No assertions</option>
             </select>
             <span className="muted small-text">
               {rows.length} of {cases.length}
@@ -213,7 +213,7 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
             />
           ) : (
             <div className="table-wrap inventory-adaptive">
-              <table aria-label="Test cases">
+              <table aria-label="Test Cases">
                 <thead>
                   <tr>
                     <th>Test case</th>
@@ -243,7 +243,7 @@ function CaseList({ scope }: { scope?: CaseFilter }) {
                             {item.name || item.key}
                           </button>
                           <span className="inventory-caption">
-                            {count(item.steps.length, 'step')} · {count(checks, 'check')} ·{' '}
+                            {count(item.steps.length, 'step')} · {count(checks, 'assertion')} ·{' '}
                             {count(item.trials || 1, 'trial')}
                           </span>
                           {item.disabled && <Status status="disabled" />}
