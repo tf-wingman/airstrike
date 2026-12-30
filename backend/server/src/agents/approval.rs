@@ -20,7 +20,7 @@ pub(super) fn approve(
     if role != AgentRole::Coordinator {
         return Err("Use the Coordinator for explicit approvals.".into());
     }
-    let usage = "Use /approve with one kind (action, behavior, case, host, resource, dimension, matrix, campaign or program), a key and an optional @revision.";
+    let usage = "Use /approve <kind> <key> [@revision]. Choose operation, expected_behavior, case, host, resource, parameter, matrix, campaign or program. The aliases action, behavior, expected-behavior and dimension also work.";
     let (Some(kind), Some(key)) = (words.next(), words.next()) else {
         return Err(usage.into());
     };
@@ -37,6 +37,16 @@ pub(super) fn approve(
     if !valid_key(key) {
         return Err(usage.into());
     }
+    // Resolve aliases before checking access so every spelling takes the
+    // same permission and eligibility path as the stored collection.
+    let (kind, label) = match kind {
+        "operation" | "action" => ("action", "operation"),
+        "expected_behavior" | "expected-behavior" | "behavior" => ("behavior", "expected behavior"),
+        "parameter" | "dimension" => ("dimension", "parameter"),
+        "case" => ("case", "test case"),
+        "matrix" => ("matrix", "Spec Matrix"),
+        _ => (kind, kind),
+    };
     if access != Access::Owner
         && matches!(
             kind,
@@ -99,9 +109,9 @@ pub(super) fn approve(
     *origin = Origin::Approved;
     Ok(Some(Outcome {
         answer: if changed {
-            format!("Approved {kind} {key}.")
+            format!("Approved {label} {key}.")
         } else {
-            format!("The {kind} {key} is already approved.")
+            format!("The {label} {key} is already approved.")
         },
         changes: changed.then_some(next),
         launch: None,
@@ -119,6 +129,41 @@ mod tests {
     use super::*;
     use AgentRole::Coordinator;
     use airstrike_model::{Action, Behavior};
+
+    #[test]
+    fn ui_aliases_keep_the_same_approval_scope_and_receipt() {
+        let current: Definition = serde_json::from_value(serde_json::json!({
+            "actions":[{"key":"save","origin":"inferred"}],
+            "behaviors":[{"key":"save","origin":"inferred"}],
+            "dimensions":[{"key":"save","origin":"inferred","values":["en"]}]
+        }))
+        .unwrap();
+        for (kind, alias, label) in [
+            ("action", "operation", "operation"),
+            ("behavior", "expected_behavior", "expected behavior"),
+            ("behavior", "expected-behavior", "expected behavior"),
+            ("dimension", "parameter", "parameter"),
+        ] {
+            let command = |word| format!("/approve {word} save @3");
+            let apply = |word, access| approve(Coordinator, &command(word), &current, 3, access);
+            let legacy = apply(kind, Access::Owner).unwrap().unwrap();
+            let new = apply(alias, Access::Owner).unwrap().unwrap();
+            assert_eq!(legacy.answer, format!("Approved {label} save."));
+            assert_eq!(new.answer, legacy.answer);
+            assert_eq!(new.changes, legacy.changes);
+            assert_eq!(apply(alias, Access::Operator).is_err(), kind == "dimension");
+            assert!(approve(Coordinator, &command(alias), &current, 4, Access::Owner).is_err());
+            let revised = new.changes.unwrap();
+            let repeated = approve(Coordinator, &command(kind), &revised, 3, Access::Owner)
+                .unwrap()
+                .unwrap();
+            assert!(repeated.changes.is_none());
+            assert_eq!(
+                repeated.answer,
+                format!("The {label} save is already approved.")
+            );
+        }
+    }
 
     #[test]
     fn explicit_endorsement_matches_only_one_collection_and_key() {
