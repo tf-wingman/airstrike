@@ -6,11 +6,12 @@ use crate::{
     views::quantity,
 };
 use airstrike_model::{CellIntent, Definition, MatrixProfiles, Origin, SpecMatrix};
-use airstrike_sdk::generate_variants;
+use airstrike_sdk::{generate_product, generate_variants};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::collections::HashSet;
 
+const INHERIT: &str = "Keep current default";
 const KEEP: &str = "Keep existing rows only";
 const AUTO: &str = "Update rows on value changes";
 const UNDECIDED: &str = "Generate undecided";
@@ -19,6 +20,7 @@ const OFF: &str = "Generate unticked";
 
 fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
     let mut fields = vec![];
+    let mut product = false;
     let (title, matrix) = match mode {
         MatrixDraft::New => {
             fields.push(Entry::new("layout.key", "Key", Kind::Text).required());
@@ -30,6 +32,11 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
                 .iter()
                 .find(|m| &m.key == key)
                 .context("Matrix no longer available")?;
+            product = m.product.is_some();
+            ensure!(
+                !product || matches!(mode, MatrixDraft::Edit(_)),
+                "This matrix already contains all supported combinations."
+            );
             let verb = match mode {
                 MatrixDraft::Generate(_) => "Generate configurations",
                 MatrixDraft::OneVariant(_) => "Add configuration",
@@ -76,7 +83,11 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
                 .help(r#"{} includes all values. To narrow one parameter use {"os":["Linux"]}."#),
         ]);
         if matches!(mode, MatrixDraft::Edit(_)) {
-            fills.splice(0..0, [AUTO, KEEP]);
+            if product {
+                fills.insert(0, INHERIT);
+            } else {
+                fills.splice(0..0, [AUTO, KEEP]);
+            }
         } else {
             fills.push(KEEP);
         }
@@ -96,12 +107,25 @@ fn form(def: &Definition, mode: &MatrixDraft, revision: i32) -> Result<Form> {
             fields.push(Entry::new(path, key, Kind::choices(choices)).help(&axis.name));
         }
         "Add one row. The defaults apply only to this configuration."
+    } else if product {
+        "Changes to the default affect every inherited cell. Existing overrides stay with exact coordinates."
     } else if matches!(mode, MatrixDraft::Edit(_)) {
         "Changing value subsets adds supported rows unticked. Review removals before saving."
     } else {
         "Generate supported combinations. Existing decisions stay with exact matches."
     };
-    fields.push(Entry::new("fill", "New configurations", Kind::choices(&fills)).help(hint));
+    fields.push(
+        Entry::new(
+            "fill",
+            if product {
+                "Matrix default"
+            } else {
+                "New configurations"
+            },
+            Kind::choices(&fills),
+        )
+        .help(hint),
+    );
     Ok(Form::new(format!("{title} · r{revision}"), data, fields).submit_label("Review"))
 }
 
@@ -130,21 +154,33 @@ fn check_columns(def: &Definition, columns: &[String]) -> Result<()> {
 }
 
 fn decisions(matrix: &SpecMatrix) -> usize {
+    if let Some(p) = &matrix.product {
+        return p.columns.len() + p.overrides.values().map(|cells| cells.len()).sum::<usize>();
+    }
     matrix.variants.iter().map(|v| v.cells.len()).sum()
-}
-
-fn ticks(matrix: &SpecMatrix) -> usize {
-    matrix
-        .variants
-        .iter()
-        .flat_map(|v| v.cells.values())
-        .filter(|&&i| i == CellIntent::Required)
-        .count()
 }
 
 /// Drop only rows or columns explicitly excluded by the new layout.
 fn retain_matches(layout: &mut SpecMatrix, old: &SpecMatrix) {
     let columns = layout.columns.iter().collect::<HashSet<_>>();
+    if let Some(mut p) = old.product.clone() {
+        p.columns.retain(|key, _| columns.contains(key));
+        p.overrides.retain(|config, cells| {
+            cells.retain(|key, _| columns.contains(key));
+            !cells.is_empty()
+                && config.len() == layout.dimensions.len()
+                && layout.dimensions.iter().all(|k| {
+                    config.get(k).is_some_and(|v| {
+                        layout
+                            .values
+                            .get(k)
+                            .is_none_or(|allowed| allowed.contains(v))
+                    })
+                })
+        });
+        layout.product = Some(p);
+        return;
+    }
     layout.variants = old
         .variants
         .iter()
@@ -233,6 +269,7 @@ impl App {
             .position(|m| m.key == key)
             .context("Matrix no longer available")?;
         let matrix = def.matrices.remove(i);
+        let total = matrix.totals(def).map_err(anyhow::Error::msg)?;
         let mut impact = "Test cases keep their current settings.".to_owned();
         body.reason = format!("Retire Spec Matrix {key}");
         if def.matrices.is_empty() {
@@ -258,8 +295,8 @@ impl App {
             format!("Retire matrix · {key} · r{revision}"),
             format!(
                 "{impact}\n\nRemove {} and {} from the working definition.\nExisting runs and prior revisions remain available.",
-                quantity(matrix.variants.len(), "configuration"),
-                quantity(ticks(&matrix), "tick")
+                quantity(total.rows.try_into()?, "configuration"),
+                quantity(total.required.try_into()?, "tick")
             ),
             Change::Definition(Box::new(body)),
         );
@@ -308,14 +345,32 @@ impl App {
         }
         let values_changed = old.values != layout.values;
         retain_matches(&mut layout, old);
-        let removed = old.variants.len() - layout.variants.len();
+        let before = old.totals(def).map_err(anyhow::Error::msg)?;
+        let overlap = if old.product.is_none() {
+            layout.variants.len() as u64
+        } else if old.dimensions.len() != layout.dimensions.len()
+            || old
+                .dimensions
+                .iter()
+                .any(|k| !layout.dimensions.contains(k))
+        {
+            0
+        } else {
+            layout
+                .product_index(def, &old.values)
+                .map_err(anyhow::Error::msg)?
+                .total()
+                .context("Narrow the matrix to count rows")?
+        };
+        let removed = before.rows - overlap;
+        let was_product = old.product.is_some();
         let lost = decisions(old) - decisions(&layout);
-        let before = ticks(old);
         layout.origin = old.origin;
         let changed = &layout != old;
         layout.origin = Some(Origin::Manual);
         def.matrices[index] = layout;
-        let added = match value["fill"].as_str() {
+        match value["fill"].as_str() {
+            Some(INHERIT) if was_product => 0,
             Some(KEEP) => 0,
             Some(AUTO) if !values_changed => 0,
             Some(fill) => {
@@ -327,17 +382,34 @@ impl App {
                 };
                 if matches!(mode, MatrixDraft::OneVariant(_)) {
                     generate_one(def, index, &value, default)?
-                } else {
+                } else if let Some(product) = &mut def.matrices[index].product {
+                    product.default = default.into();
+                    0
+                } else if fill == AUTO && matches!(mode, MatrixDraft::Edit(_)) {
                     generate_variants(def, &key, default).map_err(anyhow::Error::msg)?
+                } else {
+                    generate_product(def, &key, default).map_err(anyhow::Error::msg)?
                 }
             }
             None => bail!("Choose how to handle new configurations."),
         };
+        let matrix = &def.matrices[index];
+        let after = matrix.totals(def).map_err(anyhow::Error::msg)?;
+        let added = after
+            .rows
+            .checked_sub(overlap)
+            .context("Review the matrix selection.")?;
         ensure!(
-            changed || added > 0,
+            changed
+                || added > 0
+                || self
+                    .detail()?
+                    .definition
+                    .matrices
+                    .get(index)
+                    .is_some_and(|old| old.product != matrix.product),
             "No changes. Existing rows keep their decisions."
         );
-        let matrix = &def.matrices[index];
         let row = if matches!(mode, MatrixDraft::OneVariant(_)) {
             format!(
                 "\n{}",
@@ -363,8 +435,8 @@ impl App {
         self.confirm(
             format!("{verb} matrix · {key} · r{revision}"),
             format!(
-                "{}{row}\n{} × {}\nConfigurations  +{added} / −{removed}\nRequired  {before} → {}\nDecisions removed  {lost}\n\n{warning}",
-                matrix.name, quantity(matrix.variants.len(), "row"), quantity(matrix.columns.len(), "column"), ticks(matrix)
+                "{}{row}\n{} × {}\nConfigurations  +{added} / −{removed}\nRequired  {} → {}\nDecisions removed  {lost}\n\n{warning}",
+                matrix.name, quantity(after.rows.try_into()?, "row"), quantity(matrix.columns.len(), "column"), before.required, after.required
             ),
             Change::Definition(Box::new(body)),
         );

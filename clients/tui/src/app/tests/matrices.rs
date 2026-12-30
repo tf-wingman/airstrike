@@ -343,12 +343,10 @@ fn first_matrix_previews_its_scope_and_uses_only_chosen_dimension_values() {
     assert_eq!(m.key, "save-flow");
     assert_eq!(m.columns, ["action:save"]);
     assert_eq!(m.dimensions, ["os", "role"]);
-    assert_eq!(m.variants.len(), 2);
-    assert!(
-        m.variants
-            .iter()
-            .all(|v| v.cells.is_empty() && v.config["role"] == "Viewer")
-    );
+    assert!(m.variants.is_empty());
+    let totals = m.totals(&saved.definition).unwrap();
+    assert_eq!((totals.rows, totals.undecided), (2, 2));
+    assert_eq!(m.values["role"], ["Viewer"]);
     assert_eq!(saved.definition.cases, def.cases);
 }
 
@@ -368,16 +366,64 @@ fn generation_ticks_only_new_variants_without_replacing_decisions_or_cases() {
     let saved = &definition_write(app.work.queue.outgoing.back().unwrap()).definition;
     let m = &saved.matrices[0];
     assert_eq!(m.origin, Some(Origin::Manual));
-    assert_eq!(m.variants.len(), 4);
-    assert_eq!(m.variants[..2], example().matrices[0].variants);
-    assert!(m.variants[2..].iter().all(|v| {
-        v.cells.len() == 2
-            && v.cells
-                .values()
-                .all(|&intent| intent == CellIntent::Required)
-    }));
+    assert!(m.variants.is_empty());
+    assert_eq!(m.totals(saved).unwrap().required, 6);
+    for original in &example().matrices[0].variants {
+        assert_eq!(*m.saved_row(saved, &original.config).unwrap().1, *original);
+    }
+    let row = m
+        .saved_row(
+            saved,
+            &serde_json::from_value(json!({"role":"Editor","os":"Linux"})).unwrap(),
+        )
+        .unwrap()
+        .1;
+    assert_eq!(row.cells["behavior:bytes"], CellIntent::Required);
     assert_eq!(saved.matrices[1], example().matrices[1]);
     assert_eq!(saved.cases, example().cases);
+}
+
+#[test]
+fn reviewing_a_product_subset_counts_removed_rows_and_retains_matching_expectations() {
+    let mut app = ready(Access::Operator);
+    let mut def = example();
+    let matrix = &mut def.matrices[0];
+    matrix.variants.clear();
+    matrix.values.insert("os".into(), vec!["Linux".into()]);
+    matrix.product = Some(serde_json::from_value(json!({
+        "default":"required","overrides":[
+          {"config":{"os":"Linux","role":"Viewer"},"cells":{"behavior:response":{"expected":{"text":"Viewer decision"}}}},
+          {"config":{"os":"Linux","role":"Editor"},"cells":{"behavior:bytes":{"intent":"off"}}}
+        ]
+    })).unwrap());
+    app.work.store.detail.as_mut().unwrap().definition = def;
+    press(&mut app, 'm');
+    press(&mut app, 'e');
+    for _ in 0..4 {
+        key(&mut app, KeyCode::Tab);
+    }
+    replace(&mut app, r#"{"role":["Viewer"]}"#);
+    key(&mut app, KeyCode::F(2));
+    let review = render(&mut app, 100, 25);
+    assert!(
+        review.contains("+1 / −1") && review.contains("Decisions removed  1"),
+        "{review}"
+    );
+    press(&mut app, 'y');
+    let body = definition_write(app.work.queue.outgoing.back().unwrap());
+    let matrix = &body.definition.matrices[0];
+    assert!(matrix.variants.is_empty());
+    let overrides = &matrix.product.as_ref().unwrap().overrides;
+    assert_eq!(overrides.len(), 1);
+    assert_eq!(
+        overrides.values().next().unwrap()["behavior:response"]
+            .expected
+            .as_ref()
+            .unwrap()
+            .text,
+        "Viewer decision"
+    );
+    assert_eq!(matrix.totals(&body.definition).unwrap().required, 4);
 }
 
 #[test]
