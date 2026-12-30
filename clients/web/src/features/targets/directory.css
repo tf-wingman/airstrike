@@ -13,10 +13,20 @@
   margin-inline: auto;
 }
 .directory > header > div {
-  padding-block: 17px;
+  min-height: 63px;
+  padding-block: 10px;
   font-size: 13px;
 }
+.directory > header :is(.brand, .chat-toggle) {
+  flex: none;
+}
+@media (max-width: 430px) {
+  .directory > header .btn > .truncate {
+    display: none;
+  }
+}
 .directory > main {
+  container: directory / inline-size;
   padding-block: clamp(28px, 7vh, 76px);
 }
 .directory main > .notice {
@@ -81,7 +91,35 @@
 .directory-pages {
   justify-content: flex-end;
 }
-@media (max-width: 740px) {
+.directory-chat {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.directory-chat header {
+  min-height: 64px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.directory-chat h2 {
+  font-size: 15px;
+}
+.directory-chat > .stack {
+  min-height: 0;
+  padding: 16px;
+}
+.directory-chat .search-field {
+  width: 100%;
+}
+.directory-chat .directory-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.directory-chat .directory-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 12px 6px;
+}
+@container directory (max-width: 680px) {
   .directory-row {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 5px 14px;

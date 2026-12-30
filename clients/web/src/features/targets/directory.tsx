@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   FolderKanban,
+  PanelRightClose,
   Plus,
   RefreshCw,
 } from 'lucide-react'
@@ -12,6 +13,8 @@ import type { RunSummary, Target } from '../../generated'
 import { pathFor } from '../../routes'
 import { AccountButton } from '../../shell/account'
 import { Brand, ThemeButton } from '../../shell/appearance'
+import { ChatDockContext, useChatDock, useDockState } from '../../shell/chatDock'
+import { ChatLayout, ChatToggle } from '../../shell/ChatLayout'
 import { Loading, type Session } from '../../shell/session'
 import {
   Button,
@@ -121,9 +124,78 @@ function LastRun({ run }: { run?: Activity }) {
 
 const pageSize = 20
 
+function DirectoryChat({ targets, error, refresh, loading }: ReturnType<typeof useDirectory>) {
+  const dock = useChatDock()
+  const close = useRef<HTMLButtonElement>(null)
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const choices = targets?.filter(
+    (t) => t.name.toLowerCase().includes(needle) || t.id.includes(needle),
+  )
+  useEffect(() => {
+    if (dock.open) close.current?.focus({ preventScroll: true })
+  }, [dock.open])
+  return (
+    <section className="directory-chat">
+      <header className="spread">
+        <h2>Chat</h2>
+        <IconButton ref={close} icon={PanelRightClose} label="Collapse chat" onClick={dock.close} />
+      </header>
+      <div className="stack">
+        {error ? (
+          <div className="spread">
+            Targets unavailable
+            <Button small onClick={refresh} busy={loading}>
+              Try again
+            </Button>
+          </div>
+        ) : !targets ? (
+          <Loading label="Loading Targets" />
+        ) : !targets.length ? (
+          <p className="muted">Chat will be available when you have access to a Target.</p>
+        ) : (
+          <>
+            <p>Choose a Target to open its chat.</p>
+            {(targets.length > 6 || query) && (
+              <Search
+                label="Find a Target for chat"
+                placeholder="Search by name or ID…"
+                value={query}
+                onChange={setQuery}
+              />
+            )}
+            <nav className="directory-list" aria-label="Chat by Target">
+              {choices?.map((target) => (
+                <a className="directory-row" key={target.id} href={pathFor(target.id, 'chat')}>
+                  <span className="row">
+                    <TargetGlyph id={target.id} />
+                    <span className="directory-name">
+                      <strong className="truncate" title={target.name}>
+                        {target.name}
+                      </strong>{' '}
+                      <span className="muted small-text" title={target.id}>
+                        {target.archived ? 'Archived' : humanize(target.access)} ·{' '}
+                        {target.id.slice(-8)}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+              ))}
+            </nav>
+            {!choices?.length && <p className="muted">No matching Targets</p>}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export function TargetDirectory({ session }: { session: Session }) {
   const { api, me } = session
-  const { targets, error, loading, refresh } = useDirectory(api)
+  const dock = useDockState('', 'targets')
+  const directory = useDirectory(api)
+  const { targets, error, loading, refresh } = directory
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('active')
@@ -163,7 +235,7 @@ export function TargetDirectory({ session }: { session: Session }) {
     </Button>
   )
 
-  return (
+  const content = (
     <div className="directory">
       <header>
         <div className="spread">
@@ -171,6 +243,7 @@ export function TargetDirectory({ session }: { session: Session }) {
           <div className="row">
             <AccountButton session={session} />
             <ThemeButton compact />
+            <ChatToggle />
           </div>
         </div>
       </header>
@@ -292,5 +365,10 @@ export function TargetDirectory({ session }: { session: Session }) {
       </main>
       {creating && <NewTarget api={api} close={() => setCreating(false)} />}
     </div>
+  )
+  return (
+    <ChatDockContext.Provider value={dock}>
+      <ChatLayout chat={<DirectoryChat {...directory} />}>{content}</ChatLayout>
+    </ChatDockContext.Provider>
   )
 }
