@@ -66,6 +66,8 @@ fn generate() -> String {
         MatrixProduct,
         MatrixPageRequest,
         MatrixPage,
+        MatrixCellEdit,
+        SaveMatrixCells,
         Exclusion,
         Action,
         Behavior,

@@ -324,6 +324,28 @@ record!(MatrixPage {
     columns: Vec<String>,
     rows: Vec<ProductRow>
 });
+declaration!(required MatrixCellEdit {
+    matrix: String,
+    #[serde(deserialize_with = "decode::map::<_, _, DIMENSIONS>")]
+    config: Labels,
+    column: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    from: Option<CellIntent>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "decode::present")]
+    #[ts(optional)]
+    intent: Option<ProductIntent>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "decode::present")]
+    #[ts(optional)]
+    expected: Option<CellExpectation>,
+    #[serde(default)]
+    reset_expected: bool
+});
+declaration!(required SaveMatrixCells {
+    revision: i32,
+    reason: String,
+    #[serde(deserialize_with = "decode::list::<_, _, MATRIX_COLUMNS>")]
+    edits: Vec<MatrixCellEdit>
+});
 declaration!(Exclusion {
     key: String,
     #[serde(deserialize_with = "decode::filters")]
