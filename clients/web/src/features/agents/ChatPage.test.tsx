@@ -214,6 +214,62 @@ it('drops the selection when switching matrices, and can exclude the page', asyn
   )
 })
 
+it('previews one exact control and requires the named button even with the model offline', async () => {
+  const user = userEvent.setup()
+  api.models.mockResolvedValue([])
+  isOwner = true
+  workspace = { targetId, page: 'matrix', sub: JSON.stringify({ matrix: 'editing' }) }
+  const { rerender } = render(<ChatPage />)
+  await screen.findByText('Ask Coordinator')
+  const content = 'Turn on this button in this matrix'
+  typeRequest(content)
+  expect(screen.getByRole('button', { name: 'Apply' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByText(/Select the matching control/)).toBeTruthy()
+  selected = cell
+  rerender(<ChatPage />)
+  expect(screen.getByText(/Tick 1 cell. No run starts./)).toBeTruthy()
+  const button = screen.getByRole('button', { name: 'Tick' })
+  fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Enter', ctrlKey: true })
+  expect(document.activeElement).toBe(button)
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  await user.click(button)
+  expect(api.sendMessage).toHaveBeenCalledExactlyOnceWith(
+    { agent: agent.key, content, view: cell, action: 'enable' },
+    expect.any(AbortSignal),
+  )
+  expect(saveDefinition).not.toHaveBeenCalled()
+})
+
+it('a direct control can be quoted as a question and never repeats on history load', async () => {
+  isOwner = true
+  selected = cell
+  workspace = { targetId, page: 'matrix', sub: JSON.stringify({ matrix: 'editing' }) }
+  const content = 'turn this on'
+  const receipt = {
+    ...turn,
+    model: '',
+    status: 'completed',
+    content: content + '\n\nAirStrike context (reference only)\nmatrix',
+  }
+  api.messages.mockResolvedValue([
+    receipt,
+    { ...receipt, id: '2', reply_to: receipt.id, role: 'assistant', content: 'Ticked.' },
+  ])
+  const user = userEvent.setup()
+  render(<ChatPage />)
+  expect(await screen.findByText('Direct control')).toBeTruthy()
+  expect(screen.getByText('AirStrike')).toBeTruthy()
+  typeRequest(content)
+  await user.selectOptions(screen.getByLabelText('Request mode'), 'Ask')
+  expect(screen.getByText('Read-only conversation')).toBeTruthy()
+  expect(api.sendMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.sendMessage).toHaveBeenCalledExactlyOnceWith(
+    { agent: agent.key, content: '“turn this on”', view: cell },
+    expect.any(AbortSignal),
+  )
+})
+
 it('shows discovery effects and keeps a draft until the user explicitly sends', async () => {
   const user = userEvent.setup()
   route = { id: 'coordinator', sub: '~discover' }

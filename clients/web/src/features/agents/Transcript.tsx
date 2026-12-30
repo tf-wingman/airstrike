@@ -4,24 +4,26 @@ import { Notice, Status, shortId, timestamp } from '../../ui'
 import { useWorkspace } from '../../workspace'
 import { Output } from '../execution/output'
 import { modeFor, referenceMarker } from './chatModes'
+import { controlRequest } from './controlRequest'
 import './chat.css'
 
 export function Transcript({ messages, name }: { messages: Message[]; name: string }) {
-  const approvals = new Set(
-    messages
-      .filter((m) => m.role === 'user' && !m.model && modeFor(m.content).command === '/approve')
-      .map((m) => m.id),
-  )
+  const direct = new Map<string, string>()
+  for (const m of messages) {
+    if (m.role !== 'user' || m.model) continue
+    if (modeFor(m.content).command === '/approve') direct.set(m.id, 'Deterministic approval')
+    else if (controlRequest(m.content.split(referenceMarker, 1)[0]))
+      direct.set(m.id, 'Direct control')
+  }
   return messages.map((message) => (
     <Entry
       key={message.id}
       message={message}
       name={name}
       deterministic={
-        message.role === 'assistant' &&
-        !message.model &&
-        !!message.reply_to &&
-        approvals.has(message.reply_to)
+        message.role === 'assistant' && !message.model && message.reply_to
+          ? direct.get(message.reply_to)
+          : undefined
       }
     />
   ))
@@ -34,7 +36,7 @@ function Entry({
 }: {
   message: Message
   name: string
-  deterministic: boolean
+  deterministic?: string
 }) {
   const { me } = useWorkspace()
   const user = message.role === 'user'
@@ -56,7 +58,7 @@ function Entry({
       <div className="agents-compact">
         <div className="toolbar small-text muted">
           <strong title={user ? message.actor : undefined}>{name}</strong>
-          {deterministic && <span>Deterministic approval</span>}
+          {deterministic && <span>{deterministic}</span>}
           <time dateTime={message.created_at}>{timestamp(message.created_at)}</time>
           {message.status !== 'completed' && <Status status={message.status} />}
         </div>

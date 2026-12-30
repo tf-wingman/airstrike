@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUpRight,
   Bot,
+  Check,
   MessageSquare,
   PanelRightClose,
   RefreshCw,
@@ -33,6 +34,7 @@ import {
 } from './chatModes'
 import { useRead } from './useRead'
 import { ChatFocus, useChatFocus } from './ChatFocus'
+import { controlPreview } from './controlPreview'
 import { Transcript } from './Transcript'
 
 function MatrixReview({ matrix }: { matrix: SpecMatrix }) {
@@ -76,7 +78,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     catalog,
     me,
     isOwner,
-    snapshot: { definition },
+    snapshot,
     revision,
     api,
     eventTick,
@@ -86,6 +88,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     chatContext,
     clearChatContext,
   } = useWorkspace()
+  const { definition } = snapshot
   const discovery = useProviders()
   const { problem, reason } = availability(agent, discovery)
   const role = catalog.roles.filter(agentManifest).find((item) => item.key === agent.role)
@@ -129,6 +132,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
   const [following, setFollowing] = useState(true)
   const log = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const send = useRef<HTMLButtonElement>(null)
   const controller = useRef<AbortController | null>(null)
   const received = !receipt || messages.some((m) => m.id === receipt.id)
   if (receipt && !received) messages.push(receipt)
@@ -144,15 +148,20 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
   const needsRefresh = !!active || !received
   const mode = modeFor(draft)
   const supported = modes.includes(mode)
-  const changes = !!mode.command && mode.command !== '/review'
+  const control = useMemo(
+    () => controlPreview(draft, focus.pinned, snapshot, agent.role, isOwner),
+    [draft, focus.pinned, snapshot, agent.role, isOwner],
+  )
+  const changes = !!control || (!!mode.command && mode.command !== '/review')
   const approving = mode.command === '/approve' && supported
   const view = approving ? undefined : focus.view
   const narrow =
     view && (view.dirty || view.run_id || ['row', 'cell', 'revision'].includes(view.kind))
   const scopeIssue =
-    changes && narrow
+    control?.problem ??
+    (!control && changes && narrow
       ? 'Remove the selection or exclude the current view to send a Target-wide command.'
-      : undefined
+      : undefined)
   const choices = approving ? approvalChoices(definition, isOwner) : []
   const [kind, key, suppliedRevision, extra] = bodyOf(draft).split(/\p{White_Space}+/u)
   const choice = choices.find((item) => item.kind === kind && item.entry.key === key)
@@ -160,7 +169,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     draftRevision !== revision || (!!suppliedRevision && suppliedRevision !== '@' + revision)
   const restriction =
     editRestriction(canWrite, stale) ??
-    (agent.disabled ? 'This Agent is suspended.' : approving ? undefined : problem)
+    (agent.disabled ? 'This Agent is suspended.' : approving || control ? undefined : problem)
   const blocked =
     !!scopeIssue ||
     dock.picking ||
@@ -198,7 +207,7 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     event.preventDefault()
     if (controller.current || blocked) return
     const prompt = approving ? '/approve ' + kind + ' ' + key + ' @' + revision : draft
-    const content = withContext(prompt, chatContext)
+    const content = control ? prompt.trim() : withContext(prompt, chatContext)
     if (content.includes('\0') || new TextEncoder().encode(content).length > 65536) {
       return setError('Use plain text up to 64 KiB, including attached context.')
     }
@@ -208,7 +217,12 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
     setRequest('send')
     try {
       const result = await api.sendMessage(
-        { agent: agent.key, content, ...(view && { view }) },
+        {
+          agent: agent.key,
+          content,
+          ...(view && { view }),
+          ...(control?.action && { action: control.action }),
+        },
         operation.signal,
       )
       if (operation.signal.aborted) return
@@ -457,21 +471,29 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                e.currentTarget.form?.requestSubmit()
+                // Direct switches require the clearly labelled confirmation.
+                if (control) send.current?.focus()
+                else e.currentTarget.form?.requestSubmit()
               }
             }}
           />
           <div className="toolbar agents-compose-tools">
             <select
               aria-label="Request mode"
-              value={mode.command}
+              value={control ? 'control' : mode.command}
               disabled={!canWrite || !!request}
               onChange={(e) => {
                 const next = modes.find((m) => m.command === e.target.value)
-                if (next) setDraft(draftFor(next, bodyOf(draft)))
+                if (next)
+                  setDraft(
+                    control && !next.command
+                      ? '“' + bodyOf(draft) + '”'
+                      : draftFor(next, bodyOf(draft)),
+                  )
                 input.current?.focus()
               }}
             >
+              {control && <option value="control">Control</option>}
               {!supported && (
                 <option value={mode.command} disabled>
                   Unsupported
@@ -485,19 +507,27 @@ function Thread({ agent, seed, drafts }: { agent: Agent; seed?: string; drafts: 
             </select>
             <span className={'small-text ' + (changes ? 'agents-effect' : 'muted')} role="status">
               {scopeIssue ??
+                control?.effect ??
                 (supported
                   ? requestEffect(mode, agent.role, isOwner)
                   : 'This Agent cannot use ' + mode.command + '.')}
             </span>
             <Button
+              ref={send}
               type="submit"
               variant="primary"
-              icon={Send}
+              icon={control ? Check : Send}
               disabled={blocked}
               busy={request === 'send'}
-              title={restriction || 'Send with Ctrl or Command + Enter'}
+              title={
+                restriction || scopeIssue || control?.effect || 'Send with Ctrl or Command + Enter'
+              }
             >
-              {changes && supported ? 'Send ' + mode.command : 'Send'}
+              {control
+                ? (control.label ?? 'Apply')
+                : changes && supported
+                  ? 'Send ' + mode.command
+                  : 'Send'}
             </Button>
           </div>
         </form>
