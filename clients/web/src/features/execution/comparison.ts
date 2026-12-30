@@ -129,7 +129,7 @@ function compareInputs(run: Run, baseline: Run) {
       const old = before.get(check.key)
       before.delete(check.key)
       if (!old) {
-        changed.add('Check set')
+        changed.add('Assertion set')
         continue
       }
       if (assignment.case !== old.assignment.case || cases.has(assignment.case)) changed.add('Case')
@@ -152,9 +152,9 @@ function compareInputs(run: Run, baseline: Run) {
         (job && (hosts.has(job.host) || hosts.has(job.build_host)))
       )
         changed.add('Host')
-      if (check.digest !== old.check.digest) changed.add('Check')
+      if (check.digest !== old.check.digest) changed.add('Assertion')
     }
-    if (before.size) changed.add('Check set')
+    if (before.size) changed.add('Assertion set')
     return [...changed]
   }
 }

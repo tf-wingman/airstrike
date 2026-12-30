@@ -357,11 +357,11 @@ function RunPlan({ run }: { run: Run }) {
               <dd>{sliceRange(plan) || scopeLabel(scope)}</dd>
             </>
           )}
-          <dt>Cases</dt>
+          <dt>Test cases</dt>
           <dd>{scope.cases.join(', ') || 'All in scope'}</dd>
-          <dt>Behaviors</dt>
+          <dt>Expected behaviors</dt>
           <dd>{scope.behaviors.join(', ') || 'All in scope'}</dd>
-          <dt>Dimensions</dt>
+          <dt>Parameters</dt>
           <dd>
             {Object.entries(scope.when)
               .map(([key, values]) => key + '=' + values.join(', '))
@@ -470,7 +470,7 @@ function Jobs({
             <thead>
               <tr>
                 <th>Case and configuration</th>
-                <th>Trial checks</th>
+                <th>Trial assertions</th>
                 <th>State</th>
                 <th>Host</th>
                 <th>Attempts</th>

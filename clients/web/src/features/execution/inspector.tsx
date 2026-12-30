@@ -79,7 +79,7 @@ function Checks({ run, contribution }: { run: Run; contribution: Contribution })
           <Output text={job?.reason || assignment.blocked} />
         </Notice>
       )}
-      {!results.length && <p className="muted">No recorded checks for this assignment.</p>}
+      {!results.length && <p className="muted">No recorded assertions for this assignment.</p>}
       {results.slice(0, limit).map((result) => {
         const trial = trials.get(result.trial_id)
         const attempt = trial?.attempts.find((item) => item.id === result.attempt_id)
@@ -128,7 +128,7 @@ function Details({ run, result }: { run: Run; result: Result }) {
         </p>
       )}
       <dl className="execution-values">
-        <dt>Action</dt>
+        <dt>Operation</dt>
         <dd>{fact.action}</dd>
         <dt>Expectation</dt>
         <dd>
@@ -157,7 +157,7 @@ function Details({ run, result }: { run: Run; result: Result }) {
       </dl>
       {fact.result && (
         <div className="stack">
-          <h3>Trial checks</h3>
+          <h3>Trial assertions</h3>
           <Breakdown counts={fact.result.counts} />
         </div>
       )}

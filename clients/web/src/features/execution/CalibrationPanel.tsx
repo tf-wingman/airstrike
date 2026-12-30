@@ -78,7 +78,7 @@ function Grades({
     () => new Map(run.plan.assignments.map((item) => [item.key, item])),
     [run],
   )
-  if (!checks.length) return <p className="muted">No eligible grades for this behavior.</p>
+  if (!checks.length) return <p className="muted">No eligible grades for this expected behavior.</p>
   return (
     <div>
       <ul className="calibration-list" aria-label="Judge and human decisions">
@@ -176,7 +176,7 @@ function Comparison({ run, stale, checks }: { run: Run; stale: boolean; checks: 
       {data && !selected && <p className="muted">No Judge groups in this assessment.</p>}
       {data && selected && (
         <>
-          <Field label="Behavior to review">
+          <Field label="Expected behavior to review">
             <select value={selected.behavior} onChange={(event) => setBehavior(event.target.value)}>
               {groups.map((group) => (
                 <option key={group.behavior} value={group.behavior}>

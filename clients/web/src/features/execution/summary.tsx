@@ -32,12 +32,14 @@ export function scopeLabel(scope: LaunchScope) {
   if (scope.campaign) parts.push('Campaign ' + scope.campaign)
   if (scope.host) parts.push('Host ' + scope.host)
   if (scope.cases.length)
-    parts.push(scope.cases.length === 1 ? 'Case ' + scope.cases[0] : scope.cases.length + ' cases')
+    parts.push(
+      scope.cases.length === 1 ? 'Test case ' + scope.cases[0] : scope.cases.length + ' test cases',
+    )
   if (scope.behaviors.length)
     parts.push(
       scope.behaviors.length === 1
-        ? 'Behavior ' + scope.behaviors[0]
-        : scope.behaviors.length + ' behaviors',
+        ? 'Expected behavior ' + scope.behaviors[0]
+        : scope.behaviors.length + ' expected behaviors',
     )
   if (scope.matrix) {
     // History summaries have the frozen selectors but no matrix definition.

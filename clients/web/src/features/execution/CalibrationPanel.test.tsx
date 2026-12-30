@@ -74,7 +74,7 @@ it('rejects unrelated evidence, supports retry and clears cached grades on revok
   read.mockResolvedValueOnce({ ...calibration(run), assessment_digest: 'different' })
   toggle()
   await screen.findByText(/Calibration does not match/)
-  expect(screen.queryByLabelText('Behavior to review')).toBeNull()
+  expect(screen.queryByLabelText('Expected behavior to review')).toBeNull()
   const refresh = screen.getByRole('button', { name: 'Refresh calibration' })
   fireEvent.click(refresh)
   await screen.findByText('Unreviewed')

@@ -184,7 +184,7 @@ function ResultTable({ run, baseline }: { run: Run; baseline?: Run }) {
           <table className="execution-table" aria-label="Obligation decisions">
             <thead>
               <tr>
-                <th>Behavior and configuration</th>
+                <th>Expected behavior and configuration</th>
                 <th>Result</th>
                 {baseline && <th>Baseline</th>}
                 {baseline && <th>Change</th>}
