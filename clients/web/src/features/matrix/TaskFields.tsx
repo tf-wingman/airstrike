@@ -8,7 +8,7 @@ import './task.css'
 
 export const taskNames: Record<Task['kind'], string> = {
   command: 'Bound command',
-  command_map: 'Command by variant',
+  command_map: 'Command by configuration',
   http: 'HTTP request',
   browser: 'Browser',
   script: 'Sandbox script',

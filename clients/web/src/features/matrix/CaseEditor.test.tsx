@@ -30,6 +30,8 @@ it('authors prerequisite steps, executable tasks and scoped resource requirement
       onClose={vi.fn()}
     />,
   )
+  expect((screen.getByLabelText('Operation') as HTMLSelectElement).value).toBe('read')
+  expect(screen.getByText('Assertions')).toBeTruthy()
   await user.type(screen.getByLabelText('Name'), 'Read twice')
   await user.type(screen.getByLabelText('Command'), 'read')
   await user.click(screen.getByRole('button', { name: 'Add step' }))
@@ -39,8 +41,12 @@ it('authors prerequisite steps, executable tasks and scoped resource requirement
   await user.selectOptions(screen.getByLabelText('Editing step'), '0')
   expect((screen.getByLabelText('Remove step') as HTMLButtonElement).disabled).toBe(true)
   await user.click(screen.getByText('Configuration and prerequisites'))
+  expect(screen.getByText('{{mode}}')).toBeTruthy()
   await user.click(screen.getByLabelText('safe'))
   await user.click(screen.getByText('Hosts and resources'))
+  await user.click(screen.getByRole('button', { name: 'Add capability' }))
+  await user.type(screen.getByLabelText('Required capabilities key 1'), 'platform')
+  await user.type(screen.getByLabelText('Required capabilities value 1'), 'linux')
   await user.click(screen.getByRole('button', { name: 'Add claim' }))
   await user.type(screen.getByLabelText('Resource claims key 1'), 'disk')
   await user.click(screen.getByRole('button', { name: 'Add test case' }))
@@ -53,6 +59,7 @@ it('authors prerequisite steps, executable tasks and scoped resource requirement
           key: 'read-twice',
           when: { mode: ['safe'] },
           claims: { disk: 1 },
+          labels: { platform: 'linux' },
           steps: [
             expect.objectContaining({
               key: 'step-1',
@@ -129,14 +136,14 @@ it('inserts only an explicit earlier output in an HTTP JSON value, never its fie
   })
 })
 
-it('keeps a bound command while adding variant conditions and restores the map from JSON', async () => {
+it('keeps a bound command while adding configuration conditions and restores the map from JSON', async () => {
   const user = userEvent.setup()
   const draft = newCase(definition.behaviors[0])
   draft.name = 'Read by mode'
   draft.key = 'read-mode'
   draft.steps[0].task = { kind: 'command', command: 'read-safe' }
   render(<CaseEditor creating value={draft} onSaved={vi.fn()} onClose={vi.fn()} />)
-  await user.selectOptions(screen.getByLabelText('Task'), 'command_map')
+  await user.selectOptions(screen.getByLabelText('Task'), 'Command by configuration')
   const routes = within(screen.getByRole('region', { name: 'Command routes' }))
   expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe('read-safe')
   await user.click(screen.getByRole('button', { name: 'Done editing route' }))

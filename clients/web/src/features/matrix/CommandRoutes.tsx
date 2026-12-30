@@ -66,7 +66,7 @@ function RouteEditor({
   const [active, setActive] = useState(Object.keys(when)[0] ?? dimensions[0]?.key ?? '')
   const dimension = dimensions.find((item) => item.key === active)
   const hasCondition = Object.keys(when).length > 0
-  const error = hasCondition ? '' : 'Select at least one dimension value for this route.'
+  const error = hasCondition ? '' : 'Select at least one parameter value for this route.'
 
   function finish() {
     const invalid = fields.current?.querySelector<HTMLInputElement>('input:invalid, select:invalid')
@@ -82,7 +82,7 @@ function RouteEditor({
         value={command}
         onChange={(command) => change({ ...route, command })}
       />
-      <Field label="Route dimension" hint={hasCondition ? filterText(when) : error}>
+      <Field label="Route parameter" hint={hasCondition ? filterText(when) : error}>
         <select
           value={active}
           required
@@ -168,7 +168,7 @@ export function CommandRoutes({ routes, edit }: { routes: CommandRoute[]; edit?:
         </div>
       )}
       <p className="small-text muted">
-        Each selected variant must match exactly one command route.
+        Each selected configuration must match exactly one command route.
       </p>
       {edit && editing && position !== undefined ? (
         <RouteEditor

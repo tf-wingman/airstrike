@@ -146,10 +146,10 @@ function Steps({
             </Field>
           </div>
           <Field
-            label="Action"
+            label="Operation"
             hint={
               step.behaviors.length
-                ? 'Changing the action clears its behavior selection.'
+                ? 'Changing the operation clears the selected assertions.'
                 : undefined
             }
           >
@@ -158,7 +158,7 @@ function Steps({
               value={step.action}
               onChange={(e) => patch({ action: e.target.value, behaviors: [] })}
             >
-              <option value="">Select an action</option>
+              <option value="">Select an operation</option>
               {definition.actions.map((item) => (
                 <option value={item.key} key={item.key}>
                   {item.name || item.key}
@@ -168,15 +168,15 @@ function Steps({
           </Field>
           {step.action && (
             <Selection
-              label="Checks"
+              label="Assertions"
               items={options.map((b) => ({
                 key: b.key,
                 name: (b.name || b.key) + ' · ' + expected(b) + (b.critical ? ' · Critical' : ''),
               }))}
               selected={step.behaviors}
               onChange={(behaviors) => patch({ behaviors })}
-              all="No checks selected"
-              empty="This action has no observable behaviors. Add one in the matrix."
+              all="No assertions selected"
+              empty="This operation has no expected behaviors to assert. Add one in the matrix."
             />
           )}
           {position > 0 && (
@@ -231,7 +231,7 @@ function Steps({
       )}
       {!steps.some((item) => item.behaviors.length > 0) && (
         <Notice tone="warning">
-          No checks are mapped. Select a behavior to collect evidence for the matrix.
+          No assertions are mapped. Select an expected behavior to collect evidence for the matrix.
         </Notice>
       )}
     </div>
@@ -248,7 +248,7 @@ export function CaseEditor({
   if (!hasActions && creating) {
     return (
       <Dialog
-        title="Add the first action"
+        title="Add the first operation"
         onClose={actions.onClose}
         footer={
           <>
@@ -259,7 +259,7 @@ export function CaseEditor({
           </>
         }
       >
-        Each step exercises an action. Define one in a Spec Matrix before adding a test case.
+        Each step exercises an operation. Define one in a Spec Matrix before adding a test case.
       </Dialog>
     )
   }
@@ -272,8 +272,9 @@ export function CaseEditor({
             <summary>Configuration and prerequisites</summary>
             <div className="stack">
               <p className="muted small-text">
-                Unfiltered dimensions include every value. Insert a value into supported task fields
-                with <code>{'{{dimension}}'}</code>.
+                Unfiltered parameters include every value. Insert a parameter by key in supported
+                task fields, for example{' '}
+                <code>{'{{' + (definition.dimensions[0]?.key ?? 'parameter_key') + '}}'}</code>.
               </p>
               <Filters
                 definition={definition}
@@ -322,7 +323,7 @@ export function CaseEditor({
                 Require exclusive use of the host and claimed resources
               </label>
               <Attributes
-                title="Required labels"
+                title="Required capabilities"
                 values={draft.labels}
                 onChange={(rows) => patch({ labels: Object.fromEntries(rows) })}
               />
@@ -355,7 +356,7 @@ export function CaseEditor({
             </Field>
             <Field
               label="Minimum passes"
-              hint="Use 0 for all trials. Critical behaviors always need all trials."
+              hint="Use 0 for all trials. Critical expected behaviors must pass every trial."
             >
               <input
                 type="number"

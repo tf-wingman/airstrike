@@ -147,7 +147,7 @@ it('edits the matching route in a large list without changing hidden routes', as
   expect(screen.getAllByRole('button', { name: /Edit route/ })).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'Edit route 62' }))
   await user.type(screen.getByLabelText('Command'), '-new')
-  await user.selectOptions(screen.getByLabelText('Route dimension'), 'os')
+  await user.selectOptions(screen.getByLabelText('Route parameter'), 'os')
   await user.click(screen.getByLabelText('Linux'))
   await user.click(screen.getByRole('button', { name: 'Done editing route' }))
   expect(screen.getByText('read-61-new')).toBeTruthy()
