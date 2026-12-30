@@ -279,7 +279,9 @@ impl App {
             Some(Overlay::Commands(_)) => Some(" ↑ ↓ select   Enter use   Esc close"),
             Some(Overlay::Reader { .. }) => Some(" ↑ ↓ scroll   PgUp/PgDn page   Esc close"),
             Some(Overlay::Confirm { .. }) => Some(" y confirm   n / Esc cancel   ↑ ↓ review"),
-            None if self.chat_context().is_some() => Some(" F4 attached selection   Ctrl+C quit"),
+            None if self.chat_context().is_some() => {
+                Some(" F4 selection   F6 pause draft   Ctrl+C quit")
+            }
             None if self.dialog.is_some() => Some(" Ctrl+T theme   Ctrl+C quit"),
             None if self.work.active_view().1.fullscreen => {
                 Some(" ↑ ↓ scroll   PgUp/PgDn page   Esc return")

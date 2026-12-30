@@ -143,3 +143,76 @@ fn inventory_context_skips_synthetic_rows_and_distinguishes_jobs_and_runs() {
     assert_eq!(view.kind, "run");
     assert!(view.job_id.is_none());
 }
+
+#[test]
+fn pause_preserves_each_agents_draft_and_original_selection_until_switching_targets() {
+    let mut app = ready(Access::Owner);
+    app.work
+        .store
+        .detail
+        .as_mut()
+        .unwrap()
+        .definition
+        .agents
+        .push(Agent {
+            key: "results".into(),
+            role: AgentRole::Analyst,
+            ..Default::default()
+        });
+    press(&mut app, 'h');
+    let host = app.chat_view().unwrap();
+    press(&mut app, 'c');
+    press(&mut app, 'a');
+    app.paste("Disable this host");
+    press(&mut app, '\x1b');
+    focus(&mut app);
+    assert!(app.dialog.is_none() && !app.work.chat.focused);
+    press(&mut app, '7');
+    press(&mut app, '5');
+    press(&mut app, 'c');
+    assert!(render(&mut app, 120, 30).contains("Resume draft"));
+    press(&mut app, 'b');
+    press(&mut app, 'j');
+    press(&mut app, '\n');
+    press(&mut app, 'a');
+    app.paste("Review this run");
+    focus(&mut app);
+    assert_eq!(app.work.chat.drafts.len(), 2);
+    focus(&mut app);
+    press(&mut app, 'b');
+    press(&mut app, '\n');
+    press(&mut app, 'a');
+    assert_eq!(app.chat_context(), Some(&host));
+    assert_eq!(
+        app.dialog.as_mut().unwrap().form.values(),
+        Some(json!("Disable this host"))
+    );
+    press(&mut app, '\x1b');
+    assert!(
+        app.dialog.is_some(),
+        "discard must be rearmed after resuming"
+    );
+    focus(&mut app);
+    press(&mut app, 'q');
+    assert!(!app.quit && app.overlay.is_some());
+    press(&mut app, 'n');
+    press(&mut app, 't');
+    assert!(app.work.chat.drafts.is_empty() && app.dialog.is_none());
+    assert!(!app.work.chat.visible);
+}
+
+#[test]
+fn ask_links_do_not_overwrite_a_paused_draft_and_empty_composers_do_not_pin_context() {
+    let mut app = ready(Access::Owner);
+    press(&mut app, 'c');
+    press(&mut app, 'a');
+    focus(&mut app);
+    assert!(app.work.chat.drafts.is_empty());
+    press(&mut app, 'h');
+    press(&mut app, 'C');
+    let original = app.dialog.as_mut().unwrap().form.values();
+    focus(&mut app);
+    press(&mut app, 'C');
+    assert_eq!(app.dialog.as_mut().unwrap().form.values(), original);
+    assert!(render(&mut app, 120, 28).contains("Resumed your draft"));
+}

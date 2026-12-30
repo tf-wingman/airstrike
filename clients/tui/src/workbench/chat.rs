@@ -1,8 +1,9 @@
 //! The transcript follows a Target, independent of the active page and its
 //! navigation history. A refresh must never move the workspace cursor.
 use super::*;
-use crate::{sheet::Position, wire::Change};
-use airstrike_model::Message;
+use crate::{editor::Form, sheet::Position, wire::Change};
+use airstrike_model::{ChatView, Message};
+use std::collections::HashMap;
 
 pub struct ChatPanel {
     pub visible: bool,
@@ -10,6 +11,7 @@ pub struct ChatPanel {
     pub agent: String,
     pub sheet: Sheet,
     pub position: Position,
+    pub drafts: HashMap<String, (Box<ChatView>, Form)>,
     transcript: Option<Position>,
 }
 
@@ -21,6 +23,7 @@ impl Default for ChatPanel {
             agent: String::new(),
             sheet: Sheet::new("Chat", "", ""),
             position: Position::default(),
+            drafts: HashMap::new(),
             transcript: None,
         }
     }
@@ -112,7 +115,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn rebuild_chat(&mut self) {
+    pub fn rebuild_chat(&mut self) {
         let Some(detail) = self.store.detail.as_deref() else {
             return;
         };
@@ -125,9 +128,22 @@ impl Workbench {
             detail,
         };
         self.chat.sheet = if self.chat.choosing() {
-            ctx.chat_agents()
+            let mut choices = ctx.chat_agents();
+            for row in &mut choices.rows {
+                if self.chat.drafts.contains_key(&row.id) {
+                    row.title.push_str(" · Draft");
+                }
+            }
+            choices
         } else {
-            ctx.chat(&self.chat.agent)
+            let mut page = ctx.chat(&self.chat.agent);
+            if self.chat.drafts.contains_key(&self.chat.agent) {
+                page.title.push_str(" · Draft");
+                if let Some(button) = page.actions.iter_mut().find(|button| button.key == 'a') {
+                    button.label = "Resume draft".into();
+                }
+            }
+            page
         };
         self.chat.sheet.filter(&self.chat.position.filter);
     }

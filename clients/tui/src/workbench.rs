@@ -551,6 +551,7 @@ impl Workbench {
                     self.fetch_page(false);
                 }
                 if access_changed {
+                    self.chat.drafts.clear();
                     self.notify(
                         Tone::Warn,
                         "Your Target access changed. Open the command again.",

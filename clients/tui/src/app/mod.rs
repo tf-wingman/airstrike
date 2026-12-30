@@ -209,10 +209,10 @@ impl App {
     fn request_quit(&mut self) {
         if self.work.queue.busy() || self.work.queue.uncertain.is_some() {
             self.ask("Leave with a pending request?", "AirStrike may already have accepted the change. Exiting loses this client's request key. Accepted runs continue on the server.", Approval::Quit);
-        } else if self.dialog.is_some() {
+        } else if self.dialog.is_some() || !self.work.chat.drafts.is_empty() {
             self.ask(
-                "Discard the draft and quit?",
-                "The unsent draft will be lost.",
+                "Discard drafts and quit?",
+                "All unsent drafts will be lost.",
                 Approval::Quit,
             );
         } else {
@@ -284,6 +284,18 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
+        if key.code == KeyCode::F(6)
+            && let Purpose::Chat(agent, view) = dialog.purpose
+        {
+            self.work.chat.focused = false;
+            if let Some(form) = dialog.form.pause() {
+                self.work.chat.drafts.insert(agent, (view, form));
+                self.work.rebuild_chat();
+                self.work
+                    .notify(Tone::Muted, "Draft paused. Press F6 then a to resume.");
+            }
+            return;
+        }
         match dialog.form.key(key) {
             Edit::Cancel => {
                 if matches!(dialog.purpose, Purpose::Login) {

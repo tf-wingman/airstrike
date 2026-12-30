@@ -360,6 +360,16 @@ impl App {
                     "{} · {} · {} · {}",
                     record.key, record.provider, record.model, record.effort
                 );
+                if let Some((view, mut form)) = self.work.chat.drafts.remove(&agent) {
+                    if !prefill.is_empty() {
+                        form.error(
+                            "Resumed your draft. Finish or discard it before starting another.",
+                        );
+                    }
+                    self.work.show_chat(Some(agent.clone()));
+                    self.edit(Purpose::Chat(agent, view), form);
+                    return Ok(());
+                }
                 let help = match prefill.trim() {
                     "/iterate" => "Optional goal. Use a fixture safe to run twice.",
                     "/approve behavior" => "Choose a kind and key. Add @REVISION to pin the entry.",

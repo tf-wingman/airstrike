@@ -242,6 +242,16 @@ impl Form {
         self.warning = display_text(&message.into());
     }
 
+    /// Keep the editing cursor, but never resume halfway through a discard.
+    pub fn pause(mut self) -> Option<Self> {
+        self.discard = false;
+        self.warning.clear();
+        self.fields
+            .iter()
+            .any(|f| !f.input.is_empty())
+            .then_some(self)
+    }
+
     pub fn paste(&mut self, text: &str) {
         self.discard = false;
         self.warning.clear();
