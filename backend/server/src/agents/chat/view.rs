@@ -62,6 +62,44 @@ pub(super) fn saved_row(detail: &TargetDetail, view: &ChatView) -> Option<usize>
     usize::try_from(index).ok()?.checked_add(1)
 }
 
+/// Resolve only the exact saved working cell. Even if a very large matrix
+/// was sampled, the user-selected intent and expectation stay together.
+pub(super) fn saved_cell(
+    detail: &TargetDetail,
+    view: Option<&ChatView>,
+) -> Option<serde_json::Value> {
+    let view = view?;
+    if view.kind != "cell" || view.page != "matrix" || view.run_id.is_some() {
+        return None;
+    }
+    let matrix = detail
+        .definition
+        .matrices
+        .iter()
+        .find(|m| m.key == view.key)?;
+    if !matrix.columns.contains(&view.column) {
+        return None;
+    }
+    let (intent, expected) = if let Some(product) = &matrix.product {
+        if !matrix
+            .product_index(&detail.definition, &Default::default())
+            .ok()?
+            .contains(&view.config)
+        {
+            return None;
+        }
+        product.cell(&view.config, &view.column)
+    } else {
+        let (_, row) = matrix.saved_row(&detail.definition, &view.config)?;
+        (row.cells.get(&view.column).copied().into(), None)
+    };
+    let cell = serde_json::json!({"intent":intent,"expected":expected});
+    if cell.to_string().len() > 16 * 1024 {
+        return Some(serde_json::json!({"intent":intent,"expected_omitted":true}));
+    }
+    Some(cell)
+}
+
 fn page_name(page: &str) -> &str {
     match page {
         "overview" => "Overview",
@@ -175,6 +213,27 @@ mod tests {
             ..Default::default()
         };
         (detail, view)
+    }
+
+    #[test]
+    fn a_selected_product_cell_is_resolved_without_inventing_historical_context() {
+        let (mut detail, mut view) = example();
+        detail.definition = serde_json::from_value(serde_json::json!({
+            "dimensions":[{"key":"format","values":["web","print"]}],
+            "matrices":[{"key":"publish","dimensions":["format"],"columns":["action:save"],
+                "product":{"default":"off","columns":{"action:save":{"expected":{"text":"Show a preview"}}},
+                "overrides":[{"config":{"format":"web"},"cells":{"action:save":{"intent":"required"}}}]}}]
+        })).unwrap();
+        assert!(saved_cell(&detail, Some(&view)).is_none());
+        view.config.insert("format".into(), "web".into());
+        assert_eq!(
+            saved_cell(&detail, Some(&view)).unwrap(),
+            serde_json::json!({
+                "intent":"required","expected":{"text":"Show a preview"}
+            })
+        );
+        view.run_id = Some(Uuid::now_v7());
+        assert!(saved_cell(&detail, Some(&view)).is_none());
     }
 
     #[test]
