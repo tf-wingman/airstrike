@@ -64,10 +64,22 @@ stored in `labels`.
 Use `airstrike matrix TARGET` to list the named tables in the working
 revision. Each summary counts Configurations and distinguishes required, unticked,
 inapplicable and undecided cells. A Target with only legacy declarations
-returns an empty list. Use `airstrike matrix TARGET show KEY` for the complete
-table, including the ordered Parameters, columns and decisions for each
-Configuration. The JSON keys are `dimensions` for Parameters and `variants`
-for Configurations.
+returns an empty list. Use `airstrike matrix TARGET show KEY` for the saved
+declaration. The `dimensions` array names the Parameters. A Cartesian matrix
+stores a `product` with defaults and exceptions. A handpicked table stores
+`variants`. Use `page` to see the resolved decisions and expectations in either.
+
+```sh
+airstrike matrix "$target" page documents --revision "$revision" \
+  --offset 0 --limit 32 --when role=viewer --column action:save
+airstrike matrix "$target" diff --from 2 --to 3 --offset 0 --limit 64
+```
+
+Page offsets start at zero after filtering. `totals` covers all rows matching
+the query and the requested columns. `matrix_totals` covers the complete
+matrix when exactly representable. Diff offsets count changes between the
+two revisions. Continue with the returned `next_offset`.
+See the [runnable example](../../docs/matrix.md#try-it-locally).
 
 Add `--run RUN` to `show` for the frozen matrix and its evidence. Each result
 identifies a column and exact configuration with a status, light, counts and
@@ -93,15 +105,22 @@ Parameters must all match. Pass `--column action:KEY` for an Operation or
 select several keys. To change a whole column, supply `--all-rows`. For a whole
 row, specify `--all-columns`. Inapplicable cells retain their status.
 
-`airstrike matrix TARGET generate KEY --revision N --reason TEXT` appends
-missing combinations from the matrix's selected values. When the matrix
-declares `profiles`, each new row must match at least one whole profile.
+`airstrike matrix TARGET generate KEY --revision N --reason TEXT` converts a
+handpicked list to a Cartesian product. Existing products keep their defaults.
+If the matrix declares `profiles`, each row must match at least one whole profile.
 Overlapping profiles produce a single row. Shared invalid combinations are
 always skipped. Existing rows keep their decisions. New cells
 start undecided unless you supply `--fill required` or `--fill off`.
-Use `--dry-run` to preview the counts. `added_variants` counts new rows.
-`changed_cells` counts explicit decisions in those rows, so it is zero
+Use `--dry-run` to preview the counts. `added_variants` counts new combinations.
+`changed_cells` counts decisions in those new combinations, so it is zero
 when the new cells are undecided.
+
+Rust clients can call `Client::matrix_page`, `Client::product_cases` and
+`Client::save_matrix_cells`. For a local definition, use
+`MatrixPageRequest::read` and `matrix_changes` from `airstrike_model`.
+Send an entire coordinate with each cell edit. Whole-column updates can
+change a product default, including how future rows start. Filtered edits
+write exceptions for the selected coordinates.
 
 ## Launch and inspect
 
