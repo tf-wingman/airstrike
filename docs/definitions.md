@@ -135,6 +135,7 @@ network origin, provider or browser.
 | --- | --- |
 | `echo` | `text`, optional `delay_ms`. Emit a sample string on stdout with exit code zero. Useful for exercising the test harness. |
 | `command` | `command` names an enrolled command with operator-supplied executable, arguments and environment. |
+| `command_map` | `routes` selects one enrolled command by the current variant's dimension values. |
 | `script` | `script` contains shell source for a sandboxed `/bin/sh`. Requires a Host that explicitly permits scripts. |
 | `http` | `url`, optional `method` and string `body`. GET (default), HEAD and OPTIONS require an empty body. POST, PUT, PATCH and DELETE accept a body. JSON gets the JSON content type. Redirects remain visible as responses. |
 | `browser` | `url`, `steps` and optional `screenshot`. Keep a journey in one task with up to 256 [browser operations](../backend/workers/browser/README.md). Each task opens a fresh browser context. Assert a visible outcome and check exit code zero. |
@@ -143,6 +144,29 @@ network origin, provider or browser.
 Use absolute HTTP or HTTPS URLs up to 8 KiB without credentials. Each echo
 string, script and HTTP body is limited to 64 KiB. The worker request,
 including metadata, must fit in 1 MiB.
+
+### Select a command by variant
+
+When variants need different executables or arguments, enroll each command
+on its eligible Hosts. For example, two commands could read the same type of
+session receipt under different roles. Replace the example's `echo` task with
+this task once the commands are available.
+
+```jsonc
+{
+  "kind": "command_map",
+  "routes": [
+    {"when": {"role": ["viewer"]}, "command": "read-viewer"},
+    {"when": {"role": ["editor"]}, "command": "read-editor"}
+  ]
+}
+```
+
+Provide 1–1,024 routes, each with a nonempty `when` and a literal command
+key. Exactly one route must match each variant that needs this step.
+Missing or overlapping matches prevent dispatch. Order never breaks a tie.
+Placement checks the selected command against the Host's grants. The worker
+receives an ordinary command task with its fixed binding.
 
 ### Parameters
 
@@ -207,6 +231,14 @@ tour's shared role, action and behavior definitions.
   restrict a shared domain in this table. Each `config` supplies one value
   for every listed key and no extra keys. To describe a single base
   variant without dimensions, use `"dimensions": []` and `"config": {}`.
+- Optional `profiles` restrict which values can occur together in this
+  matrix. For example, `{"name":"Mobile","when":{"platform":["phone"],"format":["png","jpg"]}}`
+  admits both image formats on a phone. A row must match every condition
+  in at least one profile. Overlap yields one row. Omit profiles to allow
+  all combinations. Each of up to 1,024 profiles needs a nonempty `when`
+  using this matrix's dimensions and their shared domains. A local subset
+  can hide a profile without deleting it. Generation still skips combinations
+  marked invalid by shared exclusions.
 - The remaining columns name `action:<key>` or `behavior:<key>`. An
   action groups all its applicable behaviors. Use individual behavior
   columns for finer control. A table cannot contain both an action and a
@@ -223,12 +255,16 @@ tour's shared role, action and behavior definitions.
   explicitly stored variants and required cells across all matrices.
   The same behavior and exact configuration produce one obligation.
   In this example, adding the table alongside **Editing** still checks
-  preservation because **Editing** requires it. To run just part of a
-  definition, select a Campaign, case or filters in a launch preview.
-- Generate variants in the [web editor](../clients/web/README.md#read-and-edit-a-spec-matrix)
-  or [CLI](../clients/rust-sdk/README.md#edit-a-working-matrix). Changing a
-  domain alone creates no new rows. Preview the revised coverage before
-  starting a run. Previously accepted runs keep their original matrices.
+  preservation because **Editing** requires it. To plan just one matrix,
+  set `matrix` in the launch scope. This selects the table before merging
+  obligations. Add a `when` with one value for each dimension to select
+  one exact row. Campaign, Host and case filters can narrow the plan further.
+- The [web editor](../clients/web/README.md#read-and-edit-a-spec-matrix)
+  regenerates the preview as you select dimension values. Save the result
+  to store the rows. The [CLI](../clients/rust-sdk/README.md#edit-a-working-matrix)
+  also supports explicit generation. A raw definition import stores the
+  supplied variants, so changing shared values alone leaves existing row
+  lists intact. Previously accepted runs keep their original matrices.
 
 If `matrices` is absent or empty, AirStrike plans the Cartesian product
 of the shared dimensions and applies the rules below. Removing the last
