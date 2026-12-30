@@ -12,7 +12,7 @@ pub struct MatrixEdit {
     pub skipped: usize,
 }
 
-/// Tick or untick a rectangle of explicit, zero-based variant and column
+/// Tick or untick a rectangle of explicit, zero-based Configuration and column
 /// indices from the displayed revision. Empty selections change nothing.
 /// Save the resulting definition against that same revision.
 pub fn set_requirements(

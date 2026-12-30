@@ -24,11 +24,11 @@ enum Command {
     Tick(Selection),
     /// Leave the selected applicable cells outside this matrix's scope.
     Untick(Selection),
-    /// Append valid combinations while preserving existing decisions.
+    /// Add supported Configurations and preserve existing decisions.
     Generate {
         #[command(flatten)]
         edit: Edit,
-        /// Default scope for newly generated variants.
+        /// Default scope for newly generated Configurations.
         #[arg(long, value_enum, default_value = "undecided")]
         fill: Fill,
     },
@@ -60,21 +60,21 @@ struct Edit {
 struct Selection {
     #[command(flatten)]
     edit: Edit,
-    /// Choose matching variants. Repeat for more dimensions or values.
-    #[arg(long, value_name="DIMENSION=VALUE", value_parser=parse_filter,
+    /// Select matching Configurations. Repeat for more Parameters or values.
+    #[arg(long, value_name="PARAMETER=VALUE", value_parser=parse_filter,
         required_unless_present="all_rows", conflicts_with="all_rows")]
     when: Vec<(String, String)>,
-    /// Include every variant.
+    /// Include every Configuration.
     #[arg(long)]
     all_rows: bool,
-    /// Exact action:KEY or behavior:KEY column identifier. Repeat to select several.
+    /// Use action:KEY for an Operation or behavior:KEY for an Expected Behavior. Repeat to select several.
     #[arg(
         long = "column",
         required_unless_present = "all_columns",
         conflicts_with = "all_columns"
     )]
     columns: Vec<String>,
-    /// Include every action and behavior column.
+    /// Include every Operation and Expected Behavior column.
     #[arg(long)]
     all_columns: bool,
 }
@@ -85,14 +85,14 @@ impl Selection {
         for (dim, value) in &self.when {
             ensure!(
                 matrix.dimensions.contains(dim),
-                "Unknown dimension '{dim}' in this matrix"
+                "Unknown parameter '{dim}' in this matrix"
             );
             ensure!(
                 matrix
                     .variants
                     .iter()
                     .any(|row| row.config.get(dim) == Some(value)),
-                "No variant has that value for '{dim}'"
+                "No configuration has that value for '{dim}'"
             );
             filters.entry(dim.clone()).or_default().push(value.clone());
         }
@@ -107,7 +107,7 @@ impl Selection {
             })
             .map(|(i, _)| i)
             .collect();
-        ensure!(!rows.is_empty(), "No matching variants");
+        ensure!(!rows.is_empty(), "No matching configurations");
         let columns = if self.all_columns {
             (0..matrix.columns.len()).collect::<Vec<_>>()
         } else {

@@ -12,12 +12,12 @@ fn validate_values(key: &str, values: &[String], domain: &BTreeSet<&str>) -> Res
             .iter()
             .any(|v| !unique.insert(v) || !domain.contains(v.as_str()))
     {
-        return Err(format!("Invalid values for dimension '{key}'"));
+        return Err(format!("Invalid values for parameter '{key}'"));
     }
     Ok(())
 }
 
-/// Append missing valid combinations of this matrix's dimensions. Existing
+/// Append supported Configurations from the matrix's selected Parameter values. Existing
 /// rows retain their order and all decisions. `None` starts new cells undecided.
 /// When profiles are present, a row must fit at least one complete profile.
 /// Invalid combinations are pruned, while ordinary run exclusions remain visible.
@@ -32,7 +32,7 @@ pub fn generate_variants(
         .find(|m| m.key == key)
         .ok_or("Unknown Spec Matrix")?;
     if matrix.dimensions.len() > limits::DIMENSIONS {
-        return Err("Too many dimensions".into());
+        return Err("Too many parameters".into());
     }
     let mut domains = BTreeMap::new();
     let mut axes = Vec::new();
@@ -41,18 +41,18 @@ pub fn generate_variants(
             .dimensions
             .iter()
             .find(|d| d.key == *key)
-            .ok_or_else(|| format!("Unknown dimension '{key}'"))?;
+            .ok_or_else(|| format!("Unknown parameter '{key}'"))?;
         let values = matrix.values.get(key).unwrap_or(&domain.values);
         let shared = domain.values.iter().map(String::as_str).collect();
         validate_values(key, values, &shared)?;
         let order: BTreeMap<_, _> = values.iter().enumerate().map(|(i, v)| (v, i)).collect();
         if domains.insert(key, (shared, order)).is_some() {
-            return Err(format!("Duplicate dimension '{key}'"));
+            return Err(format!("Duplicate parameter '{key}'"));
         }
         axes.push((key.as_str(), values.as_slice()));
     }
     if matrix.values.keys().any(|key| !domains.contains_key(key)) {
-        return Err("Subset refers to an unused dimension".into());
+        return Err("Subset refers to an unused parameter".into());
     }
     // Index each profile's local choices in matrix order. Once an earlier
     // axis picks a single profile, skip scanning every unrelated value.
@@ -62,7 +62,7 @@ pub fn generate_variants(
         for (key, values) in &profile.when {
             let (shared, order) = domains
                 .get(key)
-                .ok_or_else(|| format!("Profile refers to unused dimension '{key}'"))?;
+                .ok_or_else(|| format!("Profile refers to unused parameter '{key}'"))?;
             validate_values(key, values, shared)?;
             let mut indices: Vec<_> = values
                 .iter()
@@ -81,15 +81,15 @@ pub fn generate_variants(
         .iter()
         .any(|row| !profiles.matches(&row.config))
     {
-        return Err("An existing variant is outside the matrix profiles".into());
+        return Err("An existing configuration is outside the matrix profiles".into());
     }
     // Discard profiles that cannot match the selected values, even when the
     // conflicting axis comes after a very large unconstrained prefix.
     let candidates = axes.iter().fold(profiles.all(), |set, &(key, values)| {
         profiles.narrow_to_any(set, key, values)
     });
-    // Check each constraint when its last dimension is bound. A rule
-    // involving another matrix's dimension cannot match these rows.
+    // Check each constraint when its last parameter is bound. A rule
+    // involving another matrix's parameter cannot match these rows.
     let mut constraints = vec![Vec::new(); axes.len() + 1];
     for rule in def.exclusions.iter().filter(|r| r.invalid) {
         if rule.when.keys().all(|dim| domains.contains_key(dim)) {
@@ -144,7 +144,7 @@ impl Generator<'_> {
         depth: usize,
         candidates: ProfileMatches,
     ) -> Result<(), String> {
-        const LIMIT: &str = "Too many combinations. Narrow the dimension values.";
+        const LIMIT: &str = "Too many configurations. Narrow the parameter values.";
         self.work = self
             .work
             .checked_sub(self.constraints[depth].len())
@@ -185,7 +185,7 @@ impl Generator<'_> {
             self.remaining = self
                 .remaining
                 .checked_sub(cost)
-                .ok_or("New variants exceed 4 MiB. Narrow the dimension values.")?;
+                .ok_or("New configurations exceed 4 MiB. Narrow the parameter values.")?;
             self.rows.push(row);
         }
         Ok(())

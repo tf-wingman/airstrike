@@ -102,14 +102,14 @@ pub struct Selection {
     /// Include only the requirements ticked in this Spec Matrix.
     #[arg(long,value_name="KEY",value_parser=NonEmptyStringValueParser::new())]
     matrix: Option<String>,
-    /// Include this case key. Repeat to include more cases.
+    /// Include a Test Case by key. Repeat to select several.
     #[arg(long="case",value_name="KEY",value_parser=NonEmptyStringValueParser::new())]
     cases: Vec<String>,
-    /// Include this behavior key. Repeat to include more behaviors.
+    /// Include an Expected Behavior by key. Repeat to select several.
     #[arg(long="behavior",value_name="KEY",value_parser=NonEmptyStringValueParser::new())]
     behaviors: Vec<String>,
-    /// Restrict configurations. Repeat to allow more values.
-    #[arg(long,value_name="DIMENSION=VALUE",value_parser=parse_filter)]
+    /// Filter Configurations by Parameter. Repeat to allow more values.
+    #[arg(long,value_name="PARAMETER=VALUE",value_parser=parse_filter)]
     when: Vec<(String, String)>,
     /// exhaustive, pairwise, boundary, regression, risk or change.
     #[arg(long,value_parser=parse_policy)]
@@ -168,7 +168,7 @@ pub(super) fn parse_filter(input: &str) -> Result<(String, String), &'static str
         .split_once('=')
         .filter(|(dimension, value)| !dimension.is_empty() && !value.is_empty())
         .map(|(dimension, value)| (dimension.to_string(), value.to_string()))
-        .ok_or("expected DIMENSION=VALUE")
+        .ok_or("expected PARAMETER=VALUE")
 }
 
 fn parse_policy(input: &str) -> Result<Coverage, &'static str> {

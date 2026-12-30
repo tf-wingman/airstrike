@@ -15,6 +15,42 @@ fn cli(url: &str) -> Command {
 }
 
 #[tokio::test]
+async fn matrix_and_launch_help_map_testing_terms_to_stable_selectors() {
+    let target = Uuid::new_v4().to_string();
+    for (args, expected) in [
+        (
+            vec!["matrix", &target, "tick"],
+            ["action:KEY", "Operation", "behavior:KEY"],
+        ),
+        (vec!["preview"], ["--case", "Test Case", "--behavior"]),
+        (vec!["start"], ["--case", "Test Case", "--behavior"]),
+    ] {
+        let output = cli("http://127.0.0.1:1")
+            .args(args)
+            .arg("--help")
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let help = String::from_utf8(output.stdout).unwrap();
+        for term in expected.into_iter().chain([
+            "Expected Behavior",
+            "Configuration",
+            "--when <PARAMETER=VALUE>",
+        ]) {
+            assert!(help.contains(term), "Missing {term} in {help}");
+        }
+    }
+    let output = cli("http://127.0.0.1:1")
+        .args(["preview", &target, "--when", "role"])
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("expected PARAMETER=VALUE"));
+}
+
+#[tokio::test]
 async fn matrix_reports_working_intent_and_uses_only_run_evidence_for_execution() {
     let (target, run) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     let table = serde_json::json!({

@@ -53,28 +53,31 @@ For a two-minute walkthrough using the local Echo worker, follow
   `archived`. A saved run keeps its frozen definition.
 
 Use UUIDs for Targets, runs, jobs, attempts, artifacts, incidents and
-principals. Hosts, Campaigns, cases, behaviors and Agents have Target-local
-keys. File inputs accept `-` for stdin. JSON files must contain one object.
-Every object, including nested labels and filters, must have unique keys
-after JSON escape sequences are decoded.
+principals. Hosts, Campaigns, Test Cases, Expected Behaviors and Agents
+have Target-local keys. File inputs accept `-` for stdin. JSON files must
+contain one object. Each object must have unique keys after JSON escape
+sequences are decoded, including nested filters and Host Capabilities
+stored in `labels`.
 
 ## Inspect Spec Matrices
 
 Use `airstrike matrix TARGET` to list the named tables in the working
-revision. Each summary counts variants and distinguishes required, unticked,
+revision. Each summary counts Configurations and distinguishes required, unticked,
 inapplicable and undecided cells. A Target with only legacy declarations
 returns an empty list. Use `airstrike matrix TARGET show KEY` for the complete
-table, including the ordered dimensions, columns and per-variant decisions.
+table, including the ordered Parameters, columns and decisions for each
+Configuration. The JSON keys are `dimensions` for Parameters and `variants`
+for Configurations.
 
 Add `--run RUN` to `show` for the frozen matrix and its evidence. Each result
 identifies a column and exact configuration with a status, light, counts and
-links to contributing cases, jobs, checks and obligations. A cell outside
+links to contributing Test Cases, jobs, Assertions and obligations. A cell outside
 the plan has no result. Check `truncated` before interpreting coverage.
 
 ### Edit a working matrix
 
 Use the revision from the table you reviewed. For example, in a matrix
-named `editing`, require the Save check for all viewer variants. Preview the
+named `editing`, require the Save Operation for all viewer Configurations. Preview the
 number of changed and inapplicable cells with `--dry-run`. Omit that flag to
 save against the same revision.
 
@@ -84,9 +87,10 @@ airstrike matrix "$target" tick editing --revision "$revision" \
 ```
 
 Use `untick` with the same selectors to remove a requirement. Repeated
-`--when` values for one dimension are alternatives. Filters for different
-dimensions must all match. Repeat `--column` to select several exact keys
-from the table. To change a whole column, supply `--all-rows`. For a whole
+`--when` values for one Parameter are alternatives. Filters for different
+Parameters must all match. Pass `--column action:KEY` for an Operation or
+`--column behavior:KEY` for an Expected Behavior. Repeat `--column` to
+select several keys. To change a whole column, supply `--all-rows`. For a whole
 row, specify `--all-columns`. Inapplicable cells retain their status.
 
 `airstrike matrix TARGET generate KEY --revision N --reason TEXT` appends
@@ -124,7 +128,8 @@ airstrike replay "$target" "$run"
 
 - `start --plan` uses the saved Target, scope and digest. You can also pass
   `--digest DIGEST` with the same selectors used for `preview`. Repeat
-  `--case`, `--behavior` or `--when DIMENSION=VALUE` to include more values.
+  `--case` for Test Cases, `--behavior` for Expected Behaviors or
+  `--when PARAMETER=VALUE` for additional Parameter values.
   `--policy` and `--seed` select the coverage policy and seed.
 - `runs TARGET` lists all summaries, newest first. For a page, add
   `--limit 50` (1 to 200). Use the last ID from that page as `--before RUN`
@@ -158,7 +163,7 @@ airstrike replay "$target" "$run"
 
 Supply both `--slice NUMBER` and `--slice-rows ROWS` on a manual preview.
 Numbering starts at 1. A slice contains up to 16384 configuration rows.
-AirStrike applies Campaign, Host and dimension filters before numbering
+AirStrike applies Campaign, Host and Parameter filters before numbering
 rows. Pairwise coverage requires the entire grid. If the Campaign uses
 pairwise, select another policy explicitly or omit both slice options.
 
