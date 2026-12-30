@@ -43,6 +43,46 @@ fn project() -> TargetDetail {
 }
 
 #[test]
+fn product_example_links_checks_and_plans_exactly_the_six_ticked_cells() {
+    let mut detail = project();
+    detail.definition =
+        serde_json::from_str(include_str!("../../../examples/product-matrix.json")).unwrap();
+    let def = &detail.definition;
+    validation::validate(def).unwrap();
+    let matrix = &def.matrices[0];
+    assert!(matrix.variants.is_empty());
+    let totals = matrix.totals(def).unwrap();
+    assert_eq!(
+        (
+            totals.rows,
+            totals.required,
+            totals.off,
+            totals.not_applicable
+        ),
+        (4, 6, 5, 1)
+    );
+    let plan = planner::compile(&detail, &LaunchScope::default()).unwrap();
+    assert_eq!(plan.obligations.len(), 6);
+    assert_eq!(plan.assignments.len(), 6);
+    let refusal = plan
+        .obligations
+        .iter()
+        .find(|o| o.behavior == "refused")
+        .unwrap();
+    assert_eq!(refusal.config["format"], "text");
+    assert_eq!(
+        refusal.expected.as_deref(),
+        Some("Refuse edits to a shared file")
+    );
+    let links = airstrike_model::ProductCaseQuery::default()
+        .read(def)
+        .unwrap()
+        .links;
+    let viewer = links.iter().find(|l| l.case == "view").unwrap();
+    assert_eq!(viewer.config.as_ref(), Some(&refusal.config));
+}
+
+#[test]
 fn full_preview_keeps_the_missing_audit_check_separate() {
     let target = project();
     let [matrix] = target.definition.matrices.as_slice() else {

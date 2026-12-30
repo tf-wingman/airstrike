@@ -1,0 +1,84 @@
+{
+  "hosts": [
+    { "key": "local", "name": "Local worker", "binding": "local", "test": true }
+  ],
+  "dimensions": [
+    { "key": "host", "name": "Host", "values": ["local"] },
+    { "key": "format", "name": "Format", "values": ["text", "pdf"] },
+    { "key": "role", "name": "Role", "values": ["editor", "viewer"] }
+  ],
+  "matrices": [
+    {
+      "key": "documents",
+      "name": "Document permissions",
+      "dimensions": ["host", "role", "format"],
+      "columns": ["action:open", "action:save", "action:export"],
+      "product": {
+        "default": "required",
+        "columns": {
+          "action:open": { "expected": { "text": "Show the document", "behaviors": ["opened"] } },
+          "action:export": { "intent": "off" }
+        },
+        "overrides": [
+          {
+            "config": { "host": "local", "role": "viewer", "format": "text" },
+            "cells": {
+              "action:save": {
+                "expected": { "text": "Refuse edits to a shared file", "behaviors": ["refused"] }
+              }
+            }
+          },
+          {
+            "config": { "host": "local", "role": "viewer", "format": "pdf" },
+            "cells": { "action:save": { "intent": "not_applicable" } }
+          },
+          {
+            "config": { "host": "local", "role": "editor", "format": "pdf" },
+            "cells": { "action:save": { "intent": "off" } }
+          }
+        ]
+      }
+    }
+  ],
+  "actions": [
+    { "key": "open", "name": "Open document" },
+    { "key": "save", "name": "Save changes" },
+    { "key": "export", "name": "Export a copy" }
+  ],
+  "behaviors": [
+    {
+      "key": "opened", "name": "Document is visible", "action": "open",
+      "check": { "field": "stdout", "comparison": "equals", "value": "visible" }
+    },
+    {
+      "key": "saved", "name": "Editor can save", "action": "save",
+      "when": { "role": ["editor"] },
+      "check": { "field": "stdout", "comparison": "equals", "value": "saved" }
+    },
+    {
+      "key": "refused", "name": "Viewer cannot save", "action": "save",
+      "when": { "role": ["viewer"] }, "expectation": "refuse",
+      "check": { "field": "stdout", "comparison": "equals", "value": "permission denied" }
+    }
+  ],
+  "cases": [
+    {
+      "key": "open", "name": "Open a document",
+      "steps": [
+        { "key": "open", "action": "open", "behaviors": ["opened"], "task": { "kind": "echo", "text": "visible" } }
+      ]
+    },
+    {
+      "key": "edit", "name": "Save as editor", "when": { "role": ["editor"] },
+      "steps": [
+        { "key": "save", "action": "save", "behaviors": ["saved"], "task": { "kind": "echo", "text": "saved" } }
+      ]
+    },
+    {
+      "key": "view", "name": "Attempt to edit as viewer", "when": { "role": ["viewer"] },
+      "steps": [
+        { "key": "save", "action": "save", "behaviors": ["refused"], "task": { "kind": "echo", "text": "permission denied" } }
+      ]
+    }
+  ]
+}
