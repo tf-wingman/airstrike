@@ -64,7 +64,14 @@ Review calls no model and leaves run results unchanged.
 
 Chat
 b chooses a chat Agent. Esc returns or collapses the panel.
-a composes a prompt. Plain chat is read-only.
+a composes or resumes a draft. Questions are read-only.
+F4 shows the attached selection. F6 pauses a draft while
+you navigate. Resuming keeps the original selection.
+To change a working matrix, select a cell and ask the
+Coordinator "Turn on this button in this matrix".
+F2 previews the change. Press y to apply or n to edit.
+Name the row explicitly to change every applicable cell.
+Previews and frozen results are read-only.
 /review requests a review. /discover asks for inferred entries.
 /edit requests changes. /run can author and launch tests once.
 w drafts /iterate with an optional goal. The Coordinator can

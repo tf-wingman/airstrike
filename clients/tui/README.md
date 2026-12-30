@@ -34,6 +34,7 @@ Use `--target` with an authorized Target UUID to open its overview directly. Use
 | `6`, `8`, `9`, `0` | Inventory, Agents, deterministic Programs and incidents |
 | `m`, `h`, `t` | Open the matrix, Hosts or Target picker |
 | `c` or `7`, F6 | Toggle the chat panel, switch focus between chat and workspace |
+| F4, F6 while composing | Inspect the attached selection or pause the message |
 | Tab, Shift+Tab | Next or previous workspace, or move between editor fields |
 | ↑ ↓ or `k` `j`, Page Up, Page Down, Home, End | Move through rows or the full-screen reader |
 | Enter, `i`, ← → | Open the selected item, toggle full detail or scroll the inspector |
@@ -102,11 +103,27 @@ Run controls apply to the whole run on the run page. To affect a single job, ent
 
 Press `l` for job or attempt logs, or `L` on a run for all logs. Press `f` to pause or resume following. Moving up or opening a filter also pauses following. Search by source, timestamp, severity, step or message. The client keeps a recent window of up to 500 entries. Use `p` and `n` for earlier and later server pages. Opening a file under an attempt lets you export authorized evidence to a new local path. On a run, `b` requests replay from recorded evidence, and `v` opens the report. Choose `v` for text, `J` for JSON or `H` for HTML, then press `w` to save. Existing files are preserved.
 
-## Agents, custom Programs and recovery
+## Chat beside the workspace
 
 Press `c` or `7` from any Target view to open or collapse chat on the right. F6 moves focus between the conversation and workspace. Below 80 columns, F6 switches which one is visible. Each has its own selection and filter. Chat initially selects the enabled Coordinator. Press `b` in the panel to choose a different Agent.
 
-Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to open its panel. Press `a` to compose a message or choose a starter for `/review`, `/discover` or `/edit` where supported. Plain questions are read-only. `C` on a Host, cell, case or incident opens a draft with the selected context. Nothing is sent until you submit.
+Press `a` to compose a message. AirStrike attaches the Target revision, workspace and selected item when you open the composer. Press F4 to inspect the reference in full, including every dimension of a selected matrix row. A run or job link identifies frozen evidence. The attachment contains no terminal capture, logs or unsaved form text. Plain questions are read-only. Press `C` on a Host, cell, case or incident to draft a question for the Coordinator.
+
+**Try a matrix change as a Target owner.**
+
+1. Open a working Spec Matrix. Choose a variant with ↑ ↓ and a column with ← →.
+2. Focus Coordinator chat with F6. Press `a` and type `Turn on this button in this matrix`.
+3. Press F2 to review the table, dimensions, column and requested change. Press `y` to apply it or `n` to keep editing.
+
+The backend checks the revision and saves the decision without calling a model or starting a run. To change every applicable cell in the variant, explicitly ask `Untick this row`. Previews, frozen results, approved entries and inapplicable cells stay protected. If the Target revision changes, select the item in the new revision and start a fresh message.
+
+Owners can also ask the Coordinator to switch a selected Host, resource, Campaign or custom Program. Operators and owners can switch cases and non-Coordinator Agents. Use the management views for Coordinators and recovery Programs.
+
+F6 while composing leaves a draft in memory for that Agent. Navigate, collapse the panel or switch Agents. Press `a` in the original conversation to resume with the **original selection**. Esc twice discards a changed draft. Switching Targets or losing access clears drafts.
+
+## Agents, custom Programs and recovery
+
+Press `8` to inspect roles, configure Agent instances and select discovered models and reasoning settings with `v`. Enter a chat-capable instance to open its panel. Choose a starter for `/review`, `/discover` or `/edit` where supported. Nothing is sent until you submit.
 
 Press `U` in entry detail to draft a Coordinator approval pinned to the displayed revision. Inspect the message, submit it and confirm. In Coordinator chat, `/approve behavior KEY`, `/approve action KEY` and `/approve case KEY` endorse individual entries. Add a revision such as `@7` to prevent approval if that Target changes.
 
