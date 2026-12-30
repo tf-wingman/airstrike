@@ -1,5 +1,6 @@
 import type { AgentRole, ChatAction, ChatView, TargetDetail } from '../../generated'
 import { rowKey } from '../matrix/sheet'
+import { productLookup } from '../matrix/product'
 import { controlRequest } from './controlRequest'
 
 export type ControlPreview =
@@ -36,15 +37,18 @@ export function controlPreview(
     if (matrix.origin === 'approved') return approved
     const id = rowKey(matrix.dimensions, config)
     const row = id && matrix.variants.find((v) => rowKey(matrix.dimensions, v.config) === id)
+    const virtual = productLookup(definition, matrix)?.row(config)
+    const intent = (key: string) =>
+      virtual ? virtual.intent(key) : row ? row.cells[key] : undefined
     if (
-      !row ||
+      (!row && !virtual) ||
       (column && !matrix.columns.includes(column)) ||
-      (kind === 'cell' && (!column || row.cells[column] !== selected.from)) ||
+      (kind === 'cell' && (!column || intent(column) !== selected.from)) ||
       (kind === 'row' && column)
     )
       return stale
     const columns = column ? [column] : matrix.columns
-    const cells = columns.map((c) => row.cells[c]).filter((state) => state !== 'not_applicable')
+    const cells = columns.map(intent).filter((state) => state !== 'not_applicable')
     if (!cells.length) return { problem: 'This selection has no applicable cells.' }
     const on = turnOn(cells.every((state) => state === 'required'))
     const changed = cells.filter((state) => state !== (on ? 'required' : 'off')).length

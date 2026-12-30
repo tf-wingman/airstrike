@@ -36,6 +36,20 @@ function example() {
   return { snapshot, table, cell, row, preview }
 }
 
+it('previews an exact product tick without trusting stale or unsupported controls', () => {
+  const { snapshot, table, cell, preview } = example()
+  snapshot.definition.dimensions = [{ key: 'format', name: 'Format', values: ['PDF', 'HTML'] }]
+  table.variants = []
+  table.values = { format: ['PDF'] }
+  table.product = {
+    default: 'required',
+    overrides: [{ config: { format: 'PDF' }, cells: { 'action:write': { intent: 'off' } } }],
+  }
+  expect(preview(cell)).toMatchObject({ label: 'Tick' })
+  expect(preview({ ...cell, config: { format: 'HTML' } })?.problem).toContain('changed')
+  expect(preview({ ...cell, from: 'required' })?.problem).toContain('changed')
+})
+
 it('identifies the exact change, mixed rows, N/A, no-ops and undecided cells', () => {
   const { cell, row, preview } = example()
   expect(preview(cell, 'Turn on this button in this matrix')).toMatchObject({
