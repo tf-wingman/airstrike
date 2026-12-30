@@ -132,6 +132,33 @@ Selecting text later adds a Desktop row only. A missing Host or case
 leaves a gap in testing. It does not change which formats the product supports.
 When revising an existing matrix, the Agent must keep its profiles intact.
 
+### Pass a matrix change to a case author
+
+For a new matrix, ask the Specification Agent for a
+[Cartesian product](matrix.md#write-a-compact-matrix). Name the operation,
+the common rule and the exceptions. The Coordinator can revise a specific
+expectation in a working product. For example, select the viewer's Save
+cell and request `/edit Require refusal and verify the document is unchanged.`
+Text by itself is a requirement awaiting an assertion. The Case Author
+can implement tests against existing behaviors. Ask the Specification
+Agent or Coordinator for any new shared behaviors.
+
+When you ask for a review or edit, the Coordinator, Specification Agent
+and Case Author receive matrix changes since the previous Target revision.
+To cover several rounds of edits, state the last revision already reviewed.
+
+| Request | Purpose |
+| --- | --- |
+| `/review --since 12 Which viewer checks need changes?` | Compare revision 12 with the current working revision, without writing. |
+| `/edit --since 12 Update the cases that implement the new viewer rules.` | Ask for a case revision. Recheck any shared steps used by other cells. |
+| `/review --since 12 --offset 50 Continue the review.` | Resume at the returned `next_offset` when more changes remain. |
+
+The change list includes shared rules, defaults, layout and individual cells.
+It is bounded by size and count. Matching steps are candidates for review,
+and a shared rule may affect more cells than a sample shows. Use
+`airstrike matrix TARGET diff --from 12 --to 16` to inspect fixed revisions
+without a model call. Saving a matrix alone does not schedule Agent work.
+
 For a step that needs a different Host command per format, ask the Case
 Author or Coordinator to map each format to its granted command. A selected
 row must match exactly one route. If the Host lacks the matching command,
