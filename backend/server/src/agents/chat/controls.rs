@@ -3,7 +3,7 @@
 
 use airstrike_model::{
     Access, AgentRole, CellIntent, ChatAction, ChatView, Definition, Origin, ProgramKind,
-    TargetDetail,
+    SpecMatrix, TargetDetail,
 };
 use airstrike_storage::{Error, Result};
 
@@ -90,6 +90,49 @@ fn manual<T: Copy + Into<Option<Origin>> + From<Origin>>(origin: &mut T) -> Resu
     Ok(())
 }
 
+// Chat receipts are also used verbatim as the first line of a revision
+// reason. A long or formatted label falls back to a stable identifier.
+fn label(text: &str) -> Option<&str> {
+    (text.len() <= 64
+        && !text.is_empty()
+        && text.trim() == text
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '.' | '+' | '(' | ')'))
+        && sanitize(text) == text)
+        .then_some(text)
+}
+
+fn column_label<'a>(def: &'a Definition, column: &'a str) -> &'a str {
+    let Some((kind, key)) = column.split_once(':') else {
+        return column;
+    };
+    let name = match kind {
+        "action" => def.actions.iter().find(|a| a.key == key).map(|a| &a.name),
+        "behavior" => def.behaviors.iter().find(|b| b.key == key).map(|b| &b.name),
+        _ => None,
+    };
+    name.and_then(|n| label(n)).unwrap_or(key)
+}
+
+fn location(matrix: &SpecMatrix, index: usize) -> String {
+    let name = label(&matrix.name).unwrap_or(&matrix.key);
+    let row = &matrix.variants[index];
+    let mut text = name.to_owned();
+    // Never display a truncated configuration that could name several rows.
+    for axis in &matrix.dimensions {
+        let Some(value) = row.config.get(axis).and_then(|s| label(s)) else {
+            return format!("{name}, row {}", index + 1);
+        };
+        if text.len() + value.len() + " · ".len() > 256 {
+            return format!("{name}, row {}", index + 1);
+        }
+        text.push_str(" · ");
+        text.push_str(value);
+    }
+    text
+}
+
 fn matrix(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(bool, String)> {
     if view.enabled.is_some() {
         return Err(missing());
@@ -127,10 +170,10 @@ fn matrix(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
     let checked = applicable
         .iter()
         .all(|column| row.cells.get(*column) == Some(&CellIntent::Required));
-    let (intent, state) = if desired(action, checked) {
-        (CellIntent::Required, "ticked")
+    let (intent, verb, state) = if desired(action, checked) {
+        (CellIntent::Required, "Ticked", "ticked")
     } else {
-        (CellIntent::Off, "unticked")
+        (CellIntent::Off, "Unticked", "unticked")
     };
     let mut changed = 0;
     for column in applicable {
@@ -139,20 +182,21 @@ fn matrix(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
             changed += 1;
         }
     }
-    let subject = if view.kind == "cell" {
-        view.column.as_str()
+    let place = location(matrix, index);
+    let answer = if view.kind == "cell" {
+        let column = column_label(def, &view.column);
+        if changed == 0 {
+            format!("{column} is already {state} in {place}.")
+        } else {
+            format!("{verb} {column} in {place}.")
+        }
+    } else if changed == 0 {
+        format!("All applicable cells are already {state} in {place}.")
     } else {
-        "All applicable cells"
+        let unit = if changed == 1 { "cell" } else { "cells" };
+        format!("{verb} {changed} {unit} in {place}.")
     };
-    let status = if changed == 0 { "already " } else { "" };
-    Ok((
-        changed > 0,
-        format!(
-            "{subject} {status}{state} in {}, row {}.",
-            matrix.key,
-            index + 1
-        ),
-    ))
+    Ok((changed > 0, answer))
 }
 
 fn switch(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(bool, String)> {
@@ -162,26 +206,26 @@ fn switch(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
     let before = view.enabled.ok_or_else(missing)?;
     let after = desired(action, before);
     let key = &view.key;
-    let (flag, expected, value) = match (view.page.as_str(), view.kind.as_str()) {
+    let (flag, expected, value, name) = match (view.page.as_str(), view.kind.as_str()) {
         ("hosts", "host") => {
             let host = selected(&mut def.hosts, key, |h| &h.key)?;
             manual(&mut host.origin)?;
-            (&mut host.disabled, !before, !after)
+            (&mut host.disabled, !before, !after, &host.name)
         }
         ("hosts", "resource") => {
             let item = selected(&mut def.resources, key, |r| &r.key)?;
             manual(&mut item.origin)?;
-            (&mut item.disabled, !before, !after)
+            (&mut item.disabled, !before, !after, &item.name)
         }
         ("cases", "case") => {
             let case = selected(&mut def.cases, key, |c| &c.key)?;
             manual(&mut case.origin)?;
-            (&mut case.disabled, !before, !after)
+            (&mut case.disabled, !before, !after, &case.name)
         }
         ("campaigns", "campaign") => {
             let campaign = selected(&mut def.campaigns, key, |c| &c.key)?;
             manual(&mut campaign.origin)?;
-            (&mut campaign.retired, !before, !after)
+            (&mut campaign.retired, !before, !after, &campaign.name)
         }
         ("agents", "agent") => {
             let agent = selected(&mut def.agents, key, |a| &a.key)?;
@@ -190,7 +234,7 @@ fn switch(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
                     "Manage Coordinators directly in Agents.".into(),
                 ));
             }
-            (&mut agent.disabled, !before, !after)
+            (&mut agent.disabled, !before, !after, &agent.name)
         }
         ("programs", "program") => {
             let program = selected(&mut def.programs, key, |p| &p.key)?;
@@ -200,7 +244,7 @@ fn switch(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
                 ));
             }
             manual(&mut program.origin)?;
-            (&mut program.active, before, after)
+            (&mut program.active, before, after, &program.name)
         }
         _ => return Err(missing()),
     };
@@ -217,9 +261,10 @@ fn switch(def: &mut Definition, view: &ChatView, action: ChatAction) -> Result<(
         (_, false) => "disabled",
     };
     let status = if before == after { "already" } else { "now" };
+    let name = label(name).unwrap_or(key);
     Ok((
         before != after,
-        format!("The {} {key} is {status} {state}.", view.kind),
+        format!("The {} {name} is {status} {state}.", view.kind),
     ))
 }
 

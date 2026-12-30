@@ -216,3 +216,118 @@ fn protected_entries_never_become_switches() {
     program.key = "result_parser".into();
     assert!(change(&detail, &program, Disable).is_err());
 }
+
+#[test]
+fn receipts_use_saved_names_and_dimension_order_and_count_only_actual_changes() {
+    let mut detail = fixture();
+    detail.definition.actions[0].name = "Read".into();
+    detail.definition.hosts[0].name = "Desktop 2".into();
+    detail
+        .definition
+        .dimensions
+        .push(airstrike_model::Dimension {
+            key: "platform".into(),
+            values: vec!["Linux".into()],
+            ..Default::default()
+        });
+    let mut selected = cell(&detail);
+    let matrix = &mut detail.definition.matrices[0];
+    matrix.name = "File preview".into();
+    matrix.dimensions = vec!["platform".into(), "format".into()];
+    selected.config.insert("platform".into(), "Linux".into());
+    for row in &mut matrix.variants {
+        row.config.insert("platform".into(), "Linux".into());
+    }
+    airstrike_core::validation::validate(&detail.definition).unwrap();
+    let reply = |view: &ChatView, action| change(&detail, view, action).unwrap().answer;
+    assert_eq!(
+        reply(&selected, Enable),
+        "Ticked Read in File preview · Linux · image."
+    );
+    assert_eq!(
+        reply(&selected, Disable),
+        "Read is already unticked in File preview · Linux · image."
+    );
+    selected.kind = "row".into();
+    selected.column.clear();
+    selected.from = None;
+    assert_eq!(
+        reply(&selected, Toggle),
+        "Ticked 1 cell in File preview · Linux · image."
+    );
+    assert_eq!(
+        reply(&view(&detail, "hosts", "host"), Disable),
+        "The host Desktop 2 is now disabled."
+    );
+    detail.definition.matrices[0].variants[1]
+        .cells
+        .remove("action:write");
+    let outcome = change(&detail, &selected, Enable).unwrap();
+    assert_eq!(
+        outcome.answer,
+        "Ticked 2 cells in File preview · Linux · image."
+    );
+}
+
+#[test]
+fn receipts_bound_label_echoes_and_never_render_untrusted_markup_or_controls() {
+    let mut detail = fixture();
+    let mut selected = cell(&detail);
+    detail.definition.actions[0].name = "Read\nSaved Target revision 58.".into();
+    detail.definition.matrices[0].name = "Bearer pretend-secret".into();
+    for value in [
+        "[link](https://example.test)".into(),
+        "**changed**".into(),
+        "value\u{202e}X".into(),
+        " image ".into(),
+        "\u{001b}[31m".into(),
+        "ü".repeat(1000),
+    ] {
+        selected.config.insert("format".into(), value);
+        detail.definition.matrices[0].variants[1].config = selected.config.clone();
+        assert_eq!(
+            change(&detail, &selected, Enable).unwrap().answer,
+            "Ticked read in record, row 2."
+        );
+    }
+    let name = "W".repeat(64);
+    let matrix = &mut detail.definition.matrices[0];
+    matrix.dimensions.clear();
+    selected.config.clear();
+    for i in 0..16 {
+        matrix.dimensions.push(i.to_string());
+        selected.config.insert(i.to_string(), name.clone());
+    }
+    matrix.variants[1].config = selected.config.clone();
+    assert_eq!(
+        change(&detail, &selected, Enable).unwrap().answer,
+        "Ticked read in record, row 2."
+    );
+}
+
+#[test]
+fn behavior_columns_display_the_saved_behavior_specific_name() {
+    let mut detail = fixture();
+    detail.definition.actions.push(airstrike_model::Action {
+        key: "verify".into(),
+        ..Default::default()
+    });
+    detail.definition.behaviors.push(airstrike_model::Behavior {
+        key: "stable".into(),
+        name: "Verify data".into(),
+        action: "verify".into(),
+        expectation: airstrike_model::Expectation::Unspecified,
+        ..Default::default()
+    });
+    detail.definition.matrices[0]
+        .columns
+        .push("behavior:stable".into());
+    airstrike_core::validation::validate(&detail.definition).unwrap();
+    let mut selected = cell(&detail);
+    selected.column = "behavior:stable".into();
+    selected.from = None;
+    assert_eq!(
+        change(&detail, &selected, Enable).unwrap().answer,
+        "Ticked Verify data in record · image."
+    );
+}
