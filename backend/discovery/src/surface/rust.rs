@@ -1,5 +1,7 @@
 //! Parse Rust declarations without compiling or loading procedural macros.
 
+mod registrations;
+
 use super::{Source, role};
 use heck::ToKebabCase;
 use syn::{
@@ -355,6 +357,32 @@ impl<'ast> Visit<'ast> for Rust<'_, '_> {
         }
     }
 
+    fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        if let Some(last) = node.path.segments.last()
+            && last.ident == "generate_handler"
+        {
+            match node.parse_body_with(Punctuated::<syn::Path, Token![,]>::parse_terminated) {
+                Ok(paths) => {
+                    for path in paths {
+                        if let Some(part) = path.segments.last() {
+                            self.source.op(
+                                part.ident.span().start().line,
+                                "command",
+                                &part.ident.to_string(),
+                                &name(&path),
+                                vec![],
+                            );
+                        }
+                    }
+                }
+                Err(_) => self
+                    .source
+                    .gap(last.ident.span().start().line, "dynamic command registry"),
+            }
+        }
+        visit::visit_macro(self, node);
+    }
+
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
         if path.path.segments.len() > 1 {
             self.source.call(&self.caller, &name(&path.path));
@@ -364,7 +392,13 @@ impl<'ast> Visit<'ast> for Rust<'_, '_> {
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if let Expr::Path(path) = call.func.as_ref() {
-            self.source.call(&self.caller, &name(&path.path));
+            let called = name(&path.path);
+            self.source.call(&self.caller, &called);
+            self.call_registration(
+                call.paren_token.span.open().start().line,
+                &called,
+                call.args.first(),
+            );
         }
         visit::visit_expr_call(self, call);
     }
@@ -374,6 +408,7 @@ impl<'ast> Visit<'ast> for Rust<'_, '_> {
             self.source
                 .call(&self.caller, &self.qualify(&call.method.to_string()));
         }
+        self.method_registration(call);
         visit::visit_expr_method_call(self, call);
     }
 }
