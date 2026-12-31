@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { CatalogKind } from './Catalog'
 import { Facts, list, Records, type Review } from './Records'
+import type { ScopeData } from './Scope'
 
 interface Source {
   path: string
@@ -108,9 +109,9 @@ export const inventories = {
 export type InventoryKind = keyof typeof inventories
 
 interface Props {
-  data: InventoryData
+  data: InventoryData & { scope?: ScopeData | null }
   kind: InventoryKind
-  open: (kind: InventoryKind | CatalogKind, id?: string) => void
+  open: (kind: InventoryKind | CatalogKind | 'scope', id?: string) => void
   review: Review
 }
 
@@ -133,7 +134,7 @@ export function References({ ids, open }: { ids: string[]; open: (id: string) =>
 }
 
 export function Inventory({ kind, data, open, review }: Props) {
-  const { inventory, assessment, existing } = data
+  const { inventory, assessment, existing, scope } = data
   const common = { name: inventories[kind], review }
   const upstream = kind === 'tests' || kind === 'companions' || kind === 'upstream'
   const source = upstream ? existing : assessment
@@ -161,6 +162,10 @@ export function Inventory({ kind, data, open, review }: Props) {
               Evidence: list(row.evidence),
               Interfaces: <References ids={row.surface_ids} open={id => open('surfaces', id)} />,
               Questions: <References ids={row.questions} open={id => open('questions', id)} />,
+              Answers: <References ids={assessment.answers.filter(answer =>
+                answer.subject === row.id || answer.subject === row.area).map(answerId)} open={id => open('answers', id)} />,
+              'Scope decisions': scope ? <References ids={scope.obligations.filter(item =>
+                item.operation_id === row.id).map(item => item.id)} open={id => open('scope', id)} /> : 'Scope unavailable',
             }} />} />
         </>
       )}
@@ -226,6 +231,8 @@ export function Inventory({ kind, data, open, review }: Props) {
             ID: <code>{row.id}</code>, Source: location(row), Evidence: <code>{row.evidence}</code>,
             'Observed methods': list(row.methods), Fixtures: list(row.fixtures), Variants: list(row.variants),
             Checks: list(row.checks), Limits: list(row.limits),
+            'Scope decisions': scope ? <References ids={scope.obligations.filter(item =>
+              item.existing_tests.includes(row.id)).map(item => item.id)} open={id => open('scope', id)} /> : 'Scope unavailable',
           }} />} />
       )}
       {kind === 'companions' && existing && (

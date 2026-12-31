@@ -39,10 +39,13 @@ it('links an assessment answer to the right question and product operation', asy
       }],
     },
   }
-  render(<Inventory kind="answers" data={data} open={open} review={{ ...review, selected: 'Q4/rename' }} />)
+  const { rerender } = render(<Inventory kind="answers" data={data} open={open} review={{ ...review, selected: 'Q4/rename' }} />)
   expect(screen.getByText('api.md:5')).toBeTruthy()
   await user.click(screen.getByText('Q4'))
   expect(open).toHaveBeenCalledWith('questions', 'Q4')
   await user.click(screen.getByText('rename'))
   expect(open).toHaveBeenCalledWith('operations', 'rename')
+  rerender(<Inventory kind="operations" data={data} open={open} review={{ ...review, selected: 'rename' }} />)
+  await user.click(screen.getByText('Q4/rename'))
+  expect(open).toHaveBeenCalledWith('answers', 'Q4/rename')
 })
