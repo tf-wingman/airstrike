@@ -17,6 +17,14 @@ A project can use both modes.
 
 The backend must read all database connection settings from a configuration file. Do not hardcode them. The initial local configuration uses `localhost` on port `5432` with user `dbo` and the supplied password. Keep the password in the local configuration file outside version control.
 
+## Storage
+
+| Location | Contents |
+|---|---|
+| Product-specific Git repository | Executable test cases and supporting test code, maintained by AirStrike agents |
+| AirStrike PostgreSQL database | Product assessments, testing strategies, Spec Matrices, test case metadata, execution history, results and reports |
+| AirStrike codebase | Framework implementation, supported testing methods, runtime playbooks and development directives |
+
 ## Agent instructions
 
 `DIRECTIVES/` holds the product specifications and architectural decisions that guide coding agents building and maintaining AirStrike.
