@@ -68,11 +68,67 @@ fn load(ctx: &Stage) -> Result<(Inventory, Assessment, Existing, Vec<Obligation>
     let prior = if ctx.list("scope")?.iter().any(|name| name == SCOPE_PATH) {
         let old: Plan = ctx.json(SCOPE_PATH)?;
         ensure!(old.schema_version == 1, "Unknown prior scope format.");
-        old.obligations.into_iter().filter(|p| p.required).collect()
+        old.obligations
     } else {
         vec![]
     };
     Ok((inventory, assessment, existing, prior))
+}
+
+/// Omit presentation labels. A changed requirement, observation or assignment
+/// invalidates the previous choice even if the operation ID is still present.
+fn facts_key(ctx: &Stage, op: &Operation, assessment: &Assessment) -> String {
+    let p = &ctx.project;
+    let answers: Vec<_> = assessment
+        .answers
+        .iter()
+        .filter(|a| a.subject == op.id || a.subject == op.area || a.subject == "product")
+        .collect();
+    let data = json!([
+        p.source_revision,
+        p.inputs,
+        p.notes,
+        p.include,
+        p.exclude,
+        p.inspect_tests,
+        p.targets,
+        ctx.instruction,
+        op.id,
+        op.actor,
+        op.resource,
+        op.preconditions,
+        op.action,
+        op.expected,
+        op.prohibited,
+        op.observation,
+        op.basis,
+        op.configurations,
+        op.surface_ids,
+        op.evidence,
+        op.questions,
+        answers,
+        airstrike_methods::VERSION
+    ]);
+    crate::key(&[&data.to_string()])
+}
+
+fn reusable<'a>(
+    prior: &'a [Obligation],
+    facts: &BTreeMap<&String, String>,
+    offered: &[&ExistingTest],
+) -> Vec<&'a Obligation> {
+    prior
+        .iter()
+        .filter(|row| {
+            row.decision == "include"
+                && row.id == row.identity()
+                && facts.get(&row.operation_id) == Some(&row.facts_key)
+                && row
+                    .existing_tests
+                    .iter()
+                    .all(|test| offered.iter().any(|item| item.id == *test))
+        })
+        .collect()
 }
 
 async fn propose(
@@ -94,22 +150,18 @@ async fn propose(
                     .any(|op| op.area == answer.subject || op.id == answer.subject)
         })
         .collect();
-    let previous: Vec<_> = prior
+    let facts: BTreeMap<_, _> = ops
         .iter()
-        .filter(|r| ops.iter().any(|op| op.id == r.operation_id))
-        .map(|p| {
-            json!({"operation_id":p.operation_id,"actor":p.actor,"variant":p.variant,
-            "initial_state":p.initial_state,"event":p.event,"observation":p.observation,
-            "expected":p.expected,"prohibited":p.prohibited})
-        })
+        .map(|op| (&op.id, facts_key(ctx, op, assessment)))
         .collect();
     let offered = if existing.access == "source" {
         upstream(ops, &existing.tests)
     } else {
         vec![]
     };
+    let reusable = reusable(prior, &facts, &offered);
     let work = json!({
-        "operations":ops, "answers":answers, "prior_required":previous,
+        "operations":ops, "answers":answers, "reusable":reusable,
         "existing_access":existing.access, "upstream_candidates":offered,
         "upstream_total":existing.tests.len()
     });
@@ -122,17 +174,26 @@ async fn propose(
             &proposal::schema(ops),
         )
         .await?;
-    proposal::validate(
+    let (mut rows, issues) = proposal::validate(
         response,
         ops,
         &offered,
         &[&ctx.project.notes, &ctx.instruction],
-    )
+        &reusable,
+    )?;
+    for row in &mut rows {
+        row.facts_key.clone_from(&facts[&row.operation_id]);
+    }
+    Ok((rows, issues))
 }
 
 /// A missing worker or operation cannot silently retire a previously required check.
 fn retain_requirements(proposals: &mut Vec<Obligation>, previous: Vec<Obligation>) {
-    let prior: BTreeMap<_, _> = previous.into_iter().map(|r| (r.identity(), r)).collect();
+    let prior: BTreeMap<_, _> = previous
+        .into_iter()
+        .filter(|r| r.required)
+        .map(|r| (r.identity(), r))
+        .collect();
     let mut seen = BTreeSet::new();
     for row in &mut *proposals {
         let id = row.identity();
@@ -157,7 +218,11 @@ fn retain_requirements(proposals: &mut Vec<Obligation>, previous: Vec<Obligation
 pub async fn scope(ctx: &Stage) -> Result<Output> {
     let (inventory, assessment, existing, prior) = load(ctx)?;
     let mut ops: Vec<_> = assessment.operations.iter().collect();
-    let required: BTreeSet<_> = prior.iter().map(|r| r.operation_id.as_str()).collect();
+    let required: BTreeSet<_> = prior
+        .iter()
+        .filter(|r| r.required)
+        .map(|r| r.operation_id.as_str())
+        .collect();
     ops.sort_by_key(|op| (!required.contains(op.id.as_str()), &op.area, &op.id));
     let mut gaps = vec![];
     if !assessment.gaps.is_empty() {
@@ -371,6 +436,63 @@ mod tests {
         assert_eq!(stage.spent(), 0);
         stage.project.source_revision = "different".into();
         assert!(scope(&stage).await.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_replan_preserves_a_shared_family_but_rejects_stale_facts() -> Result<()> {
+        let (_root, mut stage) = fixture(0)?;
+        let assessment: Assessment = stage.json(ASSESSMENT_PATH)?;
+        let mut op = assessment.operations[0].clone();
+        let primary = Obligation {
+            operation_id: op.id.clone(),
+            facts_key: facts_key(&stage, &op, &assessment),
+            suite: "Editing".into(),
+            actor: op.actor.clone(),
+            variant: "normal".into(),
+            event: op.action.clone(),
+            initial_state: op.preconditions.clone(),
+            observation: "Fresh GET".into(),
+            expected: "Final".into(),
+            method: "example".into(),
+            implementation: "service".into(),
+            boundary: "Real API".into(),
+            observations: vec!["saved".into()],
+            decision: "include".into(),
+            required: true,
+            consequence: 4,
+            estimate_secs: Some(10),
+            ..Default::default()
+        };
+        let optional = Obligation {
+            required: false,
+            observation: "Unrelated title".into(),
+            expected: "Preserved".into(),
+            ..primary.clone()
+        };
+        let old = select("source-1", "test-1", 1, 10, vec![primary, optional], vec![]);
+        op.title = "Edit a note's name".into();
+        let candidates = |stage: &Stage, op: &Operation| {
+            let facts = BTreeMap::from([(&op.id, facts_key(stage, op, &assessment))]);
+            reusable(&old.obligations, &facts, &[])
+        };
+        let offer = candidates(&stage, &op);
+        assert_eq!(offer.len(), 2);
+        let reply = json!({"obligations":[],"reuse":old.selected});
+        let (rows, gaps) = proposal::validate(reply.clone(), &[&op], &[], &[], &offer)?;
+        let new = select("source-1", "test-2", 1, 10, rows, gaps);
+        assert_eq!(new.selected, old.selected);
+        assert_eq!(new.obligations, old.obligations);
+        assert_eq!(new.budget.estimated_secs, 10);
+        assert!(new.gaps.is_empty());
+        let mut changed = op.clone();
+        changed.preconditions = "A different note is selected.".into();
+        let stale = candidates(&stage, &changed);
+        assert!(stale.is_empty());
+        let (rows, gaps) = proposal::validate(reply, &[&changed], &[], &[], &stale)?;
+        assert!(rows.is_empty() && !gaps.is_empty());
+        stage.instruction.push_str(" Check installation.");
+        assert!(candidates(&stage, &op).is_empty());
         Ok(())
     }
 

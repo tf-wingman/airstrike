@@ -48,8 +48,8 @@ pub fn schema(operations: &[&Operation]) -> Value {
     }
     let required: Vec<_> = fields.as_object().unwrap().keys().collect();
     json!({
-        "type":"object", "additionalProperties":false, "required":["obligations"],
-        "properties":{"obligations":{"type":"array","items":{
+        "type":"object", "additionalProperties":false, "required":["obligations","reuse"],
+        "properties":{"reuse":string_list,"obligations":{"type":"array","items":{
             "type":"object", "additionalProperties":false,
             "properties":fields, "required":required
         }}}
@@ -62,9 +62,27 @@ pub fn validate(
     operations: &[&Operation],
     offered: &[&ExistingTest],
     decisions: &[&str],
+    prior: &[&Obligation],
 ) -> Result<(Vec<Obligation>, Vec<String>)> {
     let mut accepted = Vec::new();
     let mut gaps = Vec::new();
+    for id in response["reuse"].as_array().into_iter().flatten() {
+        let old = prior.iter().copied().find(|row| {
+            id == &row.id
+                && row.id == row.identity()
+                && row.decision == "include"
+                && operations.iter().any(|op| op.id == row.operation_id)
+                && row
+                    .existing_tests
+                    .iter()
+                    .all(|test| offered.iter().any(|item| item.id == *test))
+        });
+        if let Some(row) = old {
+            accepted.push(row.clone());
+        } else {
+            gaps.push("Skipped a prior obligation outside the current assignment.".into());
+        }
+    }
     let rows = response
         .get("obligations")
         .and_then(Value::as_array)
@@ -98,6 +116,7 @@ fn validate_one(
         .context("Operation outside this assignment.")?;
     for (name, value) in [
         ("id", json!("")),
+        ("facts_key", json!("")),
         ("surface_ids", json!(op.surface_ids)),
         ("evidence", json!(op.evidence)),
         ("selected", json!(false)),
@@ -242,6 +261,7 @@ mod tests {
         let (records, gaps) = validate(
             json!({"obligations":[proposal(),forged,hidden,foreign]}),
             &[&op, &another],
+            &[],
             &[],
             &[],
         )

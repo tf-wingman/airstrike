@@ -38,6 +38,9 @@ pub struct Budget {
 pub struct Obligation {
     pub id: String,
     pub operation_id: String,
+    /// Input provenance for reusing the complete previous proposal on a later plan.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub facts_key: String,
     pub surface_ids: Vec<String>,
     pub suite: String,
     pub actor: String,
