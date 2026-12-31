@@ -41,9 +41,25 @@ pub fn current_assessment(ctx: &Stage) -> Result<Assessment> {
     Ok(assessment)
 }
 
-/// A task answer can cite a limit or a helper outside the entry point.
-/// Take at most one new location per answer, within the caller's byte budget.
-/// Only a fresh source scan can authorize a path and its line range.
+/// Check each citation against the fresh scan, including references used
+/// only to establish that an area answer shares a file with a task.
+fn location<'a>(index: &'a Inventory, citation: &str) -> Option<(&'a str, usize)> {
+    let (path, number) = citation.rsplit_once(':')?;
+    if matches!(path, "input" | "notes" | "targets") {
+        return None;
+    }
+    let i = index
+        .files
+        .binary_search_by(|f| f.path.as_str().cmp(path))
+        .ok()?;
+    let file = &index.files[i];
+    let line = number.parse().ok()?;
+    (file.kind != "test" && (1..=file.lines).contains(&line)).then_some((&file.path, line))
+}
+
+/// Prefer task answers, then follow an area citation to a new file only
+/// when the task shares its question and at least one cited source file.
+/// Take at most one new location per answer within the caller's byte budget.
 pub fn add_task_sources<'a, 'b>(
     index: &'a Inventory,
     assessment: &Assessment,
@@ -51,41 +67,50 @@ pub fn add_task_sources<'a, 'b>(
     anchors: &mut BTreeMap<&'a str, BTreeSet<usize>>,
 ) {
     let tasks: BTreeSet<_> = tasks.collect();
+    let assigned: Vec<_> = assessment
+        .operations
+        .iter()
+        .filter(|op| op.id != "product" && tasks.contains(op.id.as_str()))
+        .collect();
     let max_paths = anchors.len() + 4;
     let mut extra_lines = 12;
-    for op in &assessment.operations {
-        if op.id == "product" || !tasks.contains(op.id.as_str()) {
-            continue;
-        }
-        for answer in assessment.answers.iter().filter(|a| {
-            a.subject == op.id
-                && a.question_id.starts_with('Q')
-                && op.questions.contains(&a.question_id)
-                && a.status != "inapplicable"
-        }) {
-            for citation in &answer.evidence {
-                let Some((path, number)) = citation.rsplit_once(':') else {
-                    continue;
-                };
-                if matches!(path, "input" | "notes" | "targets")
-                    || (anchors.len() >= max_paths && !anchors.contains_key(path))
-                {
-                    continue;
+    for area in [false, true] {
+        for answer in &assessment.answers {
+            if !answer.question_id.starts_with('Q')
+                || answer.status == "inapplicable"
+                || matches!(answer.subject.as_str(), "" | "product")
+            {
+                continue;
+            }
+            let sources = || answer.evidence.iter().filter_map(|c| location(index, c));
+            let relevant = assigned.iter().any(|op| {
+                if !op.questions.contains(&answer.question_id) {
+                    return false;
                 }
-                let Ok(i) = index.files.binary_search_by(|f| f.path.as_str().cmp(path)) else {
-                    continue;
-                };
-                let file = &index.files[i];
-                if let Ok(line) = number.parse()
-                    && (1..=file.lines).contains(&line)
-                    && file.kind != "test"
-                    && anchors.entry(&file.path).or_default().insert(line)
-                {
-                    extra_lines -= 1;
-                    if extra_lines == 0 {
-                        return;
-                    }
-                    break;
+                if !area {
+                    return answer.subject == op.id;
+                }
+                answer.subject == op.area
+                    && op
+                        .evidence
+                        .iter()
+                        .filter_map(|c| location(index, c))
+                        .any(|(file, _)| sources().any(|(path, _)| path == file))
+            });
+            if !relevant {
+                continue;
+            }
+            let candidate = sources()
+                .filter(|(path, line)| match anchors.get(path) {
+                    Some(lines) => !area && !lines.contains(line),
+                    None => anchors.len() < max_paths,
+                })
+                .min_by_key(|(path, _)| anchors.contains_key(path));
+            if let Some((path, line)) = candidate {
+                anchors.entry(path).or_default().insert(line);
+                extra_lines -= 1;
+                if extra_lines == 0 {
+                    return;
                 }
             }
         }
@@ -298,6 +323,66 @@ mod tests {
     use crate::{Answer, Operation};
     use airstrike_discovery::{Options, SourceFile, Surface, scan};
     use std::fs;
+
+    #[test]
+    fn area_answers_must_bridge_the_assigned_task_to_a_new_allowed_file() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["edit", "limits", "parse", "other", "hidden", "test_edit"] {
+            fs::write(root.path().join(format!("{name}.py")), "pass\npass\n").unwrap();
+        }
+        let index = scan(
+            root.path(),
+            &Options {
+                blind: false,
+                exclude: vec!["hidden.py".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let answer = |subject: &str, question: &str, refs: &[&str]| Answer {
+            subject: subject.into(),
+            question_id: question.into(),
+            evidence: refs.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        let assessment = Assessment {
+            operations: vec![Operation {
+                id: "edit".into(),
+                area: "documents".into(),
+                evidence: vec!["edit.py:1".into()],
+                questions: vec!["Q3".into()],
+                ..Default::default()
+            }],
+            answers: vec![
+                answer("documents", "Q3", &["other.py:1"]),
+                answer("documents", "Q4", &["edit.py:2", "other.py:1"]),
+                answer("documents", "Q3", &["edit.py:999", "other.py:1"]),
+                answer(
+                    "documents",
+                    "Q3",
+                    &[
+                        "edit.py:2",
+                        "limits.py:1",
+                        "hidden.py:1",
+                        "test_edit.py:1",
+                        "parse.py:1",
+                    ],
+                ),
+                answer("edit", "Q3", &["edit.py:2", "limits.py:2"]),
+            ],
+            ..Default::default()
+        };
+        let mut anchors = BTreeMap::from([("edit.py", BTreeSet::from([1]))]);
+        add_task_sources(&index, &assessment, ["edit"].into_iter(), &mut anchors);
+        assert_eq!(
+            anchors,
+            BTreeMap::from([
+                ("edit.py", BTreeSet::from([1])),
+                ("limits.py", BTreeSet::from([2])),
+                ("parse.py", BTreeSet::from([1])),
+            ])
+        );
+    }
 
     #[test]
     fn answer_citations_cannot_displace_the_original_anchors_or_flood_a_batch() {
