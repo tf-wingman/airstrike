@@ -7,13 +7,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
 
-const USAGE: &str = "airstrike-evaluation PLAN_A PLAN_B PLAN_C";
+mod references;
+use references::References;
+
+const USAGE: &str = "airstrike-evaluation PLAN_A PLAN_B PLAN_C [REFERENCES]";
 
 fn main() -> Result<()> {
     let paths: Vec<_> = std::env::args_os().skip(1).collect();
-    ensure!(paths.len() == 3, USAGE);
+    ensure!((3..=4).contains(&paths.len()), USAGE);
     let plans = [read(&paths[0])?, read(&paths[1])?, read(&paths[2])?];
-    let report = compare(&plans)?;
+    let references = paths.get(3).map(read).transpose()?;
+    let report = compare(&plans, references)?;
     serde_json::to_writer_pretty(std::io::stdout().lock(), &report)?;
     println!();
     Ok(())
@@ -151,7 +155,7 @@ fn pair(a: &Index<'_>, b: &Index<'_>) -> (Option<f64>, Value) {
     )
 }
 
-fn compare([a, b, c]: &[Plan; 3]) -> Result<Value> {
+fn compare([a, b, c]: &[Plan; 3], references: Option<References>) -> Result<Value> {
     let (a, b, c) = (Index::new(a)?, Index::new(b)?, Index::new(c)?);
     let mut pairs = BTreeMap::new();
     let mut lowest: Option<f64> = None;
@@ -165,7 +169,8 @@ fn compare([a, b, c]: &[Plan; 3]) -> Result<Value> {
     Ok(json!({
         "interpretation":"ID overlap measures selection stability only. Inspect effects, inputs and actual assertions before judging correctness.",
         "plans":{"A":a.summary(),"B":b.summary(),"C":c.summary()},
-        "pairs":pairs, "lowest_selected_overlap":lowest
+        "pairs":pairs, "lowest_selected_overlap":lowest,
+        "references":references.map(|r| r.score([&a,&b,&c])).transpose()?
     }))
 }
 
