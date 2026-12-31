@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use futures_util::{StreamExt, stream};
 
 use crate::Assignment;
-use crate::delivery::Delivery;
+use crate::delivery::{Correction, Delivery};
 use crate::prompt::{self, Evidence, Response};
 
 async fn propose(
@@ -15,7 +15,7 @@ async fn propose(
     evidence: &Evidence,
     cases: &BTreeMap<String, Case>,
     batch: &[Assignment],
-    corrections: &BTreeMap<String, String>,
+    corrections: &BTreeMap<String, Correction>,
 ) -> Result<Response> {
     let mut input = evidence.work(ctx.source.as_deref(), batch, cases);
     let label = if corrections.is_empty() {
@@ -70,7 +70,7 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     let stage = ctx.clone();
     let evidence = tokio::task::spawn_blocking(move || Evidence::load(&stage)).await??;
     let previous = delivery.cases.clone();
-    let mut errors = BTreeMap::new();
+    let mut errors: BTreeMap<String, Correction> = BTreeMap::new();
     let mut jobs = pending;
     let mut completed = 0;
     for round in 0..2 {
@@ -81,7 +81,7 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
         for job in &jobs[assigned..] {
             let reason = errors
                 .get(&job.id)
-                .map(String::as_str)
+                .map(|e| e.reason.as_str())
                 .unwrap_or("Agent turn limit reached.");
             delivery.index.gaps.push(job.gap(reason));
             completed += 1;
@@ -100,14 +100,21 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
                 ensure!(!ctx.stopped(), "Description stage stopped.");
                 match response {
                     Ok(reply) => {
-                        let invalid = delivery.receive(ctx, batch, reply);
+                        let invalid = delivery.receive(batch, reply);
                         if round == 0 {
                             completed += batch.len() - invalid.len();
+                            if !invalid.is_empty() {
+                                ctx.progress(
+                                    completed,
+                                    total,
+                                    format!("{} case descriptions need correction.", invalid.len()),
+                                );
+                            }
                             again.extend(invalid);
                         } else {
                             for job in batch {
                                 if let Some(error) = invalid.get(&job.id) {
-                                    delivery.index.gaps.push(job.gap(error));
+                                    delivery.index.gaps.push(job.gap(&error.reason));
                                 }
                             }
                             completed += batch.len();

@@ -2,6 +2,8 @@ Describe the planned tests for a reviewer and a separate test writer. Propose JS
 
 For each assignment, return exactly one draft. Copy case_id from its id. Put one complete object conforming to case_schema in record as a JSON string. Use schema_version 1, the assigned id, revision, suite_id and all assigned obligation_ids exactly. Keep method and implementation as selected. Keep existing variant, step and check IDs when revising the same behavior. Return gap as an empty string. If an essential expectation is missing or in conflict, return a concrete gap with empty record and links. Missing host capacity does not invalidate a description.
 
+When correct_these_errors is present, revise the indicated records. Preserve valid actions, checks, IDs and procedure references.
+
 Make the record sufficient to rebuild the test.
 - Give a short task title and precise guarantee. State the contract or current behavior and supplied path:line or input reference in basis. Describe one plausible wrong implementation in risk. Name its required behavior check in failure_check.
 - Identify actor, operation, real boundary, replacements, exclusions and prerequisites. Name the real entry point or interface. Verify only how the product uses each dependency. Preserve real state, timing and ownership where necessary.

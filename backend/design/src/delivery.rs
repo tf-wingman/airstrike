@@ -4,11 +4,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use airstrike_cases::{Case, Procedure, Suite};
 use airstrike_harness::{Output, Stage};
 use anyhow::{Context, Result, ensure};
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::inventory::digest;
 use crate::prompt::{Draft, Response, Task};
 use crate::{Assignment, DESIGN_PATH, Design};
+
+/// Keep invalid drafts in memory only for the correction turn. A gap stored
+/// in the product repository contains the validation reason, never this draft.
+#[derive(Serialize, Default)]
+pub(crate) struct Correction {
+    pub reason: String,
+    record: String,
+    links: Vec<crate::Link>,
+}
 
 pub(crate) struct Delivery {
     pub cases: BTreeMap<String, Case>,
@@ -16,6 +25,7 @@ pub(crate) struct Delivery {
     pub index: Design,
     blocked: BTreeSet<String>,
     modified: BTreeSet<String>,
+    journeys: BTreeMap<String, Procedure>,
     output: Output,
 }
 
@@ -70,6 +80,7 @@ impl Delivery {
             index,
             blocked,
             modified: BTreeSet::new(),
+            journeys: BTreeMap::new(),
             output: Output::default(),
         })
     }
@@ -120,14 +131,37 @@ impl Delivery {
         Ok(())
     }
 
-    fn procedure(&mut self, ctx: &Stage, record: &str, batch: &[Case]) -> Result<()> {
-        let mut journey: Procedure = serde_json::from_str(record)?;
-        journey.validate(batch)?;
+    fn queue_journey(&mut self, record: &str, batch: &[Assignment]) -> Result<()> {
+        let journey: Procedure = serde_json::from_str(record)?;
         ensure!(
             journey.steps.len() >= 2
                 && journey.id == format!("journey-{}", journey.steps[0].case_id),
             "Use at least two steps and the assigned journey ID."
         );
+        ensure!(
+            journey.steps.iter().all(|s| batch
+                .iter()
+                .any(|a| a.id == s.case_id && a.revision == s.revision)),
+            "Journey refers to an unassigned case or revision."
+        );
+        self.journeys.insert(journey.id.clone(), journey);
+        Ok(())
+    }
+
+    fn procedure(&mut self, ctx: &Stage, mut journey: Procedure) -> Result<()> {
+        let mut records = BTreeMap::new();
+        for step in &journey.steps {
+            ensure!(
+                self.output
+                    .files
+                    .contains_key(&format!("cases/{}.json", step.case_id)),
+                "Missing validated case {} revision {}.",
+                step.case_id,
+                step.revision
+            );
+            records.insert(&step.case_id, &self.cases[&step.case_id]);
+        }
+        journey.validate(&records.into_values().cloned().collect::<Vec<_>>())?;
         let path = format!("procedures/{}.json", journey.id);
         journey.revision = 1;
         if ctx.list("procedures")?.contains(&path) {
@@ -161,40 +195,48 @@ impl Delivery {
     /// unanswered question is a gap, not a request to guess an expected value.
     pub fn receive(
         &mut self,
-        ctx: &Stage,
         batch: &[Assignment],
         reply: Response,
-    ) -> BTreeMap<String, String> {
+    ) -> BTreeMap<String, Correction> {
         let mut errors = BTreeMap::new();
-        let mut saved = vec![];
         for job in batch {
             let mut drafts = reply.drafts.iter().filter(|d| d.case_id == job.id);
             let Some(draft) = drafts.next().filter(|_| drafts.next().is_none()) else {
-                errors.insert(job.id.clone(), "Provide exactly one draft.".into());
+                errors.insert(
+                    job.id.clone(),
+                    Correction {
+                        reason: "Provide exactly one draft.".into(),
+                        ..Default::default()
+                    },
+                );
                 continue;
             };
             if !draft.gap.trim().is_empty() {
                 self.index.gaps.push(job.gap(&draft.gap));
                 continue;
             }
-            match self.draft(job, draft, &reply.suites) {
-                Ok(()) => saved.push(self.cases[&job.id].clone()),
-                Err(e) => {
-                    let mut message = format!("{e:#}");
-                    if let Ok(c) = Case::parse(&draft.record)
-                        && c.method == "pairwise"
-                        && let Ok(parameters) = serde_json::to_value(&c.parameters)
-                        && let Ok(sample) =
-                            airstrike_methods::pairwise_selection(&parameters, c.variants.len())
-                    {
-                        message.push_str(&format!(" Feasible input suggestion at the same row count: {}. Derive each expectation separately.",sample["rows"]));
-                    }
-                    errors.insert(job.id.clone(), message);
+            if let Err(e) = self.draft(job, draft, &reply.suites) {
+                let mut message = format!("{e:#}");
+                if let Ok(c) = Case::parse(&draft.record)
+                    && c.method == "pairwise"
+                    && let Ok(parameters) = serde_json::to_value(&c.parameters)
+                    && let Ok(sample) =
+                        airstrike_methods::pairwise_selection(&parameters, c.variants.len())
+                {
+                    message.push_str(&format!(" Feasible input suggestion at the same row count: {}. Derive each expectation separately.",sample["rows"]));
                 }
+                errors.insert(
+                    job.id.clone(),
+                    Correction {
+                        reason: message,
+                        record: draft.record.clone(),
+                        links: draft.links.clone(),
+                    },
+                );
             }
         }
         for record in reply.procedures {
-            if let Err(error) = self.procedure(ctx, &record, &saved) {
+            if let Err(error) = self.queue_journey(&record, batch) {
                 self.index
                     .gaps
                     .push(format!("Journey omitted for {}. {error:#}", batch[0].id));
@@ -204,6 +246,15 @@ impl Delivery {
     }
 
     pub fn finish(mut self, ctx: &Stage) -> Result<Output> {
+        // A referenced case may have needed a second turn. Resolve journeys
+        // only against the final set of successfully validated assignments.
+        for (id, journey) in std::mem::take(&mut self.journeys) {
+            if let Err(error) = self.procedure(ctx, journey) {
+                self.index
+                    .gaps
+                    .push(format!("Journey {id} omitted. {error:#}"));
+            }
+        }
         for path in self.blocked {
             self.index.gaps.push(format!(
                 "Preserved invalid asset {path}. Review its structure."
@@ -297,7 +348,7 @@ mod tests {
         let mut omitted = job.clone();
         omitted.id = "missing".into();
         let mut delivery = Delivery::open(&ctx).unwrap();
-        let errors = delivery.receive(&ctx, &[job, omitted], reply);
+        let errors = delivery.receive(&[job, omitted], reply);
         assert_eq!(errors.len(), 1);
         assert!(errors.contains_key("missing"));
         let out = delivery.finish(&ctx).unwrap();
@@ -307,6 +358,25 @@ mod tests {
         assert!(out.files.contains_key("procedures/journey-rename.json"));
         assert!(!out.files.contains_key("cases/missing.json"));
         assert_eq!(out.files.len(), 4);
+    }
+
+    #[test]
+    fn resolve_a_journey_after_its_case_has_been_corrected() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, mut reply) = answer();
+        reply.drafts[0].record = "bad JSON".into();
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        let jobs = [job];
+        let errors = delivery.receive(&jobs, reply);
+        assert_eq!(errors["rename"].record, "bad JSON");
+        let (_, mut second) = answer();
+        second.procedures.clear();
+        assert!(delivery.receive(&jobs, second).is_empty());
+        let out = delivery.finish(&ctx).unwrap();
+        assert!(out.gaps.is_empty(), "{:?}", out.gaps);
+        assert!(out.files.contains_key("procedures/journey-rename.json"));
+        assert!(!out.files[DESIGN_PATH].contains("bad JSON"));
     }
 
     #[test]
@@ -324,7 +394,7 @@ mod tests {
         .unwrap();
         fs::write(ctx.tests.join("suites/other.json"),r#"{"schema_version":1,"id":"other","revision":1,"title":"Other","purpose":"Own","boundary":"CLI","setup":"None","case_ids":["missing"]}"#).unwrap();
         let mut delivery = Delivery::open(&ctx).unwrap();
-        assert!(delivery.receive(&ctx, &[job], reply).is_empty());
+        assert!(delivery.receive(&[job], reply).is_empty());
         let out = delivery.finish(&ctx).unwrap();
         assert!(out.files.contains_key("cases/rename.json"));
         assert!(!out.files.contains_key("procedures/journey-rename.json"));
@@ -341,8 +411,8 @@ mod tests {
         fs::create_dir(ctx.tests.join("cases")).unwrap();
         fs::write(ctx.tests.join("cases/rename.json"), "unfinished").unwrap();
         let mut delivery = Delivery::open(&ctx).unwrap();
-        let errors = delivery.receive(&ctx, &[job], reply);
-        assert!(errors["rename"].contains("needs repair"));
+        let errors = delivery.receive(&[job], reply);
+        assert!(errors["rename"].reason.contains("needs repair"));
         let out = delivery.finish(&ctx).unwrap();
         assert_eq!(out.files.len(), 1);
         assert!(out.files.contains_key(DESIGN_PATH));
