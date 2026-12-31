@@ -33,6 +33,7 @@ impl Drafts {
         }
         let selected = crate::selection::selected(ctx, plan, &mut self.out.gaps)?;
         let mut prior = crate::prior::Prior::load(ctx, &self.paths, &selected, &mut self.out.gaps)?;
+        self.out.files.append(&mut prior.restored_helpers);
         let mut jobs = vec![];
         let suites: BTreeSet<_> = ctx.list("suites")?.into_iter().collect();
         for case in selected {
@@ -636,6 +637,61 @@ mod tests {
         assert!(held.load(&ctx, &plan).unwrap().is_empty());
         assert!(held.out.gaps.iter().any(|gap| gap.contains(path)));
         assert_eq!(held.preserved, 0);
+    }
+
+    #[test]
+    fn recover_the_exact_missing_helper_and_hold_an_edited_copy() {
+        for (runner, code) in [
+            (
+                "pytest",
+                "def exercise(probe):\n    probe.check('title', read_title())",
+            ),
+            (
+                "cargo",
+                r#"fn exercise(probe: &Probe) { probe.check("title", "null", true); }"#,
+            ),
+            (
+                "playwright",
+                "async function exercise(probe, page) { probe.check('title', await page.title()) }",
+            ),
+        ] {
+            let (root, mut ctx, plan) = snapshot();
+            let mut state = Drafts::default();
+            let job = state.load(&ctx, &plan).unwrap().remove(0);
+            let mut reply = proposal();
+            reply["runner"] = json!(runner);
+            reply["code"] = json!(code);
+            state
+                .deliver(&ctx, &job, &Default::default(), &[reply])
+                .unwrap();
+            ctx.evidence = valid_bindings(&state.out);
+            let (helper, text) = state
+                .out
+                .files
+                .iter()
+                .find(|(path, _)| path.starts_with("tests/support/"))
+                .unwrap();
+            for (path, data) in &state.out.files {
+                let file = root.path().join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                if path != helper {
+                    fs::write(file, data).unwrap();
+                }
+            }
+
+            let mut retry = Drafts::default();
+            retry.load(&ctx, &plan).unwrap();
+            assert_eq!(retry.preserved, 1, "{runner}");
+            assert_eq!(retry.out.files.get(helper), Some(text), "{runner}");
+            assert_eq!(retry.out.files.len(), 1);
+
+            fs::write(root.path().join(helper), "custom edit").unwrap();
+            let mut edited = Drafts::default();
+            edited.load(&ctx, &plan).unwrap();
+            assert_eq!(edited.preserved, 0, "{runner}");
+            assert!(edited.out.gaps.iter().any(|gap| gap.contains(helper)));
+            assert!(edited.out.files.is_empty());
+        }
     }
 
     #[test]

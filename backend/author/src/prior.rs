@@ -61,6 +61,7 @@ impl Restore {
 #[derive(Default)]
 pub struct Prior {
     pub ready: Vec<Binding>,
+    pub restored_helpers: BTreeMap<String, String>,
     held: BTreeSet<Identity>,
     missing: BTreeMap<Identity, Restore>,
     designs: Option<BTreeMap<String, String>>,
@@ -200,8 +201,64 @@ impl Prior {
         matched
     }
 
+    // Only a generated import with an exact content ID authorizes restoration.
+    // Never point an old script at a newer helper or replace a local edit.
+    fn helper(
+        &mut self,
+        ctx: &Stage,
+        paths: &BTreeSet<String>,
+        runner: Runner,
+        script: &str,
+    ) -> Result<()> {
+        let (prefix, suffix, ext, bundled) = match runner {
+            Runner::Pytest => (
+                "from probe_",
+                " import Probe as _Probe",
+                "py",
+                include_str!("../templates/probe.py"),
+            ),
+            Runner::Playwright => (
+                "const { Probe: _Probe } = require('../support/probe_",
+                ".js')",
+                "js",
+                include_str!("../templates/probe.js"),
+            ),
+            Runner::Cargo => (
+                "#[path = \"../support/probe_",
+                ".rs\"]",
+                "rs",
+                include_str!("../templates/probe.rs"),
+            ),
+        };
+        for id in script
+            .lines()
+            .filter_map(|line| line.strip_prefix(prefix)?.strip_suffix(suffix))
+        {
+            ensure!(
+                id.len() == 12 && id.bytes().all(|c| c.is_ascii_hexdigit()),
+                "Unexpected helper import"
+            );
+            let path = format!("tests/support/probe_{id}.{ext}");
+            if paths.contains(&path) {
+                ensure!(
+                    crate::render::digest(ctx.read(&path)?.as_bytes()) == id,
+                    "Edited test helper {path}"
+                );
+            } else {
+                ensure!(
+                    crate::render::digest(bundled.as_bytes()) == id,
+                    "Missing test helper {path}"
+                );
+                self.restored_helpers
+                    .entry(path)
+                    .or_insert_with(|| bundled.into());
+            }
+        }
+        Ok(())
+    }
+
     fn inspect(
-        &self,
+        &mut self,
         ctx: &Stage,
         paths: &BTreeSet<String>,
         path: &str,
@@ -254,6 +311,7 @@ impl Prior {
                     let file = format!("{root}/{name}");
                     ensure!(paths.contains(&file), "Missing test asset {file}");
                 }
+                self.helper(ctx, paths, p.runner, &ctx.read(&script)?)?;
             }
             return Ok(None);
         }
