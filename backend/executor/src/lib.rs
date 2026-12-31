@@ -1,6 +1,8 @@
 //! Campaign execution. The server supplies the selected revisions, authorized
 //! targets and limits. The native runner owns assertions and ordinary fixtures.
 
+mod checkpoint;
+pub use checkpoint::{observe, read_checkpoint};
 mod checks;
 #[cfg(test)]
 mod fixture;
