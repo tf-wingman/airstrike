@@ -111,3 +111,17 @@ async fn generated_pytest_selectors_and_assertions() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "requires Linux worker with offline Rust toolchain"]
+async fn generated_cargo_selectors_and_assertions() {
+    exercise(
+        "cargo",
+        r#"fn exercise(probe: &Probe) {
+        assert!(probe.fixtures.join("sample.json").is_file());
+        assert_eq!(probe.expected("title"), probe.input("title"));
+        probe.check("title", "null", probe.expected("title") == "null");
+    }"#,
+    )
+    .await;
+}

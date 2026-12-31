@@ -13,7 +13,7 @@ use crate::{
     proposal::{Proposal, Row},
 };
 
-fn digest(data: &[u8]) -> String {
+pub(crate) fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))[..12].to_owned()
 }
 
@@ -22,7 +22,7 @@ fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
     let slug: String = case
         .id
         .chars()
-        .take(48)
+        .take(32)
         .map(|c| {
             if c.is_ascii_alphanumeric() {
                 c.to_ascii_lowercase()
@@ -33,7 +33,7 @@ fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
         .collect();
     let variants = rows.iter().map(|r| &r.variant_id).collect::<Vec<_>>();
     let suffix = digest(&serde_json::to_vec(&(&case.id, case.revision, variants))?);
-    Ok(format!("{slug}_r{}_{suffix}", case.revision))
+    Ok(format!("case_{slug}_r{}_{suffix}", case.revision))
 }
 
 /// Only the explicitly selected claims appear in the native binding. Check
@@ -97,6 +97,7 @@ pub fn render(job: &Assignment, proposal: &Proposal, targets: &[&str]) -> Result
             let variant = &row.variant_id;
             let native_id = match runner {
                 Runner::Pytest => format!("{folder}/test_{id}.py::test_case[{variant}]"),
+                Runner::Cargo => crate::cargo::native_id(variant),
                 _ => bail!("Unsupported authoring adapter"),
             };
             data.insert(variant, row_data(job, row, &id)?);
@@ -113,6 +114,7 @@ pub fn render(job: &Assignment, proposal: &Proposal, targets: &[&str]) -> Result
         }
         let args = match runner {
             Runner::Pytest => pytest(&mut out, &folder, &id, &proposal.code, &data)?,
+            Runner::Cargo => crate::cargo::render(&mut out, &folder, &id, proposal, &data)?,
             _ => bail!("Unsupported authoring adapter"),
         };
         let profile = RunProfile {
