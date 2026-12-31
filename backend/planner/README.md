@@ -10,7 +10,7 @@ The planner reads the frozen product assessment and inventory. It reads the upst
 - **Required** survives an omission. Review `required_obligations` against `selected` to see which required checks did not reach design. A missing operation or an unanswered question is a gap.
 - **Defer** needs a reason, owner and return condition. A temporary exclusion of an unreliable test also needs a repair reference. Supply these in the project notes or scope instruction.
 - Existing test IDs are possible sources of assertions. The planner offers a shortlist from names and paths. Execution and release acceptance require separate evidence.
-- On a later assessment, the planner can reuse an unchanged observation by ID. AirStrike copies the full record, preserves its suite and applies the current budget. Changing the source revision, product facts or scope instruction requires a new decision.
+- On a later assessment, the planner can reuse an unchanged observation by ID. AirStrike copies the full record, preserves its suite and applies the current budget. Changing the source revision, product facts or scope instruction requires a new decision. For each matching operation, the planner receives the previous required checks' identity fields so it can preserve applicable IDs while it reviews current evidence.
 
 ## Budget
 

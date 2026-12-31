@@ -112,24 +112,37 @@ fn facts_key(ctx: &Stage, op: &Operation, assessment: &Assessment) -> String {
     crate::key(&[&data.to_string()])
 }
 
-fn reusable<'a>(
+/// Offer a complete check only for matching facts. Other required checks in this
+/// assignment supply identity labels for a fresh decision, without stale claims.
+fn prior_context<'a>(
     prior: &'a [Obligation],
     facts: &BTreeMap<&String, String>,
     offered: &[&ExistingTest],
-) -> Vec<&'a Obligation> {
-    prior
-        .iter()
-        .filter(|row| {
-            row.decision == "include"
-                && row.id == row.identity()
-                && row.supported()
-                && facts.get(&row.operation_id) == Some(&row.facts_key)
-                && row
-                    .existing_tests
-                    .iter()
-                    .all(|test| offered.iter().any(|item| item.id == *test))
-        })
-        .collect()
+) -> (Vec<&'a Obligation>, Vec<Value>) {
+    let mut reusable = vec![];
+    let mut required_identities = vec![];
+    for row in prior {
+        let Some(current) = facts.get(&row.operation_id) else {
+            continue;
+        };
+        if current == &row.facts_key
+            && row.decision == "include"
+            && row.id == row.identity()
+            && row.supported()
+            && row
+                .existing_tests
+                .iter()
+                .all(|test| offered.iter().any(|item| item.id == *test))
+        {
+            reusable.push(row);
+        } else if row.required {
+            required_identities.push(json!({
+                "operation_id":row.operation_id, "actor":row.actor, "variant":row.variant,
+                "initial_state":row.initial_state, "event":row.event, "observation":row.observation
+            }));
+        }
+    }
+    (reusable, required_identities)
 }
 
 async fn propose(
@@ -160,9 +173,10 @@ async fn propose(
     } else {
         vec![]
     };
-    let reusable = reusable(prior, &facts, &offered);
+    let (reusable, required_identities) = prior_context(prior, &facts, &offered);
     let work = json!({
         "operations":ops, "answers":answers, "reusable":reusable,
+        "required_identities":required_identities,
         "existing_access":existing.access, "upstream_candidates":offered,
         "upstream_total":existing.tests.len()
     });
@@ -452,14 +466,11 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn unchanged_replan_preserves_a_shared_family_but_rejects_stale_facts() -> Result<()> {
-        let (_root, mut stage) = fixture(0)?;
-        let assessment: Assessment = stage.json(ASSESSMENT_PATH)?;
-        let mut op = assessment.operations[0].clone();
+    fn prior_plan(stage: &Stage, assessment: &Assessment) -> Plan {
+        let op = &assessment.operations[0];
         let primary = Obligation {
             operation_id: op.id.clone(),
-            facts_key: facts_key(&stage, &op, &assessment),
+            facts_key: facts_key(stage, op, assessment),
             suite: "Editing".into(),
             actor: op.actor.clone(),
             variant: "normal".into(),
@@ -483,18 +494,71 @@ mod tests {
             expected: "Preserved".into(),
             ..primary.clone()
         };
-        let old = select("source-1", "test-1", 1, 10, vec![primary, optional], vec![]);
+        select("source-1", "test-1", 1, 10, vec![primary, optional], vec![])
+    }
+
+    #[test]
+    fn harmless_source_commit_requires_fresh_decisions_and_preserves_check_ids() -> Result<()> {
+        let (_root, mut stage) = fixture(0)?;
+        let mut assessment: Assessment = stage.json(ASSESSMENT_PATH)?;
+        let old = prior_plan(&stage, &assessment);
+        stage.project.source_revision = "source-2".into();
+        assessment.source_revision = stage.project.source_revision.clone();
+        let op = &assessment.operations[0];
+        let facts = BTreeMap::from([(&op.id, facts_key(&stage, op, &assessment))]);
+        let (reuse, identities) = prior_context(&old.obligations, &facts, &[]);
+        assert!(reuse.is_empty());
+        assert_eq!(identities.len(), 1); // No optional checks or prior decisions.
+        assert_eq!(identities[0].as_object().unwrap().len(), 6);
+        let other = &assessment.operations[1];
+        let unrelated = BTreeMap::from([(&other.id, facts_key(&stage, other, &assessment))]);
+        assert!(
+            prior_context(&old.obligations, &unrelated, &[])
+                .1
+                .is_empty()
+        );
+
+        let mut fresh = json!({
+            "suite":"Editing", "risk":op.risk, "expected":op.expected, "prohibited":op.prohibited,
+            "boundary":"Real API", "method":"example", "implementation":"service",
+            "observations":["saved"], "purpose":"merge", "existing_tests":[],
+            "decision":"include", "required":false, "consequence":4, "direct_impact":true,
+            "estimate_secs":8, "reason":"Verify the saved title.", "activate_when":""
+        });
+        fresh
+            .as_object_mut()
+            .unwrap()
+            .extend(identities[0].as_object().unwrap().clone());
+        let reply = json!({"obligations":[fresh],"reuse":[]});
+        let (mut rows, gaps) = proposal::validate(reply, &[op], &[], &[], &reuse)?;
+        retain_requirements(&mut rows, old.obligations);
+        let new = select("source-2", "test-2", 1, 10, rows, gaps);
+        assert!(new.gaps.is_empty());
+        assert_eq!(new.selected, old.required_obligations);
+        assert_eq!(new.required_obligations, old.required_obligations);
+        assert_eq!(new.obligations[0].expected, op.expected);
+        assert_eq!(new.obligations[0].evidence, op.evidence);
+        assert_eq!(new.budget.estimated_secs, 8);
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_replan_preserves_a_shared_family_but_rejects_stale_facts() -> Result<()> {
+        let (_root, mut stage) = fixture(0)?;
+        let assessment: Assessment = stage.json(ASSESSMENT_PATH)?;
+        let mut op = assessment.operations[0].clone();
+        let old = prior_plan(&stage, &assessment);
         op.title = "Edit a note's name".into();
         let candidates = |stage: &Stage, op: &Operation| {
             let facts = BTreeMap::from([(&op.id, facts_key(stage, op, &assessment))]);
-            reusable(&old.obligations, &facts, &[])
+            prior_context(&old.obligations, &facts, &[]).0
         };
         let offer = candidates(&stage, &op);
         assert_eq!(offer.len(), 2);
         let mut old_invalid = old.obligations.clone();
         old_invalid[0].observations = vec!["saved: check in a new session".into()];
         let facts = BTreeMap::from([(&op.id, facts_key(&stage, &op, &assessment))]);
-        assert_eq!(reusable(&old_invalid, &facts, &[]).len(), 1);
+        assert_eq!(prior_context(&old_invalid, &facts, &[]).0.len(), 1);
         let reply = json!({"obligations":[],"reuse":old.selected});
         let (rows, gaps) = proposal::validate(reply.clone(), &[&op], &[], &[], &offer)?;
         let new = select("source-1", "test-2", 1, 10, rows, gaps);
