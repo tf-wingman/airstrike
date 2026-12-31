@@ -189,9 +189,12 @@ impl Proposal {
         let mut extra = Vec::new();
         let mut subjects = BTreeSet::from(["product".to_string()]);
         for (local, mut op) in candidates {
-            // A shared dispatcher identifies no single task. Give each branch
-            // its own ID, regardless of which one the proposal listed first.
-            if op.surface_ids.first().is_none_or(|id| claims[id] > 1) {
+            // A branch can cite its parent as its only scanned surface.
+            // Preserve the parent's ID for the exact symbol. Other branches
+            // get independent IDs, regardless of which was listed first.
+            if op.surface_ids.first().is_none_or(|id| {
+                claims[id] > 1 && !refs.surface(id).is_some_and(|s| s.symbol == local)
+            }) {
                 let surface = refs.extra(&op);
                 op.surface_ids.insert(0, surface.id.clone());
                 extra.push(surface);
@@ -366,6 +369,44 @@ mod tests {
         assert_eq!(result.answers[0].subject, "op_actual");
         assert!(result.answers.iter().any(|a| a.question_id == "Q1"));
         assert!(result.operations[0].questions.contains(&"Q6".into()));
+    }
+
+    #[test]
+    fn citing_a_parent_type_from_another_task_does_not_rename_its_constructor() {
+        let parent = Surface {
+            id: "type_id".into(),
+            symbol: "Document".into(),
+            path: "app.rs".into(),
+            line: 3,
+            ..Default::default()
+        };
+        let refs = References {
+            surfaces: vec![&parent],
+            ..Default::default()
+        };
+        let constructor = Operation {
+            id: "Document".into(),
+            ..task()
+        };
+        let method = Operation {
+            id: "Document.format".into(),
+            ..task()
+        };
+        for operations in [
+            vec![constructor.clone()],
+            vec![method.clone(), constructor.clone()],
+            vec![constructor, method],
+        ] {
+            let expected_branches = operations.len() - 1;
+            let (result, extra) = Proposal {
+                operations,
+                ..Default::default()
+            }
+            .ground(&refs);
+            assert_eq!(extra.len(), expected_branches);
+            assert!(result.operations.iter().any(|op| op.id == "type_id"));
+            assert!(extra.iter().all(|s| s.symbol == "Document.format"));
+        }
     }
 
     #[test]
