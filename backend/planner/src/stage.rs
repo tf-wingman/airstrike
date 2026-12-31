@@ -297,8 +297,32 @@ async fn propose(
     Ok((rows, issues))
 }
 
+/// An operation takes its ID from its primary surface. Another task can now
+/// contain that surface without verifying the same requirement.
+fn missing_decision(id: &str, operations: &[Operation]) -> String {
+    if operations.iter().any(|op| op.id == id) {
+        return "A required observation from the previous plan has no current decision.".into();
+    }
+    let owners = operations
+        .iter()
+        .filter(|op| op.surface_ids.iter().any(|surface| surface == id))
+        .map(|op| format!("{} ({})", op.title, op.id))
+        .collect::<Vec<_>>();
+    if owners.is_empty() {
+        return "The current assessment does not list the earlier operation or its primary surface.".into();
+    }
+    format!(
+        "The earlier operation is absent. Compare its required observation with the current tasks that use its primary surface — {}.",
+        owners.join(", ")
+    )
+}
+
 /// A missing worker or operation cannot silently retire a previously required check.
-fn retain_requirements(proposals: &mut Vec<Obligation>, previous: Vec<Obligation>) {
+fn retain_requirements(
+    proposals: &mut Vec<Obligation>,
+    previous: Vec<Obligation>,
+    operations: &[Operation],
+) {
     let prior: BTreeMap<_, _> = previous
         .into_iter()
         .filter(|r| r.required)
@@ -315,8 +339,7 @@ fn retain_requirements(proposals: &mut Vec<Obligation>, previous: Vec<Obligation
     for (id, mut missing) in prior {
         if !seen.contains(&id) {
             missing.decision = "needs_decision".into();
-            missing.reason =
-                "A required observation from the previous plan has no current decision.".into();
+            missing.reason = missing_decision(&missing.operation_id, operations);
             missing.activate_when = "Review the previous requirement against this revision.".into();
             missing.existing_tests.clear();
             proposals.push(missing);
@@ -441,7 +464,7 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
             ));
         }
     }
-    retain_requirements(&mut proposals, prior);
+    retain_requirements(&mut proposals, prior, &assessment.operations);
     let project = &ctx.project;
     let mut plan = select(
         &project.source_revision,
@@ -743,7 +766,7 @@ mod tests {
             .extend(identities[0].as_object().unwrap().clone());
         let reply = json!({"obligations":[fresh],"reuse":[]});
         let (mut rows, gaps) = proposal::validate(reply, &[op], &[], &[], &reuse)?;
-        retain_requirements(&mut rows, old.obligations);
+        retain_requirements(&mut rows, old.obligations, &assessment.operations);
         let new = select("source-2", "test-2", 1, 10, rows, gaps);
         assert!(new.gaps.is_empty());
         assert_eq!(new.selected, old.required_obligations);
@@ -816,11 +839,48 @@ mod tests {
                 ..c.clone()
             },
         ];
-        retain_requirements(&mut input, vec![a, b, c]);
+        retain_requirements(&mut input, vec![a, b, c], &[]);
         assert!(input[0].required);
         assert!(!input[1].required);
         assert!(input[2].required);
         assert_eq!(input[2].decision, "needs_decision");
+        assert!(input[2].reason.contains("does not list"));
+    }
+
+    #[test]
+    fn regrouped_requirements_name_exact_surface_matches_without_transferring_credit() {
+        let op = |id: &str, title: &str, surface: &str| Operation {
+            id: id.into(),
+            title: title.into(),
+            surface_ids: vec![id.into(), surface.into()],
+            ..Default::default()
+        };
+        let current = [
+            op("save", "Save document", "write"),
+            op("publish", "Publish changes", "write"),
+            op("copy", "Make a copy", "rewrite"),
+        ];
+        let old = Obligation {
+            operation_id: "write".into(),
+            existing_tests: vec!["old-test".into()],
+            required: true,
+            selected: true,
+            decision: "include".into(),
+            ..Default::default()
+        };
+        let original = old.identity();
+        let mut rows = vec![];
+        retain_requirements(&mut rows, vec![old], &current);
+        let plan = select("new", "test", 1, 10, rows, vec![]);
+        assert_eq!(plan.required_obligations, [original]);
+        assert!(plan.selected.is_empty());
+        let gap = &plan.obligations[0];
+        assert!(!gap.selected && gap.existing_tests.is_empty());
+        assert_eq!(gap.decision, "needs_decision");
+        assert!(gap.reason.contains("Save document (save)"));
+        assert!(gap.reason.contains("Publish changes (publish)"));
+        assert!(!gap.reason.contains("copy"));
+        assert!(missing_decision("save", &current).contains("no current decision"));
     }
 
     #[tokio::test]
