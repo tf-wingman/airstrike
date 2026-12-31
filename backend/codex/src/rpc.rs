@@ -63,19 +63,28 @@ pub(super) struct Rpc {
     pending: VecDeque<Value>,
 }
 
+fn command(client: &Client) -> Command {
+    let mut cmd = Command::new(&client.program);
+    // PostgreSQL and SQLx credentials are never part of an agent assignment.
+    for name in ["PGPASSWORD", "PGPASSFILE", "PGSERVICEFILE", "DATABASE_URL"] {
+        cmd.env_remove(name);
+    }
+    cmd.current_dir(&client.cwd)
+        .arg("app-server")
+        .arg(match client.transport {
+            Transport::Proxy => "proxy",
+            Transport::Stdio => "--stdio",
+        })
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    cmd
+}
+
 impl Rpc {
     pub async fn connect(client: &Client) -> Result<Self> {
-        let mut child = Command::new(&client.program)
-            .current_dir(&client.cwd)
-            .arg("app-server")
-            .arg(match client.transport {
-                Transport::Proxy => "proxy",
-                Transport::Stdio => "--stdio",
-            })
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
+        let mut child = command(client)
             .spawn()
             .context("Could not connect to the local Codex app-server")?;
         let stream: Stream = Box::new(tokio::io::join(
@@ -165,5 +174,19 @@ impl Rpc {
             return Ok(msg);
         }
         self.read().await
+    }
+}
+
+#[test]
+fn database_environment_is_excluded_in_both_transports() {
+    for transport in [Transport::Proxy, Transport::Stdio] {
+        let cmd = command(&Client::new("/").transport(transport));
+        for key in ["PGPASSWORD", "PGPASSFILE", "PGSERVICEFILE", "DATABASE_URL"] {
+            assert!(
+                cmd.as_std()
+                    .get_envs()
+                    .any(|(name, value)| name == key && value.is_none())
+            );
+        }
     }
 }
