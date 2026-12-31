@@ -181,11 +181,20 @@ it('shows ongoing parallel work while the ordered progress count is unchanged', 
   Object.assign(stage.stages[0], { completed: 1, spent: 5, allowance: 12 })
   const { rerender } = render(<WorkflowView {...props} flow={stage} />)
   expect(screen.getByText('2 active agents · 5 of 12 stage turns used')).toBeTruthy()
-  expect(screen.getByText('1 of 3')).toBeTruthy()
+  expect(screen.getByText('Planning batches processed · 1 of 3')).toBeTruthy()
   Object.assign(stage.stages[0], { active_turns: ['three'], spent: 6 })
   rerender(<WorkflowView {...props} flow={stage} />)
   expect(screen.getByText('1 active agent · 6 of 12 stage turns used')).toBeTruthy()
-  expect(screen.getByText('1 of 3')).toBeTruthy()
+  expect(screen.getByText('Planning batches processed · 1 of 3')).toBeTruthy()
+})
+
+it('distinguishes processed case families from a finished procedure review', () => {
+  const stage = running(['review'])
+  Object.assign(stage.stages[0], { stage: 'describe', completed: 3, message: 'Link procedures.' })
+  render(<WorkflowView {...props} flow={stage} />)
+  expect(screen.getByText('Case families processed · 3 of 3')).toBeTruthy()
+  expect(screen.getByRole('progressbar', { name: 'Describe cases · Case families processed' })).toBeTruthy()
+  expect(screen.getByText('Live update · Link procedures.')).toBeTruthy()
 })
 
 it('never redirects steering to a new turn and preserves the draft', async () => {

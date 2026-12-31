@@ -17,6 +17,15 @@ const stageNames: Record<Stage, string> = {
 }
 const stageOrder = Object.keys(stageNames) as Stage[]
 
+const progressLabels: Record<Stage, string> = {
+  understand: 'Product batches processed',
+  inspect: 'Test batches processed',
+  scope: 'Planning batches processed',
+  describe: 'Case families processed',
+  implement: 'Writing assignments processed',
+  maintain: 'Issues reviewed',
+}
+
 const statusLabels = {
   pending: ['Pending', Circle],
   running: ['In progress', LoaderCircle],
@@ -349,8 +358,8 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                 {item && (
                   <div className="plan-stage-detail">
                     {item.total > 0 && <div className="row">
-                      <progress aria-label={stageNames[stage]} value={item.completed} max={item.total} />
-                      {item.completed} of {item.total}
+                      <progress aria-label={`${stageNames[stage]} · ${progressLabels[stage]}`} value={item.completed} max={item.total} />
+                      {progressLabels[stage]} · {item.completed} of {item.total}
                     </div>}
                     {item.status === 'running' && item.allowance > 0 && (
                       <p className="muted">
