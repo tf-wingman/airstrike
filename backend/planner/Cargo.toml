@@ -7,8 +7,15 @@ publish.workspace = true
 [dependencies]
 airstrike-assessment = {path = "../assessment"}
 airstrike-discovery = {path = "../discovery"}
+airstrike-harness = {path = "../harness"}
+futures-util = "0.3"
 anyhow.workspace = true
 airstrike-methods = {path = "../methods"}
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+
+[dev-dependencies]
+airstrike-codex = {path = "../codex"}
+tokio.workspace = true
+tempfile.workspace = true

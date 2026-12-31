@@ -1,5 +1,7 @@
 //! Scope proposals use product evidence. Rust resolves overlap and assigns the budget.
 
+mod stage;
+pub use stage::scope;
 pub mod proposal;
 mod selection;
 pub use selection::select;

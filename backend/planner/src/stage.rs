@@ -1,0 +1,412 @@
+use crate::{Obligation, Plan, SCOPE_PATH, proposal, select};
+use airstrike_assessment::{
+    ASSESSMENT_PATH, Assessment, EXISTING_PATH, Existing, INVENTORY_PATH, Operation,
+};
+use airstrike_discovery::{ExistingTest, Inventory};
+use airstrike_harness::{Output, Stage};
+use anyhow::{Result, ensure};
+use futures_util::{StreamExt, stream};
+use serde_json::{Value, json};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
+
+const INSTRUCTIONS: &str = include_str!("scope.md");
+
+fn words(s: &str) -> impl Iterator<Item = String> + '_ {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.len() >= 3)
+        .map(str::to_lowercase)
+}
+
+/// A lexical match suggests an assertion to inspect. It cannot satisfy an obligation.
+fn upstream<'a>(ops: &[&Operation], tests: &'a [ExistingTest]) -> Vec<&'a ExistingTest> {
+    let terms: BTreeSet<_> = ops
+        .iter()
+        .flat_map(|op| words(&op.title).chain(words(&op.resource)))
+        .collect();
+    let mut scored: Vec<_> = tests
+        .iter()
+        .filter_map(|test| {
+            let score = words(&test.native_id)
+                .chain(words(&test.path))
+                .filter(|token| terms.contains(token))
+                .collect::<BTreeSet<_>>()
+                .len();
+            (score > 0).then_some((Reverse(score), test))
+        })
+        .collect();
+    scored.sort_by_key(|(score, test)| (*score, &test.id));
+    scored
+        .into_iter()
+        .take(ops.len() * 3)
+        .map(|(_, test)| test)
+        .collect()
+}
+
+fn load(ctx: &Stage) -> Result<(Inventory, Assessment, Existing, Vec<Obligation>)> {
+    let inventory: Inventory = ctx.json(INVENTORY_PATH)?;
+    let assessment: Assessment = ctx.json(ASSESSMENT_PATH)?;
+    ensure!(
+        inventory.version == 1 && inventory.blind && assessment.schema_version == 1,
+        "Expected a version 1 product assessment and independent inventory."
+    );
+    ensure!(
+        assessment.source_revision == ctx.project.source_revision,
+        "Assessment revision changed."
+    );
+    let existing: Existing = if ctx.project.inspect_tests {
+        ctx.json(EXISTING_PATH)?
+    } else {
+        Existing::unavailable(&ctx.project.name, &ctx.project.source_revision, true)
+    };
+    ensure!(
+        existing.schema_version == 1 && existing.source_revision == ctx.project.source_revision,
+        "Existing test inventory revision changed."
+    );
+    let prior = if ctx.list("scope")?.iter().any(|name| name == SCOPE_PATH) {
+        let old: Plan = ctx.json(SCOPE_PATH)?;
+        ensure!(old.schema_version == 1, "Unknown prior scope format.");
+        old.obligations.into_iter().filter(|p| p.required).collect()
+    } else {
+        vec![]
+    };
+    Ok((inventory, assessment, existing, prior))
+}
+
+async fn propose(
+    ctx: &Stage,
+    n: usize,
+    ops: &[&Operation],
+    assessment: &Assessment,
+    existing: &Existing,
+    prior: &[Obligation],
+    catalog: &Value,
+) -> Result<(Vec<Obligation>, Vec<String>)> {
+    let answers: Vec<_> = assessment
+        .answers
+        .iter()
+        .filter(|answer| {
+            answer.subject == "product"
+                || ops
+                    .iter()
+                    .any(|op| op.area == answer.subject || op.id == answer.subject)
+        })
+        .collect();
+    let previous: Vec<_> = prior
+        .iter()
+        .filter(|r| ops.iter().any(|op| op.id == r.operation_id))
+        .map(|p| {
+            json!({"operation_id":p.operation_id,"actor":p.actor,"variant":p.variant,
+            "initial_state":p.initial_state,"event":p.event,"observation":p.observation,
+            "expected":p.expected,"prohibited":p.prohibited})
+        })
+        .collect();
+    let offered = if existing.access == "source" {
+        upstream(ops, &existing.tests)
+    } else {
+        vec![]
+    };
+    let work = json!({
+        "operations":ops, "answers":answers, "prior_required":previous,
+        "existing_access":existing.access, "upstream_candidates":offered,
+        "upstream_total":existing.tests.len()
+    });
+    let response = ctx
+        .ask(
+            &format!("scope-{n}"),
+            INSTRUCTIONS,
+            catalog,
+            &work,
+            &proposal::schema(ops),
+        )
+        .await?;
+    proposal::validate(response, ops, &offered)
+}
+
+/// A missing worker or operation cannot silently retire a previously required check.
+fn retain_requirements(proposals: &mut Vec<Obligation>, previous: Vec<Obligation>) {
+    let prior: BTreeMap<_, _> = previous.into_iter().map(|r| (r.identity(), r)).collect();
+    let mut seen = BTreeSet::new();
+    for row in &mut *proposals {
+        let id = row.identity();
+        if prior.contains_key(&id) && row.decision != "exclude" {
+            row.required = true;
+        }
+        seen.insert(id);
+    }
+    for (id, mut missing) in prior {
+        if !seen.contains(&id) {
+            missing.decision = "needs_decision".into();
+            missing.reason =
+                "A required observation from the previous plan has no current decision.".into();
+            missing.activate_when = "Review the previous requirement against this revision.".into();
+            missing.existing_tests.clear();
+            proposals.push(missing);
+        }
+    }
+}
+
+/// Use the assigned Codex turns only for proposing scope. Selection runs once on all results.
+pub async fn scope(ctx: &Stage) -> Result<Output> {
+    let (inventory, assessment, existing, prior) = load(ctx)?;
+    let mut ops: Vec<_> = assessment.operations.iter().collect();
+    let required: BTreeSet<_> = prior.iter().map(|r| r.operation_id.as_str()).collect();
+    ops.sort_by_key(|op| (!required.contains(op.id.as_str()), &op.area, &op.id));
+    let mut gaps = vec![];
+    if !assessment.gaps.is_empty() {
+        gaps.push(format!(
+            "{} unresolved assessment entries in {ASSESSMENT_PATH}.",
+            assessment.gaps.len()
+        ));
+    }
+    if existing.access == "source" && !existing.gaps.is_empty() {
+        gaps.push(format!(
+            "{} unresolved existing test entries in {EXISTING_PATH}.",
+            existing.gaps.len()
+        ));
+    } else if existing.access != "source" {
+        gaps.push(format!("Existing test evidence is {}.", existing.access));
+    }
+    if ops.is_empty() {
+        gaps.push("No assessed operation is available for scope.".into());
+    }
+    let mut proposals = vec![];
+    let catalog = json!({
+        "version":airstrike_methods::VERSION, "methods":*airstrike_methods::METHODS,
+        "implementations":*airstrike_methods::IMPLEMENTATIONS,
+        "existing_evidence": airstrike_methods::question("Q11")
+    });
+    let turns = ctx.remaining();
+    let batch_size = ops.len().div_ceil(turns.max(1)).clamp(8, 16);
+    let batches = ops.chunks(batch_size);
+    let total = batches.len();
+    ctx.progress(
+        0,
+        total,
+        "Choose scope and methods from the assessed behavior.",
+    );
+    let mut complete = 0;
+    let mut failed = 0;
+    {
+        let mut workers = stream::iter(batches.take(turns).enumerate())
+            .map(|(n, batch)| propose(ctx, n + 1, batch, &assessment, &existing, &prior, &catalog))
+            .buffer_unordered(ctx.project.parallel.max(1));
+        while let Some(result) = workers.next().await {
+            ensure!(!ctx.stopped(), "Scope stopped.");
+            match result {
+                Ok((rows, issues)) => {
+                    proposals.extend(rows);
+                    gaps.extend(issues);
+                }
+                Err(error) => {
+                    failed += 1;
+                    gaps.push(format!("Scope assignment failed. {error}"));
+                }
+            }
+            complete += 1;
+            ctx.progress(
+                complete,
+                total,
+                format!("Processed {complete} of {total} scope assignments."),
+            );
+        }
+    }
+    ensure!(!ctx.stopped(), "Scope stopped.");
+    if complete > 0 && failed == complete {
+        anyhow::bail!("All scope assignments failed. {}", gaps.last().unwrap());
+    }
+    if complete < total {
+        gaps.push(format!(
+            "Agent budget reached after {complete} of {total} scope assignments."
+        ));
+    }
+    let covered: BTreeSet<_> = proposals.iter().map(|r| &r.operation_id).collect();
+    for op in ops {
+        if !covered.contains(&op.id) {
+            gaps.push(format!("No valid scope decision for {}.", op.id));
+        }
+    }
+    let covered: BTreeSet<_> = proposals.iter().flat_map(|r| &r.surface_ids).collect();
+    for surface in &inventory.surfaces {
+        if !covered.contains(&surface.id) {
+            gaps.push(format!(
+                "No scope decision for surface {} ({}).",
+                surface.id, surface.name
+            ));
+        }
+    }
+    retain_requirements(&mut proposals, prior);
+    let project = &ctx.project;
+    let plan = select(
+        &project.source_revision,
+        &project.test_revision,
+        project.max_cases,
+        project.runner_secs,
+        proposals,
+        gaps,
+    );
+    let mut out = Output::default();
+    out.put_json(SCOPE_PATH, &plan)?;
+    out.message = format!(
+        "Selected {} of {} obligations. Estimated runner time is {} s.",
+        plan.selected.len(),
+        plan.obligations.len(),
+        plan.budget.estimated_secs
+    );
+    out.gaps = plan.gaps;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_codex::Client;
+    use airstrike_harness::Project;
+    use std::fs;
+    use tempfile::TempDir;
+
+    fn fixture(turns: usize) -> Result<(TempDir, Stage)> {
+        let root = tempfile::tempdir()?;
+        let work = root.path().join("work");
+        let agent = root.path().join("agent");
+        for path in [&agent, &work.join("analysis"), &work.join("inventories")] {
+            fs::create_dir_all(path)?;
+        }
+        let project = Project {
+            name: "Synthetic notes".into(),
+            source_revision: "source-1".into(),
+            test_revision: "tests-1".into(),
+            max_cases: 10,
+            runner_secs: 600,
+            parallel: 1,
+            inputs: json!([{"kind":"documentation","location":"local","description":"The local notes API saves titles. Only owners can rename a note."}]),
+            ..Default::default()
+        };
+        let mut allowed = Operation {
+            id: "rename".into(),
+            actor: "Owner".into(),
+            resource: "Note".into(),
+            area: "Editing".into(),
+            title: "Rename a note".into(),
+            preconditions: "Owner has note Draft".into(),
+            action: "PATCH title to Final".into(),
+            expected: "HTTP 200 and Final in a fresh read".into(),
+            prohibited: "Changes to other notes".into(),
+            observation: "GET in a new session".into(),
+            risk: "Reported success without persistence".into(),
+            basis: "contract".into(),
+            evidence: vec!["input:1".into()],
+            ..Default::default()
+        };
+        let mut refused = allowed.clone();
+        refused.id = "refuse".into();
+        refused.actor = "Viewer".into();
+        refused.preconditions = "Viewer can read Draft".into();
+        refused.expected = "HTTP 403 and Draft in a fresh read".into();
+        refused.prohibited = "Any title change".into();
+        refused.risk = "Refused request still changes title".into();
+        allowed.questions = vec!["Q5".into()];
+        let assessment = Assessment {
+            schema_version: 1,
+            source_revision: project.source_revision.clone(),
+            operations: vec![allowed, refused],
+            ..Default::default()
+        };
+        fs::write(work.join(ASSESSMENT_PATH), serde_json::to_vec(&assessment)?)?;
+        fs::write(
+            work.join(INVENTORY_PATH),
+            serde_json::to_vec(&Inventory::default())?,
+        )?;
+        fs::write(work.join(EXISTING_PATH), "withheld by user")?;
+        let stage = Stage::new(
+            "scope",
+            project,
+            None,
+            work,
+            "Plan both API behaviors.".into(),
+            Value::Null,
+            Client::new(agent),
+            turns,
+            tokio::sync::mpsc::unbounded_channel().0,
+        );
+        Ok((root, stage))
+    }
+
+    #[tokio::test]
+    async fn zero_turns_preserve_omissions_without_looking_at_hidden_tests() -> Result<()> {
+        let (_root, mut stage) = fixture(0)?;
+        let result = scope(&stage).await?;
+        let plan: Plan = serde_json::from_str(&result.files[SCOPE_PATH])?;
+        assert!(plan.selected.is_empty());
+        assert!(plan.gaps.iter().any(|g| g.contains("rename")));
+        assert!(plan.gaps.iter().any(|g| g.contains("refuse")));
+        assert!(plan.gaps.iter().any(|g| g.contains("budget")));
+        assert!(plan.gaps.iter().any(|g| g.contains("withheld")));
+        assert_eq!(stage.spent(), 0);
+        stage.project.source_revision = "different".into();
+        assert!(scope(&stage).await.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn preserve_previously_required_work_until_an_explicit_exclusion() {
+        let a = Obligation {
+            operation_id: "current".into(),
+            decision: "include".into(),
+            required: true,
+            ..Default::default()
+        };
+        let b = Obligation {
+            operation_id: "missing".into(),
+            ..a.clone()
+        };
+        let c = Obligation {
+            operation_id: "removed".into(),
+            ..a.clone()
+        };
+        let mut input = vec![
+            Obligation {
+                required: false,
+                ..a.clone()
+            },
+            Obligation {
+                required: false,
+                decision: "exclude".into(),
+                ..c.clone()
+            },
+        ];
+        retain_requirements(&mut input, vec![a, b, c]);
+        assert!(input[0].required);
+        assert!(!input[1].required);
+        assert!(input[2].required);
+        assert_eq!(input[2].decision, "needs_decision");
+    }
+
+    #[tokio::test]
+    #[ignore = "one real local Codex assignment on synthetic evidence"]
+    async fn live_scope_preserves_both_mutation_and_refusal() -> Result<()> {
+        let (_root, stage) = fixture(1)?;
+        let result = scope(&stage).await?;
+        let plan: Plan = serde_json::from_str(&result.files[SCOPE_PATH])?;
+        for op in ["rename", "refuse"] {
+            assert!(
+                plan.obligations
+                    .iter()
+                    .any(|r| r.operation_id == op && r.selected),
+                "{op} omitted: {:?}",
+                plan.gaps
+            );
+        }
+        assert_eq!(stage.spent(), 1);
+        eprintln!("{}", result.message);
+        for row in &plan.obligations {
+            eprintln!(
+                "{} / {} / {} / {}",
+                row.operation_id, row.method, row.implementation, row.observation
+            );
+        }
+        Ok(())
+    }
+}
