@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Bump when a native parser or its interpretation of recorded evidence changes.
-pub const PARSER_REVISION: &str = "native-v8";
+pub const PARSER_REVISION: &str = "native-v9";
 
 struct Invocation<'a> {
     batch: usize,

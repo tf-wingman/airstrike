@@ -95,8 +95,8 @@ fn observations(
     native: Option<&Attempt>,
 ) -> Result<Vec<CheckResult>> {
     let mut checks = vec![];
-    let controlled =
-        case.method == "schedule" || case.steps.iter().any(|step| !step.control.is_empty());
+    let ordered = matches!(case.method.as_str(), "workflow" | "recovery" | "schedule")
+        || case.steps.iter().any(|step| !step.control.is_empty());
     let mut prior_step_end = 0;
     for step in case.resolve(variant)?.steps {
         let mut step_end = prior_step_end;
@@ -180,12 +180,12 @@ fn observations(
                     if result.outcome == Failed {
                         continue;
                     }
-                    // Only an explicitly controlled sequence constrains the
-                    // order of evidence. Checks within one step may interleave.
-                    if controlled && check.required {
+                    // Checkpoints in a sequence have a defined order. Checks
+                    // at the same step may interleave.
+                    if ordered && check.required {
                         if offset < prior_step_end && result.outcome == Passed {
                             result.outcome = Unverified;
-                            result.reason = "Evidence precedes an earlier controlled step".into();
+                            result.reason = "Evidence precedes an earlier required step".into();
                         }
                         step_end = step_end.max(offset + 1);
                     }
@@ -784,9 +784,8 @@ mod tests {
         assert!(!manual.retry_candidate());
     }
 
-    #[test]
-    fn required_evidence_must_follow_declared_pause_and_resume_order() {
-        let (mut case, mut binding, mut row, mut native) = sample();
+    fn reversed_steps() -> (Case, Binding, VariantResult, Attempt) {
+        let (mut case, mut binding, row, mut native) = sample();
         let mut first = case.steps[1].checks[0].clone();
         first.id = "initial".into();
         case.steps[0].checks.push(first);
@@ -795,6 +794,28 @@ mod tests {
         initial.step_id = "read".into();
         initial.check_id = "initial".into();
         native.observations.push(initial);
+        (case, binding, row, native)
+    }
+
+    #[test]
+    fn a_retry_observation_cannot_stand_in_for_state_before_recovery() {
+        for method in ["workflow", "recovery"] {
+            let (mut case, binding, mut row, mut native) = reversed_steps();
+            case.method = method.into();
+            row.record(&case, Some(&binding), Some(&native), &[])
+                .unwrap();
+            assert_eq!(row.outcome, Unverified, "{method}");
+            assert!(row.reason.contains("precedes"));
+            native.observations.reverse();
+            row.record(&case, Some(&binding), Some(&native), &[])
+                .unwrap();
+            assert_eq!(row.outcome, Passed, "{method}");
+        }
+    }
+
+    #[test]
+    fn required_evidence_must_follow_declared_pause_and_resume_order() {
+        let (mut case, binding, mut row, mut native) = reversed_steps();
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Passed);
@@ -802,7 +823,7 @@ mod tests {
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Unverified);
-        assert!(row.reason.contains("controlled"));
+        assert!(row.reason.contains("precedes"));
         native.observations.reverse();
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
@@ -814,7 +835,7 @@ mod tests {
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Unverified);
-        assert!(row.reason.contains("controlled"));
+        assert!(row.reason.contains("precedes"));
         native.observations.reverse();
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();

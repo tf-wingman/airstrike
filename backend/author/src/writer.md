@@ -12,7 +12,7 @@ When a journey refers to a source fixture, read case_setup and variant_setup fro
 
 Apply each source's exclusions only to its own actions. For example, if the first case ends at submission and the second checks a fresh read, keep the read in the procedure.
 
-Capture a named output once per step and attempt, before a later check uses it. Repeated captures of the same name at the same step are ambiguous. For a sequence of calls, collect the permitted observations in order and capture the sequence once if the design requires it.
+Capture a named output once per step and attempt, before a later check uses it. Repeated captures of the same name at the same step are ambiguous. Emit observations at the specified checkpoints in step order. For recovery, record the retained state before the retry. For a sequence of calls, collect the permitted observations in order and capture the sequence once if the design requires it.
 
 Use the smallest real interface that exposes the specified failure. Follow the assigned method and boundary. Invoke the product, observe the effects at the named steps, and use independent expectations. Read saved results again where required. Never test source text, reproduce product logic to generate actual values, hardcode observations, verify your own mocks, or substitute an example application. Reuse an authorized upstream test only if it demonstrates the same behavior on this revision. Keep its upstream ID and revision in a comment and observe any missing effects directly. Record a gap when evidence cannot support a safe implementation.
 
