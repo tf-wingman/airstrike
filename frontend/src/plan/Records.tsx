@@ -57,8 +57,9 @@ export function Records<T>({ review, name, rows, id, title, summary, category, g
     if (workspace && document.activeElement !== document.body && !workspace.contains(document.activeElement)) return
     const bounds = row.getBoundingClientRect()
     const viewport = workspace?.getBoundingClientRect()
+    const top = workspace?.querySelector('.plan-page > .tabs')?.getBoundingClientRect().bottom
     row.focus({ preventScroll: true })
-    if (bounds.top < (viewport?.top ?? 0) || bounds.bottom > (viewport?.bottom ?? innerHeight) - 120) {
+    if (bounds.top < Math.max(top ?? 0, viewport?.top ?? 0) || bounds.bottom > (viewport?.bottom ?? innerHeight) - 120) {
       row.scrollIntoView?.({ block: 'start' })
     }
   }, [review.selected, selected])

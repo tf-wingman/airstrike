@@ -1,3 +1,9 @@
+.plan-page { overflow-wrap: anywhere; }
+@container workspace (min-width: 641px) {
+  .plan-page > .tabs { position: sticky; top: 0; z-index: 1; background: var(--canvas); }
+  .plan-page > .stack :focus-visible, .plan-page .plan-record { scroll-margin-top: 50px; }
+}
+
 .plan-search, .plan-pagination {
   display: flex;
   flex-wrap: wrap;
