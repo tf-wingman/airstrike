@@ -5,7 +5,10 @@ use crate::Options;
 use anyhow::{Result, ensure};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::Regex;
-use std::{path::Path, sync::LazyLock};
+use std::{
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 /// File policy for a pinned execution tree. Call on regular tracked files only.
 /// This checks paths. It does not inspect credentials inside files, follow links
@@ -13,6 +16,7 @@ use std::{path::Path, sync::LazyLock};
 pub struct ExecutionScope {
     blind: bool,
     include: GlobSet,
+    roots: Vec<PathBuf>,
     exclude: GlobSet,
 }
 
@@ -36,6 +40,16 @@ impl ExecutionScope {
         Ok(Self {
             blind: options.blind,
             include: compile(&options.include)?,
+            roots: options
+                .include
+                .iter()
+                .map(|pattern| {
+                    pattern
+                        .split('/')
+                        .take_while(|part| !part.contains(['*', '?', '[', '{']))
+                        .collect()
+                })
+                .collect(),
             exclude: compile(&options.exclude)?,
         })
     }
@@ -60,6 +74,15 @@ impl ExecutionScope {
         !Path::new(path)
             .ancestors()
             .any(|p| self.exclude.is_match(p))
+    }
+
+    /// Avoid even opening local ignore rules outside an included subtree.
+    pub(crate) fn may_enter(&self, directory: &str) -> bool {
+        self.roots.is_empty()
+            || self
+                .roots
+                .iter()
+                .any(|root| root.starts_with(directory) || Path::new(directory).starts_with(root))
     }
 
     pub(crate) fn excluded(&self, path: &str) -> bool {

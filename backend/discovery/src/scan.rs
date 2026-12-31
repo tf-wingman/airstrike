@@ -7,6 +7,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::Read,
+    os::unix::fs::MetadataExt,
     path::Path,
 };
 
@@ -108,7 +109,7 @@ fn read(root: &Path, path: &str, limit: usize) -> Result<String> {
     let file = File::from(handle);
     let metadata = file.metadata()?;
     ensure!(
-        metadata.is_file() && metadata.len() <= limit as u64,
+        metadata.is_file() && metadata.nlink() == 1 && metadata.len() <= limit as u64,
         "unsupported file or size"
     );
     let mut text = String::new();
@@ -182,6 +183,7 @@ impl Walker<'_> {
             if ignored
                 || self.scope.excluded(&path)
                 || paths::omit(&name, directory)
+                || (directory && !self.scope.may_enter(&path))
                 || (!directory && paths::generated(&name))
                 || (!directory && !self.scope.included(&path))
             {
@@ -227,7 +229,8 @@ impl Walker<'_> {
         self.reads += 1;
         self.remaining -= bytes as usize;
         let Ok(text) = read(self.root, path, bytes as usize) else {
-            self.index.gap(path, "unreadable, binary or invalid UTF-8");
+            self.index
+                .gap(path, "unreadable, linked, binary or invalid UTF-8");
             return;
         };
         let evidence = redact::filter(&text, language, self.options.blind);
@@ -357,6 +360,34 @@ mod tests {
         fs::rename(root.path().join("src"), root.path().join("moved")).unwrap();
         symlink("moved", root.path().join("src")).unwrap();
         assert!(excerpt(root.path(), &index, "src/code.py", 1, 0).is_err());
+    }
+
+    #[test]
+    fn outside_trees_and_hard_links_cannot_supply_source_evidence() {
+        let root = fixture(&[
+            ("src/ok.rs", "pub fn visible() {}"),
+            ("tests/hidden.rs", "pub fn hidden() {}"),
+            ("outside/.gitignore", "\0"),
+        ]);
+        fs::hard_link(
+            root.path().join("tests/hidden.rs"),
+            root.path().join("src/alias.rs"),
+        )
+        .unwrap();
+        for include in ["src", "src/**/*.rs", "**/ok.rs"] {
+            let options = Options {
+                include: vec![include.into()],
+                ..Options::default()
+            };
+            let index = scan(root.path(), &options).unwrap();
+            assert_eq!(index.files.len(), 1);
+            assert_eq!(index.files[0].path, "src/ok.rs");
+            assert!(excerpt(root.path(), &index, "src/alias.rs", 1, 0).is_err());
+            if include.starts_with("src") {
+                assert!(!serde_json::to_string(&index).unwrap().contains("outside/"));
+                assert!(!index.gaps.iter().any(|g| g.path == "outside"));
+            }
+        }
     }
 
     #[test]
