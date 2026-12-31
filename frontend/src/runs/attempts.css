@@ -27,6 +27,17 @@
 .run-manual summary { cursor: pointer; text-decoration: underline; }
 .run-manual form { margin-top: 12px; }
 .run-observation { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px; align-items: start; }
+.run-save-observations {
+  background: var(--canvas);
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.run-save-observations .error { margin-bottom: 8px; }
+.run-save-observations .muted { flex: 1 1 210px; font-size: 13px; }
+@media (min-height: 640px) {
+  .run-save-observations { position: sticky; bottom: 0; }
+  .run-manual :focus { scroll-margin-bottom: 125px; }
+}
 
 @container workspace (max-width: 720px) {
   .run-check-values { grid-template-columns: minmax(0, 1fr) auto; }

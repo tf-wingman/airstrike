@@ -141,8 +141,9 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     setPage(next)
   }
 
-  const observe = !active(run) && !needsRecovery(run) ? async (observation: Observation) => {
-    const saved = await api.post<Run>(path + '/observe', { ...observation, generation: run.generation })
+  const observe = !active(run) && !needsRecovery(run) ? async (entry: Observation | Observation[]) => {
+    const payload = Array.isArray(entry) ? { observations: entry } : entry
+    const saved = await api.post<Run>(path + '/observe', { ...payload, generation: run.generation })
     if (saved?.id === run.id && saved.generation > run.generation) replace(saved)
     else reload()
   } : undefined

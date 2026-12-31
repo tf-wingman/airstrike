@@ -7,58 +7,78 @@ import { duration } from '../duration'
 import type { Attempt, CheckResult, Observation, VariantResult } from './results'
 import './attempts.css'
 
-interface CheckProps {
+interface Props {
   result: VariantResult
-  observe?: (observation: Observation) => Promise<void>
+  observe?: (observation: Observation | Observation[]) => Promise<void>
   onDraft?: (key: string, dirty: boolean) => void
   definition?: ResolvedCase
-}
-
-interface Props extends CheckProps {
   evidenceUrl: (path: string) => string | undefined
   focus?: string
 }
 
-function ManualCheck({ result, attempt, check, observe, onDraft }: CheckProps & { attempt: Attempt; check: CheckResult }) {
+type ReadDraft = () => Observation | undefined
+
+interface CheckProps extends Pick<Props, 'result' | 'definition'> {
+  observe?: (observation: Observation) => Promise<void>
+  onDraft: (key: string, read?: ReadDraft) => void
+  batch: boolean
+}
+
+function ManualCheck({ result, attempt, check, observe, onDraft, batch }: CheckProps & { attempt: Attempt; check: CheckResult }) {
   const needsJudgment = ['manual', 'judgment'].includes(check.comparison)
   const [pending, setPending] = useState(false)
   const [saved, setSaved] = useState(false)
   const [edit, setEdit] = useState(0)
   const [error, setError] = useState('')
   const defaultType = typeof check.expected === 'string' || check.expected === undefined ? 'text' : 'json'
-  const [type, setType] = useState(defaultType)
   const id = attempt.attempt + '/' + check.check_id
 
-  async function record(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!observe || pending || saved) return
-    const form = new FormData(event.currentTarget)
+  function read(fields: HTMLFormElement): Observation | undefined {
+    const invalid = (reason: string) => {
+      const details = fields.closest('details')
+      if (details) details.open = true
+      setError(reason)
+      fields.scrollIntoView?.({ block: 'center' })
+      fields.reportValidity()
+    }
+    if (!fields.checkValidity()) {
+      invalid('Complete this observation before saving.')
+      return
+    }
+    const form = new FormData(fields)
     const action = String(form.get('action')).trim()
     const evidence = String(form.get('evidence')).trim()
     const input = String(form.get('actual'))
     if (!action || !evidence) {
-      setError('Enter the action and evidence.')
+      invalid('Enter the action and evidence.')
       return
     }
     let actual: unknown = input
-    if (type === 'json') {
+    if (form.get('type') === 'json') {
       try {
         actual = parseJson(input)
       } catch (error) {
-        setError(error instanceof RangeError ? error.message : 'Enter a JSON value or select Text.')
+        invalid(error instanceof RangeError ? error.message : 'Enter a JSON value or select Text.')
         return
       }
     }
+    return {
+      case_id: result.case_id, revision: result.revision, variant_id: result.variant_id,
+      target: result.target, attempt: attempt.attempt, check_id: check.check_id,
+      action, actual, evidence, judgment: needsJudgment ? form.get('judgment') === 'yes' : null,
+    }
+  }
+
+  async function record(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!observe || pending || saved) return
+    const observation = read(event.currentTarget)
+    if (!observation) return
     setPending(true)
     setError('')
     try {
-      await observe({
-        case_id: result.case_id, revision: result.revision, variant_id: result.variant_id,
-        target: result.target, attempt: attempt.attempt, check_id: check.check_id,
-        action, actual, evidence, judgment: needsJudgment ? form.get('judgment') === 'yes' : null,
-      })
+      await observe(observation)
       setSaved(true)
-      onDraft?.(id, false)
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not save this observation.')
     } finally {
@@ -69,7 +89,11 @@ function ManualCheck({ result, attempt, check, observe, onDraft }: CheckProps & 
   if (saved) return <p role="status">Observation saved.</p>
   return <details className="run-manual" data-private>
     <summary>Record manual check · {check.manual_by}</summary>
-    <form className="stack" onSubmit={record} onChange={() => onDraft?.(id, true)}>
+    <form className="stack" onSubmit={record} onChange={event => {
+      const form = event.currentTarget
+      setError('')
+      onDraft(id, () => read(form))
+    }}>
       <fieldset className="stack" disabled={pending}>
         <div className="stack" key={edit}>
           <label className="field">Action performed
@@ -80,7 +104,7 @@ function ManualCheck({ result, attempt, check, observe, onDraft }: CheckProps & 
               <textarea required name="actual" rows={2} />
             </label>
             <label className="field">Value type
-              <select value={type} onChange={event => setType(event.target.value)}>
+              <select name="type" defaultValue={defaultType}>
                 <option value="text">Text</option>
                 <option value="json">JSON</option>
               </select>
@@ -99,12 +123,11 @@ function ManualCheck({ result, attempt, check, observe, onDraft }: CheckProps & 
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
-          <button className="primary">{pending ? 'Saving…' : 'Save observation'}</button>
+          <button className={batch ? undefined : 'primary'}>{pending ? 'Saving…' : 'Save observation'}</button>
           <button type="button" onClick={() => {
             setEdit(edit + 1)
-            setType(defaultType)
             setError('')
-            onDraft?.(id, false)
+            onDraft(id)
           }}>Clear</button>
           <span className="muted">The record includes your identity and time. You cannot replace it.</span>
         </div>
@@ -154,14 +177,54 @@ function Check({ check, attempt, ...props }: CheckProps & { check: CheckResult; 
   </div>
 }
 
-export function Attempts({ evidenceUrl, focus, ...props }: Props) {
+export function Attempts({ evidenceUrl, focus, observe, onDraft, ...props }: Props) {
   const { result } = props
+  const drafts = useRef(new Map<string, ReadDraft>())
+  const [count, setCount] = useState(0)
+  const [saving, setSaving] = useState<'one' | 'batch' | null>(null)
+  const [error, setError] = useState('')
   const selected = useRef<HTMLElement>(null)
   useEffect(() => {
     selected.current?.focus()
   }, [focus])
+
+  // Read only touched forms, at submit time. Closing a form retains its draft.
+  function edit(key: string, read?: ReadDraft) {
+    if (read) drafts.current.set(key, read)
+    else drafts.current.delete(key)
+    setError('')
+    setCount(drafts.current.size)
+    onDraft?.(key, !!read)
+  }
+
+  const save = observe && (async (entry: Observation | Observation[]) => {
+    setSaving(Array.isArray(entry) ? 'batch' : 'one')
+    setError('')
+    try {
+      await observe(entry)
+      for (const item of Array.isArray(entry) ? entry : [entry]) edit(item.attempt + '/' + item.check_id)
+    } finally {
+      setSaving(null)
+    }
+  })
+
+  async function saveTogether() {
+    if (!save || saving) return
+    const observations: Observation[] = []
+    for (const read of drafts.current.values()) {
+      const item = read()
+      if (!item) return
+      observations.push(item)
+    }
+    try {
+      await save(observations)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not save these observations.')
+    }
+  }
+
   const firstFailure = result.attempts.find(attempt => attempt.outcome === 'failed')
-  return <div className="run-attempts stack">
+  return <fieldset className="run-attempts stack" aria-label="Test attempts" disabled={!!saving}>
     {result.native_id && <p>Native test · <code>{result.native_id}</code></p>}
     {!result.attempts.length && <p>No attempt recorded.</p>}
     {result.attempts.map(attempt => <section key={attempt.attempt} className="run-attempt" tabIndex={-1}
@@ -181,7 +244,8 @@ export function Attempts({ evidenceUrl, focus, ...props }: Props) {
       </div>
       {attempt.reason && <p>{attempt.reason}</p>}
       {!attempt.checks.length && <p>No individual check evidence.</p>}
-      {attempt.checks.map(check => <Check key={check.check_id} check={check} attempt={attempt} {...props} />)}
+      {attempt.checks.map(check => <Check key={check.check_id} check={check} attempt={attempt}
+        observe={save} onDraft={edit} batch={count > 1} {...props} />)}
       {attempt.evidence.length > 0 && <div className="row">
         <strong>Evidence</strong>
         {attempt.evidence.map(path => {
@@ -191,5 +255,14 @@ export function Attempts({ evidenceUrl, focus, ...props }: Props) {
         })}
       </div>}
     </section>)}
-  </div>
+    {save && count > 1 && <div className="run-save-observations">
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="actions">
+        <button className="primary" onClick={saveTogether}>
+          {saving === 'batch' ? 'Saving…' : `Save ${count} observations together`}
+        </button>
+        <span className="muted">All edited checks in this assignment. Saved observations are final.</span>
+      </div>
+    </div>}
+  </fieldset>
 }

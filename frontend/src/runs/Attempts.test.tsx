@@ -80,3 +80,35 @@ it('rejects an unsafe JSON observation and preserves its original digits when th
   await user.click(screen.getByRole('button', { name: 'Save observation' }))
   expect(observe).toHaveBeenCalledWith(expect.objectContaining({ actual: '9007199254740993' }))
 })
+
+it('requires a judgment and a valid value for every edited check before saving together', async () => {
+  const user = userEvent.setup()
+  const manual = { ...attempt().checks[0], actual: undefined, manual_by: 'Operator' }
+  const checks = [manual, { ...manual, check_id: 'style', comparison: 'judgment', expected: 'Blue' }]
+  const observe = vi.fn().mockResolvedValue(undefined)
+  render(<Attempts result={{ ...result, attempts: [attempt({ checks })] }} evidenceUrl={String} observe={observe} />)
+  const labels = screen.getAllByText(/Record manual check/)
+  for (const label of labels) await user.click(label)
+  for (const [index, value] of ['null', 'Green'].entries()) {
+    await user.type(screen.getAllByLabelText('Action performed')[index], 'Inspect')
+    await user.type(screen.getAllByLabelText('Actual observation')[index], value)
+    await user.type(screen.getAllByLabelText('Evidence or reference')[index], 'Sheet')
+  }
+  const together = screen.getByRole('button', { name: 'Save 2 observations together' })
+  await user.click(labels[1])
+  await user.click(together)
+  expect(labels[1].closest('details')?.open).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('Complete this observation')
+  expect(observe).not.toHaveBeenCalled()
+  await user.selectOptions(screen.getByLabelText(/Does the observation/), 'no')
+  await user.type(screen.getByDisplayValue('null'), 'x')
+  await user.click(together)
+  expect(screen.getByRole('alert').textContent).toContain('Enter a JSON value')
+  expect(observe).not.toHaveBeenCalled()
+  await user.selectOptions(screen.getAllByLabelText('Value type')[0], 'text')
+  await user.click(together)
+  expect(observe).toHaveBeenCalledWith([
+    expect.objectContaining({ check_id: 'name', actual: 'nullx', judgment: null }),
+    expect.objectContaining({ check_id: 'style', actual: 'Green', judgment: false }),
+  ])
+})

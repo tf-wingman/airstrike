@@ -289,6 +289,54 @@ it('keeps the other manual draft open when saving a failure changes the filtered
   ])
 })
 
+it('saves only edited observations across attempts in one revision and keeps every draft after rejection', async () => {
+  const user = userEvent.setup()
+  const props = page({ run: 'r1', case_id: 'read', variant: 'viewer', target: 'host' })
+  const observation = { case_id: 'read', variant_id: 'viewer', revision: 4, target: 'host', check_id: 'count' }
+  const writes: unknown[] = []
+  const attempts = [1, 2, 3, 4].map(attempt => ({
+    attempt, started: true, outcome: 'unverified', evidence: [],
+    checks: [{ step_id: 'read', check_id: 'count', comparison: 'eq', expected: 5, outcome: 'unverified', manual_by: 'Operator' }],
+  }))
+  const snapshot = { ...run, status: 'completed',
+    result: { issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
+      results: [{ ...run.selection.selected[0], revision: 4, target: 'host', outcome: 'unverified', attempts }] } }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes('/resolve?')) return Response.json({ revision: 4, steps: [] })
+    if (!url.endsWith('/observe')) return Response.json(snapshot)
+    writes.push(JSON.parse(String(init.body)))
+    if (writes.length === 1) return Response.json({ error: 'Evidence unavailable.' }, { status: 409 })
+    return Response.json({ ...snapshot, generation: 8, parser_revision: 'saved' })
+  }))
+  render(<Runs {...props} />)
+  for (const label of (await screen.findAllByText(/Record manual check/)).slice(0, 3)) await user.click(label)
+  for (const index of [0, 1, 2]) {
+    await user.type(screen.getAllByLabelText('Action performed')[index], 'Count')
+    await user.type(screen.getAllByLabelText('Actual observation')[index], String(index + 4))
+    await user.type(screen.getAllByLabelText('Evidence or reference')[index], 'Log ' + (index + 1))
+  }
+  expect(screen.getByRole('button', { name: 'Save 3 observations together' })).toBeTruthy()
+  await user.click(screen.getAllByRole('button', { name: 'Clear' })[1])
+  const together = screen.getByRole('button', { name: 'Save 2 observations together' })
+  await user.click(together)
+  expect(await screen.findByText('Evidence unavailable.')).toBeTruthy()
+  expect(screen.getByDisplayValue('4')).toBeTruthy()
+  expect(screen.getByDisplayValue('6')).toBeTruthy()
+  expect(screen.getByLabelText('Outcome').matches(':disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Retry eligible work' }).matches(':disabled')).toBe(true)
+  const payload = { generation: 7, observations: [
+    { ...observation, attempt: 1, action: 'Count', actual: 4, evidence: 'Log 1', judgment: null },
+    { ...observation, attempt: 3, action: 'Count', actual: 6, evidence: 'Log 3', judgment: null },
+  ] }
+  expect(writes).toEqual([payload])
+  await user.click(together)
+  expect(await screen.findByText('saved')).toBeTruthy()
+  expect(writes).toEqual([payload, payload])
+  expect(screen.queryByText(/observations together/)).toBeNull()
+  expect(screen.getByLabelText('Outcome').matches(':disabled')).toBe(false)
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: false }))
+})
+
 it('opens the selected report snapshot and treats log contents as text', async () => {
   const user = userEvent.setup()
   const requests: string[] = []
