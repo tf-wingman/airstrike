@@ -18,10 +18,12 @@ pub(crate) struct Capture {
 pub fn scrub(mut text: String, values: &[String], truncated: bool) -> String {
     static SECRET: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?ix)
-        (?:\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*[:=]\s*)
-          (?:"(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^\s,;<>]+)
-        | (?:\b(?:bearer|basic)\s+[\w./+=-]+)
-        | (?:[a-z][\w.+-]*://[^/\s:@]+:[^/\s@]+(?:@|$))
+        (?P<label>\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*[:=]\s*)
+          (?P<value>"(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^:'"\s,;<>{}\[\]][^'"\s,;<>{}\[\]]*)
+        | (?P<element><(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)>)[^<]+
+        | (?P<header>\b(?:proxy[-_])?authorization["']?\s*[:=]\s*["']?)(?:(?:token|bearer|basic)\s+)?(?:<[^<>\s]*>|[^"'\s,;<>]+)
+        | (?:\bbearer\s+[\w./+=-]+|\bbasic\s+[\w./+=-]{5,})
+        | (?:[a-z][\w.+-]*://(?:[^/\s@"']+@|[^/\s:@]+:[^/\s@]+$))
         | (?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[\w-]{12,})
         | (?:-----BEGIN[^\n]*PRIVATE\sKEY-----(?s:.*?)(?:-----END[^\n]*PRIVATE\sKEY-----|$))
     "#).unwrap()
@@ -39,7 +41,28 @@ pub fn scrub(mut text: String, values: &[String], truncated: bool) -> String {
         }
         text = text.replace(value, "[redacted]");
     }
-    SECRET.replace_all(&text, "[redacted]").into_owned()
+    SECRET
+        .replace_all(&text, |matched: &regex::Captures<'_>| {
+            // Preserve the surrounding JSON or XML. Other observations on this
+            // same line may still carry useful native results.
+            if let Some(label) = matched.name("label") {
+                let label = label.as_str();
+                let quote = if label.contains('"') || matched["value"].starts_with('"') {
+                    "\""
+                } else if matched["value"].starts_with('\'') {
+                    "'"
+                } else {
+                    ""
+                };
+                format!("{label}{quote}[redacted]{quote}")
+            } else if let Some(prefix) = matched.name("element").or_else(|| matched.name("header"))
+            {
+                format!("{}[redacted]", prefix.as_str())
+            } else {
+                "[redacted]".to_owned()
+            }
+        })
+        .into_owned()
 }
 
 pub(crate) async fn read(mut reader: impl AsyncRead + Unpin, spec: &Invocation) -> Capture {
@@ -118,11 +141,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn retain_adjacent_observations_and_native_ids_when_filtering() {
+        let input = r#"{"token":"sensitive","status":"failed","name":"test_token::case"}
+{"secret":123,"message":"diagnostic password=hidden","ok":false}
+<testcase password="masked"><token>hidden</token><failure/></testcase>"#;
+        let expected = r#"{"token":"[redacted]","status":"failed","name":"test_token::case"}
+{"secret":"[redacted]","message":"diagnostic password=[redacted]","ok":false}
+<testcase password="[redacted]"><token>[redacted]</token><failure/></testcase>"#;
+        assert_eq!(scrub(input.into(), &[], false), expected);
+    }
+
+    #[test]
     fn remove_literals_and_common_credentials() {
         let data = r#"diagnostic ok
 {"password":"sensitive value"}
 POSTGRES_PASSWORD=hidden
 Authorization: Bearer restricted
+Authorization: Token <example-token>
+Proxy-Authorization: Basic sample-auth
 https://test:private@localhost/path
 -----BEGIN PRIVATE KEY-----
 example
@@ -135,6 +171,8 @@ custom-literal
             "sensitive",
             "hidden",
             "restricted",
+            "sample-auth",
+            "example-token",
             "private",
             "example",
             "custom",
