@@ -109,7 +109,9 @@ pub(crate) async fn validate_selection(
         &project.settings.targets,
         project.settings.budget.max_cases,
     )?;
-    selection.check_variants(&assets::tree(app, project_id, None).await?.cases)
+    let mut tree = assets::tree(app, project_id, None).await?;
+    tree.cases.append(&mut tree.journeys);
+    selection.check_variants(&tree.cases)
 }
 
 #[cfg(test)]

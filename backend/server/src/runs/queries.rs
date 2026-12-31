@@ -40,6 +40,7 @@ pub(super) struct Run {
     test_revision: String,
     selection: DbJson<Selection>,
     targets: DbJson<Vec<Build>>,
+    journey_sources: DbJson<std::collections::BTreeMap<String, String>>,
     progress: Option<DbJson<Progress>>,
     pub error: String,
     parser_revision: String,
@@ -59,6 +60,7 @@ async fn load(app: &App, project: Uuid, id: Option<Uuid>) -> Result<Vec<Run>> {
         "SELECT r.id, r.created_at, r.updated_at, r.status, r.trigger_name AS trigger,
                 r.source_revision, r.test_revision, r.selection, r.progress, r.error,
                 r.frozen->'campaign'->'targets' AS targets, r.generation, p.counts,
+                COALESCE(r.frozen->'meta'->'journey_sources','{}'::jsonb) AS journey_sources,
                 COALESCE(p.parser_revision,'') AS parser_revision,
                 CASE WHEN $3::uuid IS NOT NULL THEN p.result END AS result
          FROM execution.run r LEFT JOIN execution.report p ON p.run_id=r.id AND p.generation=r.generation

@@ -112,7 +112,10 @@ impl Frozen {
         let settings = &project.settings;
         let targets =
             selection.authorize(&app.targets, &settings.targets, settings.budget.max_cases)?;
-        let tree = assets::tree(app, project.id, None).await?;
+        let mut tree = assets::tree(app, project.id, None).await?;
+        tree.cases.append(&mut tree.journeys);
+        tree.journey_sources
+            .retain(|id, _| selection.selected.iter().any(|s| &s.case_id == id));
         if let Some(base) = base {
             if base != tree.revision {
                 return Err(Error::conflict(
@@ -142,6 +145,7 @@ impl Frozen {
                 trigger,
                 theme,
                 accepted: tree.accepted,
+                journey_sources: tree.journey_sources,
                 scope: format!(
                     "{} · AirStrike {}",
                     selection.purpose,
