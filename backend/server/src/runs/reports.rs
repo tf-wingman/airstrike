@@ -49,6 +49,11 @@ fn display_diagnostic(text: &mut String) {
 /// affected value preserves keys that differ by NUL versus a literal escape.
 /// The checkpoint and native files keep the original observations.
 fn project_native(row: &mut VariantResult) {
+    // Reparse carries manual rows forward unchanged. Manual input already
+    // rejects NUL, so its literal "$escaped_json" keys need no quoting.
+    if row.native_id.is_empty() {
+        return;
+    }
     display_diagnostic(&mut row.reason);
     for attempt in &mut row.attempts {
         display_diagnostic(&mut attempt.reason);
@@ -336,10 +341,10 @@ mod tests {
         let mut saved = checkpoint.clone();
         project_native(&mut saved.results[0]);
         assert!(same_attempts(&saved, &checkpoint));
-        let row = &mut saved.results[0];
+        let row = &saved.results[0];
         assert!(!contains_nul(&json!(row)));
         assert_eq!(row.outcome, airstrike_executor::Outcome::Failed);
-        let check = &mut row.attempts[0].checks[0];
+        let check = &row.attempts[0].checks[0];
         let decode = |value: &Option<Value>| {
             serde_json::from_str::<Value>(
                 value.as_ref().unwrap()["$escaped_json"].as_str().unwrap(),
@@ -351,6 +356,10 @@ mod tests {
         let mut changed = checkpoint.clone();
         changed.results[0].attempts[0].checks[0].actual = check.actual.clone();
         assert!(!same_attempts(&saved, &changed));
+        let manual = &mut changed.results[0];
+        manual.native_id.clear();
+        project_native(manual);
+        assert_eq!(manual.attempts[0].checks[0].actual, check.actual);
         let check = &mut saved.results[0].attempts[0].checks[0];
         check.actual = Some(json!(r"x\u0000y"));
         assert!(!same_attempts(&saved, &checkpoint));
