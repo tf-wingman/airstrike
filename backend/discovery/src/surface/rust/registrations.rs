@@ -46,11 +46,15 @@ impl Rust<'_, '_> {
     }
 
     pub(super) fn method_registration(&mut self, call: &ExprMethodCall) {
+        let line = call.method.span().start().line;
+        let method = call.method.to_string();
+        if method.starts_with("on_") || method.starts_with("invoke_") {
+            self.source.symbol(line, "callback_binding", &method);
+            self.source.call(&self.caller, &method);
+        }
         let Some(argument) = call.args.first() else {
             return;
         };
-        let line = call.method.span().start().line;
-        let method = call.method.to_string();
         match method.as_str() {
             "route" | "route_service" | "nest" | "nest_service" => {
                 let Some(route) = literal(argument) else {

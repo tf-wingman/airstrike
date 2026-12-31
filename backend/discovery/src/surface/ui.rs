@@ -2,7 +2,9 @@
 //! comments and strings. Record labels as evidence, not one operation per label.
 
 use super::{Source, role};
+use crate::Inventory;
 use regex::Regex;
+use std::collections::BTreeMap;
 use std::{path::Path, sync::LazyLock};
 
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
@@ -196,6 +198,47 @@ pub(super) fn inspect(file: &mut Source<'_>, text: &str) {
     }
 }
 
+/// Connect only observed Rust registrations and invocations. A name reused
+/// by several components requires receiver information beyond static names.
+pub(super) fn bindings(index: &mut Inventory) {
+    let mut callbacks: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, op) in index.surfaces.iter().enumerate() {
+        if op.kind == "event" && op.path.ends_with(".slint") {
+            callbacks
+                .entry(op.name.replace('-', "_"))
+                .or_default()
+                .push(i);
+        }
+    }
+    for binding in index
+        .symbols
+        .iter()
+        .filter(|s| s.kind == "callback_binding")
+    {
+        let Some((_, name)) = binding.name.split_once('_') else {
+            continue;
+        };
+        let Some(owners) = callbacks.get(name) else {
+            continue;
+        };
+        if let [owner] = owners.as_slice() {
+            let op = &mut index.surfaces[*owner];
+            if !op.aliases.contains(&binding.name) {
+                op.aliases.push(binding.name.clone());
+                op.aliases.sort();
+            }
+        } else {
+            index.gaps.push(crate::Gap {
+                path: binding.path.clone(),
+                reason: format!(
+                    "line {}: ambiguous UI callback {}",
+                    binding.line, binding.name
+                ),
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{Options, scan};
@@ -263,6 +306,51 @@ component ChoiceDialog inherits Window {
         let op = |name: &str| index.surfaces.iter().find(|s| s.name == name).unwrap();
         assert_eq!(op("commit").callers, [op("Save").id.as_str()]);
         assert_eq!(op("discard").callers, [op("Don't save").id.as_str()]);
+    }
+
+    #[test]
+    fn observed_rust_methods_bind_only_to_unambiguous_callbacks() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(
+            root.path().join("edit.slint"),
+            r#"
+export component Editor inherits Window { callback save-requested(); callback close(); }
+component Popup inherits Window { callback close(); }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("wire.rs"),
+            r#"
+fn bind() {
+    ui.on_save_requested(move || persist());
+    ui.invoke_save_requested();
+    other.on_close(move || close());
+}
+"#,
+        )
+        .unwrap();
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let op = index
+            .surfaces
+            .iter()
+            .find(|s| s.name == "save-requested")
+            .unwrap();
+        assert_eq!(op.aliases, ["invoke_save_requested", "on_save_requested"]);
+        assert_eq!(op.callers, ["wire.rs#bind"]);
+        assert!(
+            index
+                .surfaces
+                .iter()
+                .filter(|s| s.name == "close")
+                .all(|s| s.callers.is_empty())
+        );
+        assert!(
+            index
+                .gaps
+                .iter()
+                .any(|g| g.reason.contains("ambiguous UI callback"))
+        );
     }
 
     #[test]

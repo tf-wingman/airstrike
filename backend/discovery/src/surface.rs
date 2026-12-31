@@ -51,6 +51,7 @@ impl Calls {
     /// Resolve same-file declarations first. Cross-file edges require a unique
     /// matching declaration. Ambiguous references cannot prove a caller.
     pub(crate) fn finish(self, index: &mut Inventory) {
+        ui::bindings(index);
         let ops = &mut index.surfaces;
         ops.sort_by(|a, b| {
             (&a.path, a.line, &a.kind, &a.name).cmp(&(&b.path, b.line, &b.kind, &b.name))
@@ -61,6 +62,11 @@ impl Calls {
         for (i, op) in ops.iter().enumerate() {
             if !op.symbol.is_empty() {
                 by_symbol.entry(op.symbol.clone()).or_default().push(i);
+            }
+            if op.kind == "event" && op.path.ends_with(".slint") {
+                for alias in &op.aliases {
+                    by_symbol.entry(alias.clone()).or_default().push(i);
+                }
             }
         }
         for (path, caller, target) in self.0 {
