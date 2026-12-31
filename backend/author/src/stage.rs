@@ -219,6 +219,8 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
     let mut jobs: Vec<_> = tasks.iter().collect();
     let mut corrections = BTreeMap::new();
     let mut completed = 0;
+    let mut attempted = false;
+    let mut validated = false;
     for round in 0..2 {
         if jobs.is_empty() {
             break;
@@ -247,6 +249,7 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
             while let Some((i, reply)) = pending.next().await {
                 ensure!(!ctx.stopped(), "Implementation stopped.");
                 let batch = batches[i];
+                attempted = true;
                 match reply {
                     Ok(records) => {
                         for job in batch {
@@ -257,6 +260,9 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
                                     continue;
                                 }
                                 state.out.gaps.push(format!("{} / {reason}", job.case.id));
+                            } else {
+                                // A precise, justified "no native binding" is a valid decision.
+                                validated = true;
                             }
                             completed += 1;
                         }
@@ -288,6 +294,16 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
         corrections = again;
     }
     ensure!(!ctx.stopped(), "Implementation stopped.");
+    ensure!(
+        !attempted || validated,
+        "No writer returned a valid result. {}",
+        state
+            .out
+            .gaps
+            .last()
+            .map(String::as_str)
+            .unwrap_or("Review the workflow events.")
+    );
     state.out.message = format!(
         "{} new variant bindings, {} retained bindings, {} manual checks. No tests started.",
         state.written, state.preserved, state.manual
@@ -370,6 +386,26 @@ mod tests {
         assert!(out.files.is_empty());
         assert!(out.gaps.iter().any(|g| g.contains("No writer turns")));
         assert!(out.message.contains("2 manual checks"));
+    }
+
+    #[tokio::test]
+    async fn a_total_transport_failure_is_retryable() {
+        let (root, previous, _) = snapshot();
+        let client = Client::new(root.path()).program(root.path().join("missing-app-server"));
+        let stage = Stage::new(
+            "implement",
+            previous.project,
+            None,
+            root.path().into(),
+            String::new(),
+            Value::Null,
+            client,
+            1,
+            mpsc::unbounded_channel().0,
+        );
+        let error = implement(&stage).await.unwrap_err();
+        assert_eq!(stage.spent(), 1);
+        assert!(error.to_string().contains("No writer"));
     }
 
     #[tokio::test]

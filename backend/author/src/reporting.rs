@@ -60,7 +60,8 @@ pub async fn prepare(ctx: &Stage, plan: &Plan, out: &mut Output, reserve: usize)
     let active = plan.obligations.iter().filter(|o| o.selected);
     let suites: BTreeSet<_> = active.clone().map(|o| redact(&o.suite)).collect();
     let boundaries: BTreeSet<_> = active.map(|o| redact(&o.implementation)).collect();
-    let answer = if ctx.remaining() > reserve {
+    let attempted = ctx.remaining() > reserve;
+    let answer = if attempted {
         ctx.ask(
             "report-layout",
             "Design one reusable layout for the product's Markdown and HTML summary, detailed report and log. Choose concise product-specific titles, grouping, distinct columns and time units based on the selected tasks and target types. Use short plain text labels only. Do not include results, opinions, actions, commands or markup.",
@@ -74,6 +75,7 @@ pub async fn prepare(ctx: &Stage, plan: &Plan, out: &mut Output, reserve: usize)
     ensure!(!ctx.stopped(), "Implementation stopped.");
     match answer {
         Ok(template) => out.put_json(TEMPLATE_PATH, &template)?,
+        Err(error) if attempted && reserve == 0 => return Err(error),
         Err(_) => {
             out.gaps.push(
                 "The product layout was unavailable. Review the standard report template.".into(),
