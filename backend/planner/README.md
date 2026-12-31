@@ -6,6 +6,7 @@ The planner reads the frozen product assessment and inventory. It reads the upst
 
 - An **obligation** identifies an operation, actor, variant, initial state, event and observation point. Its ID excludes expected and prohibited effects. Incompatible claims about the same observation need a decision.
 - **Include** records a candidate. **Selected** means that its method can observe the required facts and its estimate fits the budget. Only selected obligations go to case design.
+- A missing host or fixture can block execution. Keep a known behavior in the design and list its prerequisites. If the expected behavior is disputed, request a decision.
 - **Required** survives an omission. Review `required_obligations` against `selected` to see which required checks did not reach design. A missing operation or an unanswered question is a gap.
 - **Defer** needs a reason, owner and return condition. A temporary exclusion of an unreliable test also needs a repair reference. Supply these in the project notes or scope instruction.
 - Existing test IDs are possible sources of assertions. The planner offers a shortlist from names and paths. Execution and release acceptance require separate evidence.
