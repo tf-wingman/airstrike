@@ -24,6 +24,14 @@ A lower layer cannot increase permissions. Material from the target, frontend, l
 
 Select only the context needed for the assignment. Keep an index of omitted evidence and permit authorized reads by reference. Never truncate required checks or unresolved questions to fit a prompt. Split the assignment if necessary.
 
+## Generate repeatable prompt text
+
+The Rust backend renders the prompt before it calls Codex. Given the same saved assignment, context, instructions and renderer version, AirStrike must send the same ordered text blocks, byte for byte in UTF-8. Model responses can differ.
+
+- Load and validate the records in code. Resolve references at their recorded revisions. Use a versioned template for each stage. No model parses the case file or rewrites it into a prompt.
+- Use a fixed field order. Sort unordered entries by stable ID. Preserve the specified order of actions and observations. Quote literal values so that an omitted field, `null`, an empty string and the text `"null"` remain distinct.
+- Keep request IDs, timestamps and other transport metadata outside the prompt. A new user instruction or a changed context is a new input. Keep the versions and input references needed to reproduce the original text.
+
 ## Codex connection
 
 1. Start a local `codex app-server` process. Use standard input and output for newline-delimited JSON messages. Keep diagnostics separate. Only the backend controls this connection.

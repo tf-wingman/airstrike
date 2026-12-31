@@ -84,6 +84,8 @@ For a generated selection, save the factors, constraints, selection rule, versio
 
 ## From description to implementation
 
+Rust resolves the case once. The review sheet displays the resolved values. The [prompt renderer](runtime.md) uses those same values to produce the writer's instructions. Changing the table order, filters or matrix axes cannot change the prompt for a fixed assignment.
+
 1. Read the same saved revision into the user view and the writer's assignment. Include every referenced rule, fixture identity and variant binding. A chat summary or screenshot cannot replace the record.
 2. Resolve references by ID and version. Reject missing or duplicate IDs, unbound inputs, conflicting outcomes and references to observations that do not yet exist.
 3. Allow incomplete drafts for review. Identify precisely which checks lack an expectation. A writer can implement independent, complete parts. It must return unresolved checks to the designer.
