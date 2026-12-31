@@ -95,6 +95,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
 
   const review = { selected: params.object_id, select: (id?: string) => open(view, id), filters, setFilters }
   const openCase = (case_id: string, variant?: string) => navigate('suites', { case_id, revision, ...(variant && { variant }) })
+  const reviewLinks = (case_id: string) => navigate('suites', { case_id, revision, action: 'links' })
   const resource = workflow ? history : tab === 'methods' ? catalog : plan
   const missing = !!params.workflow && history.data && !flow
   return (
@@ -148,10 +149,10 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
         )}
         {catalog.data && <Catalog data={catalog.data} kind={view as CatalogKind} open={open} review={review} />}
         {tab === 'operations' && plan.data && <Inventory data={plan.data} kind={view as InventoryKind} open={open} review={review} />}
-        {tab === 'scope' && plan.data && <Scope scope={plan.data.scope} cases={matchingTree?.cases}
-          open={open} openCase={openCase} review={review} />}
+        {tab === 'scope' && plan.data && <Scope scope={plan.data.scope} tree={matchingTree}
+          open={open} openCase={openCase} reviewLinks={reviewLinks} review={review} />}
         {tab === 'gaps' && plan.data && <Gaps data={plan.data} tree={matchingTree} open={open} openCase={openCase}
-          openProcedure={procedure => navigate('suites', { procedure, revision })} />}
+          reviewLinks={reviewLinks} openProcedure={procedure => navigate('suites', { procedure, revision })} />}
         {tab === 'maintenance' && plan.data && <Maintenance data={plan.data.maintenance}
           open={open} navigate={navigate} review={review} />}
       </div>

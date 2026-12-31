@@ -67,14 +67,16 @@ export function Maintenance({ data, open, review, navigate }: {
 }
 
 /** Show missing records separately from explicit decisions and from runtime evidence. */
-export function Gaps({ data, tree, open, openCase, openProcedure }: {
+export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks }: {
   data: PlanData; tree?: Tree; open: Open; openCase: (id: string, variant?: string) => void
-  openProcedure: (id: string) => void
+  openProcedure: (id: string) => void; reviewLinks: (id: string) => void
 }) {
   const { inventory, assessment, existing, scope, maintenance } = data
   const examined = new Set(assessment?.operations.flatMap(item => item.surface_ids))
   const decided = new Set(scope?.obligations.map(item => item.operation_id))
-  const specified = new Set(tree?.cases.flatMap(item => item.obligation_ids ?? []))
+  const referenced = new Set(tree?.cases.flatMap(item => item.obligation_ids ?? []))
+  const verified = new Set(Object.values(tree?.verified_obligations ?? {}).flat())
+  const linkIssues = Object.entries(tree?.link_issues ?? {})
   const unlinked = tree?.cases.flatMap(record => implementation(record, tree).variants
     .filter(variant => variant.missing.length)
     .map(variant => ({ record, variant }))) ?? []
@@ -90,7 +92,9 @@ export function Gaps({ data, tree, open, openCase, openProcedure }: {
     { name: 'Scope decisions needed', open: (id: string) => open('scope', id),
       ids: scope?.obligations.filter(item => item.decision === 'needs_decision').map(item => item.id) ?? [] },
     { name: 'Required behaviors without a case', open: (id: string) => open('scope', id),
-      ids: tree ? scope?.required_obligations.filter(id => !specified.has(id)) ?? [] : [] },
+      ids: tree ? scope?.required_obligations.filter(id => !referenced.has(id)) ?? [] : [] },
+    { name: 'Required behaviors with unverified check links', open: (id: string) => open('scope', id),
+      ids: scope?.required_obligations.filter(id => referenced.has(id) && !verified.has(id)) ?? [] },
     { name: 'Cases with unresolved specifications', open: openCase,
       ids: tree?.cases.filter(item => tree.diagnostics[item.id]?.length).map(item => item.id) ?? [] },
   ].filter(section => section.ids.length > 0)
@@ -133,6 +137,14 @@ export function Gaps({ data, tree, open, openCase, openProcedure }: {
           <References ids={group.ids} open={group.open} />
         </div>
       ))}
+      {linkIssues.length > 0 && <div>
+        <h3>Case links to review · {linkIssues.length}</h3>
+        <ul>
+          {linkIssues.map(([id, reason]) => <li key={id}>
+            <button className="link" onClick={() => reviewLinks(id)}>{id}</button> — {reason}
+          </li>)}
+        </ul>
+      </div>}
       {procedures.length > 0 && <div>
         <h3>Procedures that cannot run · {procedures.length}</h3>
         <ul>
@@ -166,7 +178,8 @@ export function Gaps({ data, tree, open, openCase, openProcedure }: {
           <ul>{items.map((note, index) => <li key={index}>{note}</li>)}</ul>
         </details>
       ) : null)}
-      {!pending.length && !references.length && !procedures.length && !unlinked.length && !notes.some(([, items]) => items?.length)
+      {!pending.length && !references.length && !linkIssues.length && !procedures.length && !unlinked.length
+        && !notes.some(([, items]) => items?.length)
         && <p>No additional gaps recorded.</p>}
     </section>
   )

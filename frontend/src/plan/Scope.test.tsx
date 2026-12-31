@@ -23,7 +23,7 @@ const scope: ScopeData = {
 it('preserves the selection order and exposes required omissions and their cost', async () => {
   const select = vi.fn()
   const user = userEvent.setup()
-  render(<Scope scope={scope} open={vi.fn()} openCase={vi.fn()}
+  render(<Scope scope={scope} open={vi.fn()} openCase={vi.fn()} reviewLinks={vi.fn()}
     review={{ selected: 'B', select, filters: {}, setFilters: vi.fn() }} />)
   expect(screen.getAllByText(/Save ·/).map(el => el.textContent)).toEqual(['Save · C', 'Save · A', 'Save · B'])
   expect(screen.getByRole('button', { name: /Required · omitted/ })).toBeTruthy()
@@ -34,12 +34,21 @@ it('preserves the selection order and exposes required omissions and their cost'
 
 it('links only case descriptions that reference the selected obligation', async () => {
   const openCase = vi.fn()
+  const reviewLinks = vi.fn()
   const user = userEvent.setup()
-  render(<Scope scope={scope} open={vi.fn()} openCase={openCase}
+  const base = { schema_version: 1, suite_id: 'documents', revision: 2 }
+  render(<Scope scope={scope} open={vi.fn()} openCase={openCase} reviewLinks={reviewLinks}
     review={{ selected: 'C', select: vi.fn(), filters: {}, setFilters: vi.fn() }}
-    cases={[{ id: 'one', title: 'Coalesced', revision: 2, obligation_ids: ['A', 'C'] },
-      { id: 'two', title: 'Unrelated', revision: 1, obligation_ids: ['B'] }]} />)
+    tree={{ cases: [
+      { ...base, id: 'one', title: 'Coalesced', obligation_ids: ['A', 'C'] },
+      { ...base, id: 'two', title: 'Unrelated', obligation_ids: ['B'] },
+      { ...base, id: 'three', title: 'Separate', obligation_ids: ['C'] },
+    ], verified_obligations: { one: ['A'], three: ['C'] } }} />)
   expect(screen.queryByText(/Unrelated/)).toBeNull()
+  expect(screen.getByText('Unverified check links').parentElement?.textContent).toContain('Coalesced')
+  expect(screen.getByText('Verified check links').parentElement?.textContent).toContain('Separate')
+  await user.click(screen.getByRole('button', { name: 'Review links for Coalesced' }))
+  expect(reviewLinks).toHaveBeenCalledWith('one')
   await user.click(screen.getByText('Coalesced · r2'))
   expect(openCase).toHaveBeenCalledWith('one')
 })
@@ -48,7 +57,7 @@ it('shows the owner, repair reference and return condition for a deferral', () =
   const data: ScopeData = { ...scope, obligations: scope.obligations.map(row => row.id === 'B'
     ? { ...row, decision: 'defer', owner: 'Files team', repair_reference: 'ISSUE-19', activate_when: 'Fixture fixed' }
     : row) }
-  render(<Scope scope={data} open={vi.fn()} openCase={vi.fn()}
+  render(<Scope scope={data} open={vi.fn()} openCase={vi.fn()} reviewLinks={vi.fn()}
     review={{ selected: 'B', select: vi.fn(), filters: {}, setFilters: vi.fn() }} />)
   expect(screen.getByText('Files team')).toBeTruthy()
   expect(screen.getByText('ISSUE-19')).toBeTruthy()

@@ -82,6 +82,27 @@ it('opens stale procedure pins and unresolved cases separately at the reviewed r
   expect(props.navigate).toHaveBeenCalledWith('suites', { case_id: 'save', revision: 'pinned' })
 })
 
+it('keeps unverified links visible until a case verifies the obligation at this revision', async () => {
+  const user = userEvent.setup()
+  const props = page({ view: 'gaps' })
+  const scope = { obligations: [], required_obligations: ['missing', 'edited', 'covered'], gaps: [] }
+  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? {
+    revision: 'pinned', profiles: [], bindings: [], diagnostics: {},
+    cases: [{ id: 'draft', obligation_ids: ['edited', 'covered'] }, { id: 'valid', obligation_ids: ['covered'] }],
+    verified_obligations: { valid: ['covered'] }, link_issues: { draft: 'The expected effect changed.' },
+  } : { ...plan, scope })
+  render(<Plan {...props} />)
+  expect(await screen.findByText('Required behaviors without a case · 1')).toBeTruthy()
+  expect(screen.getByText('missing')).toBeTruthy()
+  expect(screen.getByText('Required behaviors with unverified check links · 1')).toBeTruthy()
+  expect(screen.queryByText('covered')).toBeNull()
+  expect(screen.getByText(/The expected effect changed/)).toBeTruthy()
+  await user.click(screen.getByText('edited'))
+  expect(props.navigate).toHaveBeenCalledWith('plan', { view: 'scope', object_id: 'edited', revision: 'pinned' })
+  await user.click(screen.getByText('draft'))
+  expect(props.navigate).toHaveBeenCalledWith('suites', { case_id: 'draft', action: 'links', revision: 'pinned' })
+})
+
 it('keeps the last field for chat until a different record receives focus', async () => {
   const user = userEvent.setup()
   const props = page({ view: 'answers' })

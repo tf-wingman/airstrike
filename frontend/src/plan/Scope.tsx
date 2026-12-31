@@ -1,5 +1,5 @@
 import type { CatalogKind } from './Catalog'
-import type { CaseRecord } from '../suites/records'
+import type { Tree } from '../suites/records'
 import { References, type InventoryKind } from './Inventory'
 import { Facts, list, Records, type Review } from './Records'
 
@@ -50,8 +50,9 @@ export interface ScopeData {
 interface Props {
   scope: ScopeData | null
   review: Review
-  cases?: Pick<CaseRecord, 'id' | 'title' | 'revision' | 'obligation_ids'>[]
+  tree?: Pick<Tree, 'cases' | 'verified_obligations'>
   openCase: (id: string) => void
+  reviewLinks: (id: string) => void
   open: (kind: InventoryKind | CatalogKind, id?: string) => void
 }
 
@@ -67,7 +68,7 @@ function selection(item: Obligation) {
   return (item.required ? 'Required' : 'Optional') + (item.selected ? ' · selected' : ' · omitted')
 }
 
-export function Scope({ scope, review, cases, openCase, open }: Props) {
+export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Props) {
   if (!scope) return <p className="notice">No scope decisions saved at this revision.</p>
   const { budget, obligations, selected, required_obligations: required } = scope
   const order = new Map(selected.map((id, index) => [id, index]))
@@ -76,7 +77,7 @@ export function Scope({ scope, review, cases, openCase, open }: Props) {
   const rows = [...obligations].sort((a, b) => (order.get(a.id) ?? selected.length) - (order.get(b.id) ?? selected.length))
 
   function detail(row: Obligation) {
-    const matches = cases?.filter(item => item.obligation_ids?.includes(row.id))
+    const matches = tree?.cases.filter(item => item.obligation_ids?.includes(row.id))
     return (
       <Facts values={{
         Obligation: <code>{row.id}</code>,
@@ -98,11 +99,16 @@ export function Scope({ scope, review, cases, openCase, open }: Props) {
         Interfaces: <References ids={row.surface_ids} open={id => open('surfaces', id)} />,
         'Existing tests': <References ids={row.existing_tests} open={id => open('tests', id)} />,
         'Case descriptions': matches
-          ? matches.length ? <div className="row">{matches.map(item => (
-            <button className="link" key={item.id} onClick={() => openCase(item.id)}>
-              {item.title} · r{item.revision}
-            </button>
-          ))}</div> : 'No linked case at this revision'
+          ? matches.length ? matches.map(item => {
+            const links = tree?.verified_obligations?.[item.id]
+            const verified = Array.isArray(links) && links.includes(row.id)
+            return <div className="row" key={item.id}>
+              <button className="link" onClick={() => openCase(item.id)}>{item.title} · r{item.revision}</button>
+              <span>{verified ? 'Verified check links' : 'Unverified check links'}</span>
+              <button className="link" aria-label={'Review links for ' + item.title}
+                onClick={() => reviewLinks(item.id)}>Review links</button>
+            </div>
+          }) : 'No linked case at this revision'
           : 'Case links unavailable',
       }} />
     )
