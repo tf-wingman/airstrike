@@ -199,3 +199,111 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     );
     assert_eq!(f.repo.head().unwrap(), body["base"]);
 }
+
+fn automated(script: &str) -> Vec<Change> {
+    vec![
+        case(false),
+        Change::write("suites/viewer.json",json!({
+            "schema_version":1,"id":"viewer","revision":1,"title":"Viewer","purpose":"Read a page",
+            "boundary":"Local viewer","setup":"Open the sample.","case_ids":["read"]
+        }).to_string()),
+        Change::write("profiles/probe.json",json!({
+            "schema_version":1,"id":"probe","runner":"pytest","args":["tests/test_probe.py"]
+        }).to_string()),
+        Change::write("bindings/probe.json",json!([{
+            "profile_id":"probe","case_id":"read","revision":1,"variant_id":"default",
+            "native_id":"tests/test_probe.py::test_value","check_ids":["value"]
+        }]).to_string()),
+        Change::write("tests/test_probe.py",script),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn retry_reparse_and_evidence_integrity(db: PgPool) {
+    let f = Fixture::new(
+        db,
+        &automated(
+            r#"
+import json, os
+
+def test_value(request):
+    with open(os.environ["AIRSTRIKE_EVENTS"],"a") as stream:
+        print(json.dumps(dict(native_id=request.node.nodeid, step_id="read",
+              check_id="value", actual=43, outcome="failed")), file=stream)
+    assert 43 == 42
+"#,
+        ),
+    )
+    .await;
+    let request = f.selection();
+    let run = f.post("/runs", request.clone()).await;
+    let id = run["id"].as_str().unwrap();
+    let path = format!("/runs/{id}");
+    let control = format!("{path}/control");
+    let original = f.done(&path).await;
+    assert_eq!(original["counts"]["failed"], 1, "{original}");
+    let attempt = &original["result"]["results"][0]["attempts"][0];
+    assert_eq!(attempt["checks"][0]["actual"], 43);
+    let raw = attempt["evidence"][0].as_str().unwrap();
+    let file = format!("{path}/file?path={raw}");
+    let (status, receipt) = f.file(&file).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        f.file(&format!("{path}/file?path=summary.html")).await.0,
+        StatusCode::TEMPORARY_REDIRECT
+    );
+
+    let out = f.repo.output_dir(id).unwrap();
+    let first_report = fs::read(out.join("report.md")).unwrap();
+    let checkpoint = out.join(".executor/checkpoint.json");
+    let original_state = fs::read(&checkpoint).unwrap();
+    let parsed = f
+        .post(&control, json!({"action":"reparse","generation":1}))
+        .await;
+    assert_eq!(parsed["generation"], 2);
+    assert_eq!(parsed["result"]["results"], original["result"]["results"]);
+    assert_eq!(fs::read(&checkpoint).unwrap(), original_state);
+    assert!(
+        fs::read_to_string(out.join("v2/log.md"))
+            .unwrap()
+            .contains("Reparsed saved evidence")
+    );
+
+    f.post(&control, json!({"action":"retry","generation":2}))
+        .await;
+    let retried = f.done(&path).await;
+    assert_eq!(retried["generation"], 3);
+    assert_eq!(retried["counts"]["attempts"], 2);
+    assert_eq!(retried["result"]["results"][0]["attempts"][0], *attempt);
+    assert_eq!(f.get("/case-results").await[0]["attempt"], 1);
+    assert_eq!(fs::read(out.join("report.md")).unwrap(), first_report);
+    assert_eq!(fs::read(out.join(raw)).unwrap(), receipt);
+
+    let latest_state = fs::read(&checkpoint).unwrap();
+    fs::write(out.join(raw), "altered").unwrap();
+    assert_eq!(f.file(&file).await.0, StatusCode::CONFLICT);
+    assert!(
+        f.get(&path).await["unavailable"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == raw)
+    );
+    let (status, _) = send(
+        &f.router,
+        "POST",
+        &format!("{}{control}", f.root),
+        json!({
+            "action":"reparse","generation":3
+        }),
+    )
+    .await;
+    assert!(status.is_client_error());
+    let unchanged = f.get(&path).await;
+    assert_eq!(unchanged["generation"], 3);
+    assert_eq!(unchanged["status"], "completed");
+    assert_eq!(fs::read(checkpoint).unwrap(), latest_state);
+    assert_eq!(f.repo.head().unwrap(), request["base"]);
+}
