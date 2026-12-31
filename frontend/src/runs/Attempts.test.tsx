@@ -1,0 +1,55 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { Attempts } from './Attempts'
+import type { Attempt, VariantResult } from './results'
+
+afterEach(cleanup)
+
+function attempt(overrides: Partial<Attempt> = {}): Attempt {
+  return {
+    attempt: 1, native_attempt: 1, started: true, outcome: 'failed', native_outcome: 'failed',
+    reason: 'Wrong name', cleanup: 'incomplete', trials: 0, duration_ms: 0, evidence: ['action.txt'],
+    checks: [{
+      step_id: 'read', check_id: 'name', required: true, cleanup: false, expected: null, actual: 'X',
+      comparison: 'eq', outcome: 'failed', reason: '', manual_by: '', manual: null,
+    }],
+    ...overrides,
+  }
+}
+
+const result: VariantResult = {
+  case_id: 'rename', revision: 3, variant_id: 'viewer', target: 'test-2', profile_id: 'api',
+  native_id: 'read_back', outcome: 'failed', reason: '', attempts: [attempt()],
+}
+
+it('retains the first failure and incomplete cleanup when the runner passes on retry without check evidence', () => {
+  const retry = attempt({ attempt: 2, outcome: 'unverified', native_outcome: 'passed',
+    checks: [], evidence: [], reason: '', cleanup: null })
+  render(<Attempts result={{ ...result, attempts: [attempt(), retry] }} evidenceUrl={path => '/files/' + path} />)
+  for (const label of ['First failure', 'Incomplete', 'Attempt 2', 'Unverified', 'No individual check evidence.', 'null']) {
+    expect(screen.getByText(label)).toBeTruthy()
+  }
+  expect(screen.getByRole('link').getAttribute('href')).toBe('/files/action.txt')
+})
+
+it('keeps missing actual distinct from null and records a manual judgment on the exact check', async () => {
+  const user = userEvent.setup()
+  const manual = { ...attempt().checks[0], actual: undefined, manual_by: 'Operator', comparison: 'judgment' }
+  const observe = vi.fn().mockResolvedValue(undefined)
+  render(<Attempts result={{ ...result, attempts: [attempt({ checks: [manual] })] }} evidenceUrl={String} observe={observe} />)
+  expect(screen.getByText('No observation')).toBeTruthy()
+  await user.click(screen.getByText(/Record manual check/))
+  await user.type(screen.getByLabelText('Action performed'), 'Reload')
+  await user.type(screen.getByLabelText('Actual observation'), 'null')
+  await user.type(screen.getByLabelText('Evidence or reference'), 'Station log')
+  await user.click(screen.getByRole('button'))
+  expect(observe).not.toHaveBeenCalled()
+  await user.selectOptions(screen.getByLabelText(/Does the observation/), 'no')
+  await user.click(screen.getByRole('button'))
+  expect(observe).toHaveBeenCalledWith({
+    case_id: 'rename', revision: 3, variant_id: 'viewer', target: 'test-2', attempt: 1, check_id: 'name',
+    actual: null, evidence: 'Station log', action: 'Reload', judgment: false,
+  })
+})

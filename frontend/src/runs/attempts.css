@@ -1,0 +1,35 @@
+.run-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.run-status[data-state=passed] svg { color: var(--pass); }
+.run-status[data-state=failed] svg { color: var(--fail); }
+.selected .run-status svg { color: currentColor; }
+
+.run-attempts { overflow-wrap: anywhere; }
+.run-attempt, .run-check { display: grid; gap: 10px; min-width: 0; }
+.run-attempt + .run-attempt { padding-top: 16px; border-top: 1px solid var(--border); }
+.run-attempt .row:empty { display: none; }
+.run-attempt a svg { vertical-align: middle; }
+.run-check { padding: 12px 0; border-top: 1px solid var(--line); }
+.run-check-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(108px, auto);
+  align-items: start;
+  gap: 12px;
+}
+.run-check-values .muted { display: block; font-size: 13px; }
+.run-check-values code { white-space: pre-wrap; }
+.run-manual summary { cursor: pointer; text-decoration: underline; }
+.run-manual form { margin-top: 12px; }
+.run-observation { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px; align-items: start; }
+
+@container workspace (max-width: 720px) {
+  .run-check-values { grid-template-columns: minmax(0, 1fr) auto; }
+  .run-check-values > :is(:nth-child(2), :nth-child(3)) { grid-column: 1 / -1; }
+  .run-check-values .run-status { grid-column: 2; grid-row: 1; }
+}
