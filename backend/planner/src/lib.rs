@@ -1,5 +1,7 @@
 //! Scope proposals use product evidence. Rust resolves overlap and assigns the budget.
 
+mod selection;
+pub use selection::select;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
