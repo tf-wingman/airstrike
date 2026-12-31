@@ -41,7 +41,8 @@ pub(super) struct Run {
     selection: DbJson<Selection>,
     targets: DbJson<Vec<Build>>,
     progress: Option<DbJson<Progress>>,
-    error: String,
+    pub error: String,
+    parser_revision: String,
     pub generation: i32,
     counts: Option<DbJson<Counts>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -58,6 +59,7 @@ async fn load(app: &App, project: Uuid, id: Option<Uuid>) -> Result<Vec<Run>> {
         "SELECT r.id, r.created_at, r.updated_at, r.status, r.trigger_name AS trigger,
                 r.source_revision, r.test_revision, r.selection, r.progress, r.error,
                 r.frozen->'campaign'->'targets' AS targets, r.generation, p.counts,
+                COALESCE(p.parser_revision,'') AS parser_revision,
                 CASE WHEN $3::uuid IS NOT NULL THEN p.result END AS result
          FROM execution.run r LEFT JOIN execution.report p ON p.run_id=r.id AND p.generation=r.generation
          WHERE r.account_id=$1 AND r.project_id=$2 AND ($3 IS NULL OR r.id=$3)

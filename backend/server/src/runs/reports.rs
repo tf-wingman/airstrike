@@ -3,7 +3,7 @@
 
 use super::freeze::Frozen;
 use crate::{App, Error, Project, Result};
-use airstrike_executor::RunResult;
+use airstrike_executor::{PARSER_REVISION, RunResult};
 use airstrike_repo::Repo;
 use airstrike_report::{Rendered, render};
 use sha2::{Digest, Sha256};
@@ -109,6 +109,9 @@ fn prepare(
 ) -> anyhow::Result<Snapshot> {
     let mut meta = frozen.meta.clone();
     meta.output_depth = usize::from(generation > 1);
+    meta.scope.push_str(&format!(
+        " · Report v{generation} · Parser {PARSER_REVISION}"
+    ));
     let id = &result.run_id;
     let mut paths = vec![];
     let mut sizes = vec![];
@@ -200,11 +203,11 @@ pub(super) async fn save(
         ));
     }
     sqlx::query(
-        "INSERT INTO execution.report (run_id,generation,counts,result,summary_md,summary_html,report_md,report_html)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        "INSERT INTO execution.report (run_id,generation,counts,result,summary_md,summary_html,report_md,report_html,parser_revision)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
     )
     .bind(id).bind(generation).bind(Json(output.counts)).bind(Json(snapshot.result))
-    .bind(output.summary_md).bind(output.summary_html).bind(output.report_md).bind(output.report_html)
+    .bind(output.summary_md).bind(output.summary_html).bind(output.report_md).bind(output.report_html).bind(PARSER_REVISION)
     .execute(&mut *tx).await?;
     sqlx::query(
         "INSERT INTO execution.evidence (run_id,path,byte_count,sha256)
