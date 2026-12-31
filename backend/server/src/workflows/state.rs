@@ -54,7 +54,7 @@ pub(super) enum Status {
 use Status::*;
 
 /// Each attempt has a fresh ID. A late result cannot update a replacement assignment.
-#[derive(Clone, Debug, Serialize, FromRow)]
+#[derive(Clone, Debug, Serialize, Deserialize, FromRow)]
 pub(super) struct Assignment {
     pub id: Uuid,
     pub stage: Kind,
@@ -71,7 +71,7 @@ pub(super) struct Assignment {
     pub message: String,
     pub gaps: Json<Vec<String>>,
     pub active_turns: Vec<String>,
-    #[serde(skip)]
+    #[serde(skip_serializing)]
     pub pending_write: Option<Value>,
 }
 
