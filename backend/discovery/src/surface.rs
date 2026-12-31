@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod python;
 mod rust;
+mod web;
 
 pub(crate) fn stable_id(prefix: &str, parts: &[&str]) -> String {
     let digest = Sha256::digest(parts.join("\0").as_bytes());
@@ -36,6 +37,7 @@ impl Calls {
         match lang {
             "rust" => rust::inspect(&mut file, text),
             "python" => python::inspect(&mut file),
+            "javascript" | "typescript" | "vue" | "svelte" => web::inspect(&mut file),
             _ => {}
         }
     }
