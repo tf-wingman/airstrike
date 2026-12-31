@@ -84,6 +84,11 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
     let mut in_key = false;
     let mut hide_tail = false;
     let mut in_doc_test = false;
+    let mut in_test_table = false;
+    static TEST_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#""(?:test(?:[:.-][^"]*)?|e2e|jest|vitest|mocha|cypress|playwright)"\s*:"#)
+            .unwrap()
+    });
     let config = matches!(
         lang,
         "yaml" | "toml" | "json" | "config" | "shell" | "build" | "unknown" | "text"
@@ -101,8 +106,20 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
             } else {
                 in_doc_test = false;
             }
-            hide_tail |= inline_test(trimmed, lang);
-            if hide_tail || in_doc_test {
+            if lang == "toml" && trimmed.starts_with('[') && trimmed.contains(']') {
+                let table = trimmed
+                    .split(']')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start_matches('[');
+                in_test_table = matches!(table, "test" | "bench")
+                    || table.ends_with("dev-dependencies")
+                    || table.starts_with("tool.pytest");
+            }
+            let test_script = lang == "json" && TEST_SCRIPT.is_match(trimmed);
+            hide_tail |=
+                inline_test(trimmed, lang) || (test_script && trimmed.ends_with(['{', '[']));
+            if hide_tail || in_doc_test || in_test_table || test_script {
                 clean.push('\n');
                 masked_tests = true;
                 continue;
@@ -143,6 +160,7 @@ fn inline_test(line: &str, lang: &str) -> bool {
            | (?:TEST(?:_F|_P)?|BOOST_AUTO_TEST_CASE)\s*\(
            | (?:it|describe|test|suite)(?:[.][\w.]+)?\s*\(
            | (?:if\s*\(\s*import\.meta\.vitest)
+           | (?:import.*?from\s*["'](?:@playwright/test|vitest|@jest/globals|node:test|bun:test)["'])
            | (?:func\s+(?:Test|Benchmark|Fuzz)\w+\s*\()
            | (?:\x23\s*(?:if|ifdef)\s+(?:UNIT_)?TESTS?\b)
            | (?:>>>\s)
@@ -151,12 +169,12 @@ fn inline_test(line: &str, lang: &str) -> bool {
     });
     static TEXT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-        r#"(?i)^(?:\x23+\s+.*\b(?:testing|tests?|test suites?)\b|>>>\s|\.{2}\s+(?:doctest|testcode)::|\[(?:\[test\]|tool\.pytest)[^\]]*\])"#
+        r#"(?i)^(?:\x23+\s+.*\b(?:testing|tests?|test suites?)\b|>>>\s|\.{2}\s+(?:doctest|testcode)::)"#
     ).unwrap()
     });
     match lang {
         "rust" => false,
-        "text" | "toml" => TEXT.is_match(line) || CODE.is_match(line),
+        "text" => TEXT.is_match(line) || CODE.is_match(line),
         _ => CODE.is_match(line),
     }
 }
@@ -269,9 +287,32 @@ pub fn after() { let password = input(); }
     }
 
     #[test]
+    fn blind_metadata_reads_withhold_test_commands_without_losing_later_product_targets() {
+        let manifest =
+            "[[test]]\nname = 'hidden'\n[dev-dependencies]\nhidden = '1'\n[[bin]]\nname = 'ship'";
+        let blind = filter(manifest, "toml", true);
+        assert!(!blind.text.contains("hidden"));
+        assert_eq!(blind.text.lines().nth(5).unwrap(), "name = 'ship'");
+        let scripts = r#"{
+  "scripts": {
+    "test:smoke": "hidden",
+    "build": "compile"
+  }
+}"#;
+        let blind = filter(scripts, "json", true);
+        assert!(!blind.text.contains("hidden"));
+        assert!(blind.text.contains("compile"));
+        assert!(filter(scripts, "json", false).text.contains("hidden"));
+    }
+
+    #[test]
     fn malformed_rust_candidates_and_other_embedded_tests_are_withheld() {
         for (lang, text) in [
             ("rust", "#[test] fn hidden() {"),
+            (
+                "javascript",
+                "import { test } from 'vitest';\nconst hidden = true;",
+            ),
             ("python", "class TestFoo:\n    def test_hidden(self): pass"),
             ("typescript", "describe('hidden', function() {});"),
             ("java", "@Test\npublic void hidden() {}"),
