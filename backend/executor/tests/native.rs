@@ -451,7 +451,7 @@ async fn pause_after_collection_then_stop_a_running_process_without_losing_a_fai
 
 #[tokio::test]
 #[ignore = "needs the Linux worker with pytest"]
-async fn session_cleanup_failure_is_visible_even_after_junit_reports_a_pass() {
+async fn session_cleanup_failure_blocks_dependents_even_after_junit_reports_a_pass() {
     let (_root, ws, mut c) = workspace();
     file(&ws.tests, "test_api.py", PYTHON);
     file(
@@ -472,8 +472,21 @@ def pytest_sessionfinish(session, exitstatus):
         "test_api.py::test_create",
         json!({"runner":"pytest","resources":["shared"]}),
     );
+    add(
+        &mut c,
+        "reader",
+        "test_api.py::test_read",
+        json!({"runner":"pytest","resources":["shared"],"depends_on":["prepare"]}),
+    );
     let (result, _) = run(&c, &ws, Start::New).await;
-    assert_eq!(result.results[0].outcome, Passed);
+    let attempt = &result.results[0].attempts[0];
+    assert_eq!(attempt.native_outcome, Some(Passed));
+    assert_eq!(attempt.checks[0].outcome, Passed);
+    assert_eq!(attempt.cleanup, Some(Incomplete));
+    assert_eq!(result.results[0].outcome, Incomplete);
+    assert_eq!(result.results[1].outcome, Blocked);
+    assert!(result.results[1].attempts.is_empty());
+    assert!(!ws.output.join("invocation-3").exists());
     assert!(
         result
             .issues

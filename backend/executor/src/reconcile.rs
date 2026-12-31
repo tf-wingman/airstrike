@@ -1,7 +1,7 @@
 //! Reconcile a completed invocation from live or recovered evidence. Native
 //! selection never uses row position, even when a framework stops early.
 
-use airstrike_runner::{Outcome::*, RunProfile};
+use airstrike_runner::{Outcome::*, RunProfile, Runner};
 use anyhow::{Result, ensure};
 use std::collections::BTreeSet;
 
@@ -90,6 +90,18 @@ impl State {
             command.report.as_ref().and_then(read),
             command.events.as_ref().and_then(read),
         );
+        // A normal test failure can explain the runner's exit code without
+        // affecting its siblings. A lost session cannot confirm their cleanup.
+        let failure_code = match profile.runner {
+            Runner::Cargo => 101,
+            Runner::Pytest | Runner::Playwright => 1,
+        };
+        let explained_failure = p.code == Some(failure_code)
+            && parsed
+                .attempts
+                .iter()
+                .any(|n| n.outcome == Failed && n.attempt > 0 && n.attempt - 1 <= profile.retries);
+        let abnormal = p.timed_out || p.cancelled || (p.code != Some(0) && !explained_failure);
         run.unknown.extend(parsed.unknown);
         run.issues.extend(
             parsed
@@ -136,7 +148,7 @@ impl State {
                         binding.native_id, attempt.attempt, native.attachments.len(),
                     ));
                 }
-                if p.cleanup_error.is_some() {
+                if p.cleanup_error.is_some() || (abnormal && attempt.started) {
                     attempt.missing_cleanup();
                 }
                 if attempt.cleanup.is_some_and(|outcome| outcome != Passed) {
@@ -211,11 +223,7 @@ impl State {
                 missing.len()
             ));
         }
-        if p.timed_out
-            || p.cancelled
-            || p.code.is_none()
-            || p.code != Some(0) && !parsed.attempts.iter().any(|n| n.outcome == Failed)
-        {
+        if abnormal {
             run.issues.push(format!(
                 "{context}. Runner ended abnormally. Session cleanup is unverified."
             ));

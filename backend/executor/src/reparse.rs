@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Bump when a native parser or its interpretation of recorded evidence changes.
-pub const PARSER_REVISION: &str = "native-v2";
+pub const PARSER_REVISION: &str = "native-v3";
 
 struct Invocation<'a> {
     batch: usize,
@@ -373,6 +373,51 @@ mod tests {
             native_id: "test_api.py::test_other".into(),
             ..c.bindings[0].clone()
         });
+    }
+
+    #[test]
+    fn previous_native_pass_needs_a_normal_session_exit() -> Result<()> {
+        let mut c = campaign();
+        add_second_variant(&mut c);
+        let (initial, mut files) = sample(&c, &[403])?;
+        files.insert(
+            "invocation-2/junit.xml".into(),
+            br#"<testsuite>
+                <testcase classname="test_api" name="test_rename"/>
+                <testcase classname="test_api" name="test_other"><failure/></testcase>
+            </testsuite>"#
+                .to_vec(),
+        );
+        let path = "invocation-2/process.json";
+        let mut receipt: Receipt = serde_json::from_slice(&files[path])?;
+        // A failed sibling explains pytest exit 1. The old parser also
+        // retained this pass if the session ended before cleanup.
+        receipt.process.code = Some(1);
+        files.insert(path.into(), serde_json::to_vec(&receipt)?);
+        let mut prior = reinterpret(&c, &initial, |p| Ok(files[p].clone()))?;
+        assert_eq!(prior.results[0].outcome, Failed);
+        assert_eq!(prior.results[1].outcome, Passed);
+        prior.results[1].attempts[0].cleanup = Some(Passed);
+
+        for (code, timed_out, cancelled) in [
+            (None, false, false),
+            (Some(1), true, false),
+            (Some(0), false, true),
+            (Some(3), false, false),
+        ] {
+            receipt.process.code = code;
+            receipt.process.timed_out = timed_out;
+            receipt.process.cancelled = cancelled;
+            files.insert(path.into(), serde_json::to_vec(&receipt)?);
+            let corrected = reinterpret(&c, &prior, |p| Ok(files[p].clone()))?;
+            assert_eq!(corrected.results[0].outcome, Failed);
+            assert_eq!(corrected.results[1].outcome, Incomplete);
+            for row in &corrected.results {
+                assert_eq!(row.attempts[0].cleanup, Some(Incomplete));
+            }
+        }
+        assert_eq!(prior.results[1].outcome, Passed);
+        Ok(())
     }
 
     #[test]
