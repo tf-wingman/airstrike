@@ -2,7 +2,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use airstrike_assessment::{ASSESSMENT_PATH, Assessment, evidence::extract};
+use airstrike_assessment::{
+    Assessment,
+    evidence::{add_task_sources, current_assessment, extract},
+};
 use airstrike_cases::{CASE_SCHEMA, Case, PROCEDURE_SCHEMA, Procedure};
 use airstrike_discovery::{Inventory, Options, scan};
 use airstrike_harness::Stage;
@@ -97,12 +100,7 @@ impl Evidence {
     /// Never authorize source reads using paths or checksums from a product
     /// workspace. Rebuild the blind manifest under the same path policy.
     pub fn load(ctx: &Stage) -> Result<Self> {
-        let assessment: Assessment = ctx.json(ASSESSMENT_PATH)?;
-        ensure!(
-            assessment.schema_version == 1
-                && assessment.source_revision == ctx.project.source_revision,
-            "The assessment belongs to another source revision."
-        );
+        let assessment = current_assessment(ctx)?;
         let files = match &ctx.source {
             None => Inventory::default(),
             Some(root) => scan(
@@ -155,6 +153,12 @@ impl Evidence {
                 anchors.entry(path).or_default().insert(line);
             }
         }
+        add_task_sources(
+            &self.files,
+            &self.assessment,
+            operations.iter().map(|op| op.id.as_str()),
+            &mut anchors,
+        );
         let mut sources = Vec::new();
         let mut omitted = Vec::new();
         let limit = 48_000 / anchors.len().max(1);
@@ -314,17 +318,33 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         std::fs::write(root.join("main.py"), "def rename(): pass").unwrap();
+        std::fs::write(root.join("limits.py"), "MAX_NAME = 23").unwrap();
+        std::fs::write(root.join("internal.py"), "outside_policy").unwrap();
+        std::fs::write(root.join("other.py"), "unrelated_rule").unwrap();
         std::fs::write(root.join("test_private.py"), "hidden_text").unwrap();
         let evidence = Evidence {
             assessment: Assessment {
                 operations: vec![Operation {
                     id: "rename".into(),
                     area: "files".into(),
+                    questions: vec!["Q3".into()],
                     ..Default::default()
                 }],
                 answers: vec![
                     Answer {
+                        subject: "rename".into(),
+                        question_id: "Q3".into(),
+                        evidence: vec![
+                            "internal.py:1".into(),
+                            "limits.py:999".into(),
+                            "limits.py:1".into(),
+                        ],
+                        ..Default::default()
+                    },
+                    Answer {
                         subject: "files".into(),
+                        question_id: "Q3".into(),
+                        evidence: vec!["other.py:1".into()],
                         unresolved: "Owner policy?".into(),
                         ..Default::default()
                     },
@@ -336,10 +356,20 @@ mod tests {
                 ],
                 ..Default::default()
             },
-            files: scan(root, &Options::default()).unwrap(),
+            files: scan(
+                root,
+                &Options {
+                    exclude: vec!["internal.py".into()],
+                    ..Options::default()
+                },
+            )
+            .unwrap(),
         };
         let input = evidence.work(Some(root), &[work()], &BTreeMap::new());
         assert!(input.to_string().contains("def rename"));
+        assert!(input.to_string().contains("MAX_NAME = 23"));
+        assert!(!input.to_string().contains("outside_policy"));
+        assert!(!input.to_string().contains("unrelated_rule"));
         assert!(input.to_string().contains("Owner policy?"));
         assert!(!input.to_string().contains("hidden_text"));
         assert!(!input.to_string().contains("Other answer"));

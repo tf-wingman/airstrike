@@ -1,7 +1,9 @@
 //! Deterministic reading assignments. Select user-facing operations before
 //! support code and spread a limited number of turns across components.
 
+use crate::{ASSESSMENT_PATH, Assessment};
 use airstrike_discovery::{Inventory, excerpt};
+use airstrike_harness::Stage;
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{
@@ -28,6 +30,66 @@ pub struct Extract {
     pub path: String,
     pub lines: BTreeMap<usize, String>,
     pub partial: bool,
+}
+
+pub fn current_assessment(ctx: &Stage) -> Result<Assessment> {
+    let assessment: Assessment = ctx.json(ASSESSMENT_PATH)?;
+    ensure!(
+        assessment.schema_version == 1 && assessment.source_revision == ctx.project.source_revision,
+        "The assessment belongs to another source revision."
+    );
+    Ok(assessment)
+}
+
+/// A task answer can cite a limit or a helper outside the entry point.
+/// Take at most one new location per answer, within the caller's byte budget.
+/// Only a fresh source scan can authorize a path and its line range.
+pub fn add_task_sources<'a, 'b>(
+    index: &'a Inventory,
+    assessment: &Assessment,
+    tasks: impl Iterator<Item = &'b str>,
+    anchors: &mut BTreeMap<&'a str, BTreeSet<usize>>,
+) {
+    let tasks: BTreeSet<_> = tasks.collect();
+    let max_paths = anchors.len() + 4;
+    let mut extra_lines = 12;
+    for op in &assessment.operations {
+        if op.id == "product" || !tasks.contains(op.id.as_str()) {
+            continue;
+        }
+        for answer in assessment.answers.iter().filter(|a| {
+            a.subject == op.id
+                && a.question_id.starts_with('Q')
+                && op.questions.contains(&a.question_id)
+                && a.status != "inapplicable"
+        }) {
+            for citation in &answer.evidence {
+                let Some((path, number)) = citation.rsplit_once(':') else {
+                    continue;
+                };
+                if matches!(path, "input" | "notes" | "targets")
+                    || (anchors.len() >= max_paths && !anchors.contains_key(path))
+                {
+                    continue;
+                }
+                let Ok(i) = index.files.binary_search_by(|f| f.path.as_str().cmp(path)) else {
+                    continue;
+                };
+                let file = &index.files[i];
+                if let Ok(line) = number.parse()
+                    && (1..=file.lines).contains(&line)
+                    && file.kind != "test"
+                    && anchors.entry(&file.path).or_default().insert(line)
+                {
+                    extra_lines -= 1;
+                    if extra_lines == 0 {
+                        return;
+                    }
+                    break;
+                }
+            }
+        }
+    }
 }
 
 fn component(path: &str) -> &str {
@@ -233,8 +295,43 @@ pub fn extract(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Answer, Operation};
     use airstrike_discovery::{Options, SourceFile, Surface, scan};
     use std::fs;
+
+    #[test]
+    fn answer_citations_cannot_displace_the_original_anchors_or_flood_a_batch() {
+        let root = tempfile::tempdir().unwrap();
+        for n in 0..6 {
+            fs::write(root.path().join(format!("file{n}.py")), "pass\n".repeat(30)).unwrap();
+        }
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let mut assessment = Assessment::default();
+        for n in 0..25 {
+            let id = format!("task{n}");
+            assessment.operations.push(Operation {
+                id: id.clone(),
+                questions: vec!["Q3".into()],
+                ..Default::default()
+            });
+            assessment.answers.push(Answer {
+                subject: id,
+                question_id: "Q3".into(),
+                evidence: vec![format!("file{}.py:{}", n % 6, n + 1)],
+                ..Default::default()
+            });
+        }
+        let mut anchors = BTreeMap::from([("file5.py", BTreeSet::from([30]))]);
+        add_task_sources(
+            &index,
+            &assessment,
+            assessment.operations.iter().map(|op| op.id.as_str()),
+            &mut anchors,
+        );
+        assert!(anchors["file5.py"].contains(&30));
+        assert_eq!(anchors.len(), 5);
+        assert_eq!(anchors.values().map(BTreeSet::len).sum::<usize>(), 13);
+    }
 
     #[test]
     fn budget_priority_does_not_lose_operations_or_starve_a_second_component() {
