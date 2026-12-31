@@ -30,6 +30,11 @@ impl Assignment {
     /// rules. Completion here means ready for review, not accepted by a user.
     pub fn validate(&self, record: &str, links: &[Link]) -> Result<Case> {
         let case = Case::parse(record)?;
+        self.validate_case(&case, links)?;
+        Ok(case)
+    }
+
+    pub(crate) fn validate_case(&self, case: &Case, links: &[Link]) -> Result<()> {
         ensure!(
             case.id == self.id && case.suite_id == self.suite_id && case.revision == self.revision,
             "Keep the assigned case ID, suite ID and revision."
@@ -116,7 +121,7 @@ impl Assignment {
                 );
             }
         }
-        Ok(case)
+        Ok(())
     }
 }
 

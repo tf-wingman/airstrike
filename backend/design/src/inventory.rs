@@ -208,6 +208,50 @@ impl Design {
         Ok(true)
     }
 
+    /// A release report may use generated links only for the exact frozen case
+    /// and plan. A missing or stale index is never proof of a passing check.
+    pub fn verified_links(&self, case: &Case, plan: &Plan) -> Result<&[Link]> {
+        ensure!(
+            self.schema_version == 1
+                && plan.schema_version == 1
+                && self.source_revision == plan.source_revision
+                && plan.catalog_version == airstrike_methods::VERSION,
+            "The design index and plan snapshots differ."
+        );
+        let saved = self
+            .families
+            .get(&case.id)
+            .context("No generated links for this case.")?;
+        ensure!(
+            saved.revision == case.revision && saved.case_digest == digest(case)?,
+            "The indexed case revision or content has changed."
+        );
+        let ids: BTreeSet<_> = case.obligation_ids.iter().collect();
+        let mut rows: Vec<_> = plan
+            .obligations
+            .iter()
+            .filter(|o| ids.contains(&o.id))
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        ensure!(
+            rows.len() == ids.len()
+                && rows.iter().all(|o| o.selected
+                    && o.decision == "include"
+                    && plan.selected.contains(&o.id))
+                && inputs(&rows)? == saved.input_digest,
+            "Scope selection or expectations have changed."
+        );
+        let job = Assignment {
+            id: case.id.clone(),
+            suite_id: case.suite_id.clone(),
+            revision: case.revision,
+            obligations: rows,
+        };
+        job.validate_case(case, &saved.links)?;
+        Ok(&saved.links)
+    }
+
     /// Store the links only after the saved case has passed validation.
     pub fn record(&mut self, work: &Assignment, case: &Case, links: Vec<Link>) -> Result<()> {
         self.families.insert(
@@ -273,6 +317,38 @@ mod tests {
                 .pending(&wrong, &BTreeMap::new(), &BTreeMap::new(), false)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn release_links_require_the_same_snapshot_check_and_effect() {
+        let (mut job, record, link) = crate::family::tests::fixture();
+        let case = Case::parse(&record.to_string()).unwrap();
+        job.obligations[0].decision = "include".into();
+        let mut plan = select("s", "r", 1, 20, vec![], vec![]);
+        plan.obligations = job.obligations.clone();
+        plan.selected = case.obligation_ids.clone();
+        let mut index = Design::new("s".into());
+        assert!(index.verified_links(&case, &plan).is_err());
+        index.record(&job, &case, vec![link.clone()]).unwrap();
+        assert_eq!(index.verified_links(&case, &plan).unwrap(), [link]);
+        let mut edited = case.clone();
+        edited.title = "changed".into();
+        assert!(index.verified_links(&edited, &plan).is_err());
+        edited = case.clone();
+        edited.revision += 1;
+        assert!(index.verified_links(&edited, &plan).is_err());
+        let mut changed = plan.clone();
+        changed.source_revision = "s2".into();
+        assert!(index.verified_links(&case, &changed).is_err());
+        changed = plan.clone();
+        changed.obligations[0].expected = "new result".into();
+        assert!(index.verified_links(&case, &changed).is_err());
+        changed = plan.clone();
+        changed.selected.clear();
+        assert!(index.verified_links(&case, &changed).is_err());
+        let family = index.families.get_mut(&case.id).unwrap();
+        family.links[0].check_ids = vec!["removed".into()];
+        assert!(index.verified_links(&case, &plan).is_err());
     }
 
     #[test]
