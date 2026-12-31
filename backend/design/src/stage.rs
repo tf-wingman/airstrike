@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use airstrike_cases::Case;
-use airstrike_harness::{Output, Stage, ordered};
+use airstrike_harness::{Output, Stage, group_cases, ordered};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Result, ensure};
 use futures_util::StreamExt;
@@ -74,19 +74,6 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     Ok(out)
 }
 
-// Choose the budgeted prefix before grouping related cases. The first
-// selected case determines suite order. Keep priority within each suite.
-fn group_for_turns(jobs: &mut [Assignment], turns: usize) -> usize {
-    let size = jobs.len().div_ceil(turns.max(1)).clamp(3, 6);
-    let count = jobs.len().min(size.saturating_mul(turns));
-    let mut first = BTreeMap::new();
-    for (i, job) in jobs[..count].iter().enumerate() {
-        first.entry(job.suite_id.clone()).or_insert(i);
-    }
-    jobs[..count].sort_by_key(|job| first[&job.suite_id]);
-    size
-}
-
 async fn describe_families(
     ctx: &Stage,
     delivery: &mut Delivery,
@@ -108,7 +95,7 @@ async fn describe_families(
     let mut first_error = None;
     for round in 0..2 {
         let turns = ctx.remaining();
-        let size = group_for_turns(&mut jobs, turns);
+        let size = group_cases(&mut jobs, turns, |job| &job.suite_id);
         let batches: Vec<_> = jobs.chunks(size).take(turns).collect();
         let assigned = batches.iter().map(|b| b.len()).sum::<usize>();
         for job in &jobs[assigned..] {
@@ -203,7 +190,7 @@ mod tests {
                 obligations: vec![],
             })
             .collect();
-        assert_eq!(group_for_turns(&mut jobs, 1), 6);
+        assert_eq!(group_cases(&mut jobs, 1, |job| &job.suite_id), 6);
         let ids: Vec<_> = jobs.iter().map(|job| job.id.as_str()).collect();
         assert_eq!(ids, ["0", "2", "5", "1", "4", "3", "6", "7"]);
     }

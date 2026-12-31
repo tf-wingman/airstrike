@@ -106,7 +106,7 @@ mod checkpoint;
 mod stage;
 pub use stage::{Event, Stage};
 mod ordered;
-pub use ordered::ordered;
+pub use ordered::{MAX_CASE_BATCH, group_cases, ordered};
 
 impl Stage {
     pub fn read(&self, path: &str) -> Result<String> {
