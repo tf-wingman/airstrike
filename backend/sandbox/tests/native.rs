@@ -317,3 +317,65 @@ async fn cargo_resolves_an_offline_public_dependency() {
     );
     assert!(!tests.path().join("Cargo.lock").exists());
 }
+
+#[tokio::test]
+#[ignore = "requires bubblewrap and the worker's pytest installation"]
+async fn runner_exit_and_task_abort_release_a_detached_childs_lock() {
+    let tests = tempdir().unwrap();
+    fs::write(
+        tests.path().join("test_child.py"),
+        r#"
+from pathlib import Path
+import os, subprocess, sys, time
+def test_child():
+    subprocess.Popen([sys.executable, "-c", """
+import fcntl, time
+from pathlib import Path
+with open("/resource/shared/lock", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    Path("/resource/shared/ready").touch()
+    time.sleep(15)
+"""], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while not Path("/resource/shared/ready").exists():
+        time.sleep(.01)
+    if os.environ["TEST_MODE"] == "abort":
+        time.sleep(15)
+"#,
+    )
+    .unwrap();
+    for mode in ["exit", "abort"] {
+        let resource = tempdir().unwrap();
+        let mut spec = command(&tests, "pytest", &[]);
+        spec.resources
+            .insert("shared".into(), resource.path().into());
+        spec.env.insert("TEST_MODE".into(), mode.into());
+        let (_tx, rx) = watch::channel(false);
+        let task = tokio::spawn(async move { run(&spec, rx).await.unwrap() });
+        time::timeout(Duration::from_secs(6), async {
+            while !resource.path().join("ready").exists() {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let lock = fs::File::open(resource.path().join("lock")).unwrap();
+        if mode == "abort" {
+            assert!(lock.try_lock().is_err());
+            task.abort();
+            assert!(task.await.unwrap_err().is_cancelled());
+        } else {
+            let result = time::timeout(Duration::from_secs(3), task)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(result.code, Some(0), "{result:?}");
+        }
+        time::timeout(Duration::from_secs(3), async {
+            while lock.try_lock().is_err() {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
