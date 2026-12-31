@@ -1,0 +1,163 @@
+//! These integration tests use a disposable database and local Git fixtures.
+//! The only worker the tests start records that upstream test access is withheld.
+use super::{proposal::Proposal, state::Status, store};
+use crate::{
+    App,
+    api_tests::{ok, send},
+    routes,
+};
+use axum::{Router, http::StatusCode};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use std::time::Duration;
+use uuid::Uuid;
+
+async fn fixture(db: PgPool) -> (tempfile::TempDir, App, Router, Uuid) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("app");
+    std::fs::create_dir(&root).unwrap();
+    let state = App::fixture(&root, db).await.unwrap();
+    let router = routes().with_state(state.clone());
+    ok(
+        &router,
+        "PATCH",
+        "/api/profile",
+        json!({"workflow":{
+            "understand":false,"inspect":false,"scope":false,"describe":false,"implement":false
+        }}),
+    )
+    .await;
+    let product=ok(&router,"POST","/api/projects",json!({
+        "name":"Reader", "source":"", "tests":dir.path().join("tests"),
+        "inputs":[{"kind":"application","location":"reader","description":"Read a page"}],
+        "include":[],"exclude":[],"inspect_tests":false,"targets":["local"],"notes":"",
+        "budget":{"max_cases":4,"max_agent_turns":7,"parallel":2,"timeout_secs":30,"runner_secs":30,"max_bytes":4096}
+    })).await;
+    let id = serde_json::from_value(product["id"].clone()).unwrap();
+    (dir, state, router, id)
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn approval_starts_only_the_reviewed_assignment(db: PgPool) {
+    let (_dir, state, router, project) = fixture(db).await;
+    let root = format!("/api/projects/{project}");
+    let path = format!("{root}/workflows");
+    let request = json!({"request_id":Uuid::now_v7(),"instruction":"Only public operations."});
+    let flow = ok(&router, "POST", &path, request.clone()).await;
+    let retry = ok(&router, "POST", &path, request.clone()).await;
+    assert_eq!(retry["id"], flow["id"]);
+    assert_eq!(flow["status"], "waiting");
+    assert_eq!(flow["stages"][0]["status"], "waiting");
+    assert_eq!(flow["stages"][1]["status"], "waiting");
+    let changed = json!({"request_id":request["request_id"],"instruction":"Different request."});
+    assert_eq!(
+        send(&router, "POST", &path, changed).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let detail = format!("{path}/{}", flow["id"].as_str().unwrap());
+    let control = format!("{detail}/control");
+    let approve = json!({"action":"approve","stage":"inspect","assignment_id":flow["stages"][1]["id"],"base":flow["head"]});
+    let running = ok(&router, "POST", &control, approve.clone()).await;
+    assert_eq!(running["stages"][1]["status"], "running");
+    assert_eq!(
+        send(&router, "POST", &control, approve).await.0,
+        StatusCode::CONFLICT
+    );
+    let done = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let value = ok(&router, "GET", &detail, Value::Null).await;
+            if value["status"] != "running" {
+                break value;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(done["status"], "waiting", "{done}");
+    assert_eq!(done["stages"][0]["status"], "waiting");
+    assert_eq!(done["stages"][1]["status"], "completed");
+    assert_eq!(done["stages"][2]["status"], "pending");
+    assert_eq!(done["turns"], 0);
+    assert_ne!(flow["head"], done["head"]);
+    let plan = ok(&router, "GET", &format!("{root}/plan"), Value::Null).await;
+    assert_eq!(plan["existing"]["access"], "withheld");
+    let stale = json!({"action":"approve","stage":"understand","base":flow["head"]});
+    assert_eq!(
+        send(&router, "POST", &control, stale).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let count: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM execution.run WHERE project_id=$1)
+              + (SELECT count(*) FROM review.acceptance WHERE project_id=$1)",
+    )
+    .bind(project)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+    ok(&router, "POST", &path, json!({})).await;
+    let modify = json!({"action":"changes","stage":"inspect","instruction":"Review again."});
+    assert_eq!(
+        send(&router, "POST", &control, modify).await.0,
+        StatusCode::CONFLICT
+    );
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn restart_recovers_git_commit_without_repeating_assignment(db: PgPool) {
+    let (_dir, state, router, project) = fixture(db).await;
+    let path = format!("/api/projects/{project}/workflows");
+    let created = ok(&router, "POST", &path, json!({})).await;
+    let id = serde_json::from_value(created["id"].clone()).unwrap();
+    let repo = state.project(project).await.unwrap().repo;
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut flow = store::load(&mut tx, state.account_id, project, id)
+        .await
+        .unwrap();
+    for item in &mut flow.stages[..2] {
+        item.base = flow.head.clone();
+        item.status = Status::Running;
+    }
+    let proposal = Proposal::prepare(
+        &flow.stages[0],
+        [
+            (
+                "inventories/software.json".into(),
+                serde_json::to_string(&airstrike_discovery::Inventory::default()).unwrap(),
+            ),
+            (
+                "analysis/assessment.json".into(),
+                serde_json::to_string(&airstrike_assessment::Assessment {
+                    schema_version: 1,
+                    ..Default::default()
+                })
+                .unwrap(),
+            ),
+        ]
+        .into(),
+    )
+    .unwrap();
+    flow.stages[0].pending_write = Some(proposal.receipt);
+    flow.save(&mut tx, None).await.unwrap();
+    tx.commit().await.unwrap();
+
+    // Simulate a crash between the Git transaction and its database acknowledgement.
+    let saved = repo
+        .commit_groups_if(&flow.head, "Analyst", &proposal.groups, &[])
+        .unwrap();
+    super::start(state.clone()).await.unwrap();
+    super::start(state).await.unwrap();
+    let recovered = ok(&router, "GET", &format!("{path}/{id}"), Value::Null).await;
+    assert_eq!(recovered["head"], saved);
+    assert_eq!(recovered["stages"][0]["status"], "completed");
+    assert_eq!(recovered["stages"][1]["status"], "stopped");
+    assert_eq!(recovered["stages"][2]["status"], "pending");
+    assert_eq!(recovered["stages"][0]["attempt"], 1);
+    assert_eq!(recovered["turns"], 0);
+    assert_eq!(repo.head().unwrap(), saved);
+}

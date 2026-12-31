@@ -9,3 +9,6 @@ mod worker;
 
 pub(crate) use api::{on_report, routes};
 pub(crate) use worker::{Registry, start};
+
+#[cfg(test)]
+mod db_tests;
