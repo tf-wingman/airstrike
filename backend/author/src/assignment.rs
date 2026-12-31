@@ -82,7 +82,14 @@ impl Assignment {
             }
         }
 
-        let resolved = case.resolve_all()?;
+        // Keep the pinned design intact for review. Resolve only supported
+        // literals in the same copy that supplies the native assertions.
+        let resolved = if case.rules.is_empty() {
+            case.resolve_all()?
+        } else {
+            case.with_rule_values(|path| references.get(path).cloned().context("Missing rule"))?
+                .resolve_all()?
+        };
         let mut gaps = vec![];
         let mut automated = BTreeMap::new();
         let mut preserved = 0;
@@ -90,23 +97,12 @@ impl Assignment {
         for row in &resolved {
             let id = &row.variant.id;
             let mut checks = vec![];
-            for (step, original) in row.steps.iter().zip(&case.steps) {
-                for (check, source) in step.checks.iter().zip(&original.checks) {
+            for step in &row.steps {
+                for check in &step.checks {
                     let at = format!("{} / {id} / {}", case.id, check.id);
-                    // Inspect the design, never a resolved input that happens
-                    // to look like a rule reference.
-                    let rule = source
-                        .expected
-                        .as_ref()
-                        .or_else(|| row.variant.expected.get(&check.id))
-                        .and_then(|v| v["$rule"].as_str());
                     if row.unresolved.contains(&check.id) {
                         gaps.push(format!(
                             "{at} needs an observation, comparison, expectation and evidence."
-                        ));
-                    } else if let Some(rule) = rule {
-                        gaps.push(format!(
-                            "{at} cannot evaluate rule '{rule}'. Supply a supported expectation."
                         ));
                     } else if !check.manual_by.trim().is_empty() {
                         manual += 1;
@@ -221,7 +217,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn unresolved_rules_cannot_be_bound_as_expected_literals() {
+    fn bind_pinned_literal_rules_and_keep_reference_shaped_inputs_unchanged() {
         let mut case = sample();
         case.rules.insert("visible".into(), "1".into());
         let reference = json!({"$rule":"visible"});
@@ -232,23 +228,22 @@ pub(crate) mod tests {
         case.variants[1]
             .inputs
             .insert("title".into(), reference.clone());
+        let invalid = Assignment::prepare(case.clone(), &[], |_| {
+            Ok(json!({"id":"visible", "version":"1", "predicate":"custom"}))
+        })
+        .unwrap_err();
+        assert!(invalid.to_string().contains("literal expected value"));
         let a = Assignment::prepare(case, &[], |_| {
-            Ok(json!({
-                "id":"visible", "version":"1", "predicate":"custom"
-            }))
+            Ok(json!({"id":"visible", "version":"1", "expected":null}))
         })
         .unwrap();
-        assert_eq!(a.automated["empty"], ["title"]);
+        assert_eq!(a.case.variants[0].expected["state"], reference);
+        assert_eq!(a.automated["empty"], ["title", "state"]);
         assert_eq!(a.automated["named"], ["title"]);
+        assert_eq!(a.resolved[0].steps[0].checks[1].expected, Some(Value::Null));
+        assert_eq!(a.resolved[0].steps[0].checks[2].expected, Some(Value::Null));
         assert_eq!(a.resolved[1].steps[0].checks[0].expected, Some(reference));
-        assert_eq!(
-            a.gaps
-                .iter()
-                .filter(|m| m.contains("rule 'visible'"))
-                .count(),
-            3
-        );
-        assert_eq!(a.manual, 0);
+        assert_eq!(a.manual, 2);
     }
 
     #[test]
