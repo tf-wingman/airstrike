@@ -169,7 +169,8 @@ export function Attempts({ evidenceUrl, focus, ...props }: Props) {
         <h3>Attempt {attempt.attempt}</h3>
         <Status value={attempt.outcome} />
         {firstFailure === attempt && <strong>First failure</strong>}
-        {!attempt.started && <span>Did not start</span>}
+        {!attempt.started && <span>{!result.native_id && attempt.checks.some(check => check.manual_by && !check.manual)
+          ? 'Manual check due' : 'Did not start'}</span>}
         {attempt.duration_ms != null && <span>{attempt.duration_ms} ms</span>}
         {attempt.trials > 0 && <span>Trials · {attempt.trials}</span>}
       </header>

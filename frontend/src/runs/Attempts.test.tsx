@@ -38,7 +38,10 @@ it('keeps missing actual distinct from null and records a manual judgment on the
   const user = userEvent.setup()
   const manual = { ...attempt().checks[0], actual: undefined, manual_by: 'Operator', comparison: 'judgment' }
   const observe = vi.fn().mockResolvedValue(undefined)
-  render(<Attempts result={{ ...result, attempts: [attempt({ checks: [manual] })] }} evidenceUrl={String} observe={observe} />)
+  const pending = attempt({ native_outcome: null, started: false, outcome: 'unverified', checks: [manual] })
+  render(<Attempts result={{ ...result, native_id: '', attempts: [pending] }} evidenceUrl={String} observe={observe} />)
+  expect(screen.getByText('Manual check due')).toBeTruthy()
+  expect(screen.queryByText('Did not start')).toBeNull()
   expect(screen.getByText('No observation')).toBeTruthy()
   await user.click(screen.getByText(/Record manual check/))
   await user.type(screen.getByLabelText('Action performed'), 'Reload')
@@ -52,6 +55,13 @@ it('keeps missing actual distinct from null and records a manual judgment on the
     case_id: 'rename', revision: 3, variant_id: 'viewer', target: 'test-2', attempt: 1, check_id: 'name',
     actual: null, evidence: 'Station log', action: 'Reload', judgment: false,
   })
+})
+
+it('keeps a native test that never started distinct from a pending manual attempt', () => {
+  const blocked = attempt({ started: false, native_outcome: 'blocked', outcome: 'blocked' })
+  render(<Attempts result={{ ...result, attempts: [blocked] }} evidenceUrl={String} />)
+  expect(screen.getByText('Did not start')).toBeTruthy()
+  expect(screen.queryByText('Manual check due')).toBeNull()
 })
 
 it('rejects an unsafe JSON observation and preserves its original digits when the operator chooses text', async () => {
