@@ -113,6 +113,57 @@ it('keeps an open change request while a later stage uses its inputs', async () 
   expect(post).toHaveBeenCalledOnce()
 })
 
+it.each([
+  ['scope', 'Reassess scope', 'existing evidence and matching decisions'],
+  ['describe', 'Retry missing descriptions', 'Procedure links can change'],
+  ['implement', 'Retry missing tests', 'keeps valid test bindings'],
+] as const)('confirms a second pass on %s without new instructions', async (stage, label, detail) => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  const item = { ...flow.stages[0], stage, status: 'completed' as const, gaps: ['Gap'],
+    instruction: stage === 'scope' ? 'Check limits' : '' }
+  render(<WorkflowView {...props} flow={{ ...flow, stages: [item] }} />)
+  const retry = () => user.click(screen.getByRole('button', { name: label }))
+  await retry()
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.getByText(/Dependent stages will reopen/).textContent).toContain(detail)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await retry()
+  expect(post).toHaveBeenCalledWith('/api/projects/docs/workflows/first/control', {
+    action: 'retry', stage, instruction: '', assignment_id: item.id, base: product.head,
+  })
+})
+
+it('limits second passes to eligible gaps and preserves ordinary retry instructions', async () => {
+  const user = userEvent.setup()
+  const previous = (['understand', 'inspect', 'scope', 'describe', 'implement', 'maintain'] as const).map(stage => ({
+    ...flow.stages[0], stage, status: 'completed' as const, gaps: stage === 'scope' ? [] : ['Gap'], instruction: 'Revise',
+  }))
+  const { rerender } = render(<WorkflowView {...props} flow={{ ...flow, stages: previous }} />)
+  expect(screen.queryByRole('button', { name: /Reassess|Retry/ })).toBeNull()
+  rerender(<WorkflowView {...props} flow={{ ...flow, stages: [{ ...previous[3], status: 'failed' }] }} />)
+  await user.click(screen.getByRole('button', { name: 'Retry stage' }))
+  expect(screen.getByRole('textbox')).toBeTruthy()
+})
+
+it('blocks a second pass during dependent work and rejects stale confirmation', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  const scope = { ...flow.stages[0], status: 'completed' as const, gaps: ['Gap'] }
+  const ready = { ...flow, stages: [scope] }
+  const active = running(['one'])
+  active.stages = [scope, { ...active.stages[0], id: 'writing', stage: 'describe' }]
+  const { rerender } = render(<WorkflowView {...props} flow={active} />)
+  const retry = () => screen.getByRole('button', { name: 'Reassess scope' })
+  expect(retry().hasAttribute('disabled')).toBe(true)
+  rerender(<WorkflowView {...props} flow={ready} />)
+  await user.click(retry())
+  rerender(<WorkflowView {...props} product={{ ...product, head: 'later' }} flow={ready} />)
+  await user.click(retry())
+  expect(screen.getByRole('alert').textContent).toContain('assignment changed')
+  expect(post).not.toHaveBeenCalled()
+})
+
 it('shows ongoing parallel work while the ordered progress count is unchanged', () => {
   const stage = running(['one', 'two'])
   Object.assign(stage.stages[0], { completed: 1, spent: 5, allowance: 12 })

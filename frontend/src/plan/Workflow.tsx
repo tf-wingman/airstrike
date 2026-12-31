@@ -68,6 +68,23 @@ const controls = {
   steer: 'Send guidance',
 }
 
+function gapRetry(item: Assignment) {
+  if (item.status !== 'completed' || !item.gaps.length) return
+  if (item.stage === 'scope') return {
+    label: 'Reassess scope',
+    detail: 'The planner receives the existing evidence and matching decisions. The selection can change.',
+  }
+  if (item.instruction.trim()) return
+  if (item.stage === 'describe') return {
+    label: 'Retry missing descriptions',
+    detail: 'AirStrike keeps saved case families with unchanged inputs. Procedure links can change.',
+  }
+  if (item.stage === 'implement') return {
+    label: 'Retry missing tests',
+    detail: 'The writer keeps valid test bindings and tries to fill the gaps.',
+  }
+}
+
 type Command = { action: 'start' } | {
   action: Exclude<keyof typeof controls, 'start'>
   workflow: string
@@ -149,6 +166,7 @@ function CommandForm({ path, command, stale, blocked, close, onDirty }: EditorPr
   const [error, setError] = useState('')
   const previous = useRef<{ request_id: string; instruction: string } | null>(null)
   const { action } = command
+  const retry = command.action === 'retry' ? gapRetry(command.assignment) : undefined
   const required = action === 'changes' || action === 'steer'
   const disabled = stale || !!blocked || busy || (required && !instruction.trim())
 
@@ -158,7 +176,7 @@ function CommandForm({ path, command, stale, blocked, close, onDirty }: EditorPr
     setBusy(true)
     setError('')
     try {
-      const text = instruction.trim()
+      const text = retry ? '' : instruction.trim()
       let result: Workflow
       if (command.action === 'start') {
         if (previous.current?.instruction !== text) {
@@ -184,24 +202,25 @@ function CommandForm({ path, command, stale, blocked, close, onDirty }: EditorPr
     <form className="plan-command panel stack" onSubmit={submit}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) close() }}>
       {action === 'changes' && <p>This request reopens the stage and its dependent work.</p>}
+      {retry && <p>{retry.detail} Dependent stages will reopen.</p>}
       {action === 'stop' && <p>Stop the current assignment? Saved results will remain available.</p>}
       {action === 'approve' && <p>This approval starts the selected stage. Release acceptance is separate.</p>}
       {command.action !== 'start' && action !== 'steer' && action !== 'stop' &&
         <p>Test input · <code>{command.base || 'Empty repository'}</code></p>}
       {command.action === 'steer' && <p>Active agent turns that will receive this message · {command.assignment.active_turns.length}</p>}
-      {action !== 'stop' && (
+      {action !== 'stop' && !retry && (
         <label className="field">
           {required ? 'Instructions' : 'Instructions (optional)'}
           <textarea autoFocus rows={2} value={instruction} required={required} disabled={busy}
             onChange={event => { setInstruction(event.target.value); onDirty(Boolean(event.target.value)) }} />
         </label>
       )}
-      {stale && <p className="error" role="alert">The assignment changed. Keep a copy of your text and reopen the action.</p>}
+      {stale && <p className="error" role="alert">The assignment changed. {retry ? 'Reopen the action.' : 'Keep a copy of your text and reopen the action.'}</p>}
       {!stale && blocked && <p role="alert">{blocked}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button className="primary" disabled={disabled}>{busy ? 'Sending…' : controls[action]}</button>
-        <button type="button" autoFocus={action === 'stop'} disabled={busy} onClick={() => close()}>Cancel</button>
+        <button className="primary" disabled={disabled}>{busy ? 'Sending…' : retry?.label ?? controls[action]}</button>
+        <button type="button" autoFocus={action === 'stop' || !!retry} disabled={busy} onClick={() => close()}>Cancel</button>
       </div>
     </form>
   )
@@ -238,18 +257,19 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
 
   function actions(item: Assignment, blocked?: string) {
     if (!flow || readOnly) return null
+    const retry = gapRetry(item)
     const control = (action: Exclude<keyof typeof controls, 'start'>, disabled = false) => (
       <button className={action === 'approve' ? 'small primary' : 'small'}
         disabled={busy || !!blocked || disabled} title={blocked} aria-description={blocked} onClick={event => begin({
           action, workflow: flow.id, assignment: item, base: inputRevision,
         }, event.currentTarget)}>
-        {controls[action]}
+        {action === 'retry' && retry ? retry.label : controls[action]}
       </button>
     )
     switch (item.status) {
       case 'waiting': return control('approve')
       case 'failed': case 'stopped': return control('retry')
-      case 'completed': return control('changes')
+      case 'completed': return <>{retry && control('retry')}{control('changes')}</>
       case 'running': return <>{control('steer', !item.active_turns.length)}{control('stop')}</>
       default: return null
     }
@@ -360,6 +380,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                 {active && (
                   <CommandForm path={path} command={active} close={close} onDirty={onDirty} blocked={blocked}
                     stale={readOnly || item?.id !== active.assignment.id || item.status !== active.assignment.status
+                      || (active.action === 'retry' && item.status === 'completed' && !gapRetry(item))
                       || (active.action !== 'steer' && active.action !== 'stop' && inputRevision !== active.base)
                       || (active.action === 'steer' && item.active_turns.join() !== active.assignment.active_turns.join())} />
                 )}
