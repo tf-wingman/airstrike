@@ -1,9 +1,10 @@
 # Storage and configuration
 
-## Configuration files
+## Installation configuration files
 
 Centralize all AirStrike configuration files under `conf/` at the root of the monorepo. Use TOML syntax and the `.conf` extension. Do not scatter settings across modules or use a `.toml` extension for AirStrike configuration.
 
+- Files supply the installation settings needed to start AirStrike and connect to PostgreSQL. Store application settings that users change through AirStrike in PostgreSQL. Give each setting one owner.
 - The Rust backend reads and validates the configuration. Share one interpretation across the backend, runner and agent harness. Supply only the necessary public settings to the frontend.
 - Keep local files that contain credentials outside version control. A tracked example must use placeholders. Never publish passwords in a specification, connection error, prompt, screenshot, test log or report.
 - If a required value is missing or invalid, identify the file and setting. Do not display its secret value or silently select another service.
@@ -27,9 +28,12 @@ The supplied administrator account describes the local installation. The runtime
 
 | Store | Authoritative records |
 | --- | --- |
-| Product test Git repository | Versioned test assets and design decisions as defined in [Repositories](repositories.md). |
-| AirStrike PostgreSQL database | Product registrations, work assignments, review decisions, run and attempt records, evidence references, parsed results and report history. Keep indexes of Git content reproducible. |
-| Evidence storage | Original captured artifacts and logs with controlled access. Record location, content identity and availability. The storage service and retention policy remain open. |
+| AirStrike PostgreSQL database | AirStrike status, application configuration, product information, work status, review decisions, summarized run and attempt results, reports and references to evidence. |
+| External product test repository | Versioned test assets and decisions as defined in [Repositories](repositories.md). The product team also owns the raw files and test logs from each run in this repository. |
+
+Keep raw runner output, traces, screenshots, result files and test logs out of PostgreSQL and out of the AirStrike repository. A report stores the summary and links to the raw evidence. It must not embed a copy of the raw log.
+
+For each artifact, record the product, run, attempt, immutable repository revision, relative path and availability. Pin the revision that contains the artifact separately from the revision used to run the tests. A missing artifact must display as unavailable.
 
 A damaged search index must be recoverable from Git. A new Git checkout alone cannot prove acceptance or restore run history. Back up both forms of authoritative data.
 

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | AirStrike monorepo | AirStrike backend, frontend, agent harness, runtime instructions, reusable catalogs, validators, runner adapters, built-in parsers, templates, development directives and AirStrike's own tests | AirStrike development tools and maintainers. Runtime agents have no write access. |
 | Product source or deployment | The software under test and any existing upstream tests | The product team. Treat source as read-only during AirStrike work. Use an isolated target for test actions. |
-| Separate product test repository | That product's assessment, inventories, scope, suite definitions, case descriptions, fixtures, executable tests, bindings, parser profiles and report templates | Authorized users and assigned agents within their roles. |
+| Separate product test repository | That product's assessment, inventories, scope, suite definitions, case descriptions, fixtures, executable tests, bindings, parser profiles, report templates, raw run files and test logs | Product team, authorized users and assigned workers within their roles. |
 
 Register a product with its own test repository. Keep it outside the AirStrike checkout. Never put a target's suite or generated code in the AirStrike monorepo. Do not require write access to the product source repository.
 
@@ -30,7 +30,7 @@ Identify drafts clearly. Saving a draft does not publish a branch, merge a chang
 - Give a test writer a separate, limited test workspace. The writer may edit assigned product tests and supporting files. It cannot edit AirStrike, the target source, or an accepted specification to make a test pass.
 - Check the resolved destination and allowed file type for each write. Refuse paths, links or repository aliases that lead outside the assignment. A repository registration must not make AirStrike a writable test target.
 - Treat product files, test code and logs as untrusted input. Run generated tests away from the control process and its credentials. Keep the AirStrike source and installation outside writable mounts.
-- Keep secrets out of Git. Store run history, logs and evidence separately from the AirStrike source tree. Record stable references to the revisions they describe.
+- Keep secrets out of Git. The executor records raw files and logs in the external product repository. Store the run summary and report in AirStrike PostgreSQL. See [Storage](storage.md).
 
 ## Acceptance checks
 
