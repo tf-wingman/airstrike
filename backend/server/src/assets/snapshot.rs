@@ -54,6 +54,7 @@ impl Tree {
         }
         tree.files = files;
         tree.link_reviews(repo, decisions);
+        tree.link_journeys();
         Ok(tree)
     }
 
@@ -85,7 +86,10 @@ impl Tree {
             "procedures" => {
                 let procedure: Procedure = serde_json::from_slice(&data()?)?;
                 ensure!(id == procedure.id, "Procedure ID does not match the path.");
-                edit::resolve_procedure(repo, &self.revision, &procedure)?;
+                if let Err(error) = edit::resolve_procedure(repo, &self.revision, &procedure) {
+                    self.journey_gap(procedure.execution_id(), procedure.id, &error);
+                    return Ok(());
+                }
                 self.procedures.push(procedure);
             }
             "profiles" => {
@@ -104,6 +108,86 @@ impl Tree {
             _ => {}
         }
         Ok(())
+    }
+
+    fn journey_gap(&mut self, id: String, source: String, error: &anyhow::Error) {
+        let message = format!("procedures/{source}.json: {error:#}");
+        self.issues.push(message.clone());
+        self.diagnostics.insert(
+            id,
+            vec![Diagnostic {
+                path: "steps".into(),
+                message,
+                blocking: false,
+            }],
+        );
+    }
+
+    /// A historical procedure remains reviewable. Its current execution is a
+    /// separate candidate and requires every source pin at this exact snapshot.
+    fn link_journeys(&mut self) {
+        let mut ids = BTreeSet::new();
+        let mut conflicts = BTreeSet::new();
+        for procedure in &self.procedures {
+            let id = procedure.execution_id();
+            if !ids.insert(id.clone())
+                || self
+                    .files
+                    .binary_search(&format!("cases/{id}.json"))
+                    .is_ok()
+            {
+                conflicts.insert(id);
+            }
+        }
+        for index in 0..self.procedures.len() {
+            let procedure = &self.procedures[index];
+            let id = procedure.execution_id();
+            match self.journey(procedure, &id, &conflicts) {
+                Ok(case) => {
+                    self.journey_sources.insert(id, procedure.id.clone());
+                    self.journeys.push(case);
+                }
+                Err(error) => self.journey_gap(id, procedure.id.clone(), &error),
+            }
+        }
+        self.bindings.retain(|binding| {
+            !binding.case_id.starts_with(super::JOURNEY)
+                || self.journey_sources.contains_key(&binding.case_id)
+        });
+    }
+
+    fn journey(
+        &self,
+        procedure: &Procedure,
+        id: &str,
+        conflicts: &BTreeSet<String>,
+    ) -> Result<Case> {
+        ensure!(
+            !conflicts.contains(id),
+            "Execution ID {id} conflicts with another record."
+        );
+        for (index, step) in procedure.steps.iter().enumerate() {
+            let source = self
+                .cases
+                .iter()
+                .find(|case| case.id == step.case_id)
+                .with_context(|| format!("Missing source case {}.", step.case_id))?;
+            ensure!(
+                source.revision == step.revision,
+                "Step {} pins {} revision {}. Current revision is {}. Review the link before execution.",
+                index + 1,
+                source.id,
+                step.revision,
+                source.revision
+            );
+            if let Some(problem) = self.diagnostics[&source.id]
+                .iter()
+                .find(|d| d.path == "references")
+            {
+                anyhow::bail!("Source case {}: {}", source.id, problem.message);
+            }
+        }
+        procedure.execution_case(&self.cases)
     }
 
     fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) {
@@ -203,6 +287,20 @@ mod tests {
         assert!(tree.diagnostics["read"].is_empty());
         assert_eq!(tree.issues.len(), 1);
         assert!(tree.issues[0].contains("cases/broken.json"));
+        assert_eq!(tree.journeys.len(), 1, "{:?}", tree.issues);
+        let workflow = &tree.journeys[0];
+        assert_eq!(tree.journey_sources[&workflow.id], "journey");
+        assert_eq!(
+            workflow.resolve("default").unwrap().steps[0].checks[0].id,
+            "1.status"
+        );
+        assert!(workflow.obligation_ids.is_empty());
+        assert!(
+            !tree
+                .files
+                .iter()
+                .any(|path| path == "cases/journey.journey.json")
+        );
         let mut review = Acceptance {
             base: initial.clone(),
             case_id: "read".into(),
@@ -234,6 +332,12 @@ mod tests {
         review.revision = 2;
         assert!(review.validate(&repo).is_err());
         assert_eq!(current.procedures.len(), 1);
+        assert!(current.journeys.is_empty());
+        assert!(
+            current.diagnostics["journey.journey"][0]
+                .message
+                .contains("pins read revision 1")
+        );
         assert!(
             current.diagnostics["read"]
                 .iter()
@@ -241,6 +345,35 @@ mod tests {
         );
         let old = Tree::load(&repo, Some(initial.clone()), accepted).unwrap();
         assert_eq!(old.accepted["read"], 1);
+        assert!(!old.accepted.contains_key("journey.journey"));
+        assert_eq!(old.journeys, tree.journeys);
         assert_eq!((old.revision, old.head), (initial, changed));
+
+        let collision = repo
+            .commit(
+                &repo.head().unwrap(),
+                "Designer",
+                "Conflicting imported case",
+                &[
+                    Change::write(
+                        "cases/read.json",
+                        serde_json::to_vec(&tree.cases[0]).unwrap(),
+                    ),
+                    Change::write(
+                        "cases/journey.journey.json",
+                        serde_json::to_vec(workflow).unwrap(),
+                    ),
+                ],
+            )
+            .unwrap();
+        let conflicted = Tree::load(&repo, Some(collision), Decisions::new()).unwrap();
+        assert!(conflicted.journeys.is_empty());
+        assert_eq!(conflicted.cases.len(), 1);
+        assert!(
+            conflicted
+                .issues
+                .iter()
+                .any(|issue| issue.contains("conflicts with another record"))
+        );
     }
 }

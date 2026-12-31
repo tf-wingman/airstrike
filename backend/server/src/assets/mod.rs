@@ -181,7 +181,15 @@ async fn resolve(
         let sha = at(repo, query.revision)?;
         match (query.case_id, query.variant, query.procedure_id) {
             (Some(id), Some(variant), None) => {
-                let case = edit::read_case(repo, &sha, &id)?;
+                let case = if id.starts_with(JOURNEY) {
+                    let tree = Tree::load(repo, Some(sha), snapshot::Decisions::new())?;
+                    tree.journeys
+                        .into_iter()
+                        .find(|case| case.id == id)
+                        .context("No executable procedure matches the selected snapshot.")?
+                } else {
+                    edit::read_case(repo, &sha, &id)?
+                };
                 Ok(serde_json::to_value(case.resolve(&variant)?)?)
             }
             (None, None, Some(id)) => {
