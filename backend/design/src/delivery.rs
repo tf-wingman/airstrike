@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::{Case, Procedure, Suite};
+use airstrike_discovery::redact;
 use airstrike_harness::{Output, Stage};
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
@@ -27,6 +28,15 @@ pub(crate) struct Delivery {
     modified: BTreeSet<String>,
     journeys: BTreeMap<String, Procedure>,
     output: Output,
+}
+
+const FIXTURE_HINT: &str =
+    "Use a disposable fixture profile name. Omit credentials and literal credential fields.";
+
+fn public_record(record: &impl Serialize) -> Result<()> {
+    let text = serde_json::to_string_pretty(record)?;
+    ensure!(redact(&text) == text, FIXTURE_HINT);
+    Ok(())
 }
 
 fn load<T: DeserializeOwned>(
@@ -63,6 +73,7 @@ impl Delivery {
         })?;
         let suites = load(ctx, "suites", &mut blocked, |s: &Suite| {
             s.validate()?;
+            public_record(s)?;
             ensure!(
                 s.case_ids.iter().all(|id| cases.contains_key(id)),
                 "Suite references an unavailable case."
@@ -87,6 +98,7 @@ impl Delivery {
 
     fn draft(&mut self, job: &Assignment, draft: &Draft, tasks: &[Task]) -> Result<()> {
         let case = job.validate(&draft.record, &draft.links)?;
+        public_record(&case)?;
         let path = format!("cases/{}.json", case.id);
         ensure!(
             !self.blocked.contains(&path)
@@ -111,6 +123,7 @@ impl Delivery {
                 case_ids: vec![],
             };
             suite.validate()?;
+            public_record(&suite)?;
             self.modified.insert(suite.id.clone());
             self.suites.insert(suite.id.clone(), suite);
         }
@@ -133,6 +146,7 @@ impl Delivery {
 
     fn queue_journey(&mut self, record: &str, batch: &[Assignment]) -> Result<()> {
         let journey: Procedure = serde_json::from_str(record)?;
+        public_record(&journey)?;
         ensure!(
             journey.steps.len() >= 2
                 && journey.id == format!("journey-{}", journey.steps[0].case_id),
@@ -190,6 +204,7 @@ impl Delivery {
                 "Preserved removal of {path}."
             );
         }
+        public_record(&journey)?;
         self.output.put_json(path, &journey)?;
         self.index
             .procedures
@@ -218,12 +233,26 @@ impl Delivery {
                 continue;
             };
             if !draft.gap.trim().is_empty() {
-                self.index.gaps.push(job.gap(&draft.gap));
+                self.index.gaps.push(job.gap(&redact(&draft.gap)));
                 continue;
             }
             if let Err(e) = self.draft(job, draft, &reply.suites) {
-                let mut message = format!("{e:#}");
-                if let Ok(c) = Case::parse(&draft.record)
+                let parsed = serde_json::from_str::<Case>(&draft.record).ok();
+                if parsed.as_ref().is_some_and(|c| public_record(c).is_err())
+                    || redact(&draft.record) != draft.record
+                    || public_record(&draft.links).is_err()
+                {
+                    errors.insert(
+                        job.id.clone(),
+                        Correction {
+                            reason: FIXTURE_HINT.into(),
+                            ..Default::default()
+                        },
+                    );
+                    continue;
+                }
+                let mut message = redact(&format!("{e:#}"));
+                if let Some(c) = parsed
                     && c.method == "pairwise"
                     && let Ok(parameters) = serde_json::to_value(&c.parameters)
                     && let Ok(sample) =
@@ -272,6 +301,9 @@ impl Delivery {
             let suite = &self.suites[&id];
             suite.validate_cases(&cases)?;
             self.output.put_json(format!("suites/{id}.json"), suite)?;
+        }
+        for gap in &mut self.index.gaps {
+            *gap = redact(gap);
         }
         self.index.gaps.sort();
         self.index.gaps.dedup();
@@ -408,6 +440,40 @@ mod tests {
         assert!(!out.files.contains_key("suites/other.json"));
         assert!(out.gaps.iter().any(|g| g.contains("Preserved user edits")));
         assert!(out.gaps.iter().any(|g| g.contains("suites/other.json")));
+    }
+
+    #[tokio::test]
+    async fn reject_literal_credentials_without_echoing_them_in_a_correction() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, mut reply) = answer();
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        let mut record: serde_json::Value = serde_json::from_str(&reply.drafts[0].record).unwrap();
+        record["variants"][0]["inputs"]["password"] = json!("fixture-only-literal");
+        reply.drafts[0].record = record.to_string();
+        let jobs = [job];
+        let problems = delivery.receive(&jobs, reply);
+        assert_eq!(problems["rename"].reason, FIXTURE_HINT);
+        assert!(
+            !serde_json::to_string(&problems)
+                .unwrap()
+                .contains("fixture-only-literal")
+        );
+        let (_, mut safe) = answer();
+        record["variants"][0]["inputs"]
+            .as_object_mut()
+            .unwrap()
+            .remove("password");
+        record["variants"][0]["inputs"]["credential_profile"] = json!("viewer");
+        safe.drafts[0].record = record.to_string();
+        assert!(delivery.receive(&jobs, safe).is_empty());
+        let out = delivery.finish(&ctx).await.unwrap();
+        assert!(out.files["cases/rename.json"].contains("credential_profile"));
+        assert!(
+            out.files
+                .values()
+                .all(|s| !s.contains("fixture-only-literal"))
+        );
     }
 
     #[tokio::test]
