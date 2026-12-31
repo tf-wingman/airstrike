@@ -24,6 +24,12 @@ interface ListProps<T> {
 
 const pageSize = 30
 
+function hasValue(value: unknown, query: string): boolean {
+  if (value == null) return false
+  if (typeof value === 'object') return Object.values(value).some(part => hasValue(part, query))
+  return String(value).toLowerCase().includes(query)
+}
+
 /** Keep the visible record and its Coordinator reference on the same stable ID. */
 export function Records<T>({ review, name, rows, id, title, summary, category, groupLabel, details, empty }: ListProps<T>) {
   const listId = useId()
@@ -36,7 +42,7 @@ export function Records<T>({ review, name, rows, id, title, summary, category, g
   const matches = useMemo(() => {
     if (!query && !group) return rows
     return rows.filter(row => (!group || category?.(row) === group)
-      && (!query || JSON.stringify(row).toLowerCase().includes(query)))
+      && (!query || hasValue(row, query) || hasValue(category?.(row), query)))
   }, [rows, category, group, query])
   const selected = review.selected ? matches.findIndex(row => id(row) === review.selected) : -1
   const pages = Math.ceil(matches.length / pageSize)

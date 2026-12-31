@@ -47,3 +47,10 @@ it('searches evidence on every page, combines filters and clears hidden selectio
   await user.click(screen.getByText('Clear filters'))
   expect(screen.getByText('1–30 of 38 total')).toBeTruthy()
 })
+
+it('does not match a field name that appears in every JSON record', async () => {
+  const user = userEvent.setup()
+  render(<Example />)
+  await user.type(screen.getByRole('searchbox'), 'source')
+  expect(screen.getByText('0 matched')).toBeTruthy()
+})
