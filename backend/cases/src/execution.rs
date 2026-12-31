@@ -115,7 +115,6 @@ impl Procedure {
                     (&mut workflow.resources, &case.resources),
                     (&mut workflow.real_components, &case.real_components),
                     (&mut workflow.replacements, &case.replacements),
-                    (&mut workflow.exclusions, &case.exclusions),
                 ] {
                     for item in items {
                         if !all.contains(item) {
@@ -125,9 +124,11 @@ impl Procedure {
                 }
                 merge_pins(&mut workflow.fixtures, &case.fixtures)?;
                 merge_pins(&mut workflow.rules, &case.rules)?;
+                // Another source can explicitly check what this one excludes.
                 context.push(json!({
                     "case_id":case.id, "revision":case.revision, "variant_id":variant.id,
                     "obligation_ids":case.obligation_ids, "boundary":case.boundary,
+                    "exclusions":case.exclusions,
                     "method":case.method, "method_version":case.method_version,
                     "implementation":case.implementation, "implementation_version":case.implementation_version,
                     "parameters":case.parameters, "case_setup":case.setup, "variant_setup":variant.setup
@@ -234,6 +235,28 @@ mod tests {
         assert_eq!(row.steps[2].checks[1].evidence, "Returned name");
         assert_eq!(row.steps[2].checks[1].expected, Some(json!("Final")));
         assert_eq!(run.checks().count(), 3);
+    }
+
+    #[test]
+    fn exclusions_only_apply_to_their_own_source_in_a_journey() {
+        let mut lookup = case();
+        lookup.id = "lookup".into();
+        lookup.exclusions.push("Submitting the rename".into());
+        let mut rename = case();
+        rename.exclusions.push("Reading the saved name".into());
+        let mut plan = procedure();
+        plan.steps[0].case_id = lookup.id.clone();
+        plan.steps[2].case_id = lookup.id.clone();
+
+        let run = plan.execution_case(&[lookup, rename]).unwrap();
+        assert!(run.exclusions.is_empty());
+        let sources = &run.variants[0].inputs["journey_sources"];
+        assert_eq!(sources[0]["case_id"], "lookup");
+        assert_eq!(sources[0]["exclusions"], json!(["Submitting the rename"]));
+        assert_eq!(sources[1]["case_id"], "rename");
+        assert_eq!(sources[1]["exclusions"], json!(["Reading the saved name"]));
+        assert_eq!(run.steps[1].checks[0].id, "2.status");
+        assert_eq!(run.steps[2].checks[1].id, "3.saved");
     }
 
     #[test]

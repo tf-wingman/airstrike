@@ -77,7 +77,8 @@ the index page size and the remaining turns. It can miss a valid connection.
 and the variant `default`. Reserve the ID prefix `journey.` for these workflows.
 Use the one-based position for each step. Step 2 has check `2.status` and
 can read the capture `1.key`. The `journey` input keeps the original state
-transitions and source pins. The `journey_sources` input gives the writer context.
+transitions and source pins. Each `journey_sources` entry gives the writer that
+source's setup and exclusions. Another source can check what this one excludes.
 
 Keep the procedure as the only stored description. A journey result covers only
 its selected steps. It gives no source case a pass or release approval.
