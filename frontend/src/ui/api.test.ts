@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { api, useResource } from '../api'
+import { parseJson } from '../json'
 
 afterEach(() => {
   cleanup()
@@ -32,6 +33,39 @@ test('errors expose the HTTP status and server detail, never proxy HTML', async 
     .mockResolvedValueOnce(new Response('<p>proxy error</p>', { status: 502 })))
   await expect(api.patch('/api/profile')).rejects.toMatchObject({ status: 409, message: 'Revision changed' })
   await expect(api.get('/api/projects')).rejects.toThrow('Request failed (HTTP 502).')
+})
+
+test('reads exact test values and rejects unsafe edits or numeric metadata', async () => {
+  const raw = '{"cases":[{"parameters":{"seed":18446744073709551615},"inputs":{"size":9007199254740993},' +
+    '"expected":[-9223372036854775808],"actual":9007199254740992}]}'
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response('{"revision":9007199254740993}'))
+    .mockResolvedValueOnce(new Response('{"actual":1e400}'))
+  vi.stubGlobal('fetch', fetch)
+  const tree = await api.get('/api/tree')
+  expect(JSON.stringify(tree)).toBe(raw)
+  await expect(api.put('/api/tree', tree)).rejects.toThrow('Cannot save')
+  await expect(api.post('/api/check', { actual: Number.MAX_SAFE_INTEGER + 1 })).rejects.toThrow('Cannot save')
+  await expect(api.get('/api/tree')).rejects.toThrow('safe range')
+  await expect(api.get('/api/check')).rejects.toThrow('cannot display')
+  expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+test('keeps safe integer limits and quoted values and rejects unsafe input at any depth', () => {
+  const input = '[-9007199254740991,9007199254740991,"18446744073709551615",0.5,null]'
+  expect(JSON.stringify(parseJson(input))).toBe(input)
+  for (const value of ['9007199254740992', '-9007199254740993', '18446744073709551615', '1e400']) {
+    expect(() => parseJson('{"data":[' + value + ']}')).toThrow('Cannot save')
+  }
+  expect(() => parseJson('[')).toThrow(SyntaxError)
+})
+
+test('a browser without JSON source context cannot display an unsafe integer', () => {
+  const parse = JSON.parse
+  vi.spyOn(JSON, 'parse').mockImplementationOnce((text, revive) =>
+    parse(text, (key, value) => revive!(key, value)))
+  expect(() => parseJson('{"actual":9007199254740993}', 'response')).toThrow('cannot display')
 })
 
 test('switching products discards previous data and late responses', async () => {

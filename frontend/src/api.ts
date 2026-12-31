@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { jsonBody, parseJson } from './json'
 
 export class ApiError extends Error {
   readonly status: number
@@ -23,16 +24,15 @@ async function request<T>(method: Method, path: string, body?: unknown, signal?:
     headers['X-AirStrike'] = '1'
   }
   const response = await fetch(path, {
-    method, headers, signal, body: JSON.stringify(body), redirect: 'error',
+    method, headers, signal, body: jsonBody(body), redirect: 'error',
   })
   if (!response.ok) {
-    const detail = await response.json().catch(() => null)
-    throw new ApiError(response.status, typeof detail?.error === 'string'
-      ? detail.error
-      : `Request failed (HTTP ${response.status}).`)
+    const detail = await response.text().then(text => parseJson(text)).catch(() => null)
+    const error = detail && typeof detail === 'object' && 'error' in detail ? detail.error : null
+    throw new ApiError(response.status, typeof error === 'string' ? error : `Request failed (HTTP ${response.status}).`)
   }
   if (response.status === 204) return undefined as T
-  return response.json()
+  return parseJson(await response.text(), 'response') as T
 }
 
 export const api = {

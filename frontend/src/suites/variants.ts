@@ -1,3 +1,4 @@
+import { isRawNumber } from '../json'
 import type { Value, Values, Variant } from './records'
 
 export function entry(map: Values | undefined, key: string): Value | undefined {
@@ -9,7 +10,7 @@ export function entry(map: Values | undefined, key: string): Value | undefined {
 export function literal(value: Value | undefined): string {
   if (value === undefined) return 'Missing'
   return JSON.stringify(value, (_, item) => {
-    if (item && typeof item === 'object' && !Array.isArray(item)) {
+    if (item && typeof item === 'object' && !Array.isArray(item) && !isRawNumber(item)) {
       return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
     }
     return item

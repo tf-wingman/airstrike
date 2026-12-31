@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parseJson } from '../json'
 import type { Variant } from './records'
 import { dimensions, filterVariants, literal, matrix } from './variants'
 
@@ -9,6 +10,13 @@ const variants: Variant[] = [
 ]
 
 describe('case family views', () => {
+  it('distinguishes adjacent 64-bit integers from each other and from text', () => {
+    const variants = parseJson('[{"id":"a","inputs":{"n":9007199254740992}},' +
+      '{"id":"b","inputs":{"n":9007199254740993}},{"id":"c","inputs":{"n":"9007199254740993"}}]', 'response') as Variant[]
+    expect(dimensions(variants, 'inputs')[0].values).toEqual(['9007199254740992', '9007199254740993', '"9007199254740993"'])
+    expect(filterVariants(variants, { n: '9007199254740993' })).toEqual([variants[1]])
+  })
+
   it('preserves outcomes and variant IDs when two dimensions group different outcomes', () => {
     const grid = matrix(variants, 'limit', 'user')
     const grouped = grid.cells.get('1')?.get('"editor"')
