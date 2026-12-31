@@ -208,18 +208,37 @@ pub(super) fn resolve_procedure(
     base: &str,
     procedure: &Procedure,
 ) -> Result<Vec<ProcedureAction>> {
+    procedure_actions(repo, base, procedure, |_, case| Ok(case))
+}
+
+pub(super) fn review_procedure(
+    repo: &Repo,
+    base: &str,
+    procedure: &Procedure,
+) -> Result<Vec<ProcedureAction>> {
+    procedure_actions(repo, base, procedure, |sha, case| {
+        super::design::with_rules(repo, sha, &case)
+    })
+}
+
+fn procedure_actions(
+    repo: &Repo,
+    base: &str,
+    procedure: &Procedure,
+    prepare: impl Fn(&str, Case) -> Result<Case>,
+) -> Result<Vec<ProcedureAction>> {
     let mut cases = Vec::new();
     let mut seen = BTreeSet::new();
     for step in &procedure.steps {
         if seen.insert((&step.case_id, step.revision)) {
-            let case = match read_case(repo, base, &step.case_id) {
-                Ok(case) if case.revision == step.revision => case,
+            let (sha, case) = match read_case(repo, base, &step.case_id) {
+                Ok(case) if case.revision == step.revision => (base.to_owned(), case),
                 _ => {
                     let path = format!("cases/{}.json", step.case_id);
-                    pinned_case(repo, base, &path, step.revision)?.1
+                    pinned_case(repo, base, &path, step.revision)?
                 }
             };
-            cases.push(case);
+            cases.push(prepare(&sha, case)?);
         }
     }
     procedure.resolve(&cases)

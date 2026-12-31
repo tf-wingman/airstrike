@@ -7,6 +7,12 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+/// Resolve rule literals only for the selected snapshot. The committed
+/// description and the review fingerprint keep the original reference.
+pub(super) fn with_rules(repo: &Repo, revision: &str, case: &Case) -> Result<Case> {
+    case.with_rule_values(|path| Ok(serde_json::from_slice(&repo.read(revision, path)?)?))
+}
+
 /// Cover the complete typed case, shared setup and boundary, then every
 /// definition in the case's ordered fixture and rule maps. Suite membership
 /// and native test code outside this design have separate change histories.
@@ -15,6 +21,9 @@ pub(super) fn digest(repo: &Repo, revision: &str, case: &Case, suite: &Suite) ->
         suite.id == case.suite_id && suite.case_ids.contains(&case.id),
         "The primary suite does not include this case."
     );
+    if !case.rules.is_empty() {
+        with_rules(repo, revision, case)?;
+    }
     let mut hash = Sha256::new();
     hash.update(serde_json::to_vec(&(case, &suite.setup, &suite.boundary))?);
     for (folder, references) in [

@@ -197,23 +197,25 @@ mod tests {
             )
         };
         let case = |action: &str| {
-            Change::write("cases/read.json",json!({
-            "schema_version":1,"id":"read","revision":1,"suite_id":"docs","title":"Read",
-            "guarantee":"The owner can read.","basis":"Policy.","risk":"Access denied.",
-            "obligation_ids":["access"],"actor":"Owner","operation":"read","method":"example",
-            "implementation":"service","boundary":"API","setup":"Sign in.","cleanup":"Sign out.",
-            "fixtures":{"record":"1"},"rules":{"ok":"1"},"variants":[{"id":"default"}],
-            "steps":[{"id":"fetch","action":action,"checks":[{"id":"status","observed":"HTTP",
-                "comparison":"eq","expected":{"$rule":"ok"},"evidence":"Reply"}]}]
-        }).to_string())
+            let data = json!({
+                "schema_version":1,"id":"read","revision":1,"suite_id":"docs","title":"Read",
+                "guarantee":"The owner can read.","basis":"Policy.","risk":"Access denied.",
+                "obligation_ids":["access"],"actor":"Owner","operation":"read","method":"example",
+                "implementation":"service","boundary":"API","setup":"Sign in.","cleanup":"Sign out.",
+                "fixtures":{"record":"1"},"rules":{"ok":"1"},"variants":[{"id":"default"}],
+                "steps":[{"id":"fetch","action":action,"checks":[{"id":"status","observed":"HTTP",
+                    "comparison":"eq","expected":{"$rule":"ok"},"evidence":"Reply"}]}]
+            });
+            Change::write("cases/read.json", data.to_string())
         };
         let journey = |outcome: &str| {
-            Change::write("procedures/view.json",json!({
-            "schema_version":1,"id":"view","revision":1,"title":"View","interface":"API",
-            "outcome":outcome,"setup":"Sign in.","cleanup":"Sign out.",
-            "steps":[{"case_id":"read","revision":1,"variant_id":"default","step_id":"fetch",
-                "before":"signed in","after":"displayed"}]
-        }).to_string())
+            let data = json!({
+                "schema_version":1,"id":"view","revision":1,"title":"View","interface":"API",
+                "outcome":outcome,"setup":"Sign in.","cleanup":"Sign out.",
+                "steps":[{"case_id":"read","revision":1,"variant_id":"default","step_id":"fetch",
+                    "before":"signed in","after":"displayed"}]
+            });
+            Change::write("procedures/view.json", data.to_string())
         };
         let fixture = |name: &str| {
             Change::write(
@@ -319,9 +321,45 @@ mod tests {
             repo.commit(&revision, "Designer", "Restore", &originals)?;
             assert_eq!(load()?.bindings.len(), 2);
         }
-        let frozen = Tree::load(&repo, Some(bound), decisions)?;
+        let invalid = repo.commit(
+            &repo.head()?,
+            "Designer",
+            "Remove a rule's expected result",
+            &[Change::write(
+                "fixtures/rules/ok.json",
+                r#"{"id":"ok","version":"1"}"#,
+            )],
+        )?;
+        let draft = load()?;
+        assert!(draft.journeys.is_empty());
+        assert!(draft.bindings.is_empty());
+        assert!(
+            draft.diagnostics["read"]
+                .iter()
+                .any(|d| d.message.contains("expected value"))
+        );
+        assert!(
+            Acceptance {
+                base: invalid,
+                ..accepted
+            }
+            .validate(&repo)
+            .is_err()
+        );
+
+        let frozen = Tree::load(&repo, Some(bound.clone()), decisions)?;
         assert_eq!(frozen.bindings.len(), 2);
         assert_eq!(frozen.accepted["read"], 1);
+        for description in [&frozen.cases[0], &frozen.journeys[0]] {
+            let reviewed = design::with_rules(&repo, &bound, description)?;
+            assert_eq!(reviewed.steps[0].checks[0].expected, Some(json!(200)));
+            assert_eq!(
+                description.steps[0].checks[0].expected,
+                Some(json!({"$rule":"ok"}))
+            );
+        }
+        let actions = edit::review_procedure(&repo, &bound, &frozen.procedures[0])?;
+        assert_eq!(actions[0].step.checks[0].expected, Some(json!(200)));
         Ok(())
     }
 }

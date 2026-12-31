@@ -183,7 +183,7 @@ async fn resolve(
         match (query.case_id, query.variant, query.procedure_id) {
             (Some(id), Some(variant), None) => {
                 let case = if id.starts_with(JOURNEY) {
-                    let tree = Tree::load(repo, Some(sha), snapshot::Decisions::new())?;
+                    let tree = Tree::load(repo, Some(sha.clone()), snapshot::Decisions::new())?;
                     tree.journeys
                         .into_iter()
                         .find(|case| case.id == id)
@@ -191,13 +191,14 @@ async fn resolve(
                 } else {
                     edit::read_case(repo, &sha, &id)?
                 };
+                let case = design::with_rules(repo, &sha, &case)?;
                 Ok(serde_json::to_value(case.resolve(&variant)?)?)
             }
             (None, None, Some(id)) => {
                 let bytes = repo.read(&sha, &format!("procedures/{id}.json"))?;
                 let procedure: Procedure = serde_json::from_slice(&bytes)?;
                 ensure!(procedure.id == id, "Procedure ID does not match its path.");
-                Ok(serde_json::to_value(edit::resolve_procedure(
+                Ok(serde_json::to_value(edit::review_procedure(
                     repo, &sha, &procedure,
                 )?)?)
             }
