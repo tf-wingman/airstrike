@@ -465,7 +465,7 @@ impl View<'_> {
                         manual.map_or_else(|| text(missing), |m| text(m.time.to_rfc3339())),
                         text(manual.map_or(missing, |m| &m.action)),
                         text(judgment),
-                        manual.map_or_else(|| text(missing), |m| artifact(self.meta, &m.evidence)),
+                        text(manual.map_or(missing, |m| &m.evidence)),
                     ]
                 }),
         );

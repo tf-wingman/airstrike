@@ -92,6 +92,8 @@ fn null_manual_observation_and_missing_observation_are_distinct() {
             assert!(doc.contains(field));
         }
     }
+    assert!(!output.report_md.contains("](proof.png)"));
+    assert!(!output.report_html.contains("href=\"proof.png\""));
     run.results[0].attempts[0].checks[0].actual = None;
     let output = render(&meta, &plan, &run, &layout()).unwrap();
     assert!(output.report_md.contains("eq null | Not recorded"));
