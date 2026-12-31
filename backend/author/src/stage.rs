@@ -2,7 +2,6 @@
 //! product actions. The backend validates the proposal and owns every write.
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_cases::Case;
 use airstrike_discovery::{Inventory, redact};
 use airstrike_harness::{Output, Stage};
 use airstrike_planner::{Plan, SCOPE_PATH};
@@ -35,49 +34,22 @@ impl Drafts {
             self.paths.extend(ctx.list(dir)?);
         }
         let mut prior = crate::prior::Prior::load(ctx, &self.paths, &mut self.out.gaps)?;
-        let priorities: BTreeMap<_, _> = plan
-            .selected
-            .iter()
-            .enumerate()
-            .map(|(n, id)| (id, n))
-            .collect();
-        let mut covered = BTreeSet::new();
-        let mut ranked = vec![];
+        let mut jobs = vec![];
         let suites: BTreeSet<_> = ctx.list("suites")?.into_iter().collect();
-        for path in ctx
-            .list("cases")?
-            .into_iter()
-            .filter(|p| p.ends_with(".json"))
-        {
-            let case: Case = match ctx.json::<Case>(&path) {
-                Ok(c) if path == format!("cases/{}.json", c.id) => c,
-                _ => {
-                    self.out
-                        .gaps
-                        .push(format!("Review the invalid case record at {path}."));
-                    continue;
-                }
-            };
-            let Some(rank) = case
-                .obligation_ids
-                .iter()
-                .filter_map(|id| priorities.get(id))
-                .min()
-            else {
-                continue;
-            };
-            covered.extend(case.obligation_ids.iter().cloned());
+        for case in crate::selection::selected(ctx, plan, &mut self.out.gaps)? {
+            let id = case.id.clone();
             match Assignment::prepare(case, &prior.ready, |p| ctx.json(p)) {
                 Ok(mut job) => {
                     let suite_path = format!("suites/{}.json", job.case.suite_id);
-                    if suites.contains(&suite_path)
+                    if !id.starts_with("journey.")
+                        && suites.contains(&suite_path)
                         && let Err(e) = ctx
                             .json::<airstrike_cases::Suite>(&suite_path)
                             .and_then(|suite| job.include_suite(suite))
                     {
                         self.out
                             .gaps
-                            .push(redact(&format!("{path} / {suite_path} needs review. {e}")));
+                            .push(redact(&format!("{id} / {suite_path} needs review. {e}")));
                         continue;
                     }
                     prior.restrict(&mut job);
@@ -85,29 +57,16 @@ impl Drafts {
                     self.manual += job.manual;
                     self.out.gaps.append(&mut job.gaps);
                     if !job.automated.is_empty() {
-                        ranked.push((*rank, job));
+                        jobs.push(job);
                     }
                 }
                 Err(e) => self
                     .out
                     .gaps
-                    .push(redact(&format!("{path} needs review. {e}"))),
+                    .push(redact(&format!("{id} needs review. {e}"))),
             }
         }
-        for id in &plan.selected {
-            if !covered.contains(id) {
-                self.out.gaps.push(format!("{id} has no case description."));
-            }
-        }
-        ranked.sort_by_key(|(rank, _)| *rank);
-        if ranked.len() > ctx.project.max_cases {
-            for (_, job) in ranked.drain(ctx.project.max_cases..) {
-                self.out
-                    .gaps
-                    .push(format!("{} exceeds the case budget.", job.case.id));
-            }
-        }
-        Ok(ranked.into_iter().map(|(_, job)| job).collect())
+        Ok(jobs)
     }
 
     fn deliver(&mut self, ctx: &Stage, job: &Assignment, records: &[Value]) -> Result<()> {
@@ -365,6 +324,115 @@ mod tests {
         }
         fs::write(root.path().join(TEMPLATE_PATH), DEFAULT_TEMPLATE).unwrap();
         (root, ctx, plan)
+    }
+
+    #[test]
+    fn a_journey_gets_one_binding_and_uses_only_selected_source_revisions() {
+        let (root, mut ctx, mut plan) = snapshot();
+        ctx.project.max_cases = 1;
+        let mut source = sample();
+        source.obligation_ids.push("save".into());
+        source.steps[0].checks.truncate(1);
+        source.steps[0].inputs.push("title".into());
+        source.steps[0].captures.push("key".into());
+        fs::write(
+            root.path().join("cases/save.json"),
+            json!(source).to_string(),
+        )
+        .unwrap();
+        fs::create_dir(root.path().join("suites")).unwrap();
+        fs::write(
+            root.path().join("suites/docs.json"),
+            json!({
+                "schema_version":1,"revision":2,"id":"docs","title":"Docs",
+                "purpose":"Title persistence","setup":"Private editor","boundary":"Service",
+                "case_ids":["save"]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::create_dir(root.path().join("procedures")).unwrap();
+        let path = root.path().join("procedures/reuse.json");
+        let mut procedure = json!({
+            "schema_version":1, "revision":5, "id":"reuse", "title":"Use the earlier key",
+            "setup":"One shared editor", "cleanup":"Delete the two test records",
+            "interface":"Service", "outcome":"The second title matches the first key",
+            "steps":[
+                {"case_id":"save","revision":3,"variant_id":"named","step_id":"send",
+                 "before":"ready","after":"saved"},
+                {"case_id":"save","revision":3,"variant_id":"empty","step_id":"send",
+                 "before":"saved","after":"copied","bindings":{"title":"1.key"}}
+            ]
+        });
+        fs::write(&path, procedure.to_string()).unwrap();
+        let mut state = Drafts::default();
+        let jobs = state.load(&ctx, &plan).unwrap();
+        assert!(state.out.gaps.is_empty(), "{:?}", state.out.gaps);
+        assert_eq!(jobs.len(), 2);
+        let journey = &jobs[1];
+        assert_eq!(journey.case.id, "journey.reuse");
+        assert!(journey.case.obligation_ids.is_empty());
+        assert_eq!(journey.case.setup, "One shared editor");
+        assert_eq!(journey.automated["default"], ["1.title", "2.title"]);
+        let work = prompt::work(
+            None,
+            &Inventory::default(),
+            &plan,
+            &[journey],
+            &BTreeMap::new(),
+        );
+        assert_eq!(work["obligations"][0]["id"], "save");
+
+        let mut response = proposal();
+        response["case_id"] = json!("journey.reuse");
+        response["revision"] = json!(5);
+        response["rows"] =
+            json!([{"variant_id":"default","check_ids":["1.title","2.title"],"targets":[]}]);
+        response["code"] = json!(
+            "def exercise(probe):\n    title,key = save(probe.inputs['1.title'])\n    probe.capture('1','key',key)\n    probe.check('1.title', title)\n    probe.check('2.title', save(key)[0])"
+        );
+        state.deliver(&ctx, journey, &[response]).unwrap();
+        assert_eq!(state.written, 1);
+        assert!(
+            !state
+                .out
+                .files
+                .keys()
+                .any(|p| p.starts_with("cases/") || p.starts_with("procedures/"))
+        );
+        let read = |suffix: &str| -> Value {
+            let data = state
+                .out
+                .files
+                .iter()
+                .find(|(p, _)| p.contains(suffix))
+                .unwrap();
+            serde_json::from_str(data.1).unwrap()
+        };
+        let binding = read("bindings/");
+        assert_eq!(binding[0]["case_id"], "journey.reuse");
+        assert_eq!(binding[0]["revision"], 5);
+        let rows = read("rows.json");
+        assert_eq!(rows["default"]["checks"]["2.title"]["output"], "1.key");
+        assert_eq!(
+            rows["default"]["inputs"],
+            json!({"1.title":"New","2.title":{"$output":"1.key"}})
+        );
+
+        procedure["steps"][0]["revision"] = json!(2);
+        fs::write(path, procedure.to_string()).unwrap();
+        let mut stale = Drafts::default();
+        assert_eq!(stale.load(&ctx, &plan).unwrap().len(), 1);
+        assert!(
+            stale
+                .out
+                .gaps
+                .iter()
+                .any(|g| g.contains("reuse.json") && g.contains("revision 2"))
+        );
+        plan.selected.clear();
+        let mut outside = Drafts::default();
+        assert!(outside.load(&ctx, &plan).unwrap().is_empty());
     }
 
     #[tokio::test]

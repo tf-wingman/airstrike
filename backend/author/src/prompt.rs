@@ -52,11 +52,25 @@ pub fn work(
     batch: &[&Assignment],
     errors: &BTreeMap<String, String>,
 ) -> Value {
-    let ids: BTreeSet<_> = batch.iter().flat_map(|a| &a.case.obligation_ids).collect();
+    let mut ids: BTreeSet<_> = batch
+        .iter()
+        .flat_map(|a| a.case.obligation_ids.iter().map(String::as_str))
+        .collect();
+    // Source IDs supply evidence to the writer only. A journey has its own
+    // observations and never inherits a source case's coverage.
+    for job in batch.iter().filter(|a| a.case.id.starts_with("journey.")) {
+        if let Some(sources) = job.case.variants[0].inputs["journey_sources"].as_array() {
+            for source in sources {
+                if let Some(links) = source["obligation_ids"].as_array() {
+                    ids.extend(links.iter().filter_map(Value::as_str));
+                }
+            }
+        }
+    }
     let obligations: Vec<_> = plan
         .obligations
         .iter()
-        .filter(|o| ids.contains(&o.id) && o.selected)
+        .filter(|o| ids.contains(o.id.as_str()) && o.selected)
         .collect();
     let existing: BTreeSet<_> = obligations.iter().flat_map(|o| &o.existing_tests).collect();
     let upstream: Vec<_> = index

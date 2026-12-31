@@ -64,10 +64,14 @@ fn row_data(job: &Assignment, row: &Row, folder: &str) -> Result<Value> {
             }
         }
     }
-    Ok(
-        json!({"variant":row.variant_id,"inputs":resolved.variant.inputs,
-              "checks":checks,"fixtures":format!("fixtures/{folder}")}),
-    )
+    let mut inputs = resolved.variant.inputs.clone();
+    if job.case.id.starts_with("journey.") {
+        // The original procedure and source pins are authoring context only.
+        inputs.remove("journey");
+        inputs.remove("journey_sources");
+    }
+    Ok(json!({"variant":row.variant_id,"inputs":inputs,
+              "checks":checks,"fixtures":format!("fixtures/{folder}")}))
 }
 
 /// A profile never crosses a target restriction. All variants with the same

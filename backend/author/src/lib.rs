@@ -8,6 +8,7 @@ mod prompt;
 mod proposal;
 mod render;
 mod reporting;
+mod selection;
 mod stage;
 pub use stage::implement;
 
