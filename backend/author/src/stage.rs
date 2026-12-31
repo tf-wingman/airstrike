@@ -328,6 +328,16 @@ mod tests {
         (root, ctx, plan)
     }
 
+    fn valid_bindings(output: &Output) -> Value {
+        let rows: Vec<_> = output
+            .files
+            .iter()
+            .filter(|(p, _)| p.starts_with("bindings/"))
+            .flat_map(|(_, s)| serde_json::from_str::<Vec<Value>>(s).unwrap())
+            .collect();
+        json!({"valid_bindings":rows})
+    }
+
     #[test]
     fn a_journey_gets_one_binding_and_uses_only_selected_source_revisions() {
         let (root, mut ctx, mut plan) = snapshot();
@@ -534,10 +544,11 @@ mod tests {
 
     #[test]
     fn only_retain_complete_profiles_for_the_current_case_revision() {
-        let (root, ctx, plan) = snapshot();
+        let (root, mut ctx, plan) = snapshot();
         let mut state = Drafts::default();
         let job = state.load(&ctx, &plan).unwrap().remove(0);
         state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        let valid = valid_bindings(&state.out);
         let mut rows = None;
         for (path, data) in state.out.files {
             let file = root.path().join(path);
@@ -547,6 +558,24 @@ mod tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, data).unwrap();
         }
+        let mut unknown = Drafts::default();
+        unknown.load(&ctx, &plan).unwrap();
+        assert_eq!(unknown.preserved, 0);
+        assert!(unknown.out.gaps.iter().any(|g| g.contains("Cannot verify")));
+
+        ctx.evidence = json!({"valid_bindings":[]});
+        let mut stale = Drafts::default();
+        stale.load(&ctx, &plan).unwrap();
+        assert_eq!(stale.preserved, 0);
+        assert!(
+            stale
+                .out
+                .gaps
+                .iter()
+                .any(|g| g.contains("Design inputs changed"))
+        );
+
+        ctx.evidence = valid;
         let mut current = Drafts::default();
         current.load(&ctx, &plan).unwrap();
         assert_eq!(current.preserved, 1);
@@ -571,10 +600,11 @@ mod tests {
 
     #[test]
     fn rebuild_missing_generated_code_but_never_guess_a_missing_profile() {
-        let (root, ctx, plan) = snapshot();
+        let (root, mut ctx, plan) = snapshot();
         let mut state = Drafts::default();
         let job = state.load(&ctx, &plan).unwrap().remove(0);
         state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        ctx.evidence = valid_bindings(&state.out);
         let mut profile = String::new();
         for (path, data) in state.out.files {
             if path.contains("/test_") {

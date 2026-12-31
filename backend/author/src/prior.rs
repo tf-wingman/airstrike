@@ -14,6 +14,14 @@ use crate::Assignment;
 
 type Identity = (String, u32, String);
 
+fn identity(binding: &Binding) -> Identity {
+    (
+        binding.case_id.clone(),
+        binding.revision,
+        binding.variant_id.clone(),
+    )
+}
+
 #[derive(Debug, Serialize)]
 pub struct Restore {
     pub(crate) profile_id: String,
@@ -43,6 +51,16 @@ impl Prior {
             .iter()
             .map(|c| (c.id.as_str(), c.revision))
             .collect();
+        // The server checks the original Git snapshot, including shared setup,
+        // fixtures, rules and procedure sources. A revision number cannot
+        // establish that an externally edited input is unchanged.
+        let mut current = BTreeMap::<Identity, Vec<Binding>>::new();
+        let verified = ctx.evidence.get("valid_bindings");
+        if let Some(rows) = verified {
+            for binding in serde_json::from_value::<Vec<Binding>>(rows.clone())? {
+                current.entry(identity(&binding)).or_default().push(binding);
+            }
+        }
         for path in paths
             .iter()
             .filter(|p| p.starts_with("bindings/") && p.ends_with(".json"))
@@ -52,11 +70,22 @@ impl Prior {
                 if !active.contains(&(binding.case_id.as_str(), binding.revision)) {
                     continue;
                 }
-                let key = (
-                    binding.case_id.clone(),
-                    binding.revision,
-                    binding.variant_id.clone(),
-                );
+                let key = identity(&binding);
+                match current.get(&key) {
+                    // A later binding for the same variant supersedes a stale one.
+                    Some(valid) if !valid.contains(&binding) => continue,
+                    Some(_) => {}
+                    None => {
+                        prior.held.insert(key);
+                        let reason = if verified.is_some() {
+                            "Design inputs changed. Reimplement the affected test."
+                        } else {
+                            "Cannot verify the original design. Refresh the binding inventory."
+                        };
+                        issues.insert(format!("{path} / {reason}"));
+                        continue;
+                    }
+                }
                 let available = prior.inspect(ctx, paths, path, &binding);
                 match available {
                     Ok(None) => prior.ready.push(binding),
