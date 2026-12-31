@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, message } from '../api'
+import { requestId } from '../requestId'
 import type { ChatProps, Context, Section } from '../types'
 
 interface Request {
@@ -132,7 +133,7 @@ export function useConversation(
 
   function send(text: string, image?: string) {
     if (!turns || !text.trim() || pending || locked.current || uncertain) return
-    const id = crypto.randomUUID()
+    const id = requestId()
     automatic.current = dirty ? undefined : id
     void submit({id, message: text.trim(), page, context: structuredClone(context), image_data_url: image})
   }

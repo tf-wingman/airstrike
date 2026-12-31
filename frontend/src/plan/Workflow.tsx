@@ -3,6 +3,7 @@ import { Check, Circle, CirclePause, CircleSlash, LoaderCircle, Square, X } from
 import { useRef, useState, type FormEvent } from 'react'
 import { pageOf, pageRows, Paging } from '../Paging'
 import { api, message } from '../api'
+import { requestId } from '../requestId'
 import type { Navigate, Product, Profile, Settings, Stage } from '../types'
 import { Facts, list } from './Records'
 import './workflow.css'
@@ -205,7 +206,7 @@ function CommandForm({ path, command, stale, blocked, close, onDirty }: EditorPr
       let result: Workflow
       if (command.action === 'start') {
         if (previous.current?.instruction !== text) {
-          previous.current = { request_id: crypto.randomUUID(), instruction: text }
+          previous.current = { request_id: requestId(), instruction: text }
         }
         result = await api.post<Workflow>(path, previous.current)
       } else {

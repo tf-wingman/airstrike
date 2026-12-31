@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { CalendarClock, Play } from 'lucide-react'
 import { api, ApiError, message, useResource } from '../api'
+import { requestId } from '../requestId'
 import type { PageProps, Target } from '../types'
 import type { Tree } from '../suites/records'
 import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
@@ -151,7 +152,7 @@ function Editor({ tree, targets, scheduled, existing: schedule, stale, product, 
         setContext({ dirty: false })
         navigate('runs', { view: 'schedules' })
       } else {
-        request.current ||= crypto.randomUUID()
+        request.current ||= requestId()
         const run = await api.post<{ id: string }>(base + '/runs', {
           base: tree.revision, expected_source_revision: product.source_revision,
           request_id: request.current, ...selection,
