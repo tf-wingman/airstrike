@@ -92,6 +92,17 @@ async fn invoke(kind: Kind, ctx: &Stage) -> anyhow::Result<Output> {
     }
 }
 
+/// A matching case number cannot establish that the setup, fixtures and
+/// rules still match. Reuse the same Git checks as the run and review views.
+fn writer_evidence(tree: crate::assets::Tree) -> Result<Value> {
+    if tree.bindings_unavailable {
+        return Err(Error::conflict(
+            "Cannot verify existing test bindings. Restore the test history before retrying.",
+        ));
+    }
+    Ok(json!({"valid_bindings":tree.bindings,"design_digests":tree.design_digests}))
+}
+
 impl Assignment {
     /// A later item can succeed after a failed turn. Keep a short account in
     /// the workflow even after progress and the final summary replace the title.
@@ -160,9 +171,14 @@ impl Job {
         flow.authorize(&mut tx, &product.repo, item.stage == Kind::Maintain)
             .await?;
         tx.commit().await?;
-        let evidence = match item.run_id {
-            Some(run) => crate::runs::maintenance_context(&app, self.project_id, run).await?,
-            None => Value::Null,
+        let evidence = match (item.stage, item.run_id) {
+            (Kind::Implement, _) => writer_evidence(
+                crate::assets::tree(&app, self.project_id, Some(&item.base)).await?,
+            )?,
+            (Kind::Maintain, Some(run)) => {
+                crate::runs::maintenance_context(&app, self.project_id, run).await?
+            }
+            _ => Value::Null,
         };
         let scratch = app.scratch.clone();
         let repo = product.repo.clone();
@@ -357,6 +373,28 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_sees_verified_bindings_without_review_authority() {
+        let mut tree = crate::assets::Tree::default();
+        tree.accepted.insert("read".into(), 1);
+        tree.design_digests.insert("read".into(), "digest".into());
+        let binding = json!({
+            "case_id":"read","revision":1,"variant_id":"owner","profile_id":"api",
+            "native_id":"test_read","check_ids":["title"]
+        });
+        tree.bindings
+            .push(serde_json::from_value(binding.clone()).unwrap());
+        assert_eq!(
+            writer_evidence(tree).unwrap(),
+            json!({"valid_bindings":[binding],"design_digests":{"read":"digest"}})
+        );
+        let missing = crate::assets::Tree {
+            bindings_unavailable: true,
+            ..Default::default()
+        };
+        assert!(writer_evidence(missing).is_err());
+    }
 
     #[test]
     fn partial_turn_failure_survives_later_progress_and_completion() {
