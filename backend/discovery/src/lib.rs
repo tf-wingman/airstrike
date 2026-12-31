@@ -3,6 +3,8 @@
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+
+mod existing;
 mod paths;
 mod redact;
 mod scan;

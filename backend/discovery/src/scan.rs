@@ -237,6 +237,9 @@ impl Walker<'_> {
         if evidence.masked_secrets {
             self.index.gap(path, "credential-like lines withheld");
         }
+        if !self.options.blind && matches!(kind, "test" | "source" | "script") {
+            crate::existing::inspect(&mut self.index, path, language, &evidence.text);
+        }
         if kind == "source" {
             // Keep product enumeration independent even when suite access is allowed.
             let product = if self.options.blind {
