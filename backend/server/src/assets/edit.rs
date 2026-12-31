@@ -237,13 +237,8 @@ fn procedure_actions(
     let mut seen = BTreeSet::new();
     for step in &procedure.steps {
         if seen.insert((&step.case_id, step.revision)) {
-            let (sha, case) = match read_case(repo, base, &step.case_id) {
-                Ok(case) if case.revision == step.revision => (base.to_owned(), case),
-                _ => {
-                    let path = format!("cases/{}.json", step.case_id);
-                    pinned_case(repo, base, &path, step.revision)?
-                }
-            };
+            let path = format!("cases/{}.json", step.case_id);
+            let (sha, case) = pinned_case(repo, base, &path, step.revision)?;
             cases.push(prepare(&sha, case)?);
         }
     }
@@ -264,6 +259,13 @@ pub(super) fn pinned_case(
         .filter(|s| !s.contains('/'))
         .context("Expected a case file.")?;
     ensure!(number > 0, "Expected a positive case revision.");
+    // Shared setup, fixtures and rules can change without editing this case.
+    // Keep the selected snapshot for both the procedure and its case link.
+    if let Ok(case) = read_case(repo, base, id)
+        && case.revision == number
+    {
+        return Ok((base.to_owned(), case));
+    }
     for item in repo.history_at(base, path, usize::MAX)? {
         // A deletion or malformed later draft must not hide a valid older case.
         if let Ok(case) = read_case(repo, &item.revision, id)
@@ -350,6 +352,31 @@ mod tests {
                 .replace("\"title\": \"Read\"", "\"title\": \"Read a record\"")
                 .as_bytes()
         );
+    }
+
+    #[test]
+    fn procedure_link_keeps_the_selected_setup_when_the_case_number_matches() -> Result<()> {
+        let (_scratch, repo, base) = setup();
+        let draft = edit(&base, "cases/read.json", case());
+        let first = save(&repo, "Reviewer", &draft, Actor::User)?;
+        let path = "suites/search.json";
+        let mut suite = edit(&first.revision, path, get(&repo, &first.revision, path));
+        suite.value["setup"] = json!("Seed two records.");
+        let snapshot = save(&repo, "Reviewer", &suite, Actor::User)?;
+        let mut later = edit(&snapshot.revision, &draft.path, case());
+        later.value["title"] = json!("Read a record");
+        let head = save(&repo, "Reviewer", &later, Actor::User)?;
+
+        let (sha, pinned) = pinned_case(&repo, &snapshot.revision, &draft.path, 1)?;
+        assert_eq!(sha, snapshot.revision);
+        assert_eq!(get(&repo, &sha, path)["setup"], suite.value["setup"]);
+        assert_eq!(pinned.title, "Read");
+        assert!(pinned_case(&repo, &sha, &draft.path, 2).is_err());
+        assert_eq!(
+            pinned_case(&repo, &head.revision, &draft.path, 1)?.1,
+            pinned
+        );
+        Ok(())
     }
 
     #[test]
