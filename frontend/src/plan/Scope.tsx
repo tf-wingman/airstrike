@@ -79,6 +79,9 @@ export function Scope({ scope, operations, surfaces, review, tree, openCase, rev
   const omitted = missing.size > 0 && review.filters.required === 'omitted'
   const known = new Set(obligations.map(row => row.id))
   const tasks = new Map(operations?.map(task => [task.id, task]))
+  const earlierTask = (row: Obligation) =>
+    operations && !tasks.has(row.operation_id) && row.decision === 'needs_decision'
+  const earlier = obligations.filter(row => missing.has(row.id) && earlierTask(row)).length
   const interfaces = new Set(surfaces?.map(surface => surface.id))
   const absent = [...missing].filter(id => !known.has(id))
   // Display the backend's selection order. Never recalculate selection in the browser.
@@ -155,6 +158,8 @@ export function Scope({ scope, operations, surfaces, review, tree, openCase, rev
             if (review.selected) review.select()
             review.setFilters(omitted ? {} : { required: 'omitted' })
           }}>{omitted ? 'Show all decisions' : 'Review omissions'}</button>
+          {earlier > 0 && <span>Omissions from earlier tasks · {earlier}. Compare their expected effects with current tasks.
+            The same behavior can appear twice.</span>}
           {absent.length > 0 && <details>
             <summary>Missing decision records · {absent.length}</summary>
             {list(absent)}
@@ -164,8 +169,7 @@ export function Scope({ scope, operations, surfaces, review, tree, openCase, rev
       <Records key={omitted ? 'omitted' : 'all'} name="Scope decisions" review={filtered} rows={rows} id={row => row.id}
         title={row => [row.event || row.operation_id, row.variant].filter(Boolean).join(' · ')}
         summary={row => row.selected ? row.expected : row.decision === 'include' ? row.selection_reason || row.reason : row.reason}
-        category={row => operations && !tasks.has(row.operation_id) && row.decision === 'needs_decision'
-          ? 'Needs a decision · earlier task' : selection(row)}
+        category={row => earlierTask(row) ? 'Needs a decision · earlier task' : selection(row)}
         groupLabel="decisions" details={detail} />
     </section>
   )

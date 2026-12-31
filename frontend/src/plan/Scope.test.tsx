@@ -48,6 +48,7 @@ it('filters missing requirements by behavior and keeps unresolved decisions sear
   }
   render(<Example />)
   expect(screen.getByText('Missing decision records · 1')).toBeTruthy()
+  expect(screen.queryByText(/Omissions from earlier tasks/)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Review omissions' }))
   expect(screen.getByText('Confirm format')).toBeTruthy()
   expect(screen.queryByText('Save · C')).toBeNull()
@@ -72,6 +73,7 @@ it('links a previous requirement only to tasks and interfaces in this assessment
     surfaces={[{ id: 'current' }]}
     review={{ selected: 'B', select: vi.fn(), filters: {}, setFilters: vi.fn() }} />)
   expect(screen.getByRole('button', { name: /Needs a decision · earlier task/ })).toBeTruthy()
+  expect(screen.getByText(/Omissions from earlier tasks · 1\./)).toBeTruthy()
   expect(screen.getByText(/No matching task/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: /^(old|save|Save a copy)$/ })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Edit the draft' }))
