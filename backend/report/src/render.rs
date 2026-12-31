@@ -440,7 +440,7 @@ impl View<'_> {
                 .filter(|a| !a.reason.is_empty() && a.reason != row.reason)
                 .map(|a| vec![text(a.attempt), text(&a.reason)]),
         );
-        self.checks(doc, &row.attempts);
+        self.checks(doc, row);
         doc.table(
             &["Attempt", &template.links.evidence],
             row.attempts.iter().flat_map(|attempt| {
@@ -452,9 +452,10 @@ impl View<'_> {
         );
     }
 
-    fn checks(&self, doc: &mut Document, attempts: &[AttemptResult]) {
+    fn checks(&self, doc: &mut Document, row: &VariantResult) {
         let missing = &self.template.missing;
-        let observations = attempts.iter().flat_map(|attempt| {
+        let case = self.case(row);
+        let observations = row.attempts.iter().flat_map(|attempt| {
             attempt
                 .checks
                 .iter()
@@ -465,25 +466,44 @@ impl View<'_> {
                 "Attempt", "Step", "Check", "Expected", "Observed", "Outcome", "Reason",
             ],
             observations.clone().map(|(number, check)| {
-                let name = format!(
-                    "{} · {}",
-                    check.check_id,
-                    if check.required {
-                        "Required"
-                    } else {
-                        "Optional"
-                    }
-                );
+                let spec = case.and_then(|c| c.checks().find(|s| s.id == check.check_id));
+                let mut name = check.check_id.clone();
+                if let Some(spec) = spec.filter(|s| !s.observed.is_empty()) {
+                    name.push_str(&format!(" · {}", spec.observed));
+                }
+                name.push_str(if check.required {
+                    " · Required"
+                } else {
+                    " · Optional"
+                });
                 let checkpoint = if check.cleanup {
                     format!("{} · Cleanup", check.step_id)
                 } else {
                     check.step_id.clone()
                 };
+                let comparison = match check.comparison.as_str() {
+                    "eq" => "equals",
+                    "ne" => "differs from",
+                    "lt" => "less than",
+                    "le" => "at most",
+                    "gt" => "greater than",
+                    "ge" => "at least",
+                    other => other,
+                };
+                let unit = spec
+                    .filter(|s| !s.unit.is_empty())
+                    .map_or_else(String::new, |s| format!(" {}", s.unit));
+                let tolerance = spec
+                    .and_then(|s| s.tolerance)
+                    .map_or_else(String::new, |t| format!(" ± {t}"));
                 let expected = check.expected.as_ref().map_or_else(
                     || text(missing),
-                    |v| text(format!("{} {v}", check.comparison)),
+                    |v| text(format!("{comparison} {v}{tolerance}{unit}")),
                 );
-                let actual = check.actual.as_ref().map_or_else(|| text(missing), text);
+                let actual = check
+                    .actual
+                    .as_ref()
+                    .map_or_else(|| text(missing), |v| text(format!("{v}{unit}")));
                 vec![
                     text(number),
                     text(checkpoint),

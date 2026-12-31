@@ -52,7 +52,7 @@ fn both_formats_preserve_failure_retry_and_cleanup() {
     for doc in [&output.report_md, &output.report_html] {
         for field in [
             "First failure",
-            "eq 403",
+            "equals 403",
             "204",
             "Incomplete",
             "../tmp/a%20%231.xml",
@@ -88,7 +88,7 @@ fn null_manual_observation_and_missing_observation_are_distinct() {
     })).unwrap());
     let output = render(&meta, &plan, &run, &layout()).unwrap();
     for doc in [&output.report_md, &output.report_html] {
-        for field in ["Ari", "Read status", "12:00:00", "eq null", "proof.png"] {
+        for field in ["Ari", "Read status", "12:00:00", "equals null", "proof.png"] {
             assert!(doc.contains(field));
         }
     }
@@ -96,7 +96,7 @@ fn null_manual_observation_and_missing_observation_are_distinct() {
     assert!(!output.report_html.contains("href=\"proof.png\""));
     run.results[0].attempts[0].checks[0].actual = None;
     let output = render(&meta, &plan, &run, &layout()).unwrap();
-    assert!(output.report_md.contains("eq null | Not recorded"));
+    assert!(output.report_md.contains("equals null | Not recorded"));
     assert_eq!(output.counts.required_gaps, 1);
 }
 
@@ -334,5 +334,23 @@ fn release_credit_requires_the_original_scope_variant_and_behavior_check() {
         }
         let counts = coverage(&meta, &plan, &run).unwrap().counts;
         assert_eq!((counts.passed, counts.required_gaps), (1, 1), "{change}");
+    }
+}
+
+#[test]
+fn measurement_units_and_tolerance_belong_to_the_frozen_check() {
+    let (meta, mut plan, mut run) = sample();
+    let spec = &mut plan.cases[0].steps[0].checks[0];
+    spec.observed = "Elapsed time".into();
+    spec.unit = "ms".into();
+    spec.tolerance = Some(5.0);
+    let check = &mut run.results[0].attempts[0].checks[0];
+    check.expected = Some(json!(30));
+    check.actual = Some(json!(33));
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    for doc in [&output.report_html, &output.report_md] {
+        for field in ["Elapsed time", "equals 30 ± 5 ms", "33 ms"] {
+            assert!(doc.contains(field));
+        }
     }
 }
