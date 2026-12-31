@@ -105,6 +105,7 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
   if (suite) details.suite = suite
   if (selected.variant) details.variant = selected.variant
   if (selected.check_id) details.check_id = selected.check_id
+  if (selected.step_id) details.step_id = selected.step_id
 
   useEffect(() => {
     const context = recordContext(record, tree.revision)

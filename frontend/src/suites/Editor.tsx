@@ -38,7 +38,9 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
   const [draft, setDraft] = useState(() => edit(base.record))
   const [reason, setReason] = useState('')
   const [dirty, setDirty] = useState(false)
-  const [focus, setFocus] = useState<Context>({ variant: params.variant, check_id: params.check_id })
+  const [focus, setFocus] = useState<Context>({
+    variant: params.variant, check_id: params.check_id, focused_field: params.step_id
+  })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [comparison, setComparison] = useState('')
@@ -72,7 +74,10 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
     if ('suite_id' in record) {
       if (shared) next.suite = shared
       if (record.variants?.some(v => v.id === params.variant)) next.variant = params.variant
-      if (record.steps?.some(s => s.checks?.some(c => c.id === params.check_id))) next.check_id = params.check_id
+      const owner = record.steps?.find(s => s.checks?.some(c => c.id === params.check_id))
+      if (owner) next.check_id = params.check_id
+      if (params.step_id && owner) next.step_id = owner.id
+      else if (record.steps?.some(s => s.id === params.step_id)) next.step_id = params.step_id
     }
     return next
   }

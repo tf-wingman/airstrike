@@ -40,7 +40,7 @@ it('requests the pinned resolution and shows each check, attribution, pause and 
     expect(screen.getByText(label)).toBeTruthy()
   }
   await user.click(screen.getByRole('button', { name: 'saved' }))
-  expect(select).toHaveBeenCalledWith({ ...selected, check_id: 'saved' })
+  expect(select).toHaveBeenCalledWith({ ...selected, step_id: 'request', check_id: 'saved' })
   await user.click(screen.getByRole('button', { name: 'refusal' }))
   expect(navigate).toHaveBeenCalledWith('plan', { view: 'scope', object_id: 'refusal', revision: 'old' })
 })

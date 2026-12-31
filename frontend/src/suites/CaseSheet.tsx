@@ -44,8 +44,8 @@ export function Observation({ check, active, select }: { check: Check, active?: 
 function StepList({ steps, record, selected, select }: Pick<Props, 'record' | 'selected' | 'select'> & { steps: Step[] }) {
   const target = useRef<HTMLLIElement>(null)
   useEffect(() => {
-    target.current?.scrollIntoView?.({ block: 'start' })
-  }, [selected.step_id])
+    if (!selected.check_id) target.current?.scrollIntoView?.({ block: 'start' })
+  }, [selected.step_id, selected.check_id])
   if (!steps.length) return <p className="notice">This draft has no steps.</p>
   return <ol className="suite-steps">
     {steps.map((step, index) => <li key={step.id} ref={selected.step_id === step.id ? target : undefined}
@@ -67,7 +67,7 @@ function StepList({ steps, record, selected, select }: Pick<Props, 'record' | 's
       <div>
         {!step.checks?.length && <span className="muted">No check at this step</span>}
         {step.checks?.map(check => <Observation key={check.id} check={check} active={selected.check_id === check.id}
-          select={() => select({ ...selected, check_id: check.id })}/>)}
+          select={() => select({ ...selected, step_id: step.id, check_id: check.id })}/>)}
       </div>
     </li>)}
   </ol>

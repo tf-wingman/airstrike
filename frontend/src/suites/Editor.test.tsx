@@ -66,10 +66,12 @@ it.each(['save', 'cancel'])('keeps the shared suite and bound check after %s', a
   ] }] }
   const navigate = vi.fn()
   const setContext = vi.fn()
-  const params = { suite: 'shared', variant: 'viewer', check_id: 'saved' }
+  const params = { suite: 'shared', variant: 'viewer', check_id: 'saved', step_id: 'read' }
   render(<Editor endpoint="/api/projects/p" tree={{ ...tree, suites: [...tree.suites, shared] }}
     params={params} record={linked} setContext={setContext} navigate={navigate} refresh={vi.fn()}/>)
-  expect(setContext).toHaveBeenLastCalledWith(expect.objectContaining(params))
+  expect(setContext).toHaveBeenLastCalledWith(expect.objectContaining({
+    suite: 'shared', variant: 'viewer', check_id: 'saved', focused_field: 'read'
+  }))
   if (action === 'save') {
     vi.spyOn(api, 'post').mockResolvedValue({ value: linked, revision: 'new' })
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Revised' } })

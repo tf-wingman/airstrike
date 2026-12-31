@@ -195,7 +195,7 @@ export function CaseFields({ tree, value, set, selected }: Editor<DraftCase> & {
         <code>{'{"$input":"name"}'}</code> · <code>{'{"$output":"read.name"}'}</code> · <code>{'{"$rule":"format"}'}</code>
       </p>
       {value.steps.map((step, i) => <Group key={i} data-step={step.id}
-        open={!step.id || value.steps.length === 1 || step.checks.some(c => c.id === selected?.check_id)}>
+        open={!step.id || value.steps.length === 1 || step.id === selected?.step_id || step.checks.some(c => c.id === selected?.check_id)}>
         <summary>Step {i + 1} · {step.id || 'New'} · {step.checks.length} {step.checks.length === 1 ? 'check' : 'checks'}</summary>
         <div className="stack suite-nested">
           <RowControls label={'step ' + (i + 1)} ordered rows={value.steps} index={i} set={steps => set({ ...value, steps })}/>
