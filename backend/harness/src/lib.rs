@@ -104,6 +104,8 @@ fn list_assets(root: &Path, prefix: &str, paths: &mut Vec<String>) -> Result<()>
 
 mod stage;
 pub use stage::{Event, Stage};
+mod ordered;
+pub use ordered::ordered;
 
 impl Stage {
     pub fn read(&self, path: &str) -> Result<String> {

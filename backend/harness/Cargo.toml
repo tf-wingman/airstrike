@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 airstrike-codex = { path = "../codex" }
 anyhow.workspace = true
+futures-util = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_discovery::{Inventory, redact};
-use airstrike_harness::{Output, Stage};
+use airstrike_harness::{Output, Stage, ordered};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Context, Result, ensure};
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 use serde_json::Value;
 
 use crate::{
@@ -205,13 +205,14 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
         }
         let mut again = BTreeMap::new();
         {
-            let mut pending = stream::iter(0..batches.len())
-                .map(|i| {
+            let mut pending = ordered(
+                ctx.project.parallel,
+                (0..batches.len()).map(|i| {
                     let batch = batches[i];
                     let turn = write(ctx, &plan, &index, batch, &corrections);
                     async move { (i, turn.await) }
-                })
-                .buffered(ctx.project.parallel.max(1));
+                }),
+            );
             while let Some((i, reply)) = pending.next().await {
                 ensure!(!ctx.stopped(), "Implementation stopped.");
                 let batch = batches[i];

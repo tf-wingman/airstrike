@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use airstrike_cases::Case;
-use airstrike_harness::{Output, Stage};
+use airstrike_harness::{Output, Stage, ordered};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Result, ensure};
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 
 use crate::Assignment;
 use crate::delivery::{Correction, Delivery};
@@ -121,14 +121,14 @@ async fn describe_families(
         }
         let mut again = BTreeMap::new();
         {
-            // Deliver in stable batch order even if independent workers finish out of order.
-            let mut workers = stream::iter(0..batches.len())
-                .map(|i| {
+            let mut workers = ordered(
+                ctx.project.parallel,
+                (0..batches.len()).map(|i| {
                     let batch = batches[i];
                     let turn = propose(ctx, &evidence, &previous, batch, &errors);
                     async move { (batch, turn.await) }
-                })
-                .buffered(ctx.project.parallel.max(1));
+                }),
+            );
             while let Some((batch, response)) = workers.next().await {
                 ensure!(!ctx.stopped(), "Description stage stopped.");
                 match response {

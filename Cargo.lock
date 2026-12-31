@@ -216,6 +216,7 @@ version = "0.1.0"
 dependencies = [
  "airstrike-codex",
  "anyhow",
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",

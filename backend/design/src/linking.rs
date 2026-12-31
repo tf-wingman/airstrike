@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::{Case, PROCEDURE_SCHEMA, Procedure};
-use airstrike_harness::Stage;
+use airstrike_harness::{Stage, ordered};
 use airstrike_planner::Plan;
 use anyhow::{Context, Result, ensure};
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use crate::delivery::{Delivery, public_record};
@@ -280,12 +280,16 @@ pub(crate) async fn review(ctx: &Stage, plan: &Plan, delivery: &mut Delivery) ->
             .into_iter()
             .filter(|g| !delivery.index.reviewed_groups.contains(&g.key))
             .collect();
-        let mut jobs = stream::iter(pending.into_iter().take(ctx.remaining()))
-            .map(|group| async move {
-                let reply = group.ask(ctx).await;
-                (group, reply)
-            })
-            .buffered(ctx.project.parallel.max(1));
+        let mut jobs = ordered(
+            ctx.project.parallel,
+            pending
+                .into_iter()
+                .take(ctx.remaining())
+                .map(|group| async move {
+                    let reply = group.ask(ctx).await;
+                    (group, reply)
+                }),
+        );
         while let Some((mut group, response)) = jobs.next().await {
             ensure!(!ctx.stopped(), "Procedure review stopped.");
             if let Ok(records) = response {
