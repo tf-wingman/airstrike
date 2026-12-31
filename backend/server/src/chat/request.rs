@@ -104,8 +104,8 @@ fn validate_png(image: &str) -> Result<()> {
             && bytes.ends_with(b"\0\0\0\0IEND\xaeB`\x82"),
         "Invalid workspace PNG."
     );
-    for dimension in bytes[16..24].chunks_exact(4) {
-        let size = u32::from_be_bytes(dimension.try_into()?);
+    for dimension in bytes[16..24].as_chunks::<4>().0 {
+        let size = u32::from_be_bytes(*dimension);
         ensure!((1..=2048).contains(&size), "Invalid workspace layout size.");
     }
     Ok(())
