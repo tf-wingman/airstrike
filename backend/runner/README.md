@@ -41,6 +41,12 @@ Save the bindings in `bindings/api.json`. One native ID identifies one case revi
 - `targets` narrows the approved target IDs. An empty list uses all selected targets. `prerequisites` lists required capability IDs. `resources` lists exclusive resource IDs. `depends_on` lists profiles that must pass on the same target.
 - `env` supplies nonsecret `TEST_*` strings. The worker supplies available source and package paths in `AIRSTRIKE_SOURCE` and `AIRSTRIKE_PRODUCT`. Keep credentials out of all test assets and evidence.
 
+## Playwright failure screenshots
+
+Screenshots are off by default. For a test page with no sensitive content, set `"env": {"TEST_CAPTURE_SCREENSHOTS": "1"}` in the Playwright profile. The generated probe can save a screenshot when the test fails. The worker only accepts the first six combinations of selected test and attempt, in test-list order with retries adjacent.
+
+The worker reserves `screenshot-<row>-<attempt>.png` under the output directory. Both numbers start at 1. An attachment name in the Playwright report cannot authorize access to a file.
+
 ## Record a check
 
 Append one UTF-8 JSON object per line to the file named by `AIRSTRIKE_EVENTS`. Flush the observation before the corresponding assertion. Keep the native assertion in the test. A native pass alone leaves individual checks unverified.

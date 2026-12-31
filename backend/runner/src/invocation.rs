@@ -189,6 +189,24 @@ impl RunProfile {
         self.plan(Some(selected))
     }
 
+    /// Approved output names for an opted-in Playwright execution. Row
+    /// numbers follow the read-only test list. Only failed attempts retain
+    /// an image. The reporter cannot choose the path.
+    pub fn screenshots(&self, selected: &[String]) -> Vec<String> {
+        if self.runner != Runner::Playwright
+            || self.env.get("TEST_CAPTURE_SCREENSHOTS").map(String::as_str) != Some("1")
+        {
+            return vec![];
+        }
+        (1..=selected.len())
+            .flat_map(|row| {
+                (1..=u64::from(self.retries) + 1)
+                    .map(move |attempt| format!("screenshot-{row}-{attempt}.png"))
+            })
+            .take(6)
+            .collect()
+    }
+
     fn plan(&self, selection: Option<&[String]>) -> Result<Invocation> {
         self.validate()?;
         let mut call = Invocation {
@@ -383,6 +401,32 @@ mod tests {
                 "write::read"
             ]
         );
+    }
+
+    #[test]
+    fn screenshots_require_opt_in_and_use_bounded_selected_row_and_attempt_numbers() {
+        let mut p = profile(Runner::Playwright);
+        let selected = ["a.js › z", "a.js › b", "a.js › c", "a.js › d"].map(String::from);
+        assert!(p.screenshots(&selected).is_empty());
+        p.env.insert("TEST_CAPTURE_SCREENSHOTS".into(), "1".into());
+        p.retries = 1;
+        assert_eq!(
+            p.screenshots(&selected),
+            [
+                "screenshot-1-1.png",
+                "screenshot-1-2.png",
+                "screenshot-2-1.png",
+                "screenshot-2-2.png",
+                "screenshot-3-1.png",
+                "screenshot-3-2.png",
+            ]
+        );
+        assert!(p.screenshots(&[]).is_empty());
+        p.retries = u32::MAX;
+        assert_eq!(p.screenshots(&selected).len(), 6);
+        p.runner = Runner::Pytest;
+        p.retries = 0;
+        assert!(p.screenshots(&selected).is_empty());
     }
 
     #[test]
