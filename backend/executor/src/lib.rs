@@ -222,6 +222,7 @@ pub struct ManualObservation {
 pub struct Workspace {
     pub tests: PathBuf,
     pub source: Option<PathBuf>,
+    pub product_dir: Option<PathBuf>,
     pub output: PathBuf,
     pub remote: BTreeMap<String, airstrike_remote::AuthorizedRemote>,
 }
@@ -231,6 +232,7 @@ impl Workspace {
         Self {
             tests,
             source,
+            product_dir: None,
             output,
             remote: BTreeMap::new(),
         }
