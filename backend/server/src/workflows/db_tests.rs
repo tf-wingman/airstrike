@@ -110,6 +110,16 @@ async fn approval_starts_only_the_reviewed_assignment(db: PgPool) {
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn restart_recovers_git_commit_without_repeating_assignment(db: PgPool) {
+    recover(db, false).await;
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn restore_missing_checkout_and_reconcile_before_retry(db: PgPool) {
+    recover(db, true).await;
+}
+
+async fn recover(db: PgPool, missing: bool) {
     let (_dir, state, router, project) = fixture(db).await;
     let path = format!("/api/projects/{project}/workflows");
     let created = ok(&router, "POST", &path, json!({})).await;
@@ -150,6 +160,18 @@ async fn restart_recovers_git_commit_without_repeating_assignment(db: PgPool) {
     let saved = repo
         .commit_groups_if(&flow.head, "Analyst", &proposal.groups, &[])
         .unwrap();
+    if missing {
+        let away = repo.tests().with_file_name("unavailable");
+        std::fs::rename(repo.tests(), &away).unwrap();
+        super::start(state.clone()).await.unwrap();
+        let history = ok(&router, "GET", &path, Value::Null).await;
+        assert_eq!(history[0]["stages"][0]["status"], "failed");
+        assert!(history[0]["stages"][0].get("pending_write").is_none());
+        std::fs::rename(away, repo.tests()).unwrap();
+        let retry = json!({"action":"retry","stage":"understand","base":saved,
+            "assignment_id":flow.stages[0].id});
+        ok(&router, "POST", &format!("{path}/{id}/control"), retry).await;
+    }
     super::start(state.clone()).await.unwrap();
     super::start(state).await.unwrap();
     let recovered = ok(&router, "GET", &format!("{path}/{id}"), Value::Null).await;

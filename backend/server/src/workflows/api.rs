@@ -102,8 +102,13 @@ async fn plan(
 }
 
 async fn list(State(app): State<App>, Path(project): Path<Uuid>) -> Result<Json<Vec<Workflow>>> {
-    app.project(project).await?;
     let mut db = app.db.acquire().await?;
+    // Preserve access to prior work even if a checkout is temporarily unavailable.
+    sqlx::query("SELECT id FROM workspace.project WHERE id=$1 AND account_id=$2")
+        .bind(project)
+        .bind(app.account_id)
+        .fetch_one(&mut *db)
+        .await?;
     Ok(Json(
         store::list(&mut db, app.account_id, project, None).await?,
     ))
@@ -265,7 +270,9 @@ impl Command {
         use Action::*;
         check_instruction(&self.instruction)?;
         let item = flow.assignment(self.stage);
-        if self.assignment_id.is_some_and(|id| item.id != id) || item.pending_write.is_some() {
+        if self.assignment_id.is_some_and(|id| item.id != id)
+            || (item.pending_write.is_some() && self.action != Retry)
+        {
             return Err(Error::conflict(
                 "The assignment changed. Refresh the workflow.",
             ));
@@ -293,7 +300,8 @@ async fn control(
     Path((project, id)): Path<(Uuid, Uuid)>,
     Json(command): Json<Command>,
 ) -> Result<Json<Workflow>> {
-    let product = app.project(project).await?;
+    // Stop remains available when a checkout has moved or disappeared.
+    let product = app.project(project).await;
     let profile = app.profile().await?;
     let mut tx = store::lock(&app, project).await?;
     if store::latest(&mut tx, app.account_id, project).await? != Some(id) {
@@ -307,6 +315,8 @@ async fn control(
     let mut interrupt = None;
     match command.action {
         Action::Steer => {
+            flow.authorize(&mut tx, &product?.repo, kind == Kind::Maintain)
+                .await?;
             let stage = app
                 .workflows
                 .active(key)
@@ -331,6 +341,7 @@ async fn control(
             claimed = flow.dispatch(&mut tx, &profile, None).await?;
         }
         Action::Approve | Action::Retry | Action::Changes => {
+            let product = product?;
             flow.authorize(&mut tx, &product.repo, kind == Kind::Maintain)
                 .await?;
             flow.head = product.repo.head()?;
@@ -339,13 +350,20 @@ async fn control(
                     "The test repository changed. Review the new revision first.",
                 ));
             }
-            if command.action == Action::Approve {
-                flow.stages[kind as usize].instruction = command.instruction.clone();
+            let assignment = &mut flow.stages[kind as usize];
+            if let Some(saved) = proposal::recover(&product.repo, assignment)? {
+                assignment.revision = saved;
+                assignment.finish(Status::Completed, "Verified the completed Git handoff.");
+                claimed = flow.dispatch(&mut tx, &profile, None).await?;
             } else {
-                state::reopen(&mut flow.stages, kind, &command.instruction)
-                    .map_err(Error::conflict)?;
+                if command.action == Action::Approve {
+                    assignment.instruction = command.instruction.clone();
+                } else {
+                    state::reopen(&mut flow.stages, kind, &command.instruction)
+                        .map_err(Error::conflict)?;
+                }
+                claimed = flow.dispatch(&mut tx, &profile, Some(kind)).await?;
             }
-            claimed = flow.dispatch(&mut tx, &profile, Some(kind)).await?;
         }
     }
     store::event(&mut tx, key, "control", command).await?;

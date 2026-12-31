@@ -282,14 +282,21 @@ impl Job {
             return Ok(());
         };
         let revision = if row.pending_write.is_some() {
-            match &project {
-                Ok(product) => proposal::recover(&product.repo, row)?,
-                Err(_) => {
-                    return Err(Error::conflict(
-                        "Open the test repository to reconcile pending writes.",
-                    ));
-                }
-            }
+            let recovered =
+                project.and_then(|p| proposal::recover(&p.repo, row).map_err(Error::from));
+            let Ok(revision) = recovered else {
+                // The receipt must survive. Keep other projects usable and recheck
+                // the destination before any user-authorized retry.
+                row.status = Status::Failed;
+                row.active_turns.clear();
+                row.message =
+                    "Cannot verify the Git save. Restore the checkout and select Retry.".into();
+                store::event(&mut tx, self.id, "save_unconfirmed", json!({})).await?;
+                flow.save(&mut tx, Some(self.id)).await?;
+                tx.commit().await?;
+                return Ok(());
+            };
+            revision
         } else {
             None
         };
