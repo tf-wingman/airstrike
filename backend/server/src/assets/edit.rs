@@ -59,7 +59,7 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
     public_text(&serde_json::to_string_pretty(&edit.value)?)?;
     let mut changes = Vec::new();
     let base = &edit.base;
-    let value = match edit.path.split_once('/') {
+    let (change, value) = match edit.path.split_once('/') {
         Some(("cases", _)) => {
             let mut case: Case = serde_json::from_value(edit.value.clone())?;
             ensure!(
@@ -78,7 +78,7 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
                 membership(repo, base, &old.suite_id, &case.id, false, &mut changes)?;
             }
             membership(repo, base, &case.suite_id, &case.id, true, &mut changes)?;
-            serde_json::to_value(case)?
+            edited(&edit.path, &case)?
         }
         Some(("suites", _)) => {
             let mut suite: Suite = serde_json::from_value(edit.value.clone())?;
@@ -104,7 +104,7 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
                     );
                 }
             }
-            serde_json::to_value(suite)?
+            edited(&edit.path, &suite)?
         }
         Some(("procedures", _)) if actor == Actor::User => {
             let mut procedure: Procedure = serde_json::from_value(edit.value.clone())?;
@@ -114,17 +114,23 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
                 procedure.revision,
                 previous.as_ref().map(|p| (p.revision, p == &procedure)),
             )?;
-            serde_json::to_value(procedure)?
+            edited(&edit.path, &procedure)?
         }
         _ => bail!("This actor cannot write that type of asset."),
     };
-    changes.push(document(&edit.path, &value)?);
+    changes.push(change);
     let revision = repo.commit(base, user, &edit.reason, &changes)?;
     Ok(Saved {
         revision,
         path: edit.path.clone(),
         value,
     })
+}
+
+// Use the same field order as the designer for Git. A JSON Value would sort
+// the keys and turn a one-field edit into a rewrite of the entire record.
+fn edited(path: &str, record: &impl Serialize) -> Result<(Change, Value)> {
+    Ok((document(path, record)?, serde_json::to_value(record)?))
 }
 
 pub(super) fn document(path: &str, value: &impl Serialize) -> Result<Change> {
@@ -315,6 +321,35 @@ mod tests {
 
     fn get(repo: &Repo, sha: &str, path: &str) -> Value {
         serde_json::from_slice(&repo.read(sha, path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_title_edit_changes_only_the_title_and_revision_of_a_generated_case() {
+        let (_scratch, repo, base) = setup();
+        let path = "cases/read.json";
+        let record: Case = serde_json::from_value(case()).unwrap();
+        let mut output = airstrike_harness::Output::default();
+        output.put_json(path, &record).unwrap();
+        let generated = &output.files[path];
+        let base = repo
+            .commit(
+                &base,
+                "Designer",
+                "Describe",
+                &[Change::write(path, generated.as_bytes())],
+            )
+            .unwrap();
+        let mut request = edit(&base, path, case());
+        request.value["title"] = json!("Read a record");
+        let saved = save(&repo, "Reviewer", &request, Actor::Coordinator).unwrap();
+        let after = repo.read(&saved.revision, path).unwrap();
+        assert_eq!(
+            after,
+            generated
+                .replace("\"revision\": 1", "\"revision\": 2")
+                .replace("\"title\": \"Read\"", "\"title\": \"Read a record\"")
+                .as_bytes()
+        );
     }
 
     #[test]
