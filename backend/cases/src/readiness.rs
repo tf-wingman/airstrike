@@ -94,6 +94,11 @@ impl Check {
 }
 
 impl Case {
+    /// Only a native test can supply a captured value for a later comparison.
+    pub(crate) fn manual_only(&self) -> bool {
+        self.implementation == "manual" || self.checks().all(|c| !c.manual_by.is_empty())
+    }
+
     /// Return precise gaps for a reviewer, including the variant and check ID
     /// for each missing required expectation.
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
@@ -205,6 +210,7 @@ impl Case {
 
     fn step_gaps(&self, mode: Mode, gaps: &mut Vec<Diagnostic>) {
         gaps.extend(control_gaps(&self.steps, &self.actor));
+        let manual_only = self.manual_only();
         let mut behavior = false;
         let mut ready = false;
         for step in &self.steps {
@@ -233,7 +239,16 @@ impl Case {
                 }
                 behavior |= check.required && !step.cleanup;
                 for variant in &self.variants {
-                    if check.expected.is_some() || variant.expected.contains_key(&check.id) {
+                    let expected = check
+                        .expected
+                        .as_ref()
+                        .or_else(|| variant.expected.get(&check.id));
+                    if manual_only && expected.is_some_and(|v| v.get("$output").is_some()) {
+                        gaps.push(Diagnostic::gap(
+                            format!("variants[{}].expected[{}]", variant.id, check.id),
+                            "A manual test cannot record $output. Use a literal, $input or judgment with a written comparison rule.",
+                        ));
+                    } else if expected.is_some() {
                         ready |= !step.cleanup && missing.is_empty();
                     } else if check.required && mode == Mode::Accept {
                         gaps.push(Diagnostic::gap(
@@ -350,7 +365,36 @@ mod tests {
         for check in case.steps.iter_mut().flat_map(|s| &mut s.checks) {
             check.manual_by = "Test operator".into();
         }
+        case.steps[2].checks[0].comparison = "judgment".into();
+        case.steps[2].checks[0].expected = Some(json!("Match the ID recorded at setup."));
         assert!(case.validate(Mode::Accept).is_ok());
+    }
+
+    #[test]
+    fn only_a_native_capture_can_supply_a_manual_expectation() {
+        let mut case = example();
+        case.steps[2].checks[0].manual_by = "Reviewer".into();
+        assert!(case.validate(Mode::Accept).is_ok());
+        assert!(case.resolve("viewer").unwrap().unresolved.is_empty());
+
+        for check in case.steps.iter_mut().flat_map(|s| &mut s.checks) {
+            check.manual_by = "Reviewer".into();
+        }
+        assert!(case.validate(Mode::Accept).is_err());
+        case.implementation = "manual".into();
+        assert!(case.validate(Mode::Draft).is_ok());
+        assert_eq!(case.resolve("editor").unwrap().unresolved, ["identity"]);
+        let capture = case.steps[2].checks[0].expected.take().unwrap();
+        case.variants[0].expected.insert("identity".into(), capture);
+        case.variants[1]
+            .expected
+            .insert("identity".into(), json!("known"));
+        let issues = case.diagnostics();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].path, "variants[editor].expected[identity]");
+        assert!(issues[0].message.contains("judgment"));
+        assert!(case.validate(Mode::Accept).is_err());
+        assert!(case.resolve("viewer").unwrap().unresolved.is_empty());
     }
 
     #[test]

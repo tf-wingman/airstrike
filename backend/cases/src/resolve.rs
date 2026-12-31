@@ -244,6 +244,7 @@ impl Case {
     fn resolve_row(&self, variant: &Variant) -> Result<ResolvedCase> {
         let mut steps = self.steps.clone();
         let mut unresolved = Vec::new();
+        let manual_only = self.manual_only();
         for step in &mut steps {
             if step.actor.trim().is_empty() {
                 step.actor.clone_from(&self.actor);
@@ -255,12 +256,20 @@ impl Case {
                 if check.expected.is_none() {
                     check.expected = variant.expected.get(&check.id).cloned();
                 }
+                // Inspect the reference before resolving an input. A literal
+                // input may itself be shaped like an output reference.
+                let needs_capture = manual_only
+                    && check
+                        .expected
+                        .as_ref()
+                        .is_some_and(|v| v.get("$output").is_some());
                 if let Some(value) = &check.expected
                     && let Some(("$input", name)) = reference(value)?
                 {
                     check.expected = Some(variant.inputs[name].clone());
                 }
-                if check.expected.is_none()
+                if needs_capture
+                    || check.expected.is_none()
                     || !check
                         .missing_fields(self.implementation == "manual")
                         .is_empty()
