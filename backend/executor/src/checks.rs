@@ -159,7 +159,10 @@ fn observations(
                     if event.outcome == Passed {
                         result.evaluate(event.actual.clone(), check.tolerance, None);
                     } else {
-                        result.actual = Some(event.actual.clone());
+                        // The prerequisite event uses null as a placeholder.
+                        // A comparison against a real JSON null is different.
+                        result.actual = (event.outcome != Blocked || !event.actual.is_null())
+                            .then(|| event.actual.clone());
                         result.outcome = event.outcome;
                         result.reason.clone_from(&event.reason);
                     }
@@ -304,6 +307,20 @@ impl VariantResult {
             duration_ms: native.and_then(|n| n.duration_ms),
         };
         attempt.settle(case);
+        // Native wrappers start before they can check their prerequisites.
+        // Retain the invocation and its verdict, but do not count an action
+        // when the only evidence is a missing prerequisite.
+        if attempt.outcome == Blocked
+            && native.is_some_and(|n| {
+                n.trials == 0
+                    && n.captures.is_empty()
+                    && n.observations
+                        .iter()
+                        .all(|o| o.outcome == Blocked && o.actual.is_null())
+            })
+        {
+            attempt.started = false;
+        }
         self.attempts.push(attempt);
         self.refresh();
         Ok(())
@@ -491,6 +508,30 @@ mod tests {
             .unwrap();
         assert_eq!(row.outcome, Blocked);
         assert_eq!(row.reason, "No display");
+        let first = &row.attempts[0];
+        assert!(!first.started);
+        assert_eq!(first.native_outcome, Some(Skipped));
+        assert_eq!(first.checks[0].actual, None);
+        native.outcome = Passed;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[1].outcome, Blocked);
+        assert!(!row.attempts[1].started);
+        native.captures.insert("request.id".into(), json!("saved"));
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert!(row.attempts[2].started);
+    }
+
+    #[test]
+    fn null_can_still_be_the_observed_product_value() {
+        let (case, binding, mut row, mut native) = sample();
+        native.observations[0].actual = Value::Null;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Failed);
+        assert!(row.attempts[0].started);
+        assert_eq!(row.attempts[0].checks[0].actual, Some(Value::Null));
     }
 
     #[test]

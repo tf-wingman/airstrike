@@ -148,7 +148,7 @@ impl State {
                         binding.native_id, attempt.attempt, native.attachments.len(),
                     ));
                 }
-                if p.cleanup_error.is_some() || (abnormal && attempt.started) {
+                if p.cleanup_error.is_some() || (abnormal && native.started) {
                     attempt.missing_cleanup();
                 }
                 if attempt.cleanup.is_some_and(|outcome| outcome != Passed) {
