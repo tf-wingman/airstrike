@@ -254,7 +254,9 @@ impl RunProfile {
             }
             Runner::Cargo => {
                 call.env.insert("CARGO_NET_OFFLINE".into(), "true".into());
-                args.push("test".into());
+                // Several profiles can compile at once. Bound the compiler
+                // pool during collection as well as during execution.
+                args.extend(["test".into(), "--jobs=3".into()]);
                 args.extend_from_slice(&self.args);
                 if !self
                     .args
@@ -338,6 +340,7 @@ mod tests {
             (Runner::Pytest, vec!["@response"]),
             (Runner::Pytest, vec!["../tests"]),
             (Runner::Cargo, vec!["--lib", "--bin", "bin"]),
+            (Runner::Cargo, vec!["--jobs=8"]),
             (Runner::Cargo, vec!["--config", "other"]),
             (Runner::Playwright, vec!["--config", "/outside"]),
             (Runner::Playwright, vec!["--project", "*"]),
@@ -377,7 +380,7 @@ mod tests {
         let mut p = profile(Runner::Cargo);
         assert_eq!(
             p.collection().unwrap().args,
-            ["test", "--lib", "--", "--list"]
+            ["test", "--jobs=3", "--lib", "--", "--list"]
         );
         p.args = [
             "--manifest-path",
@@ -391,6 +394,7 @@ mod tests {
             p.execution(&["write::read".into()]).unwrap().args,
             [
                 "test",
+                "--jobs=3",
                 "--manifest-path",
                 "tests/demo/Cargo.toml",
                 "--test",
