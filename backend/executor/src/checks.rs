@@ -601,6 +601,28 @@ mod tests {
     }
 
     #[test]
+    fn a_native_pass_cannot_substitute_diagnostics_for_a_captured_object() {
+        let (mut case, binding, mut row, mut native) = sample();
+        let expected = json!({"name": "A"});
+        case.steps[1].checks[0].expected = Some(json!({"$output":"read.key"}));
+        native.captures.insert("read.key".into(), expected.clone());
+        native.capture_offsets.insert("read.key".into(), 0);
+        let bundle = json!({"actual":expected, "matches":true});
+        native.observations[0].actual = bundle.clone();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Failed);
+        let check = &row.attempts[0].checks[0];
+        assert_eq!(check.actual, Some(bundle));
+        assert_eq!(check.expected.as_ref(), Some(&expected));
+        native.observations[0].actual = expected;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[1].outcome, Passed);
+        assert_eq!(row.attempts[0].outcome, Failed);
+    }
+
+    #[test]
     fn earlier_step_capture_is_scoped_to_one_attempt() {
         let (mut case, binding, mut row, mut native) = sample();
         case.steps[1].checks[0].expected = Some(json!({"$output":"read.key"}));
