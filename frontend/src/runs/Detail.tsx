@@ -9,7 +9,7 @@ import { Reports } from './Reports'
 import { Issues, SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
 import { count, isProcedure, projectPath, purposes } from './campaign'
-import { active, fileUrl, needsRecovery, type Counts, type Run } from './run'
+import { active, fileUrl, needsRecovery, requiredGaps, type Counts, type Run } from './run'
 import type { Observation, Outcome } from './results'
 import './detail.css'
 
@@ -21,7 +21,7 @@ function caseTitle(run: Run, id: string) {
 
 function Coverage({ counts }: { counts: Counts }) {
   return <section className="run-coverage">
-    <h2>{count(counts.required_gaps, 'required gap')}</h2>
+    <h2>{requiredGaps(counts)}</h2>
     <p>{count(counts.selected, 'target assignment')} · {count(counts.attempts, 'attempt')} · {count(counts.trials, 'generated trial')}</p>
     <div className="row">{outcomes.map(outcome => <span className="row" key={outcome}>
       <Status value={outcome} />{counts[outcome]}

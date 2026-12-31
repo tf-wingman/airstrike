@@ -1,8 +1,14 @@
-import type { Selection } from './campaign'
+import { count, type Selection } from './campaign'
 import type { Outcome, VariantResult } from './results'
 
 export type Counts = Record<Outcome | 'cases' | 'variants' | 'trials' | 'attempts' | 'discovered' | 'collected'
-  | 'selected' | 'started' | 'checked' | 'completed' | 'required_gaps', number>
+  | 'selected' | 'started' | 'checked' | 'completed' | 'required_gaps', number> & { required_obligations?: number }
+
+export function requiredGaps({ required_gaps: gaps, required_obligations: total }: Counts) {
+  if (total === 0) return 'No required obligations recorded'
+  if (total === undefined) return count(gaps, 'required gap')
+  return `Required evidence gaps · ${gaps} of ${total}`
+}
 
 interface Progress {
   total: number

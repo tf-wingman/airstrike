@@ -4,7 +4,7 @@ import type { PageProps } from '../types'
 import { Timestamp, useRefresh } from './Overview'
 import { count, projectPath, purposes } from './campaign'
 import { Status } from './Status'
-import { active, type Run } from './run'
+import { active, requiredGaps, type Run } from './run'
 import { Files } from './Reports'
 import './history.css'
 
@@ -42,7 +42,7 @@ export function History({ product, navigate, refreshKey }: PageProps) {
             {active(run) && run.progress ? <p>{run.progress.completed} of {run.progress.total} assignments · {run.progress.blocked} blocked</p> :
               run.counts && <>
                 <p>{run.counts.passed} of {run.counts.selected} passed · {run.counts.failed} failed</p>
-                <p>{count(run.counts.attempts, 'attempt')} · {count(run.counts.required_gaps, 'required gap')}</p>
+                <p>{count(run.counts.attempts, 'attempt')} · {requiredGaps(run.counts)}</p>
               </>}
             {run.error && <p>{run.error}</p>}
           </td>

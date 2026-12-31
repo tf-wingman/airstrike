@@ -165,6 +165,7 @@ pub fn coverage(meta: &ReportMeta, plan: &Campaign, run: &RunResult) -> Result<C
             }
         }
     }
+    counts.required_obligations = Some(obligations.len());
     counts.required_gaps = obligations.values().filter(|gaps| !gaps.is_empty()).count();
     Ok(Coverage {
         counts,
@@ -282,6 +283,30 @@ pub(crate) fn sample() -> (ReportMeta, Campaign, RunResult) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguish_zero_obligations_from_zero_missing_results() {
+        let (mut meta, plan, run) = sample();
+        let counts = coverage(&meta, &plan, &run).unwrap().counts;
+        assert_eq!(
+            (counts.required_gaps, counts.required_obligations),
+            (0, Some(1))
+        );
+        meta.required_obligations.clear();
+        let empty = coverage(&meta, &plan, &run).unwrap().counts;
+        assert_eq!(
+            (empty.required_gaps, empty.required_obligations),
+            (0, Some(0))
+        );
+        let mut old = serde_json::to_value(empty).unwrap();
+        old.as_object_mut().unwrap().remove("required_obligations");
+        assert_eq!(
+            serde_json::from_value::<Counts>(old)
+                .unwrap()
+                .required_obligations,
+            None
+        );
+    }
 
     #[test]
     fn release_evidence_matches_revision_binding_and_build() {

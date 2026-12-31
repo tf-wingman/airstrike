@@ -10,6 +10,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('separates an empty plan from full evidence for known obligations', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json([0, 8].map(total => ({
+    id: `sample-${total}`, generation: 1, status: 'completed', created_at: '2026-12-31T12:00:00Z',
+    selection: { purpose: 'release', targets: ['host'] }, files: [], unavailable: [],
+    counts: { attempts: 8, required_gaps: 0, required_obligations: total },
+  })))))
+  render(<History {...page()} />)
+  expect(await screen.findByText(/No required obligations recorded/)).toBeTruthy()
+  expect(screen.getByText(/Required evidence gaps · 0 of 8/)).toBeTruthy()
+})
+
 it('shows the original trigger, gaps and available run files separately from run completion', async () => {
   const props = page()
   const id = '019b6f40-32ba-7365-80db-21dfeb380f02'

@@ -93,6 +93,9 @@ pub struct Counts {
     pub skipped: usize,
     pub incomplete: usize,
     pub unverified: usize,
+    /// Earlier saved counts have no denominator. Zero means an empty set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_obligations: Option<usize>,
     pub required_gaps: usize,
 }
 
