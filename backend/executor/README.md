@@ -30,6 +30,10 @@ For example, select profiles `prepare` and `read`. Give both the local resource 
 | Recover | Read stored receipts and continue pending work. Hold an interrupted dispatch with no receipt for review. |
 | Retry | Append attempts within the original limits. Recreate selected prerequisites that supplied a shared directory. Keep unrelated passes and the first failure. |
 
+For a test with automated and manual checks, record a pending review on the
+original attempt when the automated checks pass. A missing review does not
+prevent retrying a failed or unstarted test. Each retry needs its own evidence.
+
 Start a new run after any change to the frozen inputs. A completed campaign can still contain failed, blocked or unverified work.
 
 On a normal server shutdown, the executor stops assigning work and gets up to

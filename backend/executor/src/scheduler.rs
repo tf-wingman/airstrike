@@ -15,11 +15,37 @@ use tokio::{
 use crate::{
     Campaign, Control,
     Outcome::*,
-    Progress, RunResult, Start, Workspace,
+    Progress, RunResult, Start, VariantResult, Workspace,
     checkpoint::{State, Store},
     plan::Phase,
     worker::{Receipt, Worker},
 };
+
+impl VariantResult {
+    fn retry_native(&self) -> bool {
+        if self.outcome == Passed {
+            return false;
+        }
+        let Some(last) = self.attempts.last() else {
+            return true;
+        };
+        if last.outcome == Passed || last.cleanup.is_some_and(|o| o != Passed) {
+            return false;
+        }
+        // A reviewer cannot supply a missing native result. Wait only when
+        // the runner succeeded and the automated observations support it.
+        let awaiting_review = last
+            .checks
+            .iter()
+            .any(|c| c.required && !c.manual_by.is_empty() && c.manual.is_none());
+        !awaiting_review
+            || !last.started
+            || last.native_outcome != Some(Passed)
+            || last.checks.iter().any(|c| {
+                c.manual_by.is_empty() && (c.outcome == Failed || c.required && c.outcome != Passed)
+            })
+    }
+}
 
 impl State {
     fn recover(&mut self, c: &Campaign, ws: &Workspace) -> Result<bool> {
@@ -46,18 +72,7 @@ impl State {
                 .members
                 .iter()
                 .copied()
-                .filter(|m| {
-                    let row = &self.run.results[m.row];
-                    row.outcome != Passed
-                        && row.attempts.last().is_none_or(|a| {
-                            a.outcome != Passed
-                                && a.cleanup.is_none_or(|o| o == Passed)
-                                && !a
-                                    .checks
-                                    .iter()
-                                    .any(|c| !c.manual_by.is_empty() && c.manual.is_none())
-                        })
-                })
+                .filter(|m| self.run.results[m.row].retry_native())
                 .collect();
             if !batch.remaining.is_empty() {
                 count += batch.remaining.len();
@@ -705,6 +720,67 @@ mod tests {
         let waiting = run(c, ws.clone(), Start::Retry, Control::Run).await;
         assert_eq!(waiting.results, retry.results);
         assert!(!ws.output.join("invocation-1").exists());
+    }
+
+    #[test]
+    fn a_pending_manual_check_only_holds_successful_native_work() {
+        for (native, actual, required, retry) in [
+            (None, None, true, true),
+            (Some(Failed), None, false, true),
+            (Some(Failed), Some(403), true, true),
+            (Some(Passed), None, true, true),
+            (Some(Passed), Some(200), true, true),
+            (Some(Passed), Some(403), true, false),
+        ] {
+            let (_root, ws) = sandbox();
+            let mut c = campaign();
+            let checks = &mut c.cases[0].steps[1].checks;
+            let mut review = checks[0].clone();
+            review.id = "visual".into();
+            review.manual_by = "operator".into();
+            review.required = required;
+            checks.push(review);
+            let (_store, mut state) = Store::create(&c, &ws).unwrap();
+            let mut process = airstrike_sandbox::Outcome {
+                code: Some(if native == Some(Failed) { 1 } else { 0 }),
+                ..Default::default()
+            };
+            if let Some(verdict) = native {
+                let failure = if verdict == Failed { "<failure/>" } else { "" };
+                process.files.insert("junit.xml".into(), format!(
+                    r#"<testsuite><testcase classname="test_api" name="test_rename">{failure}</testcase></testsuite>"#
+                ));
+            }
+            if let Some(value) = actual {
+                process.files.insert(
+                    "events.jsonl".into(),
+                    serde_json::json!({
+                        "native_id":"test_api.py::test_rename","step_id":"request",
+                        "check_id":"status","actual":value,"outcome":"passed"
+                    })
+                    .to_string(),
+                );
+            }
+            state.batches[0].active = Some(1);
+            state.batches[0].phase = Phase::Execute;
+            state
+                .receive(
+                    &c,
+                    0,
+                    Receipt {
+                        process,
+                        elapsed_ms: 1,
+                    },
+                )
+                .unwrap();
+            state.run.state = "completed".into();
+            let first = state.run.results[0].clone();
+            assert_eq!(first.attempts[0].native_outcome, native);
+            assert!(first.attempts[0].checks[1].manual.is_none());
+            assert_eq!(state.retry(&c).unwrap(), retry, "{first:#?}");
+            assert_eq!(state.batches[0].phase == Phase::Collect, retry);
+            assert_eq!(state.run.results[0], first);
+        }
     }
 
     #[tokio::test]
