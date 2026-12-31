@@ -288,3 +288,72 @@ async fn live_isolated_json_turn() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn reject_tool_requests_and_stop_the_turn() {
+    let (session, mut server) = Mock::start(|_| {}).await;
+    server.turn().await;
+    server
+        .write(json!({
+            "method":"item/tool/call","id":"server-call",
+            "params":{"threadId":"ours","turnId":"current","tool":"example"}
+        }))
+        .await;
+    let error = session
+        .unwrap()
+        .turn(request(), None, None)
+        .await
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("Unexpected Codex request"));
+    server.read("turn/start").await;
+    let response: Value = serde_json::from_str(&server.0.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(response["id"], "server-call");
+    assert_eq!(response["error"]["code"], -32601);
+    assert!(response.get("result").is_none());
+    assert_eq!(
+        server.read("turn/interrupt").await["params"]["turnId"],
+        "current"
+    );
+}
+
+#[tokio::test]
+async fn reuse_a_conversation_without_reusing_an_earlier_answer() {
+    let (session, mut server) = Mock::start(|_| {}).await;
+    let mut session = session.unwrap();
+    server.turn().await;
+    server.answer(r#"{"ok":true}"#).await;
+    server.done("completed").await;
+    let first = session.turn(request(), None, None).await.unwrap();
+    server.read("turn/start").await;
+    server
+        .write(json!({"id":4,"result":{"turn":{"id":"next"}}}))
+        .await;
+    server.answer(r#"{"ok":false}"#).await;
+    server.done("completed").await;
+    server
+        .event(
+            "item/agentMessage/delta",
+            json!({"turnId":"next","delta":"partial"}),
+        )
+        .await;
+    server
+        .event(
+            "item/completed",
+            json!({"turnId":"next","item":{
+                "type":"agentMessage","phase":"partial_answer","text":"partial"
+            }}),
+        )
+        .await;
+    server
+        .write(json!({"method":"turn/completed","params":{
+            "threadId":"ours","turn":{"id":"next","status":"completed"}
+        }}))
+        .await;
+    let error = session.turn(request(), None, None).await.err().unwrap();
+    assert!(error.to_string().contains("without a final answer"));
+    assert_eq!(
+        server.read("turn/start").await["params"]["threadId"],
+        first.thread_id
+    );
+}
