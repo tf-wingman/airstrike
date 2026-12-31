@@ -122,6 +122,7 @@ fn reusable<'a>(
         .filter(|row| {
             row.decision == "include"
                 && row.id == row.identity()
+                && row.supported()
                 && facts.get(&row.operation_id) == Some(&row.facts_key)
                 && row
                     .existing_tests
@@ -478,6 +479,10 @@ mod tests {
         };
         let offer = candidates(&stage, &op);
         assert_eq!(offer.len(), 2);
+        let mut old_invalid = old.obligations.clone();
+        old_invalid[0].observations = vec!["saved: check in a new session".into()];
+        let facts = BTreeMap::from([(&op.id, facts_key(&stage, &op, &assessment))]);
+        assert_eq!(reusable(&old_invalid, &facts, &[]).len(), 1);
         let reply = json!({"obligations":[],"reuse":old.selected});
         let (rows, gaps) = proposal::validate(reply.clone(), &[&op], &[], &[], &offer)?;
         let new = select("source-1", "test-2", 1, 10, rows, gaps);
