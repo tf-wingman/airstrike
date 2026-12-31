@@ -6,6 +6,7 @@ use std::path::Path;
 use airstrike_assessment::{
     Assessment,
     evidence::{add_task_sources, current_assessment, extract},
+    interfaces::{add_entrypoints, declarations},
 };
 use airstrike_discovery::{Inventory, Options, redact, scan};
 use airstrike_harness::Stage;
@@ -104,33 +105,18 @@ pub fn work(
     for t in &upstream {
         anchors.entry(&t.path).or_default().insert(t.line);
     }
-    let surfaces: BTreeSet<_> = obligations.iter().flat_map(|o| &o.surface_ids).collect();
-    for surface in &index.surfaces {
-        if surfaces.contains(&surface.id) {
-            anchors
-                .entry(&surface.path)
-                .or_default()
-                .insert(surface.line);
-        }
-    }
-    let entrypoints: Vec<_> = index
-        .files
+    let operations: Vec<_> = evidence
+        .assessment
+        .operations
         .iter()
-        .filter(|file| {
-            let path = Path::new(&file.path);
-            let dir = path.parent().unwrap_or(Path::new(""));
-            (file.kind == "manifest"
-                || matches!(
-                    path.file_name().and_then(|n| n.to_str()),
-                    Some("main.rs" | "lib.rs" | "__init__.py" | "index.ts" | "main.py")
-                ))
-                && anchors.keys().any(|name| Path::new(name).starts_with(dir))
-        })
-        .map(|f| f.path.as_str())
+        .filter(|op| obligations.iter().any(|o| o.operation_id == op.id))
         .collect();
-    for path in entrypoints.into_iter().take(12) {
-        anchors.entry(path).or_default().insert(1);
-    }
+    let surfaces: BTreeSet<_> = operations
+        .iter()
+        .flat_map(|op| &op.surface_ids)
+        .chain(obligations.iter().flat_map(|o| &o.surface_ids))
+        .collect();
+    add_entrypoints(index, &surfaces, &mut anchors);
     add_task_sources(
         index,
         &evidence.assessment,
@@ -168,6 +154,7 @@ pub fn work(
     json!({
         "assignments":batch, "source_revision":plan.source_revision,
         "obligations":intent, "upstream_candidates":upstream,
+        "declarations":declarations(&operations, index),
         "source_excerpts":excerpts, "unavailable_source_count":omitted,
         "correct_these_errors":correction
     })
@@ -222,6 +209,10 @@ mod tests {
         let file = |name: &str, value: &str| std::fs::write(root.path().join(name), value).unwrap();
         file("catalog.py", "def save(title): return title");
         file(
+            "adapter.rs",
+            "pub fn store(title: &str) -> usize {\n    title.len()\n}",
+        );
+        file(
             "test_catalog.py",
             "def test_save(): raise Exception('hidden-test')",
         );
@@ -237,6 +228,13 @@ mod tests {
             },
         )
         .unwrap();
+        let store = index
+            .surfaces
+            .iter()
+            .find(|s| s.name == "store")
+            .unwrap()
+            .id
+            .clone();
         let evidence = Evidence {
             files: index,
             assessment: Assessment {
@@ -244,6 +242,7 @@ mod tests {
                 source_revision: "commit".into(),
                 operations: vec![Operation {
                     id: "save".into(),
+                    surface_ids: vec![store],
                     questions: vec!["Q3".into()],
                     ..Default::default()
                 }],
@@ -312,6 +311,8 @@ mod tests {
         assert!(!data.to_string().contains("test_catalog.py"));
         assert!(!data.to_string().contains("forbidden.py"));
         assert!(data.to_string().contains("def save(title)"));
+        assert_eq!(data["declarations"]["assigned"][0]["symbol"], "store");
+        assert!(data["source_excerpts"].to_string().contains("title.len()"));
         assert!(data.to_string().contains("MAX_TITLE = 17"));
         assert!(!data.to_string().contains("out_of_scope"));
         assert!(!data.to_string().contains("other_product_question"));
