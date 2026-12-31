@@ -85,19 +85,14 @@ impl Review {
             }
         }
 
-        // Suites group user tasks. An explicit workflow may also connect
-        // operations in different suites. Do not join isolated unit checks.
-        for case in active.values() {
-            if active.values().any(|other| {
-                case.id != other.id
-                    && (case.operation != other.operation
-                        || case.implementation != other.implementation)
-                    && (case.suite_id == other.suite_id
-                        || case.method == "workflow"
-                        || other.method == "workflow")
-            }) {
-                candidates.insert(case.id.clone());
-            }
+        // A write and its next reader can each be an example in a separate
+        // suite. The full-record reviewer must establish a real handoff.
+        if let Some(first) = active.values().next()
+            && active.values().any(|other| {
+                first.operation != other.operation || first.implementation != other.implementation
+            })
+        {
+            candidates.extend(active.keys().map(|id| (*id).clone()));
         }
         review.cases = candidates
             .into_iter()
@@ -470,6 +465,29 @@ mod tests {
         value.insert("journey_review".into(), json!("old unsplit selection"));
         let old: crate::Design = serde_json::from_value(legacy).unwrap();
         assert!(old.reviewed_groups.is_empty());
+    }
+
+    #[test]
+    fn two_single_case_suites_can_supply_a_writer_and_a_reader() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = context(tmp.path(), 0);
+        let (plan, mut delivery) = pair(&ctx);
+        let reader = delivery.cases.get_mut("inspect").unwrap();
+        reader.suite_id = "inspection".into();
+        reader.revision += 1;
+        // A case with unconfirmed links must stay out of the review.
+        assert!(
+            Review::collect(&ctx, &plan, &delivery)
+                .unwrap()
+                .cases
+                .is_empty()
+        );
+        let reader = &delivery.cases["inspect"];
+        let links = delivery.index.suggested_links(&reader.id).to_vec();
+        delivery.index.confirm_links(reader, &plan, links).unwrap();
+        let review = Review::collect(&ctx, &plan, &delivery).unwrap();
+        assert_eq!(review.cases.len(), 2);
+        assert!(review.cases.iter().all(|c| c.method == "example"));
     }
 
     #[test]
