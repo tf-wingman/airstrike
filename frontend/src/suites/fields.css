@@ -101,3 +101,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.suite-edit .suite-edit-trail {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.suite-edit-trail select {
+  flex: none;
+  max-width: 36%;
+}
+
+.suite-edit :is([data-part], input, textarea) {
+  scroll-margin-block-start: 110px;
+}

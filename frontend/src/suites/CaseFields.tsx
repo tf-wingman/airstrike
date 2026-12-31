@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from 'react'
 import { Plus } from 'lucide-react'
 import { useResource } from '../api'
+import type { Params } from '../types'
 import type { DraftCase, DraftCheck, DraftStep, DraftVariant } from './draft'
 import type { Tree, Values } from './records'
 import { Fields, Lines, RowControls, Text } from './Fields'
@@ -27,7 +28,7 @@ function Methods({ value, set }: Editor<DraftCase>) {
   const missing = method?.required.filter(key => !value.parameters.some(f => f.name === key)) ?? []
 
   return <section className="stack">
-    <h2>Method</h2>
+    <h2 data-part="Method" tabIndex={-1}>Method</h2>
     {catalog.error && <p role="alert" className="error">{catalog.error} <button type="button" className="link" onClick={catalog.reload}>Retry</button></p>}
     <div className="suite-columns">
       <label className="field">Test method
@@ -129,7 +130,7 @@ function StepFields({ value, set }: Editor<DraftStep>) {
   </>
 }
 
-export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tree }) {
+export function CaseFields({ tree, value, set, selected }: Editor<DraftCase> & { tree: Tree, selected?: Params }) {
   const checks = value.steps.flatMap(s => s.checks)
   const inputs = [...new Set(value.steps.flatMap(s => s.inputs ?? []))]
   return <>
@@ -140,7 +141,7 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
       </select>
     </label>
     <section className="stack">
-      <h2>Intent</h2>
+      <h2 data-part="Intent" tabIndex={-1}>Intent</h2>
       <Text label="Guarantee" multiline value={value.guarantee} set={guarantee => set({ ...value, guarantee })}/>
       <Text label="Basis" multiline value={value.basis} set={basis => set({ ...value, basis })}/>
       <Text label="Risk" multiline value={value.risk} set={risk => set({ ...value, risk })}/>
@@ -152,7 +153,7 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
       </div>
     </section>
     <section className="stack">
-      <h2>Scope</h2>
+      <h2 data-part="Scope" tabIndex={-1}>Scope</h2>
       <div className="suite-columns">
         <Text label="Actor" value={value.actor} set={actor => set({ ...value, actor })}/>
         <Text label="Operation" value={value.operation} set={operation => set({ ...value, operation })}/>
@@ -164,7 +165,7 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
     </section>
     <Methods value={value} set={set}/>
     <section className="stack">
-      <h2>Setup</h2>
+      <h2 data-part="Setup" tabIndex={-1}>Setup</h2>
       <Text label="Starting state" multiline value={value.setup} set={setup => set({ ...value, setup })}/>
       <div className="suite-columns">
         <Lines label="Prerequisites" values={value.prerequisites} set={prerequisites => set({ ...value, prerequisites })}/>
@@ -174,9 +175,9 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
       <Fields title="Rules" nameLabel="Rule ID" valueLabel="Version" entries={value.rules} set={rules => set({ ...value, rules })}/>
     </section>
     <section className="stack">
-      <h2>Variants</h2>
+      <h2 data-part="Variants" tabIndex={-1}>Variants</h2>
       <p className="muted">Quote text in JSON values. The value <code>null</code> is explicit. Set each expectation here or on the shared check.</p>
-      {value.variants.map((v, i) => <Group key={i} open={!v.id || value.variants.length === 1} data-variant={v.id}>
+      {value.variants.map((v, i) => <Group key={i} open={!v.id || value.variants.length === 1 || v.id === selected?.variant} data-variant={v.id}>
         <summary>Variant {i + 1} · {v.id || 'New'}</summary>
         <div className="stack suite-nested">
           <RowControls label={'variant ' + (i + 1)} rows={value.variants} index={i} set={variants => set({ ...value, variants })}/>
@@ -189,11 +190,12 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
       </button>
     </section>
     <section className="stack">
-      <h2>Actions and checks</h2>
+      <h2 data-part="Actions and checks" tabIndex={-1}>Actions and checks</h2>
       <p className="muted">A shared expectation may reference an input, a prior output or a pinned rule.{' '}
         <code>{'{"$input":"name"}'}</code> · <code>{'{"$output":"read.name"}'}</code> · <code>{'{"$rule":"format"}'}</code>
       </p>
-      {value.steps.map((step, i) => <Group key={i} open={!step.id || value.steps.length === 1} data-step={step.id}>
+      {value.steps.map((step, i) => <Group key={i} data-step={step.id}
+        open={!step.id || value.steps.length === 1 || step.checks.some(c => c.id === selected?.check_id)}>
         <summary>Step {i + 1} · {step.id || 'New'} · {step.checks.length} {step.checks.length === 1 ? 'check' : 'checks'}</summary>
         <div className="stack suite-nested">
           <RowControls label={'step ' + (i + 1)} ordered rows={value.steps} index={i} set={steps => set({ ...value, steps })}/>
@@ -204,6 +206,6 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
         <Plus/>Add step
       </button>
     </section>
-    <Text label="Cleanup" multiline value={value.cleanup} set={cleanup => set({ ...value, cleanup })}/>
+    <Text label="Cleanup" part="Cleanup" multiline value={value.cleanup} set={cleanup => set({ ...value, cleanup })}/>
   </>
 }

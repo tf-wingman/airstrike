@@ -52,6 +52,7 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
     : undefined
   const active = useRef(false)
   const issue = useRef<HTMLDivElement>(null)
+  const sectionNames = ['Identity', 'Intent', 'Scope', 'Method', 'Setup', 'Variants', 'Actions and checks', 'Cleanup', 'Review and save']
 
   useEffect(() => {
     active.current = true
@@ -124,7 +125,7 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
 
   return <form className="suite-edit" onSubmit={save} onFocus={event => {
     const field = event.target
-    if (!field.matches('input,select,textarea')) return
+    if (!field.matches('input[name],select[name],textarea[name]')) return
     const step = field.closest<HTMLElement>('[data-step]')?.dataset.step
     setFocus({
       focused_field: [step, field.closest<HTMLElement>('[data-input]')?.dataset.input, field.getAttribute('name')].filter(Boolean).join(' · '),
@@ -133,26 +134,41 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
     })
   }}>
     <header className="page-header">
-      <div>
-        <h1>{fresh ? 'New' : 'Edit'} {name}</h1>
-        <p className="muted">{fresh ? 'New record' : 'Based on revision ' + base.record.revision}
-          {dirty && ' · Unsaved changes'} · * Required</p>
-      </div>
+      <h1>{fresh ? 'New' : 'Edit'} {name}</h1>
       <button type="button" disabled={saving} onClick={cancel}>Cancel</button>
     </header>
+    <div className="suite-trail suite-edit-trail row">
+      <div>
+        {!fresh && <><code>{base.record.id}</code> · Revision {base.record.revision} · </>}
+        {kind === 'cases' ? 'Draft' : fresh ? 'New' : 'Editing'}
+        {dirty && ' · Unsaved changes'}
+      </div>
+      {kind === 'cases' && <select aria-label="Go to case section" value="" onChange={event => {
+        const form = event.currentTarget.form
+        const part = event.currentTarget.value
+        if (!form || !part) return
+        const target = form.querySelector<HTMLElement>('[data-part="' + part + '"]')
+        target?.focus()
+        target?.scrollIntoView?.({ block: 'start' })
+      }}>
+        <option value="">Go to…</option>
+        {sectionNames.map(section => <option key={section}>{section}</option>)}
+      </select>}
+    </div>
     <fieldset className="stack" disabled={saving}>
+      <p className="muted">* Required</p>
       {tree.head !== base.tree.revision &&
         <p className="notice">The test repository changed. AirStrike will save only if this record still matches your base.</p>}
       <div className="suite-columns">
-        <Text label="ID" required readOnly={!fresh} value={draft.id} set={id => change({ ...draft, id })}
+        <Text label="ID" part="Identity" required readOnly={!fresh} value={draft.id} set={id => change({ ...draft, id })}
           hint={fresh ? 'Use letters, numbers, dots, dashes or underscores. Start with a letter or number.' : 'Stable across revisions.'}/>
         <Text label="Title" required value={draft.title} set={title => change({ ...draft, title })}/>
       </div>
-      {'suite_id' in draft ? <CaseFields value={draft} set={change} tree={base.tree}/> :
+      {'suite_id' in draft ? <CaseFields value={draft} set={change} tree={base.tree} selected={params}/> :
         'case_ids' in draft ? <SuiteFields value={draft} set={change} tree={base.tree}/> :
           <ProcedureFields value={draft} set={change} tree={base.tree} endpoint={endpoint}/>}
       <section className="stack">
-        <Text label="Reason for change" required value={reason} set={text => { setReason(text); setDirty(true) }}/>
+        <Text label="Reason for change" part="Review and save" required value={reason} set={text => { setReason(text); setDirty(true) }}/>
         {kind === 'cases' && <p className="muted">Saving a changed case starts a draft. Earlier decisions and results stay with their revisions.</p>}
         {error && <div className="error" role="alert" ref={issue} tabIndex={-1}>
           <strong>Changes remain unsaved.</strong> {error}

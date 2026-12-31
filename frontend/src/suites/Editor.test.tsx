@@ -81,3 +81,13 @@ it.each(['save', 'cancel'])('keeps the shared suite and bound check after %s', a
     expect(navigate).toHaveBeenCalledWith('suites', { ...params, case_id: 'rename' })
   }
 })
+
+it('moves the keyboard directly between long draft sections and the save control', async () => {
+  const user = userEvent.setup()
+  setup()
+  const jump = screen.getByLabelText('Go to case section')
+  await user.selectOptions(jump, 'Actions and checks')
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Actions and checks' }))
+  await user.selectOptions(jump, 'Review and save')
+  expect(document.activeElement).toBe(screen.getByLabelText('Reason for change'))
+})

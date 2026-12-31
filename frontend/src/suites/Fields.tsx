@@ -12,11 +12,12 @@ interface TextProps {
   hint?: string
   readOnly?: boolean
   choices?: string[]
+  part?: string
 }
 
-export function Text({ label, value = '', set, required, multiline, hint, readOnly, choices }: TextProps) {
+export function Text({ label, value = '', set, required, multiline, hint, readOnly, choices, part }: TextProps) {
   const id = useId()
-  const props = { value, required, name: label, readOnly, 'aria-label': label }
+  const props = { value, required, name: label, readOnly, 'aria-label': label, 'data-part': part }
   return <label className="field">
     <span>{label}{required && ' *'}</span>
     {multiline
