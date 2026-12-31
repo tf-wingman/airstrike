@@ -22,7 +22,7 @@ The case schema also admits incomplete drafts. Your complete record must include
 - Apply only the assigned method. Use its catalog example as the exact shape of parameters. Keep the keys and JSON types, then replace the values with product facts. Use {} for an empty example. Never mix parameters from different methods.
 - In links map each obligation_id once to the relevant variant_ids and required non-cleanup check_ids. Link every variant. Keep all rows for required observations required. Explain omitted observations as gaps.
 
-For each new suite give purpose, boundary and shared setup at task level.
+For each new suite describe the purpose and boundary of the whole task. Use suite_scope by suite_id for distinct counts and implementations across all selected work, including other batches. Never exclude work just because it is absent from this batch. List only setup shared by every case. If none is confirmed, refer the reader to each case for setup. Each case defines its own fixtures and exclusions. Draft only assigned cases.
 
 Use procedures=[] when the cases already exercise the complete task. Several steps, a workflow method or a different title do not justify running the same variant twice. Add an end-to-end procedure only when it exercises a distinct handoff or use of shared state through the real interfaces. Do not join variants that require independent starting states.
 

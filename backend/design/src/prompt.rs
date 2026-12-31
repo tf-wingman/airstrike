@@ -11,6 +11,7 @@ use airstrike_cases::{CASE_SCHEMA, Case, PROCEDURE_SCHEMA, Procedure};
 use airstrike_discovery::{Inventory, Options, scan};
 use airstrike_harness::Stage;
 use airstrike_methods::{IMPLEMENTATIONS, METHODS};
+use airstrike_planner::Obligation;
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -96,15 +97,43 @@ pub fn methods(batch: &[Assignment]) -> Result<Value> {
     }))
 }
 
+/// Summarize the frozen selection before batches and retries split a task.
+pub fn suite_scope(obligations: &[Obligation]) -> BTreeMap<String, Value> {
+    let mut tasks = BTreeMap::<_, Vec<_>>::new();
+    for row in obligations.iter().filter(|row| row.selected) {
+        tasks.entry(row.suite.trim()).or_default().push(row);
+    }
+    tasks
+        .into_iter()
+        .map(|(title, rows)| {
+            let distinct = |field: fn(&Obligation) -> &str| {
+                rows.iter()
+                    .map(|row| field(row).trim())
+                    .collect::<BTreeSet<_>>()
+            };
+            let families: BTreeSet<_> = rows.iter().map(|row| row.family_key()).collect();
+            let scope = json!({
+                "families":families.len(),
+                "operations":distinct(|row| &row.operation_id).len(),
+                "initial_states":distinct(|row| &row.initial_state).len(),
+                "boundaries":distinct(|row| &row.boundary).len(),
+                "implementations":distinct(|row| &row.implementation)
+            });
+            (title.to_owned(), scope)
+        })
+        .collect()
+}
+
 pub struct Evidence {
     assessment: Assessment,
     files: Inventory,
+    suites: BTreeMap<String, Value>,
 }
 
 impl Evidence {
     /// Never authorize source reads using paths or checksums from a product
     /// workspace. Rebuild the blind manifest under the same path policy.
-    pub fn load(ctx: &Stage) -> Result<Self> {
+    pub fn load(ctx: &Stage, suites: BTreeMap<String, Value>) -> Result<Self> {
         let assessment = current_assessment(ctx)?;
         let files = match &ctx.source {
             None => Inventory::default(),
@@ -118,7 +147,11 @@ impl Evidence {
                 },
             )?,
         };
-        Ok(Self { assessment, files })
+        Ok(Self {
+            assessment,
+            files,
+            suites,
+        })
     }
 
     /// Send every assigned observation and related open question. Only source
@@ -131,6 +164,10 @@ impl Evidence {
     ) -> Value {
         let items: Vec<_> = batch.iter().flat_map(|a| &a.obligations).collect();
         let previous: Vec<_> = batch.iter().filter_map(|a| cases.get(&a.id)).collect();
+        let suites: BTreeMap<_, _> = batch
+            .iter()
+            .map(|a| (&a.suite_id, &self.suites[a.obligations[0].suite.trim()]))
+            .collect();
         let operations: Vec<_> = self
             .assessment
             .operations
@@ -176,6 +213,7 @@ impl Evidence {
         let (sources, omitted) = task_excerpts(root, &self.files, anchors, 48_000);
         json!({
             "assignments":batch,"prior_revisions":previous,"operations":operations,"answers":answers,
+            "suite_scope":suites,
             "declarations":declarations(&operations, &self.files),
             "source_excerpts":sources,"omitted_sources":omitted
         })
@@ -252,7 +290,6 @@ fn apply_handoffs(journey: &mut Procedure, cases: &[Case], response: Value) -> R
 mod tests {
     use super::*;
     use airstrike_assessment::{Answer, Operation};
-    use airstrike_planner::Obligation;
 
     fn work() -> Assignment {
         Assignment {
@@ -261,6 +298,10 @@ mod tests {
             revision: 1,
             obligations: vec![Obligation {
                 operation_id: "rename".into(),
+                suite: "Manage names".into(),
+                selected: true,
+                initial_state: "Unused name".into(),
+                boundary: "Library".into(),
                 method: "example".into(),
                 implementation: "direct".into(),
                 evidence: vec![
@@ -274,6 +315,53 @@ mod tests {
                 ..Default::default()
             }],
         }
+    }
+
+    #[test]
+    fn suite_scope_spans_batches_without_assigning_other_checks() {
+        let batch = [work()];
+        let rename = batch[0].obligations[0].clone();
+        let copy = Obligation {
+            suite: " Manage names ".into(),
+            operation_id: "copy".into(),
+            implementation: "cli".into(),
+            initial_state: "Existing file".into(),
+            boundary: "Real command".into(),
+            expected: "Other batch expectation".into(),
+            ..rename.clone()
+        };
+        let rows = [
+            rename.clone(),
+            Obligation {
+                variant: "second".into(),
+                ..copy.clone()
+            },
+            copy,
+            Obligation {
+                selected: false,
+                operation_id: "delete".into(),
+                ..rename.clone()
+            },
+            Obligation {
+                suite: "Other task".into(),
+                ..rename
+            },
+        ];
+        let evidence = Evidence {
+            assessment: Assessment::default(),
+            files: Inventory::default(),
+            suites: suite_scope(&rows),
+        };
+        let input = evidence.work(None, &batch, &BTreeMap::new());
+        assert_eq!(
+            input["suite_scope"],
+            json!({"names":{
+                "families":2,"operations":2,"initial_states":2,"boundaries":2,
+                "implementations":["cli","direct"]
+            }})
+        );
+        assert_eq!(input["assignments"], json!(batch));
+        assert!(!input.to_string().contains("Other batch expectation"));
     }
 
     #[test]
@@ -347,6 +435,7 @@ mod tests {
                 ..Default::default()
             },
             files,
+            suites: suite_scope(&work().obligations),
         };
         let input = evidence.work(Some(root), &[work()], &BTreeMap::new());
         assert_eq!(input["declarations"]["assigned"][0]["symbol"], "rename");
@@ -406,6 +495,7 @@ mod tests {
                 },
             )
             .unwrap(),
+            suites: suite_scope(&work().obligations),
         };
         let input = evidence.work(Some(root), &[work()], &BTreeMap::new());
         assert!(input.to_string().contains("def rename"));

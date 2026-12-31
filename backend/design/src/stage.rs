@@ -65,7 +65,7 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     let total = pending.len();
     ctx.progress(0, total, "Select evidence for the planned case families.");
     if total != 0 {
-        describe_families(ctx, &mut delivery, pending).await?;
+        describe_families(ctx, &mut delivery, &plan, pending).await?;
     }
     delivery.batch_procedures(ctx).await?;
     crate::linking::review(ctx, &plan, &mut delivery).await?;
@@ -77,11 +77,13 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
 async fn describe_families(
     ctx: &Stage,
     delivery: &mut Delivery,
+    plan: &Plan,
     pending: Vec<Assignment>,
 ) -> Result<()> {
     let total = pending.len();
     let stage = ctx.clone();
-    let evidence = tokio::task::spawn_blocking(move || Evidence::load(&stage)).await??;
+    let suites = prompt::suite_scope(&plan.obligations);
+    let evidence = tokio::task::spawn_blocking(move || Evidence::load(&stage, suites)).await??;
     let previous = delivery.cases.clone();
     let mut errors: BTreeMap<String, Correction> = BTreeMap::new();
     let priority: BTreeMap<_, _> = pending
