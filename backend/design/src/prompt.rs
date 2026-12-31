@@ -85,9 +85,13 @@ pub fn methods(batch: &[Assignment]) -> Result<Value> {
         .iter()
         .filter(|m| rows.iter().any(|r| r.implementation == m.id))
         .collect();
+    // The shared schema also permits pins to user-supplied fixtures and
+    // rules. A new draft cannot create the assets it would reference.
+    let mut case_schema: Value = serde_json::from_str(CASE_SCHEMA)?;
+    case_schema["$defs"]["pins"] = json!({"const":{}});
     Ok(json!({
         "methods":methods, "implementations":implementations,
-        "case_schema":serde_json::from_str::<Value>(CASE_SCHEMA)?,
+        "case_schema":case_schema,
         "procedure_schema":serde_json::from_str::<Value>(PROCEDURE_SCHEMA)?
     }))
 }
@@ -310,6 +314,18 @@ mod tests {
         assert_eq!(data["methods"].as_array().unwrap().len(), 1);
         assert_eq!(data["implementations"][0]["id"], "direct");
         assert_eq!(data["case_schema"]["additionalProperties"], false);
+        assert_eq!(data["case_schema"]["$defs"]["pins"]["const"], json!({}));
+    }
+
+    #[test]
+    fn property_turns_only_receive_their_own_generation_fields() {
+        let mut property = work();
+        property.obligations[0].method = "property".into();
+        let data = methods(&[property]).unwrap();
+        let mut params = data["methods"][0]["example"].clone();
+        airstrike_methods::validate("property", "direct", &params).unwrap();
+        params["selection"] = json!("sample");
+        assert!(airstrike_methods::validate("property", "direct", &params).is_err());
     }
 
     #[test]
