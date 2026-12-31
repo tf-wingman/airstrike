@@ -11,6 +11,7 @@ use axum::{
     extract::{Path, Query, State},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use super::{App, JOURNEY, Stale, Tree, at, design, edit, with_repo};
@@ -79,6 +80,7 @@ pub(super) fn annotate(repo: &Repo, tree: &mut Tree) {
         return;
     }
     let scope = Scope::load(repo, &tree.revision, &tree.files);
+    let mut owners: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for case in &tree.cases {
         let verified = scope
             .as_ref()
@@ -97,16 +99,39 @@ pub(super) fn annotate(repo: &Repo, tree: &mut Tree) {
             });
         match verified {
             Ok(links) => {
-                tree.verified_obligations.insert(
-                    case.id.clone(),
-                    links
-                        .iter()
-                        .map(|link| link.obligation_id.clone())
-                        .collect(),
-                );
+                for link in links {
+                    owners
+                        .entry(&link.obligation_id)
+                        .or_default()
+                        .push(&case.id);
+                }
             }
             Err(error) => {
                 tree.link_issues.insert(case.id.clone(), error);
+            }
+        }
+    }
+    // A locally valid link can still be ambiguous across the full plan.
+    // Keep independently verified obligations on the same case visible.
+    for (id, cases) in owners {
+        if let [owner] = cases.as_slice() {
+            tree.verified_obligations
+                .entry((*owner).to_owned())
+                .or_default()
+                .push(id.to_owned());
+        } else {
+            let message = format!(
+                "Obligation {id} has multiple cases ({}). Keep one link.",
+                cases.join(", ")
+            );
+            for owner in cases {
+                tree.link_issues
+                    .entry(owner.to_owned())
+                    .and_modify(|prior| {
+                        prior.push(' ');
+                        prior.push_str(&message);
+                    })
+                    .or_insert_with(|| message.clone());
             }
         }
     }

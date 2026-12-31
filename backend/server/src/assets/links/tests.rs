@@ -170,3 +170,39 @@ fn competing_edits_cannot_replace_or_rebind_a_reviewed_snapshot() -> Result<()> 
     assert_eq!(repo.read(&repo.head()?, "tests/one.py")?, b"# Test");
     Ok(())
 }
+
+#[test]
+fn duplicate_claims_do_not_hide_other_verified_obligations() -> Result<()> {
+    let (_temp, repo, base) = setup()?;
+    let first = request(&base, 1).save(&repo, "Reviewer")?;
+    let mut case = edit::read_case(&repo, &first.revision, "read")?;
+    case.id = "also-read".into();
+    case.obligation_ids.push("unrelated".into());
+    let draft = edit::save(
+        &repo,
+        "Editor",
+        &edit::Edit {
+            base: first.revision,
+            path: "cases/also-read.json".into(),
+            value: serde_json::to_value(case)?,
+            reason: "Add second case".into(),
+        },
+        edit::Actor::User,
+    )?;
+    // An unverified draft cannot displace the already confirmed link.
+    let tree = Tree::load(&repo, None, Decisions::new())?;
+    assert_eq!(tree.verified_obligations["read"], ["access"]);
+    let mut second = request(&draft.revision, 1);
+    second.case_id = "also-read".into();
+    second.links.push(Link {
+        obligation_id: "unrelated".into(),
+        ..second.links[0].clone()
+    });
+    assert!(second.save(&repo, "Reviewer")?.verified);
+    let tree = Tree::load(&repo, None, Decisions::new())?;
+    assert!(!tree.verified_obligations.contains_key("read"));
+    assert_eq!(tree.verified_obligations["also-read"], ["unrelated"]);
+    assert_eq!(tree.link_issues["read"], tree.link_issues["also-read"]);
+    assert!(tree.link_issues["read"].contains("access"));
+    Ok(())
+}
