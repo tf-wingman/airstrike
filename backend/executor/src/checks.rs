@@ -45,7 +45,14 @@ impl CheckResult {
     fn evaluate(&mut self, actual: Value, tolerance: Option<f64>, judgment: Option<bool>) {
         self.outcome = Unverified;
         self.reason = "No resolved expectation".into();
-        if let Some(expected) = &self.expected {
+        if actual.to_string().contains("[redacted]")
+            || self
+                .expected
+                .as_ref()
+                .is_some_and(|v| v.to_string().contains("[redacted]"))
+        {
+            self.reason = "Value withheld during evidence capture".into();
+        } else if let Some(expected) = &self.expected {
             match compare(&self.comparison, expected, &actual, tolerance, judgment) {
                 Some(true) => {
                     self.outcome = Passed;
@@ -342,6 +349,17 @@ mod tests {
             captures: Default::default(),
         };
         (campaign.cases.pop().unwrap(), binding, row, native)
+    }
+
+    #[test]
+    fn a_redaction_never_satisfies_an_inequality() {
+        let (mut case, binding, mut row, mut native) = sample();
+        case.steps[1].checks[0].comparison = "ne".into();
+        native.observations[0].actual = json!({"value":"[redacted]"});
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert!(row.reason.contains("withheld"));
     }
 
     #[test]
