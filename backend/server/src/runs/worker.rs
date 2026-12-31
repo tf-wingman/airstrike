@@ -1,7 +1,7 @@
 //! One in-process control channel per active run. Durable state and action
 //! claims live in PostgreSQL. The executor checkpoint owns attempt recovery.
 
-use super::{Selection, freeze::Frozen, reports};
+use super::{Selection, freeze::Frozen, queries, reports};
 use crate::{App, Error, Project, Result};
 use airstrike_executor::{Control, Progress, Start, Workspace, execute, read_checkpoint};
 use sqlx::types::Json;
@@ -235,7 +235,27 @@ impl Job {
                 saved.state.as_str(),
                 "completed" | "stopped" | "interrupted"
             ) {
-                return reports::save(app, &project, self, frozen, saved, parser_revision).await;
+                // A manual save can be interrupted between the durable
+                // checkpoint and the report transaction.
+                if self.generation > 1 {
+                    let prior = queries::lookup(app, self.project, self.id).await?;
+                    if let Some(result) = prior.result
+                        && reports::added_observations(&result, &saved)
+                    {
+                        return reports::save(
+                            app,
+                            &project,
+                            self,
+                            frozen,
+                            saved,
+                            prior.parser_revision,
+                            Some(result.0),
+                        )
+                        .await;
+                    }
+                }
+                return reports::save(app, &project, self, frozen, saved, parser_revision, None)
+                    .await;
             }
         }
         frozen.authorize(app, &project, &selection)?;
@@ -285,7 +305,7 @@ impl Job {
             .await;
             return Ok(());
         }
-        reports::save(app, &project, self, frozen, outcome, parser_revision).await
+        reports::save(app, &project, self, frozen, outcome, parser_revision, None).await
     }
 
     async fn progress(self, app: App, mut updates: mpsc::UnboundedReceiver<Progress>) {

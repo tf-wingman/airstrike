@@ -125,8 +125,12 @@ fn finished(run: &Run) -> bool {
 
 // A revised interpretation may identify different native attempts. Never
 // apply an observation by position or retry using the older verdicts.
-fn ensure_current(saved: &RunResult, checkpoint: &RunResult) -> Result<()> {
-    if !reports::same_attempts(saved, checkpoint) {
+fn ensure_current(
+    saved: &RunResult,
+    checkpoint: &RunResult,
+    targets: &[reports::Assignment],
+) -> Result<()> {
+    if !reports::same_attempts(saved, checkpoint, targets) {
         return Err(Error::conflict(
             "The saved interpretation differs from the original attempts. Start a new run.",
         ));
@@ -165,7 +169,7 @@ pub(super) async fn control(
                             product.repo.output_dir(&id.to_string())?,
                         );
                         let (original, eligible) = frozen.campaign.read_retry_checkpoint(&workspace)?;
-                        ensure_current(&saved, &original)?;
+                        ensure_current(&saved, &original, &[])?;
                         if !eligible {
                             return Err(Error::conflict(
                                 "No work is eligible for retry. Check the latest attempts, pending observations, cleanup and remaining budget.",
@@ -243,9 +247,16 @@ async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> 
             let workspace = Workspace::new(Default::default(), None, repo.output_dir(&id)?);
             let campaign = &review.campaign;
             if let Some(manual) = manual {
-                return observe_batch(campaign, &workspace, manual, |current| {
-                    Ok(ensure_current(&saved, current)?)
-                });
+                // Only later generations can contain a reinterpretation.
+                let targets: Vec<_> = manual
+                    .iter()
+                    .filter(|_| job.generation > 1)
+                    .map(|m| (m.case_id.clone(), m.variant_id.clone(), m.target.clone()))
+                    .collect();
+                let result = observe_batch(campaign, &workspace, manual, |current| {
+                    Ok(ensure_current(&saved, current, &targets)?)
+                })?;
+                return Ok((result, (job.generation > 1).then_some(saved.0)));
             }
             let mut previous = saved.0;
             if let Ok(checkpoint) = read_checkpoint(campaign, &workspace) {
@@ -274,10 +285,10 @@ async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> 
                 attempt: 0,
                 evidence: String::new(),
             });
-            Ok(result)
+            Ok((result, None))
         })
         .await;
-        let result = match update {
+        let (result, observed) = match update {
             Ok(Ok(result)) => result,
             Ok(Err(error)) => {
                 job.release(&app, &current.status, &current.error).await;
@@ -293,8 +304,16 @@ async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> 
                 return Err(error.into());
             }
         };
-        if let Err(error) =
-            reports::save(&app, &project, job, frozen, result, parser_revision).await
+        if let Err(error) = reports::save(
+            &app,
+            &project,
+            job,
+            frozen,
+            result,
+            parser_revision,
+            observed,
+        )
+        .await
         {
             job.release(&app, "failed", &error.to_string()).await;
             return Err(error);
@@ -378,18 +397,27 @@ mod tests {
     }
 
     #[test]
-    fn changed_native_attempts_require_a_new_run() {
+    fn only_unrelated_observations_can_pass_a_changed_native_attempt() {
         let saved: RunResult = serde_json::from_value(json!({
             "run_id":"one","test_revision":"tests","source_revision":"src","state":"completed",
             "results":[{"case_id":"read","revision":1,"variant_id":"guest","target":"local",
                 "build":"revision","profile_id":"direct","native_id":"read","outcome":"failed",
-                "reason":"reply","attempts":[]}],"issues":[],"unknown":[],"events":[],
+                "reason":"reply","attempts":[{"attempt":1,"native_attempt":1,"started":true,
+                    "outcome":"failed","reason":"reply","checks":[],"trials":0,
+                    "evidence":["invocation-2/process.json","invocation-2/junit.xml"]}]}],
+            "issues":[],"unknown":[],"events":[],
             "discovered":1,"collected":1,"elapsed_ms":10,"runner_ms":0
         }))
         .unwrap();
         let mut checkpoint = saved.clone();
-        assert!(ensure_current(&saved, &checkpoint).is_ok());
+        assert!(ensure_current(&saved, &checkpoint, &[]).is_ok());
         checkpoint.results[0].outcome = airstrike_executor::Outcome::Passed;
-        assert!(ensure_current(&saved, &checkpoint).is_err());
+        assert!(ensure_current(&saved, &checkpoint, &[]).is_err());
+        let same = [("read".into(), "guest".into(), "local".into())];
+        let other = [("read".into(), "guest".into(), "device".into())];
+        assert!(ensure_current(&saved, &checkpoint, &same).is_err());
+        assert!(ensure_current(&saved, &checkpoint, &other).is_ok());
+        checkpoint.results[0].attempts[0].evidence.pop();
+        assert!(ensure_current(&saved, &checkpoint, &other).is_err());
     }
 }

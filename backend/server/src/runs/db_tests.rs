@@ -662,6 +662,193 @@ def test_value(request):
 }
 
 #[cfg(target_os = "linux")]
+async fn independent_manual_fixture(db: PgPool) -> Fixture {
+    use airstrike_planner::SCOPE_PATH;
+    let f = release_fixture(db, false).await;
+    let head = f.repo.head().unwrap();
+    let read = |path: &str| -> Value {
+        serde_json::from_slice(&f.repo.read(&head, path).unwrap()).unwrap()
+    };
+    let mut suite = read("suites/viewer.json");
+    suite["case_ids"] = json!(["read", "visual"]);
+    let mut item = read("cases/read.json");
+    item["id"] = json!("visual");
+    item["obligation_ids"] = json!(["visible"]);
+    item["implementation"] = json!("manual");
+    item["steps"][0]["checks"][0]["manual_by"] = json!("Reviewer");
+    let mut plan = read(SCOPE_PATH);
+    let mut added = plan["obligations"][0].clone();
+    added["id"] = json!("visible");
+    added["implementation"] = json!("manual");
+    plan["obligations"].as_array_mut().unwrap().push(added);
+    plan["selected"] = json!(["saved", "visible"]);
+    plan["required_obligations"] = plan["selected"].clone();
+    let base = f
+        .repo
+        .commit(
+            &head,
+            "Tester",
+            "Add a separate manual case",
+            &[
+                Change::write("cases/visual.json", item.to_string()),
+                Change::write("suites/viewer.json", suite.to_string()),
+                Change::write(SCOPE_PATH, plan.to_string()),
+            ],
+        )
+        .unwrap();
+    f.post(
+        "/links",
+        json!({
+            "base":base,"case_id":"visual","revision":1,
+            "links":[{"obligation_id":"visible","variant_ids":["default"],"check_ids":["value"]}]
+        }),
+    )
+    .await;
+    for case in ["read", "visual"] {
+        f.post(
+            "/acceptance",
+            json!({
+                "base":f.repo.head().unwrap(),"case_id":case,"revision":1
+            }),
+        )
+        .await;
+    }
+    f
+}
+
+#[cfg(target_os = "linux")]
+// Model a missed JUnit verdict in the first report and its checkpoint.
+// The real worker files and their digests are still available for reparse.
+async fn missed_verdict(
+    db: &PgPool,
+    run_id: Uuid,
+    checkpoint: &std::path::Path,
+    mut prior: Value,
+) -> Value {
+    let mut state: Value = serde_json::from_slice(&fs::read(checkpoint).unwrap()).unwrap();
+    let row = &mut prior["results"][0];
+    assert_eq!(row["case_id"], "read");
+    assert_eq!(row["outcome"], "passed");
+    row["outcome"] = json!("unverified");
+    let attempt = &mut row["attempts"][0];
+    attempt["native_attempt"] = json!(0);
+    attempt["native_outcome"] = Value::Null;
+    attempt["started"] = json!(false);
+    attempt["outcome"] = json!("unverified");
+    attempt["checks"][0]["outcome"] = json!("unverified");
+    attempt["checks"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("actual");
+    prior["issues"] = json!(["local / probe / Execute / No native result"]);
+    state["run"]["results"] = prior["results"].clone();
+    state["run"]["issues"] = prior["issues"].clone();
+    fs::write(checkpoint, serde_json::to_vec(&state).unwrap()).unwrap();
+    sqlx::query("UPDATE execution.report SET result=$2, parser_revision='previous' WHERE run_id=$1 AND generation=1")
+        .bind(run_id).bind(&prior).execute(db).await.unwrap();
+    sqlx::query("UPDATE execution.run SET frozen=jsonb_set(frozen,'{parser_revision}',to_jsonb('previous'::text)) WHERE id=$1")
+        .bind(run_id).execute(db).await.unwrap();
+    prior
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn reparse_and_independent_manual_observation_preserve_both_results(db: PgPool) {
+    let f = independent_manual_fixture(db).await;
+    for (manual_first, interrupt) in [(true, false), (false, false), (false, true)] {
+        let mut selection = f.selection();
+        selection["selected"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"case_id":"visual","variant_id":"default"}));
+        let run = f.post("/runs", selection).await;
+        let id = run["id"].as_str().unwrap();
+        let path = format!("/runs/{id}");
+        let control = format!("{path}/control");
+        let original = f.done(&path).await;
+        assert_eq!(original["counts"]["required_gaps"], 1, "{original}");
+        let checkpoint = f
+            .repo
+            .output_dir(id)
+            .unwrap()
+            .join(".executor/checkpoint.json");
+        let run_id = Uuid::parse_str(id).unwrap();
+        let prior =
+            missed_verdict(&f.app.db, run_id, &checkpoint, original["result"].clone()).await;
+        let before = fs::read(&checkpoint).unwrap();
+        let endpoint = format!("{path}/observe");
+        let entry = json!({"case_id":"visual","revision":1,"variant_id":"default","target":"local",
+            "attempt":1,"check_id":"value","action":"Read the page","actual":42,"evidence":"Visible number"});
+        let mut input = entry.clone();
+        input["generation"] = json!(if manual_first { 1 } else { 2 });
+        let parse = json!({"action":"reparse","generation":if manual_first { 2 } else { 1 }});
+        let middle = if manual_first {
+            f.post(&endpoint, input.clone()).await
+        } else {
+            f.post(&control, parse.clone()).await
+        };
+        assert_eq!(middle["counts"]["passed"], 1);
+        assert_eq!(middle["counts"]["required_gaps"], 1);
+        let saved = if manual_first {
+            f.post(&control, parse).await
+        } else if interrupt {
+            // Force a report failure after the executor saved the observation.
+            sqlx::query("ALTER TABLE execution.report ADD CONSTRAINT fail_save CHECK(generation<>3) NOT VALID")
+                .execute(&f.app.db).await.unwrap();
+            let (status, _) =
+                send(&f.router, "POST", &format!("{}{endpoint}", f.root), input).await;
+            assert!(status.is_client_error());
+            assert_eq!(f.get(&path).await["status"], "failed");
+            sqlx::query("ALTER TABLE execution.report DROP CONSTRAINT fail_save")
+                .execute(&f.app.db)
+                .await
+                .unwrap();
+            f.post(&control, json!({"action":"recover","generation":2}))
+                .await;
+            f.done(&path).await
+        } else {
+            // A batch that also touches the changed assignment still conflicts.
+            let mut changed = entry.clone();
+            changed["case_id"] = json!("read");
+            let batch = json!({"generation":2,"observations":[entry,changed]});
+            let (status, _) =
+                send(&f.router, "POST", &format!("{}{endpoint}", f.root), batch).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(fs::read(&checkpoint).unwrap(), before);
+            f.post(&endpoint, input).await
+        };
+        assert_eq!(saved["generation"], 3);
+        assert_eq!(
+            saved["parser_revision"],
+            airstrike_executor::PARSER_REVISION
+        );
+        assert_eq!(saved["counts"]["passed"], 2);
+        assert_eq!(saved["counts"]["required_gaps"], 0);
+        assert_eq!(saved["result"]["issues"], original["result"]["issues"]);
+        assert_eq!(
+            saved["result"]["results"][0],
+            original["result"]["results"][0]
+        );
+        assert_eq!(
+            saved["result"]["results"][1]["attempts"][0]["checks"][0]["manual"]["observer"],
+            f.app.user
+        );
+        let reports: Vec<sqlx::types::Json<Value>> = sqlx::query_scalar(
+            "SELECT result FROM execution.report WHERE run_id=$1 ORDER BY generation",
+        )
+        .bind(run_id)
+        .fetch_all(&f.app.db)
+        .await
+        .unwrap();
+        assert_eq!(reports.len(), 3);
+        assert_eq!(reports[0].0, prior);
+        assert_eq!(reports[1].0, middle["result"]);
+        assert_eq!(reports[2].0, saved["result"]);
+    }
+}
+
+#[cfg(target_os = "linux")]
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
 async fn carried_native_attempts_need_an_actual_reparse_for_release(db: PgPool) {

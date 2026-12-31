@@ -3,7 +3,7 @@
 
 use super::{freeze::Frozen, worker::Job};
 use crate::{App, Error, Project, Result};
-use airstrike_executor::{PARSER_REVISION, RunResult, VariantResult};
+use airstrike_executor::{ManualObservation, PARSER_REVISION, RunResult, VariantResult};
 use airstrike_repo::Repo;
 use airstrike_report::{Rendered, render};
 use serde_json::Value;
@@ -70,7 +70,46 @@ fn project_native(row: &mut VariantResult) {
     }
 }
 
-pub(super) fn same_attempts(saved: &RunResult, checkpoint: &RunResult) -> bool {
+fn manual(row: &VariantResult) -> impl Iterator<Item = &ManualObservation> {
+    row.attempts
+        .iter()
+        .flat_map(|a| &a.checks)
+        .filter_map(|c| c.manual.as_ref())
+}
+
+// A parser may split a receipt into different native attempts. Only the
+// original assignment, receipts and signed observations can carry forward.
+fn same_receipts(stored: &VariantResult, raw: &VariantResult) -> bool {
+    fn receipts(row: &VariantResult) -> Vec<&[String]> {
+        let mut files: Vec<_> = row.attempts.iter().map(|a| a.evidence.as_slice()).collect();
+        files.dedup();
+        files
+    }
+    !stored.native_id.is_empty()
+        && stored.native_id == raw.native_id
+        && stored.case_id == raw.case_id
+        && stored.revision == raw.revision
+        && stored.variant_id == raw.variant_id
+        && stored.target == raw.target
+        && stored.build == raw.build
+        && stored.profile_id == raw.profile_id
+        && !stored.attempts.is_empty()
+        && stored
+            .attempts
+            .iter()
+            .chain(&raw.attempts)
+            .all(|a| !a.evidence.is_empty())
+        && receipts(stored) == receipts(raw)
+        && manual(stored).eq(manual(raw))
+}
+
+pub(super) type Assignment = (String, String, String);
+
+pub(super) fn same_attempts(
+    saved: &RunResult,
+    checkpoint: &RunResult,
+    targets: &[Assignment],
+) -> bool {
     saved.results.len() == checkpoint.results.len()
         && saved
             .results
@@ -80,7 +119,24 @@ pub(super) fn same_attempts(saved: &RunResult, checkpoint: &RunResult) -> bool {
                 let mut projected = raw.clone();
                 project_native(&mut projected);
                 projected == *stored
+                    || (!targets.is_empty()
+                        && !targets.iter().any(|(case, variant, target)| {
+                            *case == raw.case_id
+                                && *variant == raw.variant_id
+                                && *target == raw.target
+                        })
+                        && same_receipts(stored, raw))
             })
+}
+
+// Only observe_batch can add a signed observation to an existing checkpoint.
+// A retry may create new attempts, but never adds an observer.
+pub(super) fn added_observations(saved: &RunResult, checkpoint: &RunResult) -> bool {
+    saved.state == checkpoint.state
+        && saved.elapsed_ms == checkpoint.elapsed_ms
+        && saved.runner_ms == checkpoint.runner_ms
+        && checkpoint.results.iter().flat_map(manual).count()
+            > saved.results.iter().flat_map(manual).count()
 }
 
 fn native_attempts(result: &RunResult) -> impl Iterator<Item = &VariantResult> {
@@ -181,6 +237,7 @@ fn prepare(
     known: Digests,
     generation: i32,
     parser_revision: String,
+    observed: Option<RunResult>,
 ) -> anyhow::Result<Snapshot> {
     let mut meta = frozen.meta.clone();
     for row in &mut result.results {
@@ -188,6 +245,27 @@ fn prepare(
     }
     for diagnostic in result.issues.iter_mut().chain(&mut result.unknown) {
         display_diagnostic(diagnostic);
+    }
+    if let Some(saved) = observed {
+        // The checkpoint owns the added observations and chronological log.
+        // Keep the latest parser's diagnostics and untouched native rows,
+        // which have already been projected for PostgreSQL.
+        anyhow::ensure!(
+            result.results.len() == saved.results.len(),
+            "The checkpoint assignments changed."
+        );
+        for (row, stored) in result.results.iter_mut().zip(saved.results) {
+            if *row == stored || manual(row).count() > manual(&stored).count() {
+                continue;
+            }
+            anyhow::ensure!(
+                same_receipts(&stored, row),
+                "The checkpoint changed outside the observed assignments."
+            );
+            *row = stored;
+        }
+        result.issues = saved.issues;
+        result.unknown = saved.unknown;
     }
     meta.output_depth = usize::from(generation > 1);
     meta.scope.push_str(&format!(
@@ -274,13 +352,22 @@ pub(super) async fn save(
     frozen: Arc<Frozen>,
     result: RunResult,
     parser_revision: String,
+    observed: Option<RunResult>,
 ) -> Result<()> {
     let id = job.id;
     let generation = job.generation + 1;
     let known = digests(app, project.id, id).await?;
     let repo = project.repo.clone();
     let snapshot = tokio::task::spawn_blocking(move || {
-        prepare(&repo, &frozen, result, known, generation, parser_revision)
+        prepare(
+            &repo,
+            &frozen,
+            result,
+            known,
+            generation,
+            parser_revision,
+            observed,
+        )
     })
     .await??;
     let output = snapshot.output;
@@ -379,7 +466,7 @@ mod tests {
         }))?;
         let mut saved = checkpoint.clone();
         project_native(&mut saved.results[0]);
-        assert!(same_attempts(&saved, &checkpoint));
+        assert!(same_attempts(&saved, &checkpoint, &[]));
         let row = &saved.results[0];
         assert!(!contains_nul(&json!(row)));
         assert_eq!(row.outcome, airstrike_executor::Outcome::Failed);
@@ -394,14 +481,14 @@ mod tests {
         assert_eq!(decode(&check.actual), original);
         let mut changed = checkpoint.clone();
         changed.results[0].attempts[0].checks[0].actual = check.actual.clone();
-        assert!(!same_attempts(&saved, &changed));
+        assert!(!same_attempts(&saved, &changed, &[]));
         let manual = &mut changed.results[0];
         manual.native_id.clear();
         project_native(manual);
         assert_eq!(manual.attempts[0].checks[0].actual, check.actual);
         let check = &mut saved.results[0].attempts[0].checks[0];
         check.actual = Some(json!(r"x\u0000y"));
-        assert!(!same_attempts(&saved, &checkpoint));
+        assert!(!same_attempts(&saved, &checkpoint, &[]));
         Ok(())
     }
 
@@ -444,6 +531,7 @@ mod tests {
             Digests::new(),
             1,
             PARSER_REVISION.into(),
+            None,
         )?;
         assert!(saved.error.is_empty());
         assert!(
@@ -468,7 +556,15 @@ mod tests {
             unavailable(Some(&repo), "sample", &sample, &known, 1),
             [screenshot, raw]
         );
-        prepare(&repo, &frozen, sample, known, 2, PARSER_REVISION.into())?;
+        prepare(
+            &repo,
+            &frozen,
+            sample,
+            known,
+            2,
+            PARSER_REVISION.into(),
+            None,
+        )?;
         assert_eq!(repo.read_output("sample", "report.html")?, original);
         assert!(repo.read_output("sample", "v2/report.md").is_ok());
         assert_eq!(repo.head()?, revision);
