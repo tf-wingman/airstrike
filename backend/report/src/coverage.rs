@@ -111,6 +111,7 @@ pub fn coverage(meta: &ReportMeta, plan: &Campaign, run: &RunResult) -> Result<C
         .map(|id| (id.clone(), Vec::new()))
         .collect();
     let cases: BTreeMap<_, _> = plan.cases.iter().map(|case| (&case.id, case)).collect();
+    let unavailable: BTreeSet<_> = meta.unavailable.iter().map(String::as_str).collect();
     for (id, gaps) in &mut obligations {
         if let Some(reason) = meta.plan_gaps.get(id) {
             gaps.push(format!("Unresolved scope · {reason}"));
@@ -156,7 +157,7 @@ pub fn coverage(meta: &ReportMeta, plan: &Campaign, run: &RunResult) -> Result<C
                 continue;
             };
             for row in rows {
-                if let Some(reason) = missing_evidence(plan, case, row) {
+                if let Some(reason) = missing_evidence(plan, case, row, &unavailable) {
                     gaps.push(format!(
                         "{} / {variant} · {} · {reason}",
                         case.id, row.target
@@ -174,7 +175,12 @@ pub fn coverage(meta: &ReportMeta, plan: &Campaign, run: &RunResult) -> Result<C
 }
 
 // Check identity and completeness. Only the executor evaluates comparisons.
-fn missing_evidence(plan: &Campaign, case: &Case, row: &VariantResult) -> Option<String> {
+fn missing_evidence(
+    plan: &Campaign,
+    case: &Case,
+    row: &VariantResult,
+    unavailable: &BTreeSet<&str>,
+) -> Option<String> {
     if row.outcome != Passed {
         return Some(if row.reason.is_empty() {
             format!("{:?}", row.outcome)
@@ -197,6 +203,14 @@ fn missing_evidence(plan: &Campaign, case: &Case, row: &VariantResult) -> Option
     else {
         return Some("No completed passing attempt".into());
     };
+    // A prior attempt can lose a file without invalidating an independent retry.
+    if let Some(path) = attempt
+        .evidence
+        .iter()
+        .find(|p| unavailable.contains(p.as_str()))
+    {
+        return Some(format!("Evidence unavailable · {path}"));
+    }
     let binding = plan.bindings.iter().find(|b| {
         b.case_id == case.id
             && b.revision == case.revision
@@ -339,6 +353,76 @@ mod tests {
         assert_eq!(
             (counts.required_gaps, counts.passed, counts.selected),
             (2, 0, 0)
+        );
+    }
+
+    #[test]
+    fn unavailable_evidence_only_withholds_credit_for_the_affected_passing_attempt() {
+        let (mut meta, mut plan, mut run) = sample();
+        let mut second = plan.cases[0].clone();
+        second.id = "second".into();
+        second.obligation_ids = vec!["other".into()];
+        plan.cases.push(second);
+        let mut selected = plan.selected[0].clone();
+        selected.case_id = "second".into();
+        plan.selected.push(selected);
+        let mut binding = plan.bindings[0].clone();
+        binding.case_id = "second".into();
+        binding.native_id = "test_other".into();
+        plan.bindings.push(binding);
+        let mut second = run.results[0].clone();
+        second.case_id = "second".into();
+        second.native_id = "test_other".into();
+        second.attempts[0].evidence = vec!["invocation-2/events.jsonl".into()];
+        run.results.push(second);
+        let mut link = meta.required_links["rename"].clone();
+        link.case_id = "second".into();
+        meta.required_links.insert("other".into(), link);
+        meta.required_obligations.push("other".into());
+        meta.accepted.insert("second".into(), 3);
+
+        meta.unavailable = vec!["tmp/a #1.xml".into(), "log.md".into()];
+        let result = coverage(&meta, &plan, &run).unwrap();
+        assert_eq!(result.counts.passed, 2);
+        assert_eq!(result.counts.required_gaps, 1);
+        assert!(result.obligations["rename"][0].contains("tmp/a #1.xml"));
+        assert!(result.obligations["other"].is_empty());
+
+        let mut retry = run.results[0].attempts[0].clone();
+        retry.attempt = 2;
+        retry.evidence = vec!["invocation-3/events.jsonl".into()];
+        run.results[0].attempts.push(retry);
+        assert_eq!(
+            coverage(&meta, &plan, &run).unwrap().counts.required_gaps,
+            0
+        );
+    }
+
+    #[test]
+    fn a_manual_observation_does_not_depend_on_unrelated_worker_files() {
+        let (mut meta, mut plan, mut run) = sample();
+        meta.unavailable = vec!["invocation-1/events.jsonl".into()];
+        plan.bindings.clear();
+        plan.cases[0].steps[0].checks[0].manual_by = "Editor".into();
+        let row = &mut run.results[0];
+        row.native_id.clear();
+        row.profile_id.clear();
+        let attempt = &mut row.attempts[0];
+        attempt.native_outcome = None;
+        attempt.evidence.clear();
+        let check = &mut attempt.checks[0];
+        check.manual_by = "Editor".into();
+        check.manual = Some(
+            serde_json::from_value(serde_json::json!({
+                "case_id":"refusal","revision":3,"variant_id":"viewer","target":"local","attempt":1,
+                "check_id":"status","observer":"Ari","time":"2026-06-01T12:00:00Z",
+                "action":"Read status","actual":403,"evidence":"The server displayed 403."
+            }))
+            .unwrap(),
+        );
+        assert_eq!(
+            coverage(&meta, &plan, &run).unwrap().counts.required_gaps,
+            0
         );
     }
 
