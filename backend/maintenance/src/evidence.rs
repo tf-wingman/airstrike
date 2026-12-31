@@ -112,6 +112,12 @@ impl Run {
 }
 
 impl Evidence {
+    pub fn has_records(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|run| !run.rows().is_empty())
+    }
+
     /// Include unresolved current items plus failures omitted by a comparable
     /// focused selection. A selected pass or block is not a selection miss.
     pub fn issues(&self) -> Vec<Issue<'_>> {
