@@ -168,15 +168,15 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
                 onClick={() => navigate('runs', open ? { run: run.id } : { run: run.id, case_id, variant, target })}>
                 {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
                 <span><strong>{case_id}</strong> / {variant}</span>
-                <span>{target}</span>
+                <span>{target || 'No matching target'}</span>
                 <span>{count(row.attempts.length, 'attempt')}{firstFailure && row.attempts.length > 1 && ' · First failure #' + firstFailure.attempt}</span>
                 <Status value={row.outcome} />
               </button>
               {open && <div className="stack">
                 <div className="row">
-                  <button className="link" onClick={() => navigate('suites', { case_id, variant, revision: run.test_revision })}>
+                  {row.revision > 0 ? <button className="link" onClick={() => navigate('suites', { case_id, variant, revision: run.test_revision })}>
                     Open case revision {row.revision}
-                  </button>
+                  </button> : <span>Case revision unavailable</span>}
                   {row.profile_id && <span>Profile · {row.profile_id}</span>}
                 </div>
                 {row.reason && <p>{row.reason}</p>}

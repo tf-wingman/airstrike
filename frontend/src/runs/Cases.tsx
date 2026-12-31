@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
-import type { CaseRecord, Suite } from '../suites/records'
+import type { Binding, CaseRecord, RunProfile, Suite } from '../suites/records'
 import './cases.css'
 
-export interface Choice { case_id: string; variant_id: string }
+export type Choice = Pick<Binding, 'case_id' | 'variant_id'>
 export interface Tree {
   revision: string
   suites: Pick<Suite, 'id' | 'title' | 'case_ids'>[]
   cases: Pick<CaseRecord, 'id' | 'title' | 'revision' | 'suite_id' | 'variants' | 'steps'>[]
-  bindings: (Choice & { revision: number; profile_id: string })[]
-  profiles: { id: string; runner: string }[]
+  bindings: Pick<Binding, 'case_id' | 'variant_id' | 'revision' | 'profile_id'>[]
+  profiles: Pick<RunProfile, 'id' | 'runner' | 'targets'>[]
   accepted: Record<string, number>
 }
 
@@ -24,21 +24,33 @@ export function runnerName(name: string) {
   }
 }
 
-export function choices(tree: Tree) {
-  const profiles = new Map(tree.profiles.map(profile => [profile.id, runnerName(profile.runner)]))
-  const runners = new Map(tree.bindings.map(binding => [
-    choiceId(binding) + '@' + binding.revision, profiles.get(binding.profile_id),
-  ]))
+export function choices(tree: Tree, targets: string[] = []) {
+  const profiles = new Map(tree.profiles.map(profile => [profile.id, profile]))
+  const runners = new Map<string, Set<string>>()
+  for (const binding of tree.bindings) {
+    const key = choiceId(binding) + '@' + binding.revision
+    const profile = profiles.get(binding.profile_id)
+    const names = runners.get(key) ?? new Set<string>()
+    if (!profile) names.add('Missing profile')
+    else if (!targets.length || !profile.targets?.length || profile.targets.some(id => targets.includes(id))) {
+      names.add(runnerName(profile.runner))
+    }
+    runners.set(key, names)
+  }
   return tree.cases.flatMap(record => {
     const manual = record.steps?.some(step => step.checks?.some(check => check.manual_by))
     return (record.variants ?? []).map(variant => {
       const choice = { case_id: record.id, variant_id: variant.id }
       const id = choiceId(choice)
-      const runner = runners.get(id + '@' + record.revision)
+      const bindings = runners.get(id + '@' + record.revision)
+      const names = [...(bindings ?? [])]
+      if (bindings && !names.length) names.push('No matching target')
+      if (manual) names.push('Manual')
+      if (!names.length) names.push('No binding')
       return {
         id, choice, title: record.title, revision: record.revision, suite: record.suite_id,
         accepted: tree.accepted[record.id] === record.revision,
-        runner: runner || (manual ? 'Manual' : 'No binding'),
+        runners: names,
       }
     })
   })
@@ -60,10 +72,10 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
   const visible = rows.filter(row =>
     (!search || (row.id + ' ' + row.title).toLowerCase().includes(search)) &&
     (!filters.suite || filters.suite === row.suite || members.has(row.choice.case_id)) &&
-    (!filters.runner || row.runner === filters.runner) &&
+    (!filters.runner || row.runners.includes(filters.runner)) &&
     (!filters.selection || selectedIds.has(row.id)),
   )
-  const runners = [...new Set(rows.map(row => row.runner))].sort()
+  const runners = [...new Set([...rows.flatMap(row => row.runners), filters.runner].filter(Boolean))].sort()
   const all = visible.length > 0 && visible.every(row => selectedIds.has(row.id))
 
   function filter(key: keyof typeof filters, value: string) {
@@ -110,7 +122,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
               <input type="checkbox" aria-label={'Select all ' + visible.length + ' visible variants'} checked={all}
                 ref={node => { if (node) node.indeterminate = !all && visible.some(row => selectedIds.has(row.id)) }}
                 onChange={event => toggle(visible, event.target.checked)} />
-              Case · {visible.length} visible
+              Case · {visible.length} visible {visible.length === 1 ? 'variant' : 'variants'}
             </label></th>
             <th scope="col">Variant</th>
             <th scope="col">Runner</th>
@@ -124,7 +136,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
                 <span>{row.title}<small>{row.choice.case_id} · r{row.revision}</small></span>
               </label></td>
               <td><code>{row.choice.variant_id}</code></td>
-              <td>{row.runner}</td>
+              <td>{row.runners.join(' · ')}</td>
               <td>{row.accepted ? 'Accepted' : 'Draft'}</td>
             </tr>)}
           </tbody>

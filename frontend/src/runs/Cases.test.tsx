@@ -14,7 +14,7 @@ const tree: Tree = {
     { id: 'read', title: 'Read', revision: 4, suite_id: 'a', variants: [{ id: 'viewer' }, { id: 'owner' }] },
     { id: 'lock', title: 'Lock', revision: 5, suite_id: 'b', variants: [{ id: 'owner' }] },
   ],
-  profiles: [{ id: 'rust', runner: 'cargo' }, { id: 'api', runner: 'pytest' }],
+  profiles: [{ id: 'rust', runner: 'cargo', targets: ['a'] }, { id: 'api', runner: 'pytest', targets: ['b'] }],
   accepted: { read: 4, lock: 4 },
   bindings: [
     { case_id: 'read', variant_id: 'viewer', revision: 4, profile_id: 'rust' },
@@ -29,9 +29,17 @@ function Picker() {
 }
 
 it('requires an exact binding and acceptance revision', () => {
-  expect(choices(tree).map(row => [row.runner, row.accepted])).toEqual([
+  expect(choices(tree).map(row => [row.runners[0], row.accepted])).toEqual([
     ['cargo test', true], ['pytest', true], ['No binding', false],
   ])
+})
+
+it('shows the relevant native runners when one variant has different bindings on different hosts', () => {
+  const multiple = { ...tree, bindings: [...tree.bindings, { ...tree.bindings[0], profile_id: 'api' }] }
+  expect(choices(multiple, ['a', 'b'])[0].runners).toEqual(['cargo test', 'pytest'])
+  expect(choices(multiple, ['a'])[0].runners).toEqual(['cargo test'])
+  expect(choices(multiple, ['b'])[0].runners).toEqual(['pytest'])
+  expect(choices(multiple, ['other'])[0].runners).toEqual(['No matching target'])
 })
 
 it('applies bulk selection only to visible variants and keeps cross-suite membership unique', async () => {

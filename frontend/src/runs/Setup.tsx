@@ -48,11 +48,11 @@ interface EditorProps extends PageProps {
 
 function Editor({ tree, targets, scheduled, existing, stale, product, params, navigate, setContext, refresh }: EditorProps) {
   const base = projectPath(product.id)
-  const rows = useMemo(() => choices(tree), [tree])
+  const [hosts, setHosts] = useState(existing?.selection.targets ?? [])
+  const rows = useMemo(() => choices(tree, hosts), [tree, hosts])
   const [selected, setSelected] = useState<Choice[]>(() => existing?.selection.selected ??
     rows.filter(row => row.choice.case_id === params.case_id && (!params.variant || row.choice.variant_id === params.variant))
       .map(row => row.choice))
-  const [hosts, setHosts] = useState(existing?.selection.targets ?? [])
   const [purpose, setPurpose] = useState<Selection['purpose'] | ''>(existing?.selection.purpose ?? '')
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [dirty, setDirty] = useState(false)
