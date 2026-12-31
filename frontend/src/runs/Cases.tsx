@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Binding, CaseRecord, RunProfile, Suite } from '../suites/records'
 import type { Target } from '../types'
 import { count } from './campaign'
+import { pageOf, pageRows, Paging } from '../Paging'
 import './cases.css'
 
 export type Choice = Pick<Binding, 'case_id' | 'variant_id'>
@@ -91,6 +92,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
   const [filters, setFilters] = useState({ search: '', suite: '', runner: '', selection: '', kind: '' })
   const hasProcedures = !!tree.journeys?.length
   const selectedIds = new Set(selected.map(choiceId))
+  const [page, setPage] = useState(() => selected.length === 1 ? pageOf(rows.findIndex(row => selectedIds.has(row.id))) : 0)
   const availableCount = rows.filter(row => selectedIds.has(row.id)).length
   const members = useMemo(() => new Set(tree.suites.find(suite => suite.id === filters.suite)?.case_ids), [tree.suites, filters.suite])
   const search = filters.search.toLowerCase().trim()
@@ -102,11 +104,13 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
     (!filters.selection || selectedIds.has(row.id)),
   )
   const runners = [...new Set([...rows.flatMap(row => row.runners), filters.runner].filter(Boolean))].sort()
+  const range = pageRows(visible, page)
   const all = visible.length > 0 && visible.every(row => selectedIds.has(row.id))
 
   function filter(key: keyof typeof filters, value: string) {
     const next = { ...filters, [key]: value }
     if (next.kind === 'procedures') next.suite = ''
+    setPage(0)
     setFilters(next)
     onFilters?.(next)
   }
@@ -148,22 +152,25 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
       <label className="row"><input type="checkbox" checked={!!filters.selection}
         onChange={event => filter('selection', event.target.checked ? 'selected' : '')} />Selected only</label>
     </div>
+    <Paging label="tests" page={range} onChange={setPage} />
     {visible.length === 0 ? <p className="notice">No tests match these filters.</p> :
-      <div className="table-wrap run-choice-table">
+      <div className="table-wrap run-choice-table" key={range.index}>
         <table>
           <thead><tr>
             <th scope="col"><label className="row">
-              <input type="checkbox" aria-label={'Select all ' + visible.length + (hasProcedures ? ' visible tests' : ' visible variants')} checked={all}
+              <input type="checkbox" aria-label={'Select all ' + visible.length + (range.last ? ' matching' : ' visible') +
+                (hasProcedures ? ' tests' : ' variants')} checked={all}
                 ref={node => { if (node) node.indeterminate = !all && visible.some(row => selectedIds.has(row.id)) }}
                 onChange={event => toggle(visible, event.target.checked)} />
-              {hasProcedures ? 'Test' : 'Case'} · {visible.length} visible
+              {range.last ? 'Select all ' + visible.length + ' matches' :
+                (hasProcedures ? 'Test' : 'Case') + ' · ' + visible.length + ' visible'}
             </label></th>
             <th scope="col">Variant</th>
             <th scope="col">Runner</th>
             <th scope="col">Design</th>
           </tr></thead>
           <tbody>
-            {visible.map(row => <tr key={row.id} className={selectedIds.has(row.id) ? 'selected' : ''}>
+            {range.rows.map(row => <tr key={row.id} className={selectedIds.has(row.id) ? 'selected' : ''}>
               <td><label>
                 <input type="checkbox" aria-label={row.id} checked={selectedIds.has(row.id)}
                   onChange={event => toggle([row], event.target.checked)} />

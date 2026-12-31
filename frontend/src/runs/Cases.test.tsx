@@ -26,9 +26,9 @@ const tree: Tree = {
 const a = { id: 'a', runners: ['cargo'] }
 const b = { id: 'b', runners: ['pytest'] }
 
-function Picker() {
-  const [selected, change] = useState<Choice[]>([])
-  return <Cases tree={tree} rows={choices(tree, [a, b])} selected={selected} onChange={change} />
+function Picker({ data = tree, initial = [] }: { data?: Tree; initial?: Choice[] }) {
+  const [selected, change] = useState<Choice[]>(initial)
+  return <Cases tree={data} rows={choices(data, [a, b])} selected={selected} onChange={change} />
 }
 
 it('requires an exact binding and acceptance revision', () => {
@@ -69,4 +69,27 @@ it('applies bulk selection only to visible variants and keeps cross-suite member
   expect(screen.getByLabelText<HTMLInputElement>('read/viewer').checked).toBe(true)
   expect(screen.queryByLabelText('lock/owner')).toBeNull()
   expect(screen.queryByLabelText('read/owner')).toBeNull()
+})
+
+it('shows a linked selection and selects every match across pages without touching other suites', async () => {
+  const user = userEvent.setup()
+  const data: Tree = {
+    ...tree,
+    suites: Array.from({ length: 32 }, (_, i) => ({ id: String(i), title: 'Group ' + i, case_ids: [] })),
+    cases: Array.from({ length: 640 }, (_, i) => ({ ...tree.cases[0], id: 'read' + i, suite_id: String(Math.floor(i / 20)) })),
+  }
+  render(<Picker data={data} initial={[{ case_id: 'read639', variant_id: 'owner' }]} />)
+  expect(screen.getByLabelText<HTMLInputElement>('read639/owner').checked).toBe(true)
+  expect(screen.getByText('1261–1280 of 1280')).toBeTruthy()
+  await user.selectOptions(screen.getByLabelText('Suite'), '0')
+  expect(screen.getAllByRole('row')).toHaveLength(31)
+  await user.click(screen.getByLabelText('Select all 40 matching variants'))
+  expect(screen.getByText('41 of 1280 variants selected')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Next tests' }))
+  expect(screen.getByLabelText<HTMLInputElement>('read19/owner').checked).toBe(true)
+  await user.click(screen.getByLabelText('Select all 40 matching variants'))
+  await user.selectOptions(screen.getByLabelText('Suite'), '')
+  await user.click(screen.getByLabelText('Selected only'))
+  expect(screen.getByText('1 of 1280 variants selected')).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('read639/owner').checked).toBe(true)
 })
