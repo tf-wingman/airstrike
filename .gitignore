@@ -1,0 +1,12 @@
+/target/
+**/node_modules/
+/frontend/dist/
+/frontend/.vite/
+/frontend/coverage/
+*.tsbuildinfo
+/conf/*.conf
+!/conf/*.example.conf
+/.airstrike/
+*.log
+.env
+.env.*
