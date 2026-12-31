@@ -1,4 +1,5 @@
 import type { CatalogKind } from './Catalog'
+import type { CaseRecord } from '../suites/records'
 import { References, type InventoryKind } from './Inventory'
 import { Facts, list, Records, type Review } from './Records'
 
@@ -46,17 +47,10 @@ export interface ScopeData {
   gaps: string[]
 }
 
-export interface CaseInfo {
-  id: string
-  title: string
-  revision: number
-  obligation_ids: string[]
-}
-
 interface Props {
   scope: ScopeData | null
   review: Review
-  cases?: CaseInfo[]
+  cases?: Pick<CaseRecord, 'id' | 'title' | 'revision' | 'obligation_ids'>[]
   openCase: (id: string) => void
   open: (kind: InventoryKind | CatalogKind, id?: string) => void
 }
@@ -82,7 +76,7 @@ export function Scope({ scope, review, cases, openCase, open }: Props) {
   const rows = [...obligations].sort((a, b) => (order.get(a.id) ?? selected.length) - (order.get(b.id) ?? selected.length))
 
   function detail(row: Obligation) {
-    const matches = cases?.filter(item => item.obligation_ids.includes(row.id))
+    const matches = cases?.filter(item => item.obligation_ids?.includes(row.id))
     return (
       <Facts values={{
         Obligation: <code>{row.id}</code>,

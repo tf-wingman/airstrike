@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useResource } from '../api'
 import type { PageProps, Profile } from '../types'
+import type { Tree } from '../suites/records'
 import { Catalog, catalogs, type CatalogData, type CatalogKind } from './Catalog'
 import { Inventory, inventories, type InventoryKind } from './Inventory'
-import { Gaps, Maintenance, type CaseTree, type PlanData } from './Review'
+import { Gaps, Maintenance, type PlanData } from './Review'
 import { Scope } from './Scope'
 import { WorkflowView, type Workflow } from './Workflow'
 
@@ -58,7 +59,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
   const plan = useResource<PlanData>(workflow || tab === 'methods' ? null :
     root + '/plan' + (params.revision ? '?revision=' + encodeURIComponent(params.revision) : ''), refreshKey)
   const revision = plan.data?.revision ?? flow?.head ?? params.revision ?? product.head
-  const tree = useResource<CaseTree>(plan.data && (tab === 'scope' || tab === 'gaps')
+  const tree = useResource<Tree>(plan.data && (tab === 'scope' || tab === 'gaps')
     ? root + '/tree?revision=' + encodeURIComponent(revision) : null, refreshKey)
   const matchingTree = tree.data?.revision === revision ? tree.data : undefined
   const { reload, loading } = history
@@ -93,7 +94,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
   }
 
   const review = { selected: params.object_id, select: (id?: string) => open(view, id), filters, setFilters }
-  const openCase = (case_id: string) => navigate('suites', { case_id, revision })
+  const openCase = (case_id: string, variant?: string) => navigate('suites', { case_id, revision, ...(variant && { variant }) })
   const resource = workflow ? history : tab === 'methods' ? catalog : plan
   const missing = !!params.workflow && history.data && !flow
   return (

@@ -1,7 +1,8 @@
 import type { Navigate } from '../types'
+import { implementation, type Tree } from '../suites/records'
 import { answerId, References, type InventoryData } from './Inventory'
 import { Facts, list, Records, type Review } from './Records'
-import type { CaseInfo, ScopeData } from './Scope'
+import type { ScopeData } from './Scope'
 
 interface MaintenanceData {
   source_revision: string
@@ -28,13 +29,6 @@ export interface PlanData extends InventoryData {
   revision: string
   scope: ScopeData | null
   maintenance: MaintenanceData | null
-}
-
-export interface CaseTree {
-  revision: string
-  cases: CaseInfo[]
-  diagnostics: Record<string, { path: string; message: string }[]>
-  issues: string[]
 }
 
 type Open = (view: 'answers' | 'scope' | 'surfaces' | 'operations' | 'methods', id: string, revision?: string) => void
@@ -74,12 +68,15 @@ export function Maintenance({ data, open, review, navigate }: {
 
 /** Show missing records separately from explicit decisions and from runtime evidence. */
 export function Gaps({ data, tree, open, openCase }: {
-  data: PlanData; tree?: CaseTree; open: Open; openCase: (id: string) => void
+  data: PlanData; tree?: Tree; open: Open; openCase: (id: string, variant?: string) => void
 }) {
   const { inventory, assessment, existing, scope, maintenance } = data
   const examined = new Set(assessment?.operations.flatMap(item => item.surface_ids))
   const decided = new Set(scope?.obligations.map(item => item.operation_id))
-  const specified = new Set(tree?.cases.flatMap(item => item.obligation_ids))
+  const specified = new Set(tree?.cases.flatMap(item => item.obligation_ids ?? []))
+  const unlinked = tree?.cases.flatMap(record => implementation(record, tree).variants
+    .filter(variant => variant.missing.length)
+    .map(variant => ({ record, variant }))) ?? []
   const pending = assessment?.answers.filter(row => row.unresolved || row.status === 'unknown' || row.status === 'conflicting') ?? []
   const references = [
     { name: 'Interfaces without a recorded behavior', open: (id: string) => open('surfaces', id),
@@ -132,13 +129,27 @@ export function Gaps({ data, tree, open, openCase }: {
           <References ids={group.ids} open={group.open} />
         </div>
       ))}
+      {unlinked.length > 0 && (
+        <details className="plan-inputs">
+          <summary>Variants with unlinked automated checks · {unlinked.length}</summary>
+          <ul>
+            {unlinked.map(({ record, variant }) => (
+              <li key={record.id + '/' + variant.id}>
+                <button className="link" onClick={() => openCase(record.id, variant.id)}>
+                  {record.id} · r{record.revision} · {variant.id}
+                </button> — {list(variant.missing.map(check => check.id))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {notes.map(([name, items]) => items?.length ? (
         <details key={name} className="plan-inputs">
           <summary>{name} · {items.length}</summary>
           <ul>{items.map((note, index) => <li key={index}>{note}</li>)}</ul>
         </details>
       ) : null)}
-      {!pending.length && !references.length && !notes.some(([, items]) => items?.length)
+      {!pending.length && !references.length && !unlinked.length && !notes.some(([, items]) => items?.length)
         && <p>No additional gaps recorded.</p>}
     </section>
   )

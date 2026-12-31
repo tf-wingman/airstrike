@@ -42,3 +42,32 @@ it('opens a maintenance proposal at the test revision and variant it examined', 
   await user.click(screen.getByText('rename · r2'))
   expect(navigate).toHaveBeenCalledWith('suites', { case_id: 'rename', variant: 'viewer', revision: 'saved' })
 })
+
+it('links the unbound variant without counting assigned manual checks or stale bindings', async () => {
+  const user = userEvent.setup()
+  const openCase = vi.fn()
+  const data: PlanData = {
+    revision: 'saved', scope: null, existing: null, inventory: null, maintenance: null, assessment: null,
+  }
+  render(<Gaps data={data} open={vi.fn()} openCase={openCase} tree={{
+    revision: 'saved', head: 'saved', issues: [], diagnostics: {}, suites: [], procedures: [], files: [], accepted: {},
+    cases: [{
+      schema_version: 1, title: 'Save', id: 'save', revision: 3, suite_id: 'docs',
+      variants: [{ id: 'viewer' }, { id: 'editor' }],
+      steps: [{ id: 'submit', action: 'Save', checks: [
+        { id: 'name', observed: 'text', comparison: 'eq', evidence: 'response' },
+        { id: 'visual', observed: 'display', comparison: 'eq', evidence: 'review', manual_by: 'reviewer' },
+      ] }],
+    }],
+    profiles: [{ id: 'test', schema_version: 1, runner: 'pytest', timeout_secs: 1, args: [], env: {},
+      targets: [], resources: [], prerequisites: [], depends_on: [], retries: 0 }],
+    bindings: [
+      { case_id: 'save', revision: 2, profile_id: 'test', variant_id: 'viewer', native_id: 'read', check_ids: ['name'] },
+      { case_id: 'save', revision: 3, profile_id: 'test', variant_id: 'editor', native_id: 'write', check_ids: ['name'] },
+    ],
+  }} />)
+  await user.click(screen.getByText('Variants with unlinked automated checks · 1'))
+  expect(screen.queryByText(/visual/)).toBeNull()
+  await user.click(screen.getByText('save · r3 · viewer'))
+  expect(openCase).toHaveBeenCalledWith('save', 'viewer')
+})
