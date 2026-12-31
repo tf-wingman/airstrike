@@ -65,7 +65,7 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     let total = pending.len();
     ctx.progress(0, total, "Select evidence for the planned case families.");
     if total == 0 {
-        return delivery.finish(ctx);
+        return delivery.finish(ctx).await;
     }
     let stage = ctx.clone();
     let evidence = tokio::task::spawn_blocking(move || Evidence::load(&stage)).await??;
@@ -106,11 +106,15 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
                         let invalid = delivery.receive(batch, reply);
                         if round == 0 {
                             completed += batch.len() - invalid.len();
-                            if !invalid.is_empty() {
+                            for (id, problem) in &invalid {
+                                let reason = airstrike_discovery::redact(&problem.reason);
                                 ctx.progress(
                                     completed,
                                     total,
-                                    format!("{} case descriptions need correction.", invalid.len()),
+                                    format!(
+                                        "Correct {id}. {}",
+                                        reason.chars().take(200).collect::<String>()
+                                    ),
                                 );
                             }
                             again.extend(invalid);
@@ -148,7 +152,7 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     if !received && let Some(error) = first_error {
         return Err(error.context("All case design assignments failed."));
     }
-    let out = delivery.finish(ctx)?;
+    let out = delivery.finish(ctx).await?;
     ctx.progress(total, total, &out.message);
     Ok(out)
 }

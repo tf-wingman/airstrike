@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use airstrike_assessment::{ASSESSMENT_PATH, Assessment, evidence::extract};
-use airstrike_cases::{CASE_SCHEMA, Case, PROCEDURE_SCHEMA};
+use airstrike_cases::{CASE_SCHEMA, Case, PROCEDURE_SCHEMA, Procedure};
 use airstrike_discovery::{Inventory, Options, scan};
 use airstrike_harness::Stage;
 use airstrike_methods::{IMPLEMENTATIONS, METHODS};
@@ -175,6 +175,72 @@ impl Evidence {
     }
 }
 
+/// Repair a rejected handoff without allowing edits to the case descriptions,
+/// selected actions, intent, setup or cleanup. Only the state links can change.
+pub async fn repair_journey(
+    ctx: &Stage,
+    journey: &mut Procedure,
+    cases: &[Case],
+    problem: &str,
+) -> Result<()> {
+    let input = json!({"procedure":journey,"cases":cases,"error":problem});
+    let text = json!({"type":"string"});
+    let binding = object(json!({"input":text,"capture":text}));
+    let step =
+        object(json!({"before":text,"after":text,"bindings":{"type":"array","items":binding}}));
+    let schema = object(json!({"steps":{"type":"array","items":step}}));
+    const REPAIR: &str = "Correct only the state handoffs of the supplied journey. \
+        Return one entry per original step in the same order. Set each before to the preceding after. \
+        Use empty bindings for shared setup, state or outputs within a single case. \
+        For a transfer across cases provide an input declared by that exact step and a live earlier \
+        capture in the form 1.key (one-based position). Do not alter any case, assume a completed \
+        action or drop cleanup.";
+    let response = ctx
+        .ask(
+            &format!("correct-{}", journey.id),
+            REPAIR,
+            &Value::Null,
+            &input,
+            &schema,
+        )
+        .await?;
+    apply_handoffs(journey, cases, response)
+}
+
+fn apply_handoffs(journey: &mut Procedure, cases: &[Case], response: Value) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Binding {
+        input: String,
+        capture: String,
+    }
+    #[derive(Deserialize)]
+    struct Handoff {
+        before: String,
+        after: String,
+        bindings: Vec<Binding>,
+    }
+    let mut candidate = journey.clone();
+    let steps: Vec<Handoff> = serde_json::from_value(response["steps"].clone())?;
+    ensure!(
+        steps.len() == candidate.steps.len(),
+        "Keep every original journey step."
+    );
+    for (step, new) in candidate.steps.iter_mut().zip(steps) {
+        step.before = new.before;
+        step.after = new.after;
+        step.bindings.clear();
+        for link in new.bindings {
+            ensure!(
+                step.bindings.insert(link.input, link.capture).is_none(),
+                "Repeated binding for one input."
+            );
+        }
+    }
+    candidate.validate(cases)?;
+    *journey = candidate;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +267,32 @@ mod tests {
                 ..Default::default()
             }],
         }
+    }
+
+    #[test]
+    fn repair_state_references_without_changing_case_or_action_ids() {
+        let (_, record, _) = crate::family::tests::fixture();
+        let cases = [Case::parse(&record.to_string()).unwrap()];
+        let mut journey: Procedure = serde_json::from_value(json!({
+            "schema_version":1,"id":"journey-rename","revision":1,"title":"Rename as viewer",
+            "interface":"CLI","outcome":"Name unchanged","setup":"Disposable file",
+            "cleanup":"Delete the file","steps":[
+               {"case_id":"rename","revision":2,"variant_id":"viewer","step_id":"rename","before":"ready","after":"refused"},
+               {"case_id":"rename","revision":2,"variant_id":"viewer","step_id":"read","before":"refused","after":"verified","bindings":{"destination":"1.name"}}
+            ]
+        })).unwrap();
+        assert!(journey.validate(&cases).is_err());
+        let prior = journey.clone();
+        assert!(apply_handoffs(&mut journey, &cases, json!({"steps":[]})).is_err());
+        assert_eq!(journey, prior);
+        let fixed = json!({"steps":[
+            {"before":"ready","after":"refused","bindings":[]},
+            {"before":"refused","after":"verified","bindings":[]}
+        ]});
+        apply_handoffs(&mut journey, &cases, fixed).unwrap();
+        journey.validate(&cases).unwrap();
+        assert_eq!(journey.steps[1].step_id, "read");
+        assert_eq!(journey.cleanup, prior.cleanup);
     }
 
     #[test]

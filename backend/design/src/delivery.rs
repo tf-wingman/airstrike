@@ -148,7 +148,7 @@ impl Delivery {
         Ok(())
     }
 
-    fn procedure(&mut self, ctx: &Stage, mut journey: Procedure) -> Result<()> {
+    async fn procedure(&mut self, ctx: &Stage, mut journey: Procedure) -> Result<()> {
         let mut records = BTreeMap::new();
         for step in &journey.steps {
             ensure!(
@@ -161,7 +161,13 @@ impl Delivery {
             );
             records.insert(&step.case_id, &self.cases[&step.case_id]);
         }
-        journey.validate(&records.into_values().cloned().collect::<Vec<_>>())?;
+        let cases = records.into_values().cloned().collect::<Vec<_>>();
+        if let Err(error) = journey.validate(&cases) {
+            if ctx.remaining() == 0 {
+                return Err(error);
+            }
+            crate::prompt::repair_journey(ctx, &mut journey, &cases, &format!("{error:#}")).await?;
+        }
         let path = format!("procedures/{}.json", journey.id);
         journey.revision = 1;
         if ctx.list("procedures")?.contains(&path) {
@@ -245,16 +251,17 @@ impl Delivery {
         errors
     }
 
-    pub fn finish(mut self, ctx: &Stage) -> Result<Output> {
+    pub async fn finish(mut self, ctx: &Stage) -> Result<Output> {
         // A referenced case may have needed a second turn. Resolve journeys
         // only against the final set of successfully validated assignments.
         for (id, journey) in std::mem::take(&mut self.journeys) {
-            if let Err(error) = self.procedure(ctx, journey) {
+            if let Err(error) = self.procedure(ctx, journey).await {
                 self.index
                     .gaps
                     .push(format!("Journey {id} omitted. {error:#}"));
             }
         }
+        ensure!(!ctx.stopped(), "Description stage stopped.");
         for path in self.blocked {
             self.index.gaps.push(format!(
                 "Preserved invalid asset {path}. Review its structure."
@@ -340,8 +347,8 @@ mod tests {
         (job, response)
     }
 
-    #[test]
-    fn preserve_valid_sibling_and_request_the_omitted_draft() {
+    #[tokio::test]
+    async fn preserve_valid_sibling_and_request_the_omitted_draft() {
         let temp = tempfile::tempdir().unwrap();
         let ctx = stage(temp.path());
         let (job, reply) = answer();
@@ -351,7 +358,7 @@ mod tests {
         let errors = delivery.receive(&[job, omitted], reply);
         assert_eq!(errors.len(), 1);
         assert!(errors.contains_key("missing"));
-        let out = delivery.finish(&ctx).unwrap();
+        let out = delivery.finish(&ctx).await.unwrap();
         assert!(out.gaps.is_empty());
         assert!(out.files.contains_key("cases/rename.json"));
         assert!(out.files.contains_key("suites/files.json"));
@@ -360,8 +367,8 @@ mod tests {
         assert_eq!(out.files.len(), 4);
     }
 
-    #[test]
-    fn resolve_a_journey_after_its_case_has_been_corrected() {
+    #[tokio::test]
+    async fn resolve_a_journey_after_its_case_has_been_corrected() {
         let temp = tempfile::tempdir().unwrap();
         let ctx = stage(temp.path());
         let (job, mut reply) = answer();
@@ -373,14 +380,14 @@ mod tests {
         let (_, mut second) = answer();
         second.procedures.clear();
         assert!(delivery.receive(&jobs, second).is_empty());
-        let out = delivery.finish(&ctx).unwrap();
+        let out = delivery.finish(&ctx).await.unwrap();
         assert!(out.gaps.is_empty(), "{:?}", out.gaps);
         assert!(out.files.contains_key("procedures/journey-rename.json"));
         assert!(!out.files[DESIGN_PATH].contains("bad JSON"));
     }
 
-    #[test]
-    fn preserve_human_journey_and_unrelated_malformed_records() {
+    #[tokio::test]
+    async fn preserve_human_journey_and_unrelated_malformed_records() {
         let temp = tempfile::tempdir().unwrap();
         let ctx = stage(temp.path());
         let (job, reply) = answer();
@@ -395,7 +402,7 @@ mod tests {
         fs::write(ctx.tests.join("suites/other.json"),r#"{"schema_version":1,"id":"other","revision":1,"title":"Other","purpose":"Own","boundary":"CLI","setup":"None","case_ids":["missing"]}"#).unwrap();
         let mut delivery = Delivery::open(&ctx).unwrap();
         assert!(delivery.receive(&[job], reply).is_empty());
-        let out = delivery.finish(&ctx).unwrap();
+        let out = delivery.finish(&ctx).await.unwrap();
         assert!(out.files.contains_key("cases/rename.json"));
         assert!(!out.files.contains_key("procedures/journey-rename.json"));
         assert!(!out.files.contains_key("suites/other.json"));
@@ -403,8 +410,8 @@ mod tests {
         assert!(out.gaps.iter().any(|g| g.contains("suites/other.json")));
     }
 
-    #[test]
-    fn do_not_overwrite_malformed_case_at_an_assigned_path() {
+    #[tokio::test]
+    async fn do_not_overwrite_malformed_case_at_an_assigned_path() {
         let temp = tempfile::tempdir().unwrap();
         let ctx = stage(temp.path());
         let (job, reply) = answer();
@@ -413,7 +420,7 @@ mod tests {
         let mut delivery = Delivery::open(&ctx).unwrap();
         let errors = delivery.receive(&[job], reply);
         assert!(errors["rename"].reason.contains("needs repair"));
-        let out = delivery.finish(&ctx).unwrap();
+        let out = delivery.finish(&ctx).await.unwrap();
         assert_eq!(out.files.len(), 1);
         assert!(out.files.contains_key(DESIGN_PATH));
     }

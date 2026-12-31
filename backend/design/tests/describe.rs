@@ -111,6 +111,14 @@ def load(destination):
         timeout_secs: 60,
         ..Default::default()
     };
+    let (events, mut updates) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(event) = updates.recv().await {
+            if let airstrike_harness::Event::Progress { message, .. } = event {
+                eprintln!("{message}");
+            }
+        }
+    });
     Stage::new(
         "describe",
         project,
@@ -120,7 +128,7 @@ def load(destination):
         Value::Null,
         Client::new(neutral),
         turns,
-        mpsc::unbounded_channel().0,
+        events,
     )
 }
 
@@ -179,10 +187,10 @@ async fn refuse_stale_plan_and_stopped_stage() {
 }
 
 #[tokio::test]
-#[ignore = "requires a local Codex app-server and up to two live turns"]
+#[ignore = "requires a local Codex app-server and up to three live turns"]
 async fn live_describe_and_reuse() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = stage(temp.path(), 2);
+    let ctx = stage(temp.path(), 3);
     let out = describe(&ctx).await.unwrap();
     assert!(out.gaps.is_empty(), "{:?}", out.gaps);
     let cases: Vec<_> = out
