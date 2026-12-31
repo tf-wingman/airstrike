@@ -1,6 +1,6 @@
 # AirStrike terminal client
 
-Start a server and use a token for an authorized AirStrike identity. From the repository root run
+Start a server. From the repository root run
 
 ```sh
 cargo run -p airstrike-tui
@@ -8,7 +8,7 @@ cargo run -p airstrike-tui
 
 The default server is http://127.0.0.1:8484. Use `--server` or `AIRSTRIKE_URL` to select another origin. A reverse proxy prefix is supported. The SDK adds `/api/v1`. Use HTTPS for remote servers. Plain HTTP is accepted on loopback only.
 
-Type or paste the access token at the masked prompt and press Enter. Automation can supply exactly one of `AIRSTRIKE_TOKEN` or `AIRSTRIKE_TOKEN_FILE`. Protect the token file with permissions `0600` or `0400` on Unix. Tokens stay out of command-line arguments, reports and client settings.
+Shared servers open directly when both token variables are unset. If the server requires sign-in, paste the access token at the masked prompt and press Enter. Automation can supply exactly one of `AIRSTRIKE_TOKEN` or `AIRSTRIKE_TOKEN_FILE`. Protect the token file with permissions `0600` or `0400` on Unix. Tokens stay out of command-line arguments, reports and client settings.
 
 ```sh
 export AIRSTRIKE_TOKEN_FILE="$HOME/.config/airstrike/token"

@@ -7,7 +7,7 @@ the server.
 
 ## Start the client
 
-Start AirStrike Server and obtain an AirStrike access token. Run these commands
+Start AirStrike Server. Run these commands
 from the repository root using stable Rust. The second command builds a release
 binary named `airstrike-desktop`.
 
@@ -20,8 +20,10 @@ The desktop requires a graphical session and a working OpenGL implementation.
 On Linux it supports X11 and Wayland. The minimum window size is 850 by 580
 logical pixels.
 
-The connection screen defaults to http://127.0.0.1:8484. Paste the token in the
-masked **Access token** field and select **Connect**. Use `AIRSTRIKE_URL` or
+The desktop connects to http://127.0.0.1:8484 by default. Shared servers open
+directly when both token variables are unset. Choose **Switch server** to change
+the connection. Leave **Access token** blank for shared access or enter the
+token for a protected server and select **Connect**. Use `AIRSTRIKE_URL` or
 `--url` to change the server. Supply the base URL, including any reverse proxy
 prefix. The SDK appends `/api/v1`. Remote connections require HTTPS. Only
 loopback addresses accept HTTP.

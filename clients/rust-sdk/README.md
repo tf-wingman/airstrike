@@ -13,7 +13,11 @@ cargo install --locked --path clients/rust-sdk --bin airstrike
 airstrike --help
 ```
 
-Set `AIRSTRIKE_TOKEN_FILE` to the private token file created beside the
+For [shared access](../../backend/server/README.md#open-a-workspace-without-sign-in),
+leave both token variables unset. The CLI and `Client::from_env()` then connect
+without credentials. Rust callers can also use `Client::open(url)` explicitly.
+
+For sign-in, set `AIRSTRIKE_TOKEN_FILE` to the private token file created beside the
 server's configuration at initialization, or set `AIRSTRIKE_TOKEN` from a
 secret manager. Supply exactly one. The file must contain one token and
 may end with a newline. On Unix give it mode 0600 or 0400. The CLI has no

@@ -20,7 +20,12 @@ development, run `npm run dev` with the API listening at
 http://127.0.0.1:8484. Open the local address Vite prints. Both Vite
 development and preview servers proxy `/api` and `/health` to that address.
 
-Enter the access token issued by the server operator. The browser uses
+When the server hosts the web build and enables
+[shared access](../../backend/server/README.md#open-a-workspace-without-sign-in)
+for this origin, the Target picker opens directly. **Account** identifies
+the shared user. The browser clears any saved token for that server.
+
+Otherwise enter the access token issued by the server operator. The browser uses
 session storage scoped to the server origin. Sign out through **Account** to
 clear it. The theme preference persists in local storage across sessions.
 When browser storage is disabled, the current page keeps both in memory.

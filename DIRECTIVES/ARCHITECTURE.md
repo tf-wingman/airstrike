@@ -10,7 +10,7 @@ grants stay under operator control.
 ```text
 React + TypeScript SPA       Rust desktop       Rust TUI
                \                   |                /
-                  Authenticated commands and events
+                  Authorized commands and events
                                   |
                         Rust backend server
               ┌───────────────────┼───────────────────┐

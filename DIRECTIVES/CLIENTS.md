@@ -271,7 +271,10 @@ requested change. Users need no separate approval pass over unrelated work.
 
 ## Service contract
 
-Use an authenticated versioned request API and a resumable event stream.
+Use a versioned request API and a resumable event stream. Require sign-in by
+default. When an operator explicitly enables shared access, open the workspace
+directly. Attribute every action to the configured principal and enforce its
+Target memberships. Never embed a token in the client build.
 The server supplies capabilities and allowed commands. Always enforce them
 again on the server, including for Agent tools. A client never sends raw
 provider credentials or an arbitrary shell command to a general executor.
@@ -297,7 +300,7 @@ an inaccessible Target or object exists.
 
 Build static assets with no rendering server requirement. Configure the
 backend origin at deployment without embedding secrets. Keep all Target
-data behind authenticated service requests. Support direct navigation and
+data behind authorized service requests. Support direct navigation and
 refresh through hash routes or an explicit SPA fallback for application
 routes. Preserve genuine missing asset and API errors.
 
