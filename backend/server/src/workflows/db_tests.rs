@@ -245,13 +245,15 @@ async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
     let mut ready = store::load(&mut tx, state.account_id, project, workflow)
         .await
         .unwrap();
-    for row in &mut ready.stages[..5] {
+    for row in &mut ready.stages[..4] {
         row.finish(Status::Completed, "Saved.");
         row.revision = ready.head.clone();
     }
+    ready.stages[4].status = Status::Waiting;
     ready.save(&mut tx, None).await.unwrap();
     tx.commit().await.unwrap();
 
+    let profile = state.profile().await.unwrap();
     let first = Uuid::now_v7();
     let second = Uuid::now_v7();
     for run in [first, second] {
@@ -269,12 +271,32 @@ async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
              VALUES ($1,1,'{}',$2,'','','','','test')",
         ).bind(run).bind(json!({"results":[],"events":[]})).execute(&state.db).await.unwrap();
         super::on_report(&state, project, run).await.unwrap();
+        if run == first {
+            // The draft ran before the writer was approved. Finishing implementation
+            // must deliver its report without a new notification or a second run.
+            let before = ok(&router, "GET", &url, Value::Null).await;
+            assert_eq!(before["stages"][4]["status"], "waiting");
+            assert_eq!(before["stages"][5]["status"], "pending");
+            assert!(before["stages"][5]["run_id"].is_null());
+            let mut tx = store::lock(&state, project).await.unwrap();
+            ready.stages[4].finish(Status::Completed, "Saved.");
+            ready.stages[4].revision = ready.head.clone();
+            assert!(
+                ready
+                    .dispatch(&mut tx, &profile, None)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+            tx.commit().await.unwrap();
+            assert_eq!(ready.stages[5].run_id, Some(first));
+            assert_eq!(ready.stages[5].status, Status::Waiting);
+        }
     }
     let waiting = ok(&router, "GET", &url, Value::Null).await;
     assert_eq!(waiting["stages"][5]["run_id"], first.to_string());
     assert_eq!(waiting["stages"][5]["status"], "waiting");
 
-    let profile = state.profile().await.unwrap();
     let mut tx = store::lock(&state, project).await.unwrap();
     let mut flow = store::load(&mut tx, state.account_id, project, workflow)
         .await

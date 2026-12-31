@@ -488,9 +488,6 @@ pub(crate) async fn on_report(app: &App, project: Uuid, run: Uuid) -> Result<()>
         return Ok(());
     };
     let mut flow = store::load(&mut tx, app.account_id, project, id).await?;
-    if flow.assignment(Kind::Implement).status != Status::Completed {
-        return Ok(());
-    }
     flow.validate_settings(&mut tx).await?;
     let key = flow.assignment(Kind::Implement).id;
     let report: Uuid = sqlx::query_scalar(
@@ -506,6 +503,12 @@ pub(crate) async fn on_report(app: &App, project: Uuid, run: Uuid) -> Result<()>
          WHERE NOT EXISTS (SELECT FROM planning.event WHERE stage_id=$1 AND kind='report_ready' AND detail=$2)",
     ).bind(key).bind(json!({"report_id":report})).execute(&mut *tx).await?;
     if requested.rows_affected() == 0 {
+        return Ok(());
+    }
+    // A draft can run while the writer is still waiting or working. Queue its
+    // report now and let implementation completion dispatch maintenance.
+    if flow.assignment(Kind::Implement).status != Status::Completed {
+        tx.commit().await?;
         return Ok(());
     }
     let mut interrupt = None;
