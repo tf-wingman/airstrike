@@ -32,13 +32,13 @@ pub(super) fn worker_path(path: &str) -> bool {
     let Some((invocation, file)) = path.split_once('/') else {
         return false;
     };
-    invocation
-        .strip_prefix("invocation-")
-        .is_some_and(|id| id.parse::<u64>().is_ok())
-        && matches!(
-            file,
-            "stdout.log" | "stderr.log" | "process.json" | "events.jsonl" | "junit.xml"
-        )
+    invocation.strip_prefix("invocation-").is_some_and(|id| {
+        id.parse::<u64>()
+            .is_ok_and(|serial| id == serial.to_string())
+    }) && matches!(
+        file,
+        "stdout.log" | "stderr.log" | "process.json" | "events.jsonl" | "junit.xml"
+    )
 }
 
 fn references(result: &RunResult) -> BTreeSet<&str> {
@@ -238,6 +238,8 @@ mod tests {
             "report.md",
             ".executor/campaign.json",
             "invocation-3/../report.html",
+            "invocation-+1/process.json",
+            "invocation-007/stdout.log",
             "invocation-test/stderr.log",
             "invocation-4/private.txt",
             "x/invocation-1/stdout.log",
