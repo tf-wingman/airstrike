@@ -17,8 +17,11 @@ pub(crate) struct Capture {
 /// Credentials must stay out of the child even when this filter is in use.
 pub fn scrub(mut text: String, values: &[String], truncated: bool) -> String {
     static SECRET: LazyLock<Regex> = LazyLock::new(|| {
+        // Playwright can embed a PNG body in its JSON stream. Only the
+        // predeclared file channel is allowed to retain a screenshot.
         Regex::new(r#"(?ix)
-        (?P<label>\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*[:=]\s*)
+        (?-i:iVBORw0KGgo[A-Za-z0-9+/_-]*={0,2})
+        | (?P<label>\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*[:=]\s*)
           (?P<value>"(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^:'"\s,;<>{}\[\]][^'"\s,;<>{}\[\]]*)
         | (?P<element><(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)>)[^<]+
         | (?P<header>\b(?:proxy[-_])?authorization["']?\s*[:=]\s*["']?)(?:(?:token|bearer|basic)\s+)?(?:<[^<>\s]*>|[^"'\s,;<>]+)
@@ -164,9 +167,11 @@ mod tests {
     fn retain_adjacent_observations_and_native_ids_when_filtering() {
         let input = r#"{"token":"sensitive","status":"failed","name":"test_token::case"}
 {"secret":123,"message":"diagnostic password=hidden","ok":false}
+{"contentType":"image/png","body":"iVBORw0KGgoAAAANSUhEUgAAA+/_-==","name":"screenshot"}
 <testcase password="masked"><token>hidden</token><failure/></testcase>"#;
         let expected = r#"{"token":"[redacted]","status":"failed","name":"test_token::case"}
 {"secret":"[redacted]","message":"diagnostic password=[redacted]","ok":false}
+{"contentType":"image/png","body":"[redacted]","name":"screenshot"}
 <testcase password="[redacted]"><token>[redacted]</token><failure/></testcase>"#;
         assert_eq!(scrub(input.into(), &[], false), expected);
     }

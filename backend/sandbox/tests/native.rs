@@ -305,7 +305,8 @@ const {test, expect} = require('@playwright/test');
 test.use({launchOptions: {executablePath: '/usr/bin/chromium'}});
 test.afterEach(async ({page}, info) => {
     if (info.status === 'failed') {
-        await page.screenshot({path: '/output/screenshot-1-1.png'});
+        const body = await page.screenshot({path: '/output/screenshot-1-1.png'});
+        await info.attach('inline image', {body, contentType: 'image/png'});
     }
 });
 test('failure', async ({page}) => {
@@ -336,6 +337,8 @@ test('failure', async ({page}) => {
     let result = execute(&job).await;
     assert_eq!(result.code, Some(1));
     assert!(result.issues.is_empty(), "{:?}", result.issues);
+    assert!(!result.stdout.contains("iVBORw0KGgo"));
+    assert!(result.stdout.contains("[redacted]"));
     let png =
         airstrike_sandbox::decode_screenshot(&result.files["screenshot-1-1.png"], job.max_bytes)
             .unwrap();
