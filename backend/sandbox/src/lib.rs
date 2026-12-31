@@ -3,8 +3,10 @@
 
 mod capture;
 mod process;
+mod screenshot;
 pub use capture::scrub;
 pub use process::run;
+pub use screenshot::{decode_screenshot, encode_screenshot, is_screenshot};
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
