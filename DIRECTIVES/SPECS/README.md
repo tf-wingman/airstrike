@@ -14,6 +14,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Storage and configuration](storage.md) | How Git, local PostgreSQL and centralized TOML configuration work together. |
 | [Test descriptions](cases.md) | The shared case language, review sheet, variants and executable bindings. |
 | [Derive a suite](design-rules.md) | How an agent selects useful tests from product behavior alone. |
+| [Runtime agents](runtime.md) | How the Rust harness builds context and controls local Codex agents. |
 
 ## Product boundary
 
