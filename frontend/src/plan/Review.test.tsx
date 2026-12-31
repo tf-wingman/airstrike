@@ -46,10 +46,11 @@ it('opens a maintenance proposal at the test revision and variant it examined', 
 it('links the unbound variant without counting assigned manual checks or stale bindings', async () => {
   const user = userEvent.setup()
   const openCase = vi.fn()
+  const openProcedure = vi.fn()
   const data: PlanData = {
     revision: 'saved', scope: null, existing: null, inventory: null, maintenance: null, assessment: null,
   }
-  render(<Gaps data={data} open={vi.fn()} openCase={openCase} openProcedure={vi.fn()} reviewLinks={vi.fn()} tree={{
+  render(<Gaps data={data} open={vi.fn()} openCase={openCase} openProcedure={openProcedure} reviewLinks={vi.fn()} tree={{
     revision: 'saved', head: 'saved', issues: [], diagnostics: {}, suites: [], procedures: [], files: [], accepted: {},
     cases: [{
       schema_version: 1, title: 'Save', id: 'save', revision: 3, suite_id: 'docs',
@@ -59,6 +60,14 @@ it('links the unbound variant without counting assigned manual checks or stale b
         { id: 'visual', observed: 'display', comparison: 'eq', evidence: 'review', manual_by: 'reviewer' },
       ] }],
     }],
+    journey_sources: { 'journey.edit': 'edit' },
+    journeys: [{
+      schema_version: 1, title: 'Edit', id: 'journey.edit', revision: 1, suite_id: 'docs',
+      variants: [{ id: 'default' }],
+      steps: [{ id: '1.submit', action: 'Save', checks: [
+        { id: '1.name', observed: 'text', comparison: 'eq', evidence: 'response' },
+      ] }],
+    }],
     profiles: [{ id: 'test', schema_version: 1, runner: 'pytest', timeout_secs: 1, args: [], env: {},
       targets: [], resources: [], prerequisites: [], depends_on: [], retries: 0 }],
     bindings: [
@@ -66,8 +75,11 @@ it('links the unbound variant without counting assigned manual checks or stale b
       { case_id: 'save', revision: 3, profile_id: 'test', variant_id: 'editor', native_id: 'write', check_ids: ['name'] },
     ],
   }} />)
-  await user.click(screen.getByText('Variants with unlinked automated checks · 1'))
+  await user.click(screen.getByText('Variants with unlinked automated checks · 2'))
   expect(screen.queryByText(/visual/)).toBeNull()
   await user.click(screen.getByText('save · r3 · viewer'))
   expect(openCase).toHaveBeenCalledWith('save', 'viewer')
+  await user.click(screen.getByText('Procedure · edit · r1 · default'))
+  expect(openProcedure).toHaveBeenCalledWith('edit')
+  expect(openCase).toHaveBeenCalledOnce()
 })

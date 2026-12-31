@@ -77,9 +77,12 @@ export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks }:
   const referenced = new Set(tree?.cases.flatMap(item => item.obligation_ids ?? []))
   const verified = new Set(Object.values(tree?.verified_obligations ?? {}).flat())
   const linkIssues = Object.entries(tree?.link_issues ?? {})
-  const unlinked = tree?.cases.flatMap(record => implementation(record, tree).variants
-    .filter(variant => variant.missing.length)
-    .map(variant => ({ record, variant }))) ?? []
+  const unlinked = tree?.cases.concat(tree.journeys ?? []).flatMap(record => {
+    const procedure = record.id.startsWith('journey.') ? tree.journey_sources?.[record.id] : undefined
+    return implementation(record, tree).variants
+      .filter(variant => variant.missing.length)
+      .map(variant => ({ record, variant, procedure }))
+  }) ?? []
   const pending = assessment?.answers.filter(row => row.unresolved || row.status === 'unknown' || row.status === 'conflicting') ?? []
   const procedures = Object.entries(tree?.diagnostics ?? {})
     .filter(([id, issues]) => id.startsWith('journey.') && issues.length)
@@ -162,10 +165,10 @@ export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks }:
         <details className="plan-inputs">
           <summary>Variants with unlinked automated checks · {unlinked.length}</summary>
           <ul>
-            {unlinked.map(({ record, variant }) => (
+            {unlinked.map(({ record, variant, procedure }) => (
               <li key={record.id + '/' + variant.id}>
-                <button className="link" onClick={() => openCase(record.id, variant.id)}>
-                  {record.id} · r{record.revision} · {variant.id}
+                <button className="link" onClick={() => procedure ? openProcedure(procedure) : openCase(record.id, variant.id)}>
+                  {procedure ? 'Procedure · ' + procedure : record.id} · r{record.revision} · {variant.id}
                 </button> — {list(variant.missing.map(check => check.id))}
               </li>
             ))}
