@@ -26,6 +26,9 @@ pub(super) struct Frozen {
     pub campaign: Campaign,
     pub meta: ReportMeta,
     pub template: Template,
+    // Recovery can find a completed checkpoint before the first report exists.
+    #[serde(default)]
+    pub parser_revision: Option<String>,
     // A suite or fixture edit can change the design without changing a case number.
     #[serde(default)]
     design_digests: BTreeMap<String, String>,
@@ -297,6 +300,7 @@ impl Frozen {
                 ..Default::default()
             },
             template: Template::parse(DEFAULT_TEMPLATE)?,
+            parser_revision: Some(airstrike_executor::PARSER_REVISION.into()),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             package_sha256: None,
             include: settings.include.clone(),
@@ -538,6 +542,7 @@ mod tests {
             campaign,
             meta,
             template,
+            parser_revision: Some(airstrike_executor::PARSER_REVISION.into()),
             design_digests: BTreeMap::from([("read".into(), "digest".into())]),
             inputs: vec![],
             include: vec![],
@@ -549,9 +554,18 @@ mod tests {
         };
         let mut serialized = serde_json::to_value(&frozen)?;
         assert_eq!(serialized["design_digests"]["read"], "digest");
+        assert_eq!(
+            serialized["parser_revision"],
+            airstrike_executor::PARSER_REVISION
+        );
         serialized.as_object_mut().unwrap().remove("design_digests");
+        serialized
+            .as_object_mut()
+            .unwrap()
+            .remove("parser_revision");
         let legacy: Frozen = serde_json::from_value(serialized)?;
         assert!(legacy.design_digests.is_empty());
+        assert!(legacy.parser_revision.is_none());
         let (guard, workspace) = frozen.workspace(&repo, root, None)?;
         assert_eq!(
             std::fs::read_to_string(workspace.tests.join("tests/test_run.py"))?,

@@ -1,7 +1,7 @@
 //! Append a report snapshot without overwriting a previous attempt. The
 //! executor checkpoint can reconstruct this step without running a test.
 
-use super::freeze::Frozen;
+use super::{freeze::Frozen, worker::Job};
 use crate::{App, Error, Project, Result};
 use airstrike_executor::{PARSER_REVISION, RunResult, VariantResult};
 use airstrike_repo::Repo;
@@ -83,6 +83,17 @@ pub(super) fn same_attempts(saved: &RunResult, checkpoint: &RunResult) -> bool {
             })
 }
 
+fn native_attempts(result: &RunResult) -> impl Iterator<Item = &VariantResult> {
+    result
+        .results
+        .iter()
+        .filter(|r| !r.native_id.is_empty() && !r.attempts.is_empty())
+}
+
+pub(super) fn needs_reparse(result: &RunResult, parser_revision: &str) -> bool {
+    parser_revision != PARSER_REVISION && native_attempts(result).next().is_some()
+}
+
 pub(super) fn worker_path(path: &str) -> bool {
     let Some((invocation, file)) = path.split_once('/') else {
         return false;
@@ -152,6 +163,7 @@ pub(super) fn unavailable(
 struct Snapshot {
     result: RunResult,
     output: Rendered,
+    parser_revision: String,
     paths: Vec<String>,
     sizes: Vec<i64>,
     hashes: Vec<Vec<u8>>,
@@ -164,6 +176,7 @@ fn prepare(
     mut result: RunResult,
     known: Digests,
     generation: i32,
+    parser_revision: String,
 ) -> anyhow::Result<Snapshot> {
     let mut meta = frozen.meta.clone();
     for row in &mut result.results {
@@ -174,8 +187,26 @@ fn prepare(
     }
     meta.output_depth = usize::from(generation > 1);
     meta.scope.push_str(&format!(
-        " · Report v{generation} · Parser {PARSER_REVISION}"
+        " · Report v{generation} · Parser {parser_revision}"
     ));
+    if needs_reparse(&result, &parser_revision) {
+        let warning = "Reparse the saved native evidence before release review.";
+        meta.omissions.push(warning.into());
+        let native: BTreeSet<_> = native_attempts(&result)
+            .map(|row| (&row.case_id, &row.variant_id))
+            .collect();
+        for (id, link) in &meta.required_links {
+            if link
+                .variant_ids
+                .iter()
+                .any(|v| native.contains(&(&link.case_id, v)))
+            {
+                meta.plan_gaps
+                    .entry(id.clone())
+                    .or_insert_with(|| warning.into());
+            }
+        }
+    }
     let id = &result.run_id;
     let mut paths = vec![];
     let mut sizes = vec![];
@@ -224,6 +255,7 @@ fn prepare(
     Ok(Snapshot {
         result,
         output,
+        parser_revision,
         paths,
         sizes,
         hashes,
@@ -234,17 +266,19 @@ fn prepare(
 pub(super) async fn save(
     app: &App,
     project: &Project,
-    id: Uuid,
+    job: Job,
     frozen: Arc<Frozen>,
     result: RunResult,
-    previous: i32,
+    parser_revision: String,
 ) -> Result<()> {
-    let generation = previous + 1;
+    let id = job.id;
+    let generation = job.generation + 1;
     let known = digests(app, project.id, id).await?;
     let repo = project.repo.clone();
-    let snapshot =
-        tokio::task::spawn_blocking(move || prepare(&repo, &frozen, result, known, generation))
-            .await??;
+    let snapshot = tokio::task::spawn_blocking(move || {
+        prepare(&repo, &frozen, result, known, generation, parser_revision)
+    })
+    .await??;
     let output = snapshot.output;
     let mut tx = app.db.begin().await?;
     let changed = sqlx::query(
@@ -259,7 +293,7 @@ pub(super) async fn save(
     .bind(generation)
     .bind(&snapshot.result.state)
     .bind(&snapshot.error)
-    .bind(previous)
+    .bind(job.generation)
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() != 1 {
@@ -272,7 +306,7 @@ pub(super) async fn save(
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
     )
     .bind(id).bind(generation).bind(Json(output.counts)).bind(Json(snapshot.result))
-    .bind(output.summary_md).bind(output.summary_html).bind(output.report_md).bind(output.report_html).bind(PARSER_REVISION)
+    .bind(output.summary_md).bind(output.summary_html).bind(output.report_md).bind(output.report_html).bind(snapshot.parser_revision)
     .execute(&mut *tx).await?;
     sqlx::query(
         "INSERT INTO execution.evidence (run_id,path,byte_count,sha256)
@@ -399,7 +433,14 @@ mod tests {
         repo.write_output("sample", raw, b"private output")?;
         let bytes = b"\x89PNG\r\n\x1a\n\x00";
         repo.write_output("sample", screenshot, bytes)?;
-        let saved = prepare(&repo, &frozen, sample.clone(), Digests::new(), 1)?;
+        let saved = prepare(
+            &repo,
+            &frozen,
+            sample.clone(),
+            Digests::new(),
+            1,
+            PARSER_REVISION.into(),
+        )?;
         assert!(saved.error.is_empty());
         assert!(
             saved
@@ -423,7 +464,7 @@ mod tests {
             unavailable(Some(&repo), "sample", &sample, &known, 1),
             [screenshot, raw]
         );
-        prepare(&repo, &frozen, sample, known, 2)?;
+        prepare(&repo, &frozen, sample, known, 2, PARSER_REVISION.into())?;
         assert_eq!(repo.read_output("sample", "report.html")?, original);
         assert!(repo.read_output("sample", "v2/report.md").is_ok());
         assert_eq!(repo.head()?, revision);

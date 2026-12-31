@@ -160,7 +160,7 @@ impl Job {
 
     /// The HTTP request may finish before the worker. Keep its owner and
     /// progress sink alive until the executor releases all assignments.
-    pub(super) fn launch(self, app: App, start: Start) {
+    pub(super) fn launch(self, app: App, start: Start, prior_parser: Option<String>) {
         tokio::spawn(async move {
             let (tx, rx) = watch::channel(Control::Run);
             {
@@ -172,7 +172,8 @@ impl Job {
                 }
             }
             let worker = app.clone();
-            let result = tokio::spawn(async move { self.run(&worker, start, rx).await }).await;
+            let result =
+                tokio::spawn(async move { self.run(&worker, start, rx, prior_parser).await }).await;
             let error = match result {
                 Ok(Ok(())) => None,
                 Ok(Err(e)) => Some(e.to_string()),
@@ -197,8 +198,20 @@ impl Job {
         });
     }
 
-    async fn run(self, app: &App, start: Start, control: watch::Receiver<Control>) -> Result<()> {
+    async fn run(
+        self,
+        app: &App,
+        start: Start,
+        control: watch::Receiver<Control>,
+        prior_parser: Option<String>,
+    ) -> Result<()> {
         let (project, frozen, selection) = self.inputs(app).await?;
+        // Reparse never rewrites the checkpoint. Only a retry has checked
+        // that this interpretation matches the original attempts.
+        let parser_revision = prior_parser
+            .filter(|p| start != Start::Recover || p != airstrike_executor::PARSER_REVISION)
+            .or_else(|| frozen.parser_revision.clone())
+            .unwrap_or_else(|| "unknown".into());
         if start == Start::Recover {
             // A completed checkpoint needs only rendering. No current package,
             // target or runner is needed to restore a missing report.
@@ -222,7 +235,7 @@ impl Job {
                 saved.state.as_str(),
                 "completed" | "stopped" | "interrupted"
             ) {
-                return reports::save(app, &project, self.id, frozen, saved, self.generation).await;
+                return reports::save(app, &project, self, frozen, saved, parser_revision).await;
             }
         }
         frozen.authorize(app, &project, &selection)?;
@@ -272,7 +285,7 @@ impl Job {
             .await;
             return Ok(());
         }
-        reports::save(app, &project, self.id, frozen, outcome, self.generation).await
+        reports::save(app, &project, self, frozen, outcome, parser_revision).await
     }
 
     async fn progress(self, app: App, mut updates: mpsc::UnboundedReceiver<Progress>) {

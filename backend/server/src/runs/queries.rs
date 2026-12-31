@@ -48,7 +48,7 @@ pub(super) struct Run {
     case_titles: Option<DbJson<BTreeMap<String, String>>>,
     progress: Option<DbJson<Progress>>,
     pub error: String,
-    parser_revision: String,
+    pub(super) parser_revision: String,
     pub generation: i32,
     counts: Option<DbJson<Counts>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,14 +131,15 @@ pub(super) async fn review(
     if run.status != "completed" || run.generation != request.generation {
         return Err(Error::conflict("Refresh and select a completed run."));
     }
-    if run.parser_revision != airstrike_executor::PARSER_REVISION {
+    let result = run
+        .result
+        .ok_or_else(|| Error::conflict("No saved report."))?;
+    // A manual-only report has no native receipts to reinterpret.
+    if super::reports::needs_reparse(&result, &run.parser_revision) {
         return Err(Error::conflict(
             "Reparse the saved evidence before reviewing this run.",
         ));
     }
-    let result = run
-        .result
-        .ok_or_else(|| Error::conflict("No saved report."))?;
     let job = super::worker::Job {
         project,
         id,

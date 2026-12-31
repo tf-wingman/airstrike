@@ -185,7 +185,11 @@ pub(super) async fn control(
                 _ => return Err(Error::conflict("This run cannot accept that command.")),
             };
             job.claim(&app, &run.status).await?;
-            job.launch(app.clone(), start);
+            job.launch(
+                app.clone(),
+                start,
+                (run.generation > 0).then_some(run.parser_revision),
+            );
         }
     }
     Ok(Json(queries::lookup(&app, project, id).await?))
@@ -214,10 +218,14 @@ async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> 
             return Err(Error::conflict("Wait for the campaign to finish."));
         }
         let (project, frozen, _) = job.inputs(&app).await?;
-        let known = if manual.is_none() {
-            reports::digests(&app, job.project, job.id).await?
+        // Adding an observation never reinterprets the worker receipts.
+        let (known, parser_revision) = if manual.is_none() {
+            (
+                reports::digests(&app, job.project, job.id).await?,
+                PARSER_REVISION.into(),
+            )
         } else {
-            Default::default()
+            (Default::default(), current.parser_revision)
         };
         let saved = current
             .result
@@ -281,7 +289,7 @@ async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> 
             }
         };
         if let Err(error) =
-            reports::save(&app, &project, job.id, frozen, result, job.generation).await
+            reports::save(&app, &project, job, frozen, result, parser_revision).await
         {
             job.release(&app, "failed", &error.to_string()).await;
             return Err(error);

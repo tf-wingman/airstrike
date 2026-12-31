@@ -178,7 +178,7 @@ async fn enqueue(
         project,
         generation: 0,
     }
-    .launch(app.clone(), Start::New);
+    .launch(app.clone(), Start::New, None);
     Ok(id)
 }
 

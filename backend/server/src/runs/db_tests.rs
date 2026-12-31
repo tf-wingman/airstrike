@@ -107,6 +107,16 @@ impl Fixture {
         .await
         .unwrap()
     }
+
+    // Model a saved report from an earlier server without changing the
+    // checkpoint or the native evidence available for reinterpretation.
+    async fn previous_parser(&self, id: &str) {
+        sqlx::query("UPDATE execution.report SET parser_revision='previous' WHERE run_id=$1 AND generation=1")
+            .bind(Uuid::parse_str(id).unwrap())
+            .execute(&self.app.db)
+            .await
+            .unwrap();
+    }
 }
 
 fn case(manual: bool) -> Change {
@@ -550,6 +560,7 @@ async fn a_manual_target_records_its_own_build_and_never_dispatches_a_runner(db:
     let pending = f.done(&path).await;
     assert_eq!(pending["targets"][0]["build"], "viewer-v2");
     assert_eq!(pending["counts"]["unverified"], 1);
+    f.previous_parser(start["id"].as_str().unwrap()).await;
     let observed = f.post(&format!("{path}/observe"), json!({
         "generation":1,"case_id":"read","revision":1,"variant_id":"default","target":"device",
         "attempt":1,"check_id":"value","action":"Read the page","actual":42,
@@ -558,6 +569,10 @@ async fn a_manual_target_records_its_own_build_and_never_dispatches_a_runner(db:
     assert_eq!(observed["counts"]["passed"], 1);
     assert_eq!(observed["result"]["results"][0]["target"], "device");
     assert_eq!(observed["result"]["results"][0]["build"], "viewer-v2");
+    assert_eq!(
+        f.get(&format!("{path}/review?generation=2")).await["counts"]["passed"],
+        1
+    );
 
     f.repo
         .commit(
@@ -578,9 +593,7 @@ async fn a_manual_target_records_its_own_build_and_never_dispatches_a_runner(db:
 }
 
 #[cfg(target_os = "linux")]
-#[sqlx::test(migrations = "../db/migrations")]
-#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
-async fn review_a_draft_pass_against_its_original_snapshot_and_later_acceptance(db: PgPool) {
+async fn release_fixture(db: PgPool, mixed: bool) -> Fixture {
     use airstrike_planner::{Obligation, SCOPE_PATH, inputs_digest};
 
     let mut files = automated(
@@ -601,6 +614,17 @@ def test_value(request):
     item.as_object_mut()
         .unwrap()
         .extend(details.as_object().unwrap().clone());
+    let mut checks = vec!["value"];
+    if mixed {
+        item["steps"][0]["checks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id":"visual","observed":"Visible number","comparison":"eq","expected":42,
+                "manual_by":"Reviewer","evidence":"Read the displayed number"
+            }));
+        checks.push("visual");
+    }
     files[0] = Change::write("cases/read.json", item.to_string());
     let plan = json!({
         "schema_version":1,"catalog_version":airstrike_methods::VERSION,
@@ -620,10 +644,84 @@ def test_value(request):
         "/links",
         json!({
             "base":f.repo.head().unwrap(),"case_id":"read","revision":1,
-            "links":[{"obligation_id":"saved","variant_ids":["default"],"check_ids":["value"]}]
+            "links":[{"obligation_id":"saved","variant_ids":["default"],"check_ids":checks}]
         }),
     )
     .await;
+    f
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn carried_native_attempts_need_an_actual_reparse_for_release(db: PgPool) {
+    let f = release_fixture(db, true).await;
+    f.post(
+        "/acceptance",
+        json!({"base":f.repo.head().unwrap(),"case_id":"read","revision":1}),
+    )
+    .await;
+    for actual in [42, 43] {
+        let run = f.post("/runs", f.selection()).await;
+        let id = run["id"].as_str().unwrap();
+        let path = format!("/runs/{id}");
+        let control = format!("{path}/control");
+        let before = f.done(&path).await;
+        assert_eq!(before["counts"]["unverified"], 1, "{before}");
+        f.previous_parser(id).await;
+        let observed = f.post(&format!("{path}/observe"), json!({
+            "generation":1,"case_id":"read","revision":1,"variant_id":"default","target":"local",
+            "attempt":1,"check_id":"visual","action":"Read the page","actual":actual,
+            "evidence":"Visible number","judgment":null
+        })).await;
+        assert_eq!(observed["parser_revision"], "previous");
+        assert_eq!(observed["counts"]["passed"], usize::from(actual == 42));
+        assert_eq!(observed["counts"]["required_gaps"], 1);
+        let report = String::from_utf8(f.repo.read_output(id, "v2/report.md").unwrap()).unwrap();
+        assert!(report.contains("Parser previous"));
+        assert!(report.contains("Reparse the saved native evidence"));
+
+        if actual == 42 {
+            // Restore the saved checkpoint after an interrupted report write.
+            sqlx::query("UPDATE execution.run SET status='failed' WHERE id=$1")
+                .bind(Uuid::parse_str(id).unwrap())
+                .execute(&f.app.db)
+                .await
+                .unwrap();
+            f.post(&control, json!({"action":"recover","generation":2}))
+                .await;
+        } else {
+            f.post(&control, json!({"action":"retry","generation":2}))
+                .await;
+        }
+        let carried = f.done(&path).await;
+        assert_eq!(carried["parser_revision"], "previous");
+        assert_eq!(
+            carried["counts"]["attempts"],
+            if actual == 42 { 1 } else { 2 }
+        );
+        assert_eq!(
+            f.file(&format!("{path}/review?generation=3")).await.0,
+            StatusCode::CONFLICT
+        );
+        let reparsed = f
+            .post(&control, json!({"action":"reparse","generation":3}))
+            .await;
+        assert_eq!(
+            reparsed["parser_revision"],
+            airstrike_executor::PARSER_REVISION
+        );
+        assert_eq!(reparsed["result"]["results"], carried["result"]["results"]);
+        let review = f.get(&format!("{path}/review?generation=4")).await;
+        assert_eq!(review["counts"]["required_gaps"], usize::from(actual != 42));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn review_a_draft_pass_against_its_original_snapshot_and_later_acceptance(db: PgPool) {
+    let f = release_fixture(db, false).await;
     let original = f.repo.head().unwrap();
     let run = f.post("/runs", f.selection()).await;
     let id = run["id"].as_str().unwrap();
