@@ -38,7 +38,7 @@ Group suites by task or purpose. Open a suite to see its cases. Open a case to s
 | Field group | Rules |
 | --- | --- |
 | Identity | Stable suite and case IDs, revision and title. Display review status from the separate review decision. A name change must preserve identity. |
-| Intent | Linked obligations, reason, expected behavior, evidence source and any open question. |
+| Intent | Linked obligations, expected behavior, evidence source and open questions. Name the plausible failure and the check that would expose it. |
 | Scope | Actor, operation, test boundary, real components, replacements and exclusions. |
 | Method | Testing method, implementation method and their versions. Include method-specific parameters. |
 | Setup | Initial state, available resources, isolated fixtures, versions and prerequisites. Say when a variant needs a reset. |

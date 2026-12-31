@@ -26,6 +26,22 @@ Use these rules when the project has no tests, when test access is restricted, a
 
 For small finite schedules, enumerate feasible orders that preserve each actor's own order. For larger ones, name the selected conflict and control orders. Record the omissions. Wait for an observable state with a justified deadline. Keep a setup timeout separate from an incorrect product response.
 
+## Select a method
+
+Start with one concrete example that would fail for the stated reason. Keep known failures as named regression cases. Use another method when it adds evidence.
+
+| Evidence in the product | Selection rule |
+| --- | --- |
+| A few rules determine the outcome | Use a decision table. Include the row where one condition changes the result. |
+| Many values must obey one independent rule | Generate values and check the property. Keep fixed examples if a constant wrong answer could satisfy the property. |
+| Incremental state or a complex operation sequence | Compare each visible state with a simpler model or full recomputation. Use operations whose order changes the result. |
+| A trusted reference, stable output or equivalent transformation | Compare implementations, compare with a reviewed reference file or check the expected relation between transformed inputs. Never refresh a reference solely because a comparison failed. |
+| Supported options interact | Run all feasible rows when cheap. Otherwise preserve required rows, then consider pairwise coverage. Add higher-order combinations for a known interaction. |
+| Many input forms reach a parser | Start with a small valid and invalid corpus. Add bounded fuzzing when a failure can be detected and replayed. Save the input that exposes it. |
+| A confirmed defect has reproducible builds | Run the same check on both builds. The intended check must fail before the fix and pass after it. A setup failure cannot demonstrate detection. |
+
+For example, five jobs can cover each of four language versions and each of five databases at least once. With no constraints, two-factor pairwise coverage requires all 20 combinations. If only five jobs fit, report a sample. Keep missing pairs visible.
+
 ## Select the test boundary
 
 | If the claim depends on | Start with | Expand only when |

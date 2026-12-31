@@ -63,7 +63,9 @@ For each answer record **supported**, **unknown**, **conflicting** or **inapplic
 | Property-based testing | Input domain, generator, rule, trial budget and replay information. Record actual trial counts or mark them unknown. A fixed fallback cannot prove generation. |
 | Pairwise testing | Factors, levels and constraints. Independently count feasible value pairs across distinct factors. Compare planned and executed pairs against that same total. Label a representative sample as a sample. |
 | Workflow or recovery | Starting state, action order, interruption if any, intermediate checks, final state and cleanup. |
-| Reference comparison | Independent reference, input, fields compared, normalization and justified tolerance. |
+| Reference comparison | Independent reference or simpler model, input, fields compared, normalization and justified tolerance. |
+| Metamorphic testing | Original input, allowed transformation, conditions for equivalence and required relation between the two outputs. |
+| Fuzzing | Target entry point, starting inputs, limits, failure signal and saved input for replay. Record the build and instrumentation. |
 
 Track methods observed upstream, supported by AirStrike, selected for this plan and actually executed separately. A file on disk, a collected test ID and an observed assertion establish different facts.
 
