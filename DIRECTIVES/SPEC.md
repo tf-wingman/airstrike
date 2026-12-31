@@ -14,3 +14,16 @@ A project can use both modes.
 AirStrike maintains a defined inventory of supported software testing methods. Agents analyze the target and any available source code to determine which methods apply and select which to use. Users can activate additional methods from the inventory.
 
 Neither agents nor users can add methods through AirStrike. Developers introduce new methods through project pull requests so support can expand incrementally.
+
+### Feature Testing
+
+Feature Testing is AirStrike’s first supported method. Its Spec Matrix describes each feature across four dimensions.
+
+| Dimension | Meaning |
+|---|---|
+| Host | Where the test runs |
+| Resource | What the test operates on |
+| Operation | The action performed |
+| Expected outcome | The observable result that establishes whether the operation behaved correctly |
+
+For the same feature, each host and resource combination can have its own operations and expected outcome for each operation.
