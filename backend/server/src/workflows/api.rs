@@ -346,6 +346,22 @@ struct Command {
 }
 
 impl Command {
+    /// A second pass uses the same product evidence and the same directions.
+    /// A change request in design or implementation can rewrite existing work.
+    fn revisit_gaps(&self, item: &state::Assignment) -> bool {
+        self.action == Action::Retry
+            && item.status == Status::Completed
+            && !item.gaps.is_empty()
+            && self.assignment_id == Some(item.id)
+            && self.base.is_some()
+            && self.instruction.is_empty()
+            && match item.stage {
+                Kind::Scope => true,
+                Kind::Describe | Kind::Implement => item.instruction.trim().is_empty(),
+                _ => false,
+            }
+    }
+
     fn validate(&self, flow: &Workflow) -> Result<()> {
         use Action::*;
         check_instruction(&self.instruction)?;
@@ -363,7 +379,8 @@ impl Command {
                 | (Stop | Steer, Status::Running)
                 | (Retry, Status::Failed | Status::Stopped)
                 | (Changes, Status::Completed)
-        ) {
+        ) && !self.revisit_gaps(item)
+        {
             return Err(Error::conflict(
                 "The stage cannot accept this control in its current state.",
             ));
@@ -543,6 +560,35 @@ mod tests {
         assert!(snapshot(&repo, Some(initial))?.inventory.is_none());
         assert!(snapshot(&repo, Some("main".into())).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn second_pass_requires_a_gap_and_the_reviewed_assignment_without_new_guidance() {
+        for stage in Kind::ALL {
+            let mut item = state::Assignment::new(stage);
+            item.status = Status::Completed;
+            let mut retry: Command = serde_json::from_value(json!({
+                "action": "retry", "stage": stage, "assignment_id": item.id, "base": "current"
+            }))
+            .unwrap();
+            assert!(!retry.revisit_gaps(&item));
+            item.gaps.push("No proposal for the boundary check.".into());
+            assert_eq!(
+                retry.revisit_gaps(&item),
+                matches!(stage, Kind::Scope | Kind::Describe | Kind::Implement)
+            );
+            item.instruction = "Rewrite the affected families.".into();
+            assert_eq!(retry.revisit_gaps(&item), stage == Kind::Scope);
+            item.instruction.clear();
+            retry.instruction = "Change the scope.".into();
+            assert!(!retry.revisit_gaps(&item));
+            retry.instruction.clear();
+            retry.base = None;
+            assert!(!retry.revisit_gaps(&item));
+            retry.base = Some("current".into());
+            retry.assignment_id = Some(Uuid::now_v7());
+            assert!(!retry.revisit_gaps(&item));
+        }
     }
 
     #[test]
