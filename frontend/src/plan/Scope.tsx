@@ -29,6 +29,8 @@ interface Obligation {
   estimate_secs: number | null
   reason: string
   activate_when: string
+  owner?: string
+  repair_reference?: string
   selected: boolean
   selection_reason: string
 }
@@ -87,6 +89,8 @@ export function Scope({ scope, review, cases, openCase, open }: Props) {
         Operation: <button className="link" onClick={() => open('operations', row.operation_id)}>{row.operation_id}</button>,
         Decision: decisions[row.decision], Reason: row.reason,
         'Budget decision': row.selection_reason || 'No selection recorded',
+        ...(row.owner && { Owner: row.owner }),
+        ...(row.repair_reference && { 'Repair reference': row.repair_reference }),
         ...(row.activate_when && { 'Revisit when': row.activate_when }),
         Priority: [row.required ? 'Required' : 'Optional', `Consequence ${row.consequence} of 5`,
           row.direct_impact ? 'Direct impact' : 'Indirect impact'].join(' · '),
@@ -119,7 +123,7 @@ export function Scope({ scope, review, cases, openCase, open }: Props) {
       <Facts values={{
         Required: `${required.length - missing.length} of ${required.length} selected`,
         Budget: `${budget.max_cases} case families · ${budget.runner_secs} s of runner time`,
-        Estimate: `${budget.estimated_secs} s · ${budget.unpriced} unpriced`,
+        Estimate: `${budget.estimated_secs} s selected · Unpriced obligations · ${budget.unpriced}`,
         Inputs: <span>Source <code>{scope.source_revision || 'unknown'}</code> · Tests <code>{scope.test_revision || 'unversioned'}</code> · Catalog v{scope.catalog_version}</span>,
       }} />
       {missing.length > 0 && (

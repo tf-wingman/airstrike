@@ -43,3 +43,14 @@ it('links only case descriptions that reference the selected obligation', async 
   await user.click(screen.getByText('Coalesced · r2'))
   expect(openCase).toHaveBeenCalledWith('one')
 })
+
+it('shows the owner, repair reference and return condition for a deferral', () => {
+  const data: ScopeData = { ...scope, obligations: scope.obligations.map(row => row.id === 'B'
+    ? { ...row, decision: 'defer', owner: 'Files team', repair_reference: 'ISSUE-19', activate_when: 'Fixture fixed' }
+    : row) }
+  render(<Scope scope={data} open={vi.fn()} openCase={vi.fn()}
+    review={{ selected: 'B', select: vi.fn(), filters: {}, setFilters: vi.fn() }} />)
+  expect(screen.getByText('Files team')).toBeTruthy()
+  expect(screen.getByText('ISSUE-19')).toBeTruthy()
+  expect(screen.getByText('Fixture fixed')).toBeTruthy()
+})
