@@ -159,6 +159,36 @@ fn plan_and_layout(
     }
 }
 
+/// Verify design links against the author's exact case first. Resolve rule
+/// values only on the selected copies that the executor and reporter share.
+fn resolve_rules(repo: &Repo, campaign: &mut Campaign, meta: &mut ReportMeta) {
+    let selected: BTreeSet<_> = campaign.selected.iter().map(|s| &s.case_id).collect();
+    let revision = &campaign.test_revision;
+    for case in &mut campaign.cases {
+        if case.rules.is_empty() || !selected.contains(&case.id) {
+            continue;
+        }
+        match case.with_rule_values(|path| Ok(serde_json::from_slice(&repo.read(revision, path)?)?))
+        {
+            Ok(resolved) => *case = resolved,
+            Err(error) => {
+                // The executor marks symbolic expectations as unverified. Keep
+                // independent observations and expose the unresolved coverage.
+                let reason = format!(
+                    "{} r{} has an unresolved rule. {error}",
+                    case.id, case.revision
+                );
+                meta.omissions.push(reason.clone());
+                for id in &case.obligation_ids {
+                    if meta.required_obligations.contains(id) {
+                        meta.plan_gaps.insert(id.clone(), reason.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Frozen {
     /// Resolve a manual start against the displayed test revision. A schedule
     /// uses the current HEAD, retaining any deleted selections as blocked work.
@@ -234,6 +264,7 @@ impl Frozen {
             }
             frozen.template =
                 plan_and_layout(&repo, &tree.files, &frozen.campaign, &mut frozen.meta)?;
+            resolve_rules(&repo, &mut frozen.campaign, &mut frozen.meta);
             Ok(frozen)
         })
         .await?

@@ -103,6 +103,10 @@ impl Fixture {
 }
 
 fn case(manual: bool) -> Change {
+    Change::write("cases/read.json", description(manual).to_string())
+}
+
+fn description(manual: bool) -> Value {
     let mut item = json!({
         "schema_version":1,"id":"read","revision":1,"title":"Read","suite_id":"viewer",
         "variants":[{"id":"default"}],
@@ -114,7 +118,59 @@ fn case(manual: bool) -> Change {
         item["implementation"] = json!("manual");
         item["steps"][0]["checks"][0]["manual_by"] = json!("Reviewer");
     }
-    Change::write("cases/read.json", item.to_string())
+    item
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn a_manual_rule_uses_the_pinned_value_even_after_the_file_changes(db: PgPool) {
+    let mut item = description(true);
+    item["rules"] = json!({"page":"v1"});
+    item["steps"][0]["checks"][0]["expected"] = json!({"$rule":"page"});
+    let rule = |version: &str, expected: u32| {
+        Change::write(
+            "fixtures/rules/page.json",
+            json!({"id":"page","version":version,"expected":expected}).to_string(),
+        )
+    };
+    let f = Fixture::new(
+        db,
+        &[
+            Change::write("cases/read.json", item.to_string()),
+            rule("v1", 42),
+        ],
+    )
+    .await;
+    let start = f.post("/runs", f.selection()).await;
+    let path = format!("/runs/{}", start["id"].as_str().unwrap());
+    let first = f.done(&path).await;
+    assert_eq!(
+        first["result"]["results"][0]["attempts"][0]["checks"][0]["expected"],
+        42
+    );
+
+    f.repo
+        .commit(
+            &f.repo.head().unwrap(),
+            "Tester",
+            "Revise a rule",
+            &[rule("v2", 43)],
+        )
+        .unwrap();
+    let saved = f.post(&format!("{path}/observe"), json!({
+        "generation":1,"case_id":"read","revision":1,"variant_id":"default","target":"local",
+        "attempt":1,"check_id":"value","action":"Read the page","actual":42,
+        "evidence":"Visible number","judgment":null
+    })).await;
+    assert_eq!(saved["counts"]["passed"], 1);
+
+    let latest = f.post("/runs", f.selection()).await;
+    let path = format!("/runs/{}", latest["id"].as_str().unwrap());
+    let unresolved = f.done(&path).await;
+    assert_eq!(unresolved["counts"]["passed"], 0);
+    let (status, report) = f.file(&format!("{path}/files/report.md")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(String::from_utf8(report).unwrap().contains("unresolved rule"));
 }
 
 #[sqlx::test(migrations = "../db/migrations")]
