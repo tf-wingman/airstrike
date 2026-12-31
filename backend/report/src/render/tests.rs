@@ -270,3 +270,69 @@ fn a_custom_layout_preserves_frozen_inputs_without_runner_secrets() {
     }
     assert!(output.log_md.contains("Local event only"));
 }
+
+#[test]
+fn an_accepted_editor_pass_cannot_replace_a_removed_viewer_variant() {
+    let (mut meta, mut plan, mut run) = sample();
+    let case = &mut plan.cases[0];
+    case.variants[0].id = "editor".into();
+    case.revision += 1;
+    case.obligation_ids.push("editor".into());
+    meta.accepted.insert(case.id.clone(), case.revision);
+    meta.required_obligations.push("editor".into());
+    meta.required_links.insert(
+        "editor".into(),
+        crate::RequiredLink {
+            case_id: case.id.clone(),
+            revision: case.revision,
+            variant_ids: vec!["editor".into()],
+            check_ids: vec!["status".into()],
+        },
+    );
+    plan.selected[0].variant_id = "editor".into();
+    plan.bindings[0].variant_id = "editor".into();
+    plan.bindings[0].revision = case.revision;
+    run.results[0].variant_id = "editor".into();
+    run.results[0].revision = case.revision;
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    assert_eq!((output.counts.passed, output.counts.required_gaps), (1, 1));
+    for doc in [&output.report_html, &output.report_md] {
+        assert!(doc.contains("lacks required variant viewer"));
+        assert!(doc.contains("Matched"));
+        assert!(doc.contains("refusal r3") && doc.contains("refusal r4"));
+    }
+}
+
+#[test]
+fn release_credit_requires_the_original_scope_variant_and_behavior_check() {
+    for change in [
+        "missing",
+        "stale",
+        "optional variant",
+        "optional check",
+        "removed check",
+        "cleanup",
+        "scope",
+    ] {
+        let (mut meta, mut plan, run) = sample();
+        match change {
+            "missing" => meta.required_links.clear(),
+            "stale" => meta.required_links.get_mut("rename").unwrap().revision = 1,
+            "optional variant" => plan.cases[0].variants[0].required = false,
+            "optional check" => plan.cases[0].steps[0].checks[0].required = false,
+            "removed check" => meta
+                .required_links
+                .get_mut("rename")
+                .unwrap()
+                .check_ids
+                .push("saved".into()),
+            "cleanup" => plan.cases[0].steps[0].cleanup = true,
+            _ => {
+                meta.plan_gaps
+                    .insert("rename".into(), "Scope needs a decision".into());
+            }
+        }
+        let counts = coverage(&meta, &plan, &run).unwrap().counts;
+        assert_eq!((counts.passed, counts.required_gaps), (1, 1), "{change}");
+    }
+}

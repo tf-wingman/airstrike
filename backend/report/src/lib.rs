@@ -15,6 +15,16 @@ pub use timeline::render_log;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt::Write};
 
+/// The frozen design records which variants and behavior checks verify one
+/// obligation. A later suite or case edit cannot weaken these requirements.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RequiredLink {
+    pub case_id: String,
+    pub revision: u32,
+    pub variant_ids: Vec<String>,
+    pub check_ids: Vec<String>,
+}
+
 /// Frozen plan and review facts supplied by the backend.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -27,6 +37,9 @@ pub struct ReportMeta {
     pub accepted: BTreeMap<String, u32>,
     /// All required IDs in the plan before filtering or budget limits.
     pub required_obligations: Vec<String>,
+    /// Exact planned links and unresolved scope decisions by obligation ID.
+    pub required_links: BTreeMap<String, RequiredLink>,
+    pub plan_gaps: BTreeMap<String, String>,
     pub omissions: Vec<String>,
     /// Run-relative paths that the backend found missing.
     pub unavailable: Vec<String>,

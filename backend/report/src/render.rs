@@ -138,14 +138,25 @@ impl View<'_> {
                 .flat_map(|(id, gaps)| gaps.iter().map(move |gap| vec![text(id), text(gap)])),
         );
         if detail {
-            let matched: Vec<_> = obligations
-                .iter()
-                .filter(|(_, gaps)| gaps.is_empty())
-                .map(|(id, _)| id.as_str())
-                .collect();
-            if !matched.is_empty() {
-                doc.paragraph(&format!("Matched obligations · {}", matched.join(", ")));
-            }
+            doc.table(
+                &[
+                    "Obligation",
+                    "Case revision",
+                    "Required variants",
+                    "Required checks",
+                    "Evidence",
+                ],
+                obligations.iter().filter_map(|(id, gaps)| {
+                    let link = meta.required_links.get(id)?;
+                    Some(vec![
+                        text(id),
+                        text(format!("{} r{}", link.case_id, link.revision)),
+                        text(link.variant_ids.join(", ")),
+                        text(link.check_ids.join(", ")),
+                        text(if gaps.is_empty() { "Matched" } else { "Gap" }),
+                    ])
+                }),
+            );
         }
         doc.paragraph("Release decisions require separate approval.");
         let issues = [

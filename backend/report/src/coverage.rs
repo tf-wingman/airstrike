@@ -110,48 +110,59 @@ pub fn coverage(meta: &ReportMeta, plan: &Campaign, run: &RunResult) -> Result<C
         .iter()
         .map(|id| (id.clone(), Vec::new()))
         .collect();
-    let mut linked = BTreeSet::new();
-    for case in &plan.cases {
-        let required: Vec<_> = case
-            .obligation_ids
-            .iter()
-            .filter(|id| obligations.contains_key(*id))
-            .collect();
-        if required.is_empty() {
-            continue;
+    let cases: BTreeMap<_, _> = plan.cases.iter().map(|case| (&case.id, case)).collect();
+    for (id, gaps) in &mut obligations {
+        if let Some(reason) = meta.plan_gaps.get(id) {
+            gaps.push(format!("Unresolved scope · {reason}"));
         }
-        let mut gaps = Vec::new();
+        let Some(link) = meta.required_links.get(id) else {
+            gaps.push("No frozen design link for this obligation".into());
+            continue;
+        };
+        let Some(case) = cases.get(&link.case_id) else {
+            gaps.push(format!("Missing case {} r{}", link.case_id, link.revision));
+            continue;
+        };
+        if case.revision != link.revision || !case.obligation_ids.contains(id) {
+            gaps.push(format!(
+                "The link to {} r{} is stale",
+                link.case_id, link.revision
+            ));
+        }
         if meta.accepted.get(&case.id) != Some(&case.revision) {
             gaps.push(format!("{} r{} is a draft", case.id, case.revision));
         }
-        if !case.variants.iter().any(|v| v.required) {
-            gaps.push(format!("{} has no required variant", case.id));
+        if link.variant_ids.is_empty() || link.check_ids.is_empty() {
+            gaps.push("The design link needs both variants and checks".into());
         }
-        for variant in case.variants.iter().filter(|v| v.required) {
-            let Some(rows) = assignments.get(&(&case.id, &variant.id)) else {
-                gaps.push(format!("{} / {} was omitted", case.id, variant.id));
+        for check in &link.check_ids {
+            if !case
+                .steps
+                .iter()
+                .filter(|step| !step.cleanup)
+                .flat_map(|step| &step.checks)
+                .any(|c| c.id == *check && c.required)
+            {
+                gaps.push(format!("{} lacks required behavior check {check}", case.id));
+            }
+        }
+        for variant in &link.variant_ids {
+            if !case.variants.iter().any(|v| v.id == *variant && v.required) {
+                gaps.push(format!("{} lacks required variant {variant}", case.id));
+                continue;
+            }
+            let Some(rows) = assignments.get(&(&case.id, variant)) else {
+                gaps.push(format!("{} / {variant} was omitted", case.id));
                 continue;
             };
             for row in rows {
                 if let Some(reason) = missing_evidence(plan, case, row) {
                     gaps.push(format!(
-                        "{} / {} · {} · {reason}",
-                        case.id, variant.id, row.target
+                        "{} / {variant} · {} · {reason}",
+                        case.id, row.target
                     ));
                 }
             }
-        }
-        for id in required {
-            linked.insert(id);
-            obligations
-                .get_mut(id)
-                .unwrap()
-                .extend(gaps.iter().cloned());
-        }
-    }
-    for (id, gaps) in &mut obligations {
-        if !linked.contains(id) {
-            gaps.push("No case covers this obligation".into());
         }
     }
     counts.required_gaps = obligations.values().filter(|gaps| !gaps.is_empty()).count();
@@ -231,6 +242,15 @@ pub(crate) fn sample() -> (ReportMeta, Campaign, RunResult) {
         scope: "Document permissions".into(),
         trigger: "Ada".into(),
         required_obligations: vec!["rename".into()],
+        required_links: BTreeMap::from([(
+            "rename".into(),
+            crate::RequiredLink {
+                case_id: "refusal".into(),
+                revision: 3,
+                variant_ids: vec!["viewer".into()],
+                check_ids: vec!["status".into()],
+            },
+        )]),
         accepted: BTreeMap::from([("refusal".into(), 3)]),
         ..Default::default()
     };
