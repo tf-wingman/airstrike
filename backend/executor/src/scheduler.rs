@@ -22,6 +22,16 @@ use crate::{
 };
 
 impl VariantResult {
+    /// Let a report offer retry from the latest attempt. Resource holds and
+    /// remaining time are checked against the frozen checkpoint on request.
+    pub fn retry_candidate(&self) -> bool {
+        if self.native_id.is_empty() {
+            self.retry_manual()
+        } else {
+            self.retry_native()
+        }
+    }
+
     fn retry_native(&self) -> bool {
         if self.outcome == Passed {
             return false;

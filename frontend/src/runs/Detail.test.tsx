@@ -149,6 +149,22 @@ it('pauses new assignments, resumes and confirms stop with the visible generatio
   ])
 })
 
+it('keeps the original failure visible after a passing retry without offering another retry', async () => {
+  const attempts = ['failed', 'passed'].map((outcome, i) => ({
+    attempt: i + 1, started: true, outcome, checks: [], evidence: [],
+  }))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    ...run, status: 'completed', retry_candidate: false,
+    result: {
+      issues: [], unknown: [], elapsed_ms: 4, runner_ms: 3,
+      results: [{ case_id: 'read', variant_id: 'viewer', revision: 4, target: 'host', outcome: 'failed', attempts }],
+    },
+  })))
+  render(<Runs {...page({ run: 'r1' })} />)
+  expect(await screen.findByText(/2 attempts · First failure #1/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Retry eligible work' })).toBeNull()
+})
+
 it('opens the frozen case and a specific evidence path, retaining earlier attempts when retrying', async () => {
   const user = userEvent.setup()
   const props = page({ run: 'r1', case_id: 'read', variant: 'viewer', target: 'host' })
@@ -156,7 +172,7 @@ it('opens the frozen case and a specific evidence path, retaining earlier attemp
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
     if (path.endsWith('/control')) actions.push(JSON.parse(String(init.body)))
     return Response.json({
-      ...run, status: 'completed',
+      ...run, status: 'completed', retry_candidate: true,
       result: {
         issues: [], unknown: ['unmapped-test'], elapsed_ms: 5, runner_ms: 4,
         results: [{
@@ -298,7 +314,7 @@ it('saves only edited observations across attempts in one revision and keeps eve
     attempt, started: true, outcome: 'unverified', evidence: [],
     checks: [{ step_id: 'read', check_id: 'count', comparison: 'eq', expected: 5, outcome: 'unverified', manual_by: 'Operator' }],
   }))
-  const snapshot = { ...run, status: 'completed',
+  const snapshot = { ...run, status: 'completed', retry_candidate: false,
     result: { issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
       results: [{ ...run.selection.selected[0], revision: 4, target: 'host', outcome: 'unverified', attempts }] } }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
@@ -323,7 +339,8 @@ it('saves only edited observations across attempts in one revision and keeps eve
   expect(screen.getByDisplayValue('4')).toBeTruthy()
   expect(screen.getByDisplayValue('6')).toBeTruthy()
   expect(screen.getByLabelText('Outcome').matches(':disabled')).toBe(true)
-  expect(screen.getByRole('button', { name: 'Retry eligible work' }).matches(':disabled')).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Retry eligible work' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Reparse saved evidence' }).matches(':disabled')).toBe(true)
   const payload = { generation: 7, observations: [
     { ...observation, attempt: 1, action: 'Count', actual: 4, evidence: 'Log 1', judgment: null },
     { ...observation, attempt: 3, action: 'Count', actual: 6, evidence: 'Log 3', judgment: null },

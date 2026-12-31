@@ -335,6 +335,7 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     assert_eq!(before["counts"]["unverified"], 1, "{before}");
     let retry = format!("{}{path}/control", f.root);
     // A pending manual sheet has no completed attempt to repeat.
+    assert_eq!(before["retry_candidate"], false);
     let (status, _) = send(
         &f.router,
         "POST",
@@ -726,6 +727,7 @@ def test_value(request):
     let control = format!("{path}/control");
     let original = f.done(&path).await;
     assert_eq!(original["counts"]["failed"], 1, "{original}");
+    assert_eq!(original["retry_candidate"], true);
     let attempt = &original["result"]["results"][0]["attempts"][0];
     assert_eq!(attempt["checks"][0]["actual"], 43);
     let raw = attempt["evidence"][0].as_str().unwrap();

@@ -84,7 +84,7 @@ function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refre
         title="Create a new report from recorded evidence. No tests will run.">
         <FileSearch aria-hidden="true" />Reparse saved evidence
       </button>}
-      {finished && finished.results.some(row => row.outcome !== 'passed') &&
+      {finished && run.retry_candidate &&
         <button onClick={() => control('retry')}><RotateCcw aria-hidden="true" />Retry eligible work</button>}
     </fieldset>
     {error && <p role="alert" className="error">{error}</p>}

@@ -52,6 +52,9 @@ pub(super) struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<DbJson<RunResult>>,
     #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_candidate: Option<bool>,
+    #[sqlx(skip)]
     files: Vec<&'static str>,
     #[sqlx(skip)]
     pub unavailable: Vec<String>,
@@ -83,6 +86,10 @@ async fn load(app: &App, project: Uuid, id: Option<Uuid>) -> Result<Vec<Run>> {
     .fetch_all(&app.db)
     .await?;
     for run in &mut runs {
+        run.retry_candidate = run
+            .result
+            .as_ref()
+            .map(|r| r.results.iter().any(|row| row.retry_candidate()));
         if run.generation > 0 {
             run.files.extend(FILES);
         }
