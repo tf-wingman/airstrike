@@ -125,3 +125,16 @@ async fn generated_cargo_selectors_and_assertions() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "requires Linux worker with Playwright and Chromium"]
+async fn generated_playwright_selectors_and_assertions() {
+    exercise(
+        "playwright",
+        r#"async function exercise(probe, page) {
+        await page.setContent('<h1>Document</h1>')
+        probe.check('title', await page.locator('h1').getAttribute('title'))
+    }"#,
+    )
+    .await;
+}

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use airstrike_harness::Output;
 use airstrike_runner::{Binding, RunProfile, Runner};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -98,7 +98,7 @@ pub fn render(job: &Assignment, proposal: &Proposal, targets: &[&str]) -> Result
             let native_id = match runner {
                 Runner::Pytest => format!("{folder}/test_{id}.py::test_case[{variant}]"),
                 Runner::Cargo => crate::cargo::native_id(variant),
-                _ => bail!("Unsupported authoring adapter"),
+                Runner::Playwright => format!("case.spec.js › {variant}"),
             };
             data.insert(variant, row_data(job, row, &id)?);
             let binding = Binding {
@@ -115,7 +115,9 @@ pub fn render(job: &Assignment, proposal: &Proposal, targets: &[&str]) -> Result
         let args = match runner {
             Runner::Pytest => pytest(&mut out, &folder, &id, &proposal.code, &data)?,
             Runner::Cargo => crate::cargo::render(&mut out, &folder, &id, proposal, &data)?,
-            _ => bail!("Unsupported authoring adapter"),
+            Runner::Playwright => {
+                crate::playwright::render(&mut out, &folder, &proposal.code, &data)?
+            }
         };
         let profile = RunProfile {
             schema_version: 1,

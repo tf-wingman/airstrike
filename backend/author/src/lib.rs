@@ -2,6 +2,7 @@
 
 mod assignment;
 mod cargo;
+mod playwright;
 pub mod proposal;
 pub mod render;
 
