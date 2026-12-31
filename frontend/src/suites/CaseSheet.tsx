@@ -20,10 +20,10 @@ interface Props {
   navigate: Navigate
 }
 
-function Observation({ check, active, select }: { check: Check, active: boolean, select: () => void }) {
+export function Observation({ check, active, select }: { check: Check, active?: boolean, select?: () => void }) {
   return <div className={'suite-observation' + (active ? ' selected' : '')}>
     <div className="row">
-      <button className="link mono" onClick={select} aria-pressed={active}>{check.id}</button>
+      {select ? <button className="link mono" onClick={select} aria-pressed={active}>{check.id}</button> : <code>{check.id}</code>}
       {check.required !== false ? 'Required' : 'Optional'}
       {check.manual_by && <span>Manual · {check.manual_by}</span>}
     </div>
