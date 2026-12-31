@@ -32,6 +32,26 @@ it('does not start an assessment or run when opening a product', async () => {
   expect(post).not.toHaveBeenCalled()
 })
 
+it('labels the previous scope during reassessment and leaves pinned reviews alone', async () => {
+  const props = page({ view: 'scope' })
+  const scope = {
+    obligations: [], selected: [], required_obligations: [], gaps: [],
+    budget: { max_cases: 4, runner_secs: 120, estimated_secs: 0, unpriced: 0 },
+  }
+  const get = vi.spyOn(api, 'get').mockImplementation(async path => path.endsWith('/workflows')
+    ? [flow] : path.includes('/tree') ? { revision: 'pinned', cases: [] } : { ...plan, scope })
+  const { rerender } = render(<Plan {...props} />)
+  expect(await screen.findByText(/previous scope and budget/)).toBeTruthy()
+  expect(screen.getByText(/120 s of runner time/)).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'View workflow' }))
+  expect(props.navigate).toHaveBeenCalledWith('plan', { view: 'assessment' })
+  get.mockClear()
+  rerender(<Plan {...props} params={{ view: 'scope', revision: 'pinned' }} />)
+  expect(await screen.findByText(/120 s of runner time/)).toBeTruthy()
+  expect(screen.queryByText(/previous scope and budget/)).toBeNull()
+  expect(get.mock.calls.some(([url]) => url.endsWith('/workflows'))).toBe(false)
+})
+
 it('preserves the assessment choice, record and test revision across views and Coordinator context', async () => {
   const user = userEvent.setup()
   const props = page({ view: 'answers', object_id: 'P1/product', workflow: 'first', revision: 'pinned' })

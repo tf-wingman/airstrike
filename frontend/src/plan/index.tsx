@@ -51,9 +51,12 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
   const tab = Object.hasOwn(catalogs, view) ? 'methods' : Object.hasOwn(inventories, view) ? 'operations' : view
   const root = `/api/projects/${product.id}`
   const workflow = tab === 'assessment'
-  const history = useResource<Workflow[]>(workflow ? root + '/workflows' : null, refreshKey)
+  const liveScope = (tab === 'scope' || tab === 'gaps') && !params.revision && !params.workflow
+  const history = useResource<Workflow[]>(workflow || liveScope ? root + '/workflows' : null, refreshKey)
   const latest = history.data?.[0]
-  const flow = params.workflow ? history.data?.find(item => item.id === params.workflow) : latest
+  const flow = !workflow ? undefined : params.workflow ? history.data?.find(item => item.id === params.workflow) : latest
+  const deciding = liveScope && latest?.stages.find(item => item.stage === 'scope')?.status
+  const earlier = deciding && deciding !== 'completed' && deciding !== 'skipped'
   const profile = useResource<Profile>(workflow ? '/api/profile' : null, refreshKey)
   const catalog = useResource<CatalogData>(tab === 'methods' ? '/api/catalog' : null, refreshKey)
   const plan = useResource<PlanData>(workflow || tab === 'methods' ? null :
@@ -65,10 +68,10 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
   const { reload, loading } = history
 
   useEffect(() => {
-    if (loading || latest?.status !== 'running' || history.error) return
-    const timer = window.setTimeout(reload, 2000)
+    if (loading || latest?.status !== 'running' || history.error || (!workflow && !earlier)) return
+    const timer = window.setTimeout(reload, workflow ? 2000 : 10000)
     return () => window.clearTimeout(timer)
-  }, [loading, latest, history.error, reload])
+  }, [loading, latest, history.error, reload, workflow, earlier])
 
   useEffect(() => {
     setSubmitted(false)
@@ -120,7 +123,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
             </select>
           ) : null}
           {params.revision && !workflow && <button onClick={() => navigate('plan', { view })}>View latest</button>}
-          <button className="icon-button" onClick={() => { resource.reload(); if (workflow) refresh() }}
+          <button className="icon-button" onClick={() => { resource.reload(); if (workflow) refresh(); if (liveScope) history.reload() }}
             disabled={resource.loading} aria-label="Refresh plan" title="Refresh plan">
             <RefreshCw aria-hidden />
           </button>
@@ -139,6 +142,11 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
         <Failure {...resource} />
         <Failure {...profile} />
         <Failure {...tree} />
+        {liveScope && <Failure {...history} />}
+        {earlier && plan.data?.scope && <div role="status" className="notice row">
+          <span>These decisions use the previous scope and budget. The current assessment has no saved scope yet.</span>
+          <button className="small" onClick={() => open('assessment')}>View workflow</button>
+        </div>}
         {tree.data && !matchingTree && <p className="error" role="alert">The case inventory belongs to a different revision. Refresh the plan.</p>}
         {missing && <p role="alert" className="error">This assessment is unavailable.</p>}
         {workflow && history.data && !missing && (
