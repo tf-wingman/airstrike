@@ -48,3 +48,6 @@ pub fn routes() -> Router<App> {
             get(queries::case_results),
         )
 }
+
+#[cfg(test)]
+mod db_tests;
