@@ -165,9 +165,10 @@ fn prior_context<'a>(
     prior: &'a [Obligation],
     facts: &BTreeMap<&String, String>,
     offered: &[&ExistingTest],
-) -> (Vec<&'a Obligation>, Vec<Value>) {
+) -> (Vec<&'a Obligation>, Vec<Value>, Vec<Value>) {
     let mut reusable = vec![];
     let mut required_identities = vec![];
+    let mut optional_questions = vec![];
     for row in prior {
         let Some(current) = facts.get(&row.operation_id) else {
             continue;
@@ -176,6 +177,7 @@ fn prior_context<'a>(
             && row.decision == "include"
             && row.id == row.identity()
             && row.supported()
+            && row.estimate_secs.unwrap_or_default() > 0
             && row
                 .existing_tests
                 .iter()
@@ -184,9 +186,11 @@ fn prior_context<'a>(
             reusable.push(row);
         } else if row.required {
             required_identities.push(identity_labels(row));
+        } else if current == &row.facts_key && row.decision == "include" {
+            optional_questions.push(identity_labels(row));
         }
     }
-    (reusable, required_identities)
+    (reusable, required_identities, optional_questions)
 }
 
 /// Mention an earlier condition only when exactly one task now owns the old
@@ -286,7 +290,8 @@ async fn propose(
     } else {
         vec![]
     };
-    let (reusable, required_identities) = prior_context(prior, &facts, &offered);
+    let (reusable, required_identities, optional_questions) =
+        prior_context(prior, &facts, &offered);
     let catalog = json!({
         "version":airstrike_methods::VERSION, "methods":*airstrike_methods::METHODS,
         "implementations":*airstrike_methods::IMPLEMENTATIONS,
@@ -296,6 +301,7 @@ async fn propose(
         "operations":ops, "answers":answers, "reusable":reusable,
         "declarations":declarations(ops, inventory),
         "required_identities":required_identities,
+        "optional_questions":optional_questions,
         "regrouped_hints":regrouped_hints(ops, &assessment.operations, prior),
         "existing_access":existing.access, "upstream_candidates":offered,
         "upstream_suites":suite_findings(existing, &offered),
@@ -768,8 +774,9 @@ mod tests {
         assessment.source_revision = stage.project.source_revision.clone();
         let op = &assessment.operations[0];
         let facts = BTreeMap::from([(&op.id, facts_key(&stage, op, &assessment))]);
-        let (reuse, identities) = prior_context(&old.obligations, &facts, &[]);
+        let (reuse, identities, optional) = prior_context(&old.obligations, &facts, &[]);
         assert!(reuse.is_empty());
+        assert!(optional.is_empty());
         assert_eq!(identities.len(), 1); // No optional checks or prior decisions.
         assert_eq!(identities[0].as_object().unwrap().len(), 6);
         let other = &assessment.operations[1];
@@ -821,6 +828,14 @@ mod tests {
         old_invalid[0].observations = vec!["saved: check in a new session".into()];
         let facts = BTreeMap::from([(&op.id, facts_key(&stage, &op, &assessment))]);
         assert_eq!(prior_context(&old_invalid, &facts, &[]).0.len(), 1);
+        let mut unpriced = old.obligations.clone();
+        unpriced[0].estimate_secs = None;
+        unpriced[1].estimate_secs = Some(0);
+        let (reuse, required, optional) = prior_context(&unpriced, &facts, &[]);
+        assert!(reuse.is_empty());
+        assert_eq!(required.len(), 1);
+        assert_eq!(optional.len(), 1);
+        assert_ne!(required[0], optional[0]);
         let reply = json!({"obligations":[],"reuse":old.selected});
         let (rows, gaps) = proposal::validate(reply.clone(), &[&op], &[], &[], &offer)?;
         let new = select("source-1", "test-2", 1, 10, rows, gaps);
