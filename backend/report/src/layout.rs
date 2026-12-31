@@ -13,6 +13,7 @@ fn html(value: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+#[derive(Clone)]
 pub(crate) struct Cell {
     md: String,
     html: String,

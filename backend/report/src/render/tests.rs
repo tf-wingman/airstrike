@@ -195,3 +195,41 @@ fn property_trials_need_the_configured_generator() {
         );
     }
 }
+
+#[test]
+fn pairwise_coverage_uses_one_denominator_and_separate_targets() {
+    let (meta, mut plan, mut run) = sample();
+    let case = &mut plan.cases[0];
+    case.method = "pairwise".into();
+    case.implementation = "service".into();
+    case.parameters = serde_json::from_value(json!({
+        "selection":"sample","factors":{"role":["viewer","editor"],"name":["long","short"]},
+        "constraints":[{"role":"editor","name":"long"}],"required":[]
+    }))
+    .unwrap();
+    case.variants = serde_json::from_value(json!([
+        {"id":"viewer","inputs":{"role":"viewer","name":"long"}},
+        {"id":"editor","inputs":{"role":"editor","name":"short"}}
+    ]))
+    .unwrap();
+    let mut remote = plan.targets[0].clone();
+    remote.id = "second".into();
+    plan.targets.push(remote);
+    let mut other = run.results[0].clone();
+    other.target = "second".into();
+    other.attempts[0].checks[0].actual = None;
+    other.attempts[0].checks[0].outcome = Outcome::Unverified;
+    other.outcome = Outcome::Unverified;
+    run.results.push(other);
+    let mut retry = run.results[0].attempts[0].clone();
+    retry.attempt = 2;
+    run.results[0].attempts.push(retry);
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    for doc in [&output.summary_md, &output.report_md] {
+        assert!(doc.contains("| local | sample | 3 | 2 | 1 |"));
+        assert!(doc.contains("| second | sample | 3 | 2 | 0 |"));
+    }
+    plan.cases[0].parameters.clear();
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    assert!(output.report_html.contains("Unverified ·"));
+}

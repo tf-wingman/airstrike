@@ -35,6 +35,7 @@ pub fn render(
     let mut report = Document::new(meta, template, true);
     view.overview(&mut summary, false)?;
     view.overview(&mut report, true)?;
+    view.pairwise(&mut summary, &mut report);
     view.details(&mut report);
     let (summary_md, summary_html) = summary.finish();
     let (report_md, report_html) = report.finish();
