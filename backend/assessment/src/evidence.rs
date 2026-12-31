@@ -5,7 +5,7 @@ use airstrike_discovery::{Inventory, excerpt};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
@@ -94,36 +94,39 @@ pub fn batches(index: &Inventory) -> Vec<Batch> {
         }
     }
     queue.sort_by_key(|(priority, path, _)| (*priority, *path));
-    let mut areas = BTreeMap::<(usize, &str), VecDeque<Batch>>::new();
+    let mut areas = BTreeMap::<(usize, &str), Vec<Batch>>::new();
     for (priority, path, entries) in queue {
         let area = areas.entry((priority, component(path))).or_default();
-        if area.back().is_none_or(|b| {
+        if area.last().is_none_or(|b| {
             b.paths.len() >= MAX_FILES || b.entries.len() + entries.len() > MAX_ENTRIES
         }) {
-            area.push_back(Batch::default());
+            area.push(Batch::default());
         }
-        let batch = area.back_mut().unwrap();
+        let batch = area.last_mut().unwrap();
         batch.paths.push(path.clone());
         batch.entries.extend(entries);
     }
-    // Alternate components; combine small slices so a single-file directory
-    // does not consume an entire turn.
+    // Rotate components inside a priority tier. A project with many manual
+    // sections must not displace the second batch of public commands.
+    let mut ordered = BTreeMap::new();
+    for ((priority, area), work) in areas {
+        for (round, batch) in work.into_iter().enumerate() {
+            ordered.insert((priority, round, area), batch);
+        }
+    }
+    // Combine small slices so a single-file directory does not consume a turn.
     let mut batches: Vec<Batch> = Vec::new();
-    while !areas.is_empty() {
-        areas.retain(|_, work| {
-            let batch = work.pop_front().unwrap();
-            match batches.last_mut() {
-                Some(last)
-                    if last.paths.len() + batch.paths.len() <= MAX_FILES
-                        && last.entries.len() + batch.entries.len() <= MAX_ENTRIES =>
-                {
-                    last.paths.extend(batch.paths);
-                    last.entries.extend(batch.entries);
-                }
-                _ => batches.push(batch),
+    for batch in ordered.into_values() {
+        match batches.last_mut() {
+            Some(last)
+                if last.paths.len() + batch.paths.len() <= MAX_FILES
+                    && last.entries.len() + batch.entries.len() <= MAX_ENTRIES =>
+            {
+                last.paths.extend(batch.paths);
+                last.entries.extend(batch.entries);
             }
-            !work.is_empty()
-        });
+            _ => batches.push(batch),
+        }
     }
     batches
 }
@@ -230,7 +233,7 @@ pub fn extract(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use airstrike_discovery::{Options, Surface, scan};
+    use airstrike_discovery::{Options, SourceFile, Surface, scan};
     use std::fs;
 
     #[test]
@@ -263,6 +266,47 @@ mod tests {
         ids.sort();
         assert_eq!(ids, (0..151).collect::<Vec<_>>());
         assert!(work.iter().all(|b| b.entries.len() <= MAX_ENTRIES));
+    }
+
+    #[test]
+    fn many_manual_sections_cannot_displace_public_operations() {
+        let mut index = Inventory::default();
+        let file = |path: String, kind: &str| SourceFile {
+            path,
+            kind: kind.into(),
+            language: String::new(),
+            bytes: 1,
+            lines: 1,
+            digest: String::new(),
+        };
+        for i in 0..72 {
+            let path = format!("app/src/command{i}.rs");
+            index.surfaces.push(Surface {
+                path: path.clone(),
+                kind: "command".into(),
+                ..Default::default()
+            });
+            index.files.push(file(path, "source"));
+        }
+        for section in 0..24 {
+            for page in 0..18 {
+                index
+                    .files
+                    .push(file(format!("manual/{section}/{page}.md"), "documentation"));
+            }
+        }
+        let work = batches(&index);
+        assert_eq!(
+            work.iter()
+                .take(4)
+                .map(|batch| batch.entries.len())
+                .sum::<usize>(),
+            72
+        );
+        assert_eq!(
+            work.iter().map(|batch| batch.paths.len()).sum::<usize>(),
+            index.files.len()
+        );
     }
 
     #[test]
