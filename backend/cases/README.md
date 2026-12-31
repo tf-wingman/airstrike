@@ -60,3 +60,14 @@ A binding such as `{"document":"1.key"}` uses a capture from procedure step 1.
 It applies to later uses of the same input in the same case revision and variant.
 Selecting a cleanup step ends the shared fixture and its bindings. Always specify
 final cleanup for the journey.
+
+## Run a procedure
+
+`procedure.execution_case` builds one temporary workflow with the procedure revision
+and the variant `default`. Reserve the ID prefix `journey.` for these workflows.
+Use the one-based position for each step. Step 2 has check `2.status` and
+can read the capture `1.key`. The `journey` input keeps the original state
+transitions and source pins. The `journey_sources` input gives the writer context.
+
+Keep the procedure as the only stored description. A journey result covers only
+its selected steps. It gives no source case a pass or release approval.
