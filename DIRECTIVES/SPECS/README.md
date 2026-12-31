@@ -17,6 +17,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Runtime agents](runtime.md) | How the Rust harness builds context and controls local Codex agents. |
 | [Execution and reports](execution.md) | How a product profile drives collection, execution, parsing, reporting and logs. |
 | [User workspace](workspace.md) | Navigation, review views, visual context and Coordinator permissions. |
+| [Themes](themes.md) | Six reference palettes, color roles and contrast requirements. |
 
 ## Product boundary
 
