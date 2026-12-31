@@ -144,7 +144,7 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
       <Text label="Guarantee" multiline value={value.guarantee} set={guarantee => set({ ...value, guarantee })}/>
       <Text label="Basis" multiline value={value.basis} set={basis => set({ ...value, basis })}/>
       <Text label="Risk" multiline value={value.risk} set={risk => set({ ...value, risk })}/>
-      <Text label="Check that exposes the failure" value={value.failure_check} choices={checks.filter(c => c.required !== false).map(c => c.id)}
+      <Text label="Check that exposes the failure" value={value.failure_check} choices={value.steps.filter(s => !s.cleanup).flatMap(s => s.checks.filter(c => c.required !== false).map(c => c.id))}
         set={failure_check => set({ ...value, failure_check })} hint="Use a required behavior check ID."/>
       <div className="suite-columns">
         <Lines label="Obligation IDs" values={value.obligation_ids} set={obligation_ids => set({ ...value, obligation_ids })}/>
@@ -194,7 +194,7 @@ export function CaseFields({ tree, value, set }: Editor<DraftCase> & { tree: Tre
         <code>{'{"$input":"name"}'}</code> · <code>{'{"$output":"read.name"}'}</code> · <code>{'{"$rule":"format"}'}</code>
       </p>
       {value.steps.map((step, i) => <Group key={i} open={!step.id || value.steps.length === 1} data-step={step.id}>
-        <summary>Step {i + 1} · {step.id || 'New'} · {step.checks.length} checks</summary>
+        <summary>Step {i + 1} · {step.id || 'New'} · {step.checks.length} {step.checks.length === 1 ? 'check' : 'checks'}</summary>
         <div className="stack suite-nested">
           <RowControls label={'step ' + (i + 1)} ordered rows={value.steps} index={i} set={steps => set({ ...value, steps })}/>
           <StepFields value={step} set={next => set({ ...value, steps: value.steps.with(i, next) })}/>

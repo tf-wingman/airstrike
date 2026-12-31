@@ -4,6 +4,10 @@ import type { Values } from './records'
 import { literal } from './variants'
 import './sheet.css'
 
+export function methodName(id: string) {
+  return id === 'cli' ? 'CLI' : id.charAt(0).toUpperCase() + id.slice(1).replaceAll('_', ' ')
+}
+
 export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl className="suite-facts">
     {rows.map(([label, content]) => content !== undefined && content !== null && content !== '' && content !== false &&

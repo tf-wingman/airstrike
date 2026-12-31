@@ -5,7 +5,7 @@ import type { CaseRecord, Suite, Tree } from './records'
 import { isAccepted, suiteCases } from './records'
 import { locationOf, names } from './Editor'
 import type { Kind } from './draft'
-import { Facts } from './Sheet'
+import { Facts, methodName } from './Sheet'
 
 export interface BrowseProps extends Pick<PageProps, 'navigate' | 'setContext' | 'params'> {
   tree: Tree
@@ -41,7 +41,7 @@ function Cases({ records, tree, open, suite }: {
         </th>
         <td>{record.revision}</td>
         <td><ReviewState accepted={isAccepted(record, tree)}/></td>
-        <td>{record.method || 'Undecided'}</td>
+        <td>{record.method ? methodName(record.method) : 'Undecided'}</td>
         <td>{record.variants?.length ?? 0}</td>
       </tr>)}</tbody>
     </table>
@@ -91,7 +91,7 @@ export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
     <header className="page-header">
       <div>
         <h1>Suites</h1>
-        <p className="muted">{total} distinct {total === 1 ? 'case' : 'cases'}. Count each shared case once.</p>
+        <p className="muted">{total} distinct {total === 1 ? 'case' : 'cases'}. Shared cases count once.</p>
       </div>
       {tree.revision === tree.head && canCreate && <button className="primary" onClick={() => open({ action: 'new', view })}>
         <Plus/>New {names[view]}

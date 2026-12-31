@@ -51,3 +51,19 @@ it('keeps the shared checks visible when resolution is unavailable', async () =>
   expect((await screen.findByRole('alert')).textContent).toContain('Missing rule')
   expect(screen.getAllByText('Missing expectation')).toHaveLength(3)
 })
+
+it('shows the exact primary suite setup and boundary included in design acceptance', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ steps: [], unresolved: [] })
+  const navigate = vi.fn()
+  const suite = {
+    schema_version: 1, id: 'write', revision: 7, title: 'File edits', purpose: 'Change files',
+    setup: 'Start the workspace', boundary: 'Installed application', case_ids: ['rename']
+  }
+  render(<CaseSheet tree={{ ...tree, suites: [suite] }} record={{ ...record, setup: 'Create the file' }}
+    endpoint="/api/projects/p" selected={selected} select={vi.fn()} navigate={navigate}/>)
+  expect(screen.getByText('Start the workspace')).toBeTruthy()
+  expect(screen.getByText('Installed application')).toBeTruthy()
+  expect(screen.getByText('Create the file')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'File edits · Revision 7' }))
+  expect(navigate).toHaveBeenCalledWith('suites', { suite: 'write', revision: 'old' })
+})

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useResource } from '../api'
 import type { Navigate } from '../types'
 import type { CaseRecord, Check, ResolvedCase, Step, Tree } from './records'
-import { Facts, FilePreview, ValuesList } from './Sheet'
+import { Facts, FilePreview, methodName, ValuesList } from './Sheet'
 import { VariantChooser } from './VariantChooser'
 import { literal } from './variants'
 
@@ -22,6 +22,11 @@ interface Props {
   navigate: Navigate
 }
 
+const comparisons = new Map([
+  ['eq', 'equals'], ['ne', 'differs from'], ['gt', 'is greater than'], ['ge', 'is at least'],
+  ['lt', 'is less than'], ['le', 'is at most'], ['manual', 'manual comparison'], ['judgment', 'human judgment']
+])
+
 export function Observation({ check, active, select }: { check: Check, active?: boolean, select?: () => void }) {
   return <div className={'suite-observation' + (active ? ' selected' : '')}>
     <div className="row">
@@ -29,7 +34,7 @@ export function Observation({ check, active, select }: { check: Check, active?: 
       {check.required !== false ? 'Required' : 'Optional'}
       {check.manual_by && <span>Manual · {check.manual_by}</span>}
     </div>
-    <p><strong>{check.observed || 'Missing observation'}</strong> {check.comparison || 'Missing comparison'}{' '}
+    <p><strong>{check.observed || 'Missing observation'}</strong> {comparisons.get(check.comparison) ?? (check.comparison || 'Missing comparison')}{' '}
       {check.expected === undefined ? <strong>Missing expectation</strong> : <code>{literal(check.expected)}</code>}
       {check.tolerance !== undefined && ' ± ' + check.tolerance}{check.unit && ' ' + check.unit}</p>
     <Facts rows={[['Prohibited', check.prohibited], ['Evidence', check.evidence || 'Missing evidence requirement']]}/>
@@ -69,6 +74,7 @@ function StepList({ steps, record, selected, select }: Pick<Props, 'record' | 's
 }
 
 export function CaseSheet({ record, tree, endpoint, selected, select, navigate }: Props) {
+  const primary = tree.suites.find(suite => suite.id === record.suite_id)
   const variants = record.variants ?? []
   const variant = variants.find(v => v.id === selected.variant)
   const query = new URLSearchParams({ case_id: record.id, variant: selected.variant, revision: tree.revision })
@@ -95,8 +101,8 @@ export function CaseSheet({ record, tree, endpoint, selected, select, navigate }
         ['Scope', record.boundary || 'Missing boundary'], ['Actor', record.actor], ['Operation', record.operation],
         ['Real components', record.real_components?.join(', ')], ['Replacements', record.replacements?.join(', ')],
         ['Excluded', record.exclusions?.join(', ')],
-        ['Test method', record.method ? record.method + ' · v' + (record.method_version ?? 1) : 'Missing method'],
-        ['Implementation', record.implementation ? record.implementation + ' · v' + (record.implementation_version ?? 1) : 'Missing method']
+        ['Test method', record.method ? methodName(record.method) + ' · v' + (record.method_version ?? 1) : 'Missing method'],
+        ['Implementation', record.implementation ? methodName(record.implementation) + ' · v' + (record.implementation_version ?? 1) : 'Missing method']
       ]}/>
       {Object.keys(parameters).length > 0 && <>
         <h3>{['property', 'fuzz'].includes(record.method ?? '') ? 'Generated inputs' : 'Method parameters'}</h3>
@@ -105,8 +111,13 @@ export function CaseSheet({ record, tree, endpoint, selected, select, navigate }
     </section>
     <section className="stack">
       <h2>Setup</h2>
-      <p>{record.setup || 'Missing setup'}</p>
       <Facts rows={[
+        ['Primary suite', primary ? <button className="link" onClick={() =>
+          navigate('suites', { suite: primary.id, revision: tree.revision })}>
+          {primary.title} · Revision {primary.revision}
+        </button> : record.suite_id + ' · Unavailable'],
+        ['Suite boundary', primary?.boundary], ['Shared setup', primary?.setup],
+        ['Case setup', record.setup || 'Missing setup'],
         ['Prerequisites', record.prerequisites?.join(', ')], ['Resources', record.resources?.join(', ')],
         ['Fixtures', references('fixtures', record.fixtures)], ['Rules', references('fixtures/rules', record.rules)]
       ]}/>
