@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { implementation, isAccepted, suiteCases } from './records'
+import { implementation, isAccepted, sourcePath, suiteCases } from './records'
 import type { CaseRecord, Suite, Tree } from './records'
 
 const suite: Suite = {
@@ -43,4 +43,14 @@ it('keeps unassigned manual checks out of executable binding counts', () => {
   const links = implementation({ ...record, implementation: 'manual' }, tree)
   expect(links.total).toBe(0)
   expect(links.manual.map(c => c.id)).toEqual(['exit', 'look'])
+})
+
+it('locates generated source files without assuming a layout for custom profiles', () => {
+  const files = new Set(['tests/api.py', 'bindings/case_x.json', 'tests/case_x/lib.rs',
+    'tests/case_x/case.spec.js', 'tests/custom/lib.rs', 'tests/case_y/lib.rs'])
+  expect(sourcePath(files, 'tests/api.py::test_access')).toBe('tests/api.py')
+  expect(sourcePath(files, 'check_access', { id: 'case_x', runner: 'cargo' })).toBe('tests/case_x/lib.rs')
+  expect(sourcePath(files, 'page access', { id: 'case_x', runner: 'playwright' })).toBe('tests/case_x/case.spec.js')
+  expect(sourcePath(files, 'access', { id: 'custom', runner: 'cargo' })).toBeUndefined()
+  expect(sourcePath(files, 'access', { id: 'case_y', runner: 'cargo' })).toBeUndefined()
 })

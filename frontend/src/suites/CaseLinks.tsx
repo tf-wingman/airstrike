@@ -1,7 +1,7 @@
 import { useResource } from '../api'
 import { Status } from '../runs/Status'
 import type { Navigate, Params } from '../types'
-import { implementation, type CaseRecord, type CaseResult, type Tree } from './records'
+import { implementation, sourcePath, type CaseRecord, type CaseResult, type Tree } from './records'
 import { Facts, FilePreview } from './Sheet'
 
 export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
@@ -12,7 +12,7 @@ export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
     case_id: record.id, revision: String(record.revision), test_revision: tree.revision
   })
   const results = useResource<CaseResult[]>(endpoint + '/case-results?' + query, refreshKey)
-  const sources = tree.files.filter(file => file.startsWith('tests/'))
+  const files = new Set(tree.files)
   const latest = results.data?.filter(r => r.case_id === record.id && r.revision === record.revision)
   const matching = latest?.filter(r => r.matches_design === true) ?? []
   const previous = latest?.filter(r => r.matches_design !== true) ?? []
@@ -62,8 +62,7 @@ export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
               {v.missing.length > 0 && <p>Unlinked checks · {v.missing.map(c => c.id).join(', ')}</p>}
               {v.matches.map((binding, index) => {
                 const profile = tree.profiles.find(p => p.id === binding.profile_id)
-                const path = sources.find(file => binding.native_id.split('::')[0] === file ||
-                  binding.native_id.includes(file + ':'))
+                const path = sourcePath(files, binding.native_id, profile)
                 return <Facts key={index} rows={[
                   ['Profile', profile ? profile.id + ' · ' + profile.runner : 'Unavailable · ' + binding.profile_id],
                   ['Native test', <code>{binding.native_id}</code>],

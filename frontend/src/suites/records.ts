@@ -179,6 +179,16 @@ export function isAccepted(record: CaseRecord, tree: Tree) {
   return tree.accepted[record.id] === record.revision
 }
 
+// Generated Cargo and Playwright IDs name a test, not its source file.
+export function sourcePath(files: Set<string>, native: string, profile?: Pick<RunProfile, 'id' | 'runner'>) {
+  const named = native.split(':', 1)[0]
+  if (named.startsWith('tests/') && files.has(named)) return named
+  if (!profile?.id.startsWith('case_') || !files.has('bindings/' + profile.id + '.json')) return
+  const name = profile.runner === 'cargo' ? 'lib.rs' : profile.runner === 'playwright' ? 'case.spec.js' : ''
+  const path = 'tests/' + profile.id + '/' + name
+  return name && files.has(path) ? path : undefined
+}
+
 export function implementation(record: CaseRecord, tree: Tree) {
   const checks = record.steps?.flatMap(step => step.checks ?? []) ?? []
   const assignedToPeople = (c: Check) => Boolean(c.manual_by) || record.implementation === 'manual' ||
