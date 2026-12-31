@@ -1,0 +1,175 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, RefreshCw, RotateCcw, Square } from 'lucide-react'
+import { api, message, useResource } from '../api'
+import type { PageProps } from '../types'
+import { Attempts } from './Attempts'
+import { Files } from './History'
+import { SelectionInfo, Timestamp, useRefresh } from './Overview'
+import { Status } from './Status'
+import { projectPath, purposes } from './campaign'
+import { active, fileUrl, type Counts, type Run } from './run'
+import type { Observation, Outcome } from './results'
+import './detail.css'
+
+const outcomes: Outcome[] = ['failed', 'blocked', 'incomplete', 'unverified', 'skipped', 'passed']
+
+function Coverage({ counts }: { counts: Counts }) {
+  return <section className="run-coverage">
+    <h2>{counts.required_gaps} required gaps</h2>
+    <p>{counts.cases} cases · {counts.variants} variants · {counts.selected} target assignments · {counts.attempts} attempts · {counts.trials} generated trials</p>
+    <div className="row">{outcomes.map(outcome => <span className="row" key={outcome}>
+      <Status value={outcome} />{counts[outcome]}
+    </span>)}</div>
+    <details>
+      <summary>Coverage and counts</summary>
+      <p>Native tests · {counts.discovered} discovered · {counts.collected} collected</p>
+      <p>Of {counts.selected} assignments · {counts.started} started · {counts.checked} checked · {counts.completed} complete</p>
+      <p>Each assignment pairs a variant with a target. Retries add attempts to that assignment.</p>
+    </details>
+  </section>
+}
+
+function Progress({ run }: { run: Run }) {
+  const { progress } = run
+  if (!progress) return <p role="status">Waiting for worker progress.</p>
+  const { total, completed, blocked, active, cleanup, event } = progress
+  return <section className="run-progress">
+    <h2>{completed} of {total} assignments · {blocked} blocked</h2>
+    {total > 0 && <progress aria-label="Completed assignments" value={completed} max={total} />}
+    {active.length > 0 && <p>Active · {active.join(', ')}</p>}
+    {cleanup.map(issue => <p key={issue} className="error">Cleanup · {issue}</p>)}
+    {event && <p className="muted">{event.source} #{event.sequence} · {event.case_id} {event.variant_id} · {event.event}</p>}
+    {run.status === 'paused' && <p>New work is paused. Active runners can finish and clean up.</p>}
+  </section>
+}
+
+function Controls({ run, path, refresh }: { run: Run; path: string; refresh: () => void }) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  async function control(action: 'stop' | 'pause' | 'resume' | 'retry' | 'recover') {
+    if (action === 'stop' && !window.confirm('Stop this run? Pending work will be canceled. Required cleanup will continue.')) return
+    setPending(true)
+    setError('')
+    try {
+      await api.post(path + '/control', { action, generation: run.generation })
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      refresh()
+      setPending(false)
+    }
+  }
+
+  return <div>
+    <fieldset className="actions" aria-label="Run controls" disabled={pending}>
+      {run.status === 'running' && <button onClick={() => control('pause')}><Pause aria-hidden="true" />Pause</button>}
+      {run.status === 'paused' && <button onClick={() => control('resume')}><Play aria-hidden="true" />Resume</button>}
+      {active(run) && run.status !== 'stopping' && <button className="danger" onClick={() => control('stop')}><Square aria-hidden="true" />Stop</button>}
+      {['interrupted', 'failed'].includes(run.status) && <button onClick={() => control('recover')}><RefreshCw aria-hidden="true" />Recover</button>}
+      {['stopped', 'completed'].includes(run.status) && run.result?.results.some(row => row.outcome !== 'passed') &&
+        <button onClick={() => control('retry')}><RotateCcw aria-hidden="true" />Retry eligible work</button>}
+    </fieldset>
+    {error && <p role="alert" className="error">{error}</p>}
+  </div>
+}
+
+export function Detail({ product, navigate, refreshKey, params, setContext }: PageProps) {
+  const path = projectPath(product.id) + '/runs/' + encodeURIComponent(params.run)
+  const { data: run, loading, reload, error } = useResource<Run>(path, refreshKey)
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [target, setTarget] = useState('')
+  useRefresh(reload, !loading && run && active(run) ? 2000 : null)
+  useEffect(() => {
+    setContext({ run: params.run, revision: run?.test_revision, case_id: params.case_id,
+      variant: params.variant, object_id: params.target, filters: { search, status, target } })
+  }, [setContext, params.run, params.case_id, params.variant, params.target, run?.test_revision, search, status, target])
+
+  if (!run) return error ? <div className="page"><p className="error" role="alert">{error}</p>
+    <button onClick={reload}>Refresh</button> <button onClick={() => navigate('runs')}>History</button></div>
+    : <div className="page" role="status">Loading run…</div>
+
+  const { result, selection } = run
+  const executions = result?.results.filter(row =>
+    (!target || row.target === target) &&
+    (!status || row.outcome === status || (status === 'manual' && row.attempts.some(attempt =>
+      attempt.checks.some(check => check.manual_by && !check.manual)))) &&
+    (!search || [row.case_id, row.variant_id, row.native_id, row.reason].join(' ').toLowerCase().includes(search.toLowerCase().trim())),
+  ) ?? []
+
+  const observe = ['completed', 'stopped'].includes(run.status) ? async (observation: Observation) => {
+    await api.post(path + '/observe', { ...observation, generation: run.generation })
+    reload()
+  } : undefined
+
+  return <div className="page run-detail">
+    <button className="link" onClick={() => navigate('runs')}><ArrowLeft aria-hidden="true" />Run history</button>
+    <header className="page-header">
+      <div>
+        <h1>{purposes[selection.purpose]} · {run.id.slice(0, 8)}</h1>
+        <div className="row"><Status value={run.status} /> · {run.trigger} · <Timestamp value={run.created_at} /></div>
+      </div>
+      <Controls run={run} path={path} refresh={reload} />
+    </header>
+    <div className="stack">
+      {error && <p role="alert" className="error">{error} <button className="link" onClick={reload}>Refresh</button></p>}
+      {run.error && <p role="alert" className="error">{run.error}</p>}
+      {active(run) && <Progress run={run} />}
+      {run.counts && <Coverage counts={run.counts} />}
+      <div className="run-builds">
+        <p><strong>Targets</strong> · {run.targets?.map(item => item.id + ' (' + item.build + ')').join(', ') || selection.targets.join(', ')}</p>
+        <p><strong>Source</strong> · <code title={run.source_revision}>{run.source_revision?.slice(0, 12) || 'Unavailable'}</code>
+          {' · '}<strong>Tests</strong> · <code title={run.test_revision}>{run.test_revision?.slice(0, 12)}</code></p>
+        <SelectionInfo selection={selection} />
+        {result && <p>Elapsed · {result.elapsed_ms} ms · Runner time · {result.runner_ms} ms</p>}
+      </div>
+      {run.files.length > 0 && <Files run={run} path={path} />}
+      {!!run.unavailable?.length && <p className="error">Unavailable evidence · {run.unavailable.join(', ')}</p>}
+      {!!result?.issues.length && <div className="notice">{result.issues.map((issue, i) => <p key={i}>{issue}</p>)}</div>}
+      {!!result?.unknown.length && <p className="notice">Unmatched results · {result.unknown.join(', ')}</p>}
+      {result && <>
+        <h2>Assignments · {executions.length} of {result.results.length}</h2>
+        <div className="run-filters">
+          <input type="search" aria-label="Search results" placeholder="Case, variant or reason" value={search} onChange={event => setSearch(event.target.value)} />
+          <select aria-label="Outcome" value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="">All outcomes</option>
+            {outcomes.map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}
+            <option value="manual">Manual checks due</option>
+          </select>
+          <select aria-label="Target" value={target} onChange={event => setTarget(event.target.value)}>
+            <option value="">All targets</option>
+            {selection.targets.map(id => <option key={id}>{id}</option>)}
+          </select>
+        </div>
+        {!executions.length && <p>No assignments match this selection.</p>}
+        <div>
+          {executions.map(row => {
+            const { target, case_id, variant_id: variant } = row
+            const open = params.case_id === case_id && params.variant === variant && params.target === target
+            const firstFailure = row.attempts.find(attempt => attempt.outcome === 'failed')
+            return <section key={JSON.stringify([case_id, variant, target])} className="run-assignment">
+              <button className="ghost" aria-expanded={open}
+                onClick={() => navigate('runs', open ? { run: run.id } : { run: run.id, case_id, variant, target })}>
+                {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                <span><strong>{case_id}</strong> / {variant}</span>
+                <span>{target}</span>
+                <span>{row.attempts.length} attempts{firstFailure && row.attempts.length > 1 && ' · First failure #' + firstFailure.attempt}</span>
+                <Status value={row.outcome} />
+              </button>
+              {open && <div className="stack">
+                <div className="row">
+                  <button className="link" onClick={() => navigate('suites', { case_id, variant, revision: run.test_revision })}>
+                    Open case revision {row.revision}
+                  </button>
+                  {row.profile_id && <span>Profile · {row.profile_id}</span>}
+                </div>
+                {row.reason && <p>{row.reason}</p>}
+                <Attempts result={row} evidenceUrl={file => fileUrl(path, file)} observe={observe} />
+              </div>}
+            </section>
+          })}
+        </div>
+      </>}
+    </div>
+  </div>
+}
