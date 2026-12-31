@@ -9,6 +9,14 @@ AirStrike is an agentic software testing framework for any software product or p
 
 A project can use both modes.
 
+## Technology stack
+
+- **Backend** — Rust.
+- **Frontend** — ReactJS and TypeScript. The build must produce a static single-page application suitable for future hosting on Amazon S3 behind a CDN.
+- **Database** — Use the existing PostgreSQL instance. Do not provision a separate instance for AirStrike.
+
+The backend must read all database connection settings from a configuration file. Do not hardcode them. The initial local configuration uses `localhost` on port `5432` with user `dbo` and the supplied password. Keep the password in the local configuration file outside version control.
+
 ## Agent instructions
 
 `DIRECTIVES/` holds the product specifications and architectural decisions that guide coding agents building and maintaining AirStrike.
