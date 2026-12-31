@@ -49,10 +49,19 @@ function Conversation(props: ChatProps) {
 
   useEffect(() => {
     const viewport = log.current
-    if (!open || !following.current || !viewport || !last) return
-    // For a long answer keep the start of the reply within reach.
-    const latest = viewport.querySelector<HTMLElement>('.chat-exchange:last-child .chat-reply')
-    viewport.scrollTop = latest ? latest.offsetTop - 12 : viewport.scrollHeight
+    if (!open || !viewport || !last) return
+    // A preview or a multiline draft can shrink the log. Follow the reply
+    // while the user is at the end. Leave older messages in place on scroll.
+    const reveal = () => {
+      if (!following.current) return
+      const latest = viewport.querySelector<HTMLElement>('.chat-exchange:last-child .chat-reply')
+      viewport.scrollTop = latest ? latest.offsetTop - 12 : viewport.scrollHeight
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(viewport)
+    return () => observer.disconnect()
   }, [open, last?.id, last?.status])
 
   function attach() {

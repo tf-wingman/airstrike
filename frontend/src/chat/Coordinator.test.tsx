@@ -93,3 +93,28 @@ it('rejects oversized UTF-8 text without losing it or sending a truncated reques
   expect(screen.getByDisplayValue(value)).toBeTruthy()
   expect(post).not.toHaveBeenCalled()
 })
+
+it('keeps the reply visible when the composer grows unless the user scrolled away', async () => {
+  let resize!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    vi.spyOn(api, 'get').mockResolvedValue([answer])
+    render(<Coordinator {...props} />)
+    const reply = await screen.findByText(answer.reply)
+    const log = screen.getByRole('log')
+    Object.defineProperty(reply.parentElement!, 'offsetTop', {value: 80})
+    resize()
+    expect(log.scrollTop).toBe(68)
+    Object.defineProperty(log, 'scrollHeight', {value: 600})
+    log.scrollTop = 5
+    fireEvent.scroll(log)
+    resize()
+    expect(log.scrollTop).toBe(5)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
