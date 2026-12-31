@@ -199,8 +199,10 @@ async fn generated_cargo_selectors_and_assertions() {
             return probe.blocked("title", "Missing product executable");
         }
         assert!(probe.fixtures.join("sample.json").is_file());
-        assert_eq!(probe.expected("title"), probe.input("title"));
-        probe.check("title", "null", probe.expected("title") == "null");
+        let supplied: &'static str = probe.input("title");
+        let expected: String = probe.expected("title");
+        assert_eq!(expected, supplied);
+        probe.check("title", "null", expected == "null");
     }"#,
     )
     .await;
