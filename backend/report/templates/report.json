@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "summary": {
+    "title": "Run summary",
+    "group_by": "suite"
+  },
+  "report": {
+    "title": "Test report",
+    "group_by": "target",
+    "columns": ["native_id", "duration", "suite"]
+  },
+  "log": {
+    "title": "Event log"
+  },
+  "duration_unit": "ms",
+  "missing": "Not recorded",
+  "links": {
+    "summary": "Open summary",
+    "report": "Open detailed report",
+    "log": "Open event log",
+    "evidence": "Evidence"
+  }
+}
