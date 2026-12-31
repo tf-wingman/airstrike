@@ -43,6 +43,7 @@ struct Index<'a> {
     plan: &'a Plan,
     rows: BTreeMap<&'a str, &'a Obligation>,
     selected: BTreeSet<&'a str>,
+    operations: BTreeMap<&'a str, BTreeSet<(&'a str, &'a str)>>,
 }
 
 impl<'a> Index<'a> {
@@ -59,10 +60,21 @@ impl<'a> Index<'a> {
         }
         let selected = checked_ids(&plan.selected, &rows, |o| o.selected)?;
         checked_ids(&plan.required_obligations, &rows, |o| o.required)?;
+        let mut operations = BTreeMap::new();
+        for id in &selected {
+            let row = rows[id];
+            if !row.operation_id.trim().is_empty() {
+                operations
+                    .entry(row.operation_id.as_str())
+                    .or_insert_with(BTreeSet::new)
+                    .insert((row.method.as_str(), row.implementation.as_str()));
+            }
+        }
         Ok(Self {
             plan,
             rows,
             selected,
+            operations,
         })
     }
 
@@ -97,6 +109,7 @@ impl<'a> Index<'a> {
             "inputs_sha256":p.inputs_sha256,
             "catalog_version":p.catalog_version, "budget":p.budget,
             "obligations":self.rows.len(), "selected":self.selected.len(),
+            "selected_operations": self.operations.len(),
             "required":p.required_obligations.len(), "missing_required":missing,
             "gap_count":p.gaps.len(), "selected_methods":methods,
             "replay":{"two_attempts_equal":first==replay(),"matches_saved_plan":&first==p}
@@ -126,6 +139,22 @@ fn pair(a: &Index<'_>, b: &Index<'_>) -> (Option<f64>, Value) {
     let common = a.selected.intersection(&b.selected).count();
     let union = a.selected.len() + b.selected.len() - common;
     let score = (union > 0).then(|| common as f64 / union as f64);
+    // Compare the methods chosen for the same operation even if the actors,
+    // variants or observation wording led to different obligation IDs.
+    let mut operation_common = 0;
+    let mut operation_methods = vec![];
+    for (id, left) in &a.operations {
+        let Some(right) = b.operations.get(id) else {
+            continue;
+        };
+        operation_common += 1;
+        if left != right {
+            operation_methods.push(json!({"operation_id":id, "left":left, "right":right}));
+        }
+    }
+    let operation_union = a.operations.len() + b.operations.len() - operation_common;
+    let operation_score =
+        (operation_union > 0).then(|| operation_common as f64 / operation_union as f64);
     // Compare every shared proposal. A disagreement can itself prevent selection.
     let mut effects = vec![];
     let mut methods = vec![];
@@ -147,6 +176,8 @@ fn pair(a: &Index<'_>, b: &Index<'_>) -> (Option<f64>, Value) {
         score,
         json!({
             "selected_overlap":score, "common":common, "union":union,
+            "selected_operation_overlap":operation_score, "operation_common":operation_common,
+            "operation_union":operation_union, "operation_method_changes":operation_methods,
             "only_left":a.selected.difference(&b.selected).collect::<Vec<_>>(),
             "only_right":b.selected.difference(&a.selected).collect::<Vec<_>>(),
             "effect_changes":effects,"method_changes":methods,"boundary_changes":boundaries,
@@ -171,7 +202,7 @@ fn compare([a, b, c]: &[Plan; 3], references: Option<References>) -> Result<Valu
         pairs.insert(name, report);
     }
     Ok(json!({
-        "interpretation":"ID overlap measures selection stability only. Inspect effects, inputs and actual assertions before judging correctness.",
+        "interpretation":"ID overlap measures selection stability only. A shared operation can have different obligations. Inspect effects, inputs and actual assertions before judging correctness.",
         "plans":{"A":a.summary(),"B":b.summary(),"C":c.summary()},
         "pairs":pairs, "lowest_selected_overlap":lowest,
         "references":references.map(|r| r.score([&a,&b,&c])).transpose()?

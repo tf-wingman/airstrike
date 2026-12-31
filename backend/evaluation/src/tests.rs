@@ -76,11 +76,67 @@ fn identical_ids_can_disagree_on_the_required_effect() -> Result<()> {
 }
 
 #[test]
+fn operation_agreement_cannot_substitute_for_exact_obligations() -> Result<()> {
+    let a = plan(vec![candidate("rename")]);
+    let mut changed = candidate("rename");
+    changed.observation = "read again".into();
+    let mut second = changed.clone();
+    second.variant = "spaces".into();
+    let mut omitted = changed.clone();
+    omitted.variant = "later".into();
+    omitted.method = "workflow".into();
+    omitted.decision = "defer".into();
+    let b = plan(vec![changed, second, omitted]);
+    let c = plan(vec![candidate("rename"), candidate("update")]);
+    let report = compare(&[a, b, c], None)?;
+    assert_eq!(report["plans"]["B"]["selected_operations"], 1);
+    let ab = &report["pairs"]["AB"];
+    assert_eq!(ab["selected_overlap"], 0.0);
+    assert_eq!(ab["selected_operation_overlap"], 1.0);
+    assert_eq!(ab["operation_method_changes"], json!([]));
+    assert_eq!(report["pairs"]["BC"]["selected_operation_overlap"], 0.5);
+    assert_eq!(report["lowest_selected_overlap"], 0.0);
+    Ok(())
+}
+
+#[test]
+fn compare_method_and_implementation_pairs_across_different_obligations() -> Result<()> {
+    let mut more = candidate("rename");
+    more.variant = "second".into();
+    more.method = "workflow".into();
+    more.implementation = "cli".into();
+    let a = plan(vec![candidate("rename"), more.clone()]);
+    let mut other = candidate("rename");
+    other.implementation = "cli".into();
+    more.implementation = "service".into();
+    more.observation = "after reload".into();
+    let b = plan(vec![other, more]);
+    let report = compare(&[a, b, plan(vec![])], None)?;
+    let ab = &report["pairs"]["AB"];
+    assert_eq!(ab["operation_common"], 1);
+    assert_eq!(ab["operation_union"], 1);
+    assert_eq!(
+        ab["operation_method_changes"],
+        json!([{
+            "operation_id":"rename",
+            "left":[["example","service"],["workflow","cli"]],
+            "right":[["example","cli"],["workflow","service"]]
+        }])
+    );
+    assert_eq!(report["pairs"]["AC"]["selected_operation_overlap"], 0.0);
+    Ok(())
+}
+
+#[test]
 fn no_selections_are_no_evidence() -> Result<()> {
     let empty = plan(vec![]);
     let report = compare(&[empty.clone(), empty.clone(), empty.clone()], None)?;
     assert!(report["lowest_selected_overlap"].is_null());
     assert!(report["pairs"]["AB"]["selected_overlap"].is_null());
+    assert_eq!(
+        report["pairs"]["AB"].get("selected_operation_overlap"),
+        Some(&Value::Null)
+    );
     let report = compare(
         &[empty.clone(), empty, plan(vec![candidate("update")])],
         None,
