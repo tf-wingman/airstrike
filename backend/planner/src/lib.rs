@@ -63,6 +63,10 @@ pub struct Obligation {
     pub estimate_secs: Option<u64>,
     pub reason: String,
     pub activate_when: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repair_reference: String,
     pub selected: bool,
     pub selection_reason: String,
 }

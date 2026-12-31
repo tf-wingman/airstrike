@@ -6,7 +6,13 @@ use airstrike_methods::{IMPLEMENTATIONS, METHODS};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-const CONDITIONS: &[&str] = &["include", "exclude", "defer", "needs_decision"];
+const CONDITIONS: &[&str] = &[
+    "include",
+    "exclude",
+    "defer",
+    "defer_unreliable",
+    "needs_decision",
+];
 
 /// Strict output contract for one assignment, restricted to the offered operation IDs.
 pub fn schema(operations: &[&Operation]) -> Value {
@@ -35,6 +41,8 @@ pub fn schema(operations: &[&Operation]) -> Value {
         "purpose",
         "reason",
         "activate_when",
+        "owner",
+        "repair_reference",
     ] {
         fields[field] = json!({"type":"string"});
     }
@@ -53,6 +61,7 @@ pub fn validate(
     response: Value,
     operations: &[&Operation],
     offered: &[&ExistingTest],
+    decisions: &[&str],
 ) -> Result<(Vec<Obligation>, Vec<String>)> {
     let mut accepted = Vec::new();
     let mut gaps = Vec::new();
@@ -61,7 +70,7 @@ pub fn validate(
         .and_then(Value::as_array)
         .context("Expected an array of scope obligations.")?;
     for (index, row) in rows.iter().enumerate() {
-        match validate_one(row.clone(), operations, offered) {
+        match validate_one(row.clone(), operations, offered, decisions) {
             Ok(proposal) => accepted.push(proposal),
             Err(error) => gaps.push(format!("Skipped scope proposal {}. {error}", index + 1)),
         }
@@ -78,6 +87,7 @@ fn validate_one(
     mut row: Value,
     operations: &[&Operation],
     offered: &[&ExistingTest],
+    decisions: &[&str],
 ) -> Result<Obligation> {
     let id = row["operation_id"]
         .as_str()
@@ -112,11 +122,34 @@ fn validate_one(
             .all(|id| offered.iter().any(|test| test.id == *id)),
         "Unknown or unauthorized upstream test."
     );
-    if res.decision == "defer" {
-        ensure!(
-            !res.activate_when.trim().is_empty(),
-            "A deferred check needs a return condition."
-        );
+    if matches!(res.decision.as_str(), "defer" | "defer_unreliable") {
+        // A worker cannot assign responsibility or invent a repair ticket.
+        let stated =
+            |text: &str| !text.trim().is_empty() && decisions.iter().any(|d| d.contains(text));
+        let unreliable = res.decision == "defer_unreliable" || !res.repair_reference.is_empty();
+        if !stated(&res.owner) {
+            res.owner.clear();
+        }
+        if !stated(&res.repair_reference) {
+            res.repair_reference.clear();
+        }
+        if res.owner.is_empty()
+            || res.activate_when.trim().is_empty()
+            || (unreliable && res.repair_reference.is_empty())
+        {
+            res.decision = "needs_decision".into();
+            let required = if unreliable {
+                "an owner, repair reference and return condition"
+            } else {
+                "an owner and return condition"
+            };
+            res.reason = format!("Deferral needs {required}. {}", res.reason);
+        } else {
+            res.decision = "defer".into();
+        }
+    } else {
+        res.owner.clear();
+        res.repair_reference.clear();
     }
     if res.decision == "exclude" {
         ensure!(
@@ -168,7 +201,8 @@ mod tests {
             "boundary":"service","method":"example","implementation":"service",
             "observations":["saved"],"purpose":"merge","existing_tests":[],
             "decision":"include","required":true,"consequence":4,"direct_impact":true,
-            "estimate_secs":2,"reason":"Check the new name after saving.","activate_when":""
+            "estimate_secs":2,"reason":"Check the new name after saving.","activate_when":"",
+            "owner":"","repair_reference":""
         })
     }
 
@@ -209,6 +243,7 @@ mod tests {
             json!({"obligations":[proposal(),forged,hidden,foreign]}),
             &[&op, &another],
             &[],
+            &[],
         )
         .unwrap();
         assert_eq!(records.len(), 1);
@@ -226,8 +261,28 @@ mod tests {
             evidence: vec!["spec:2".into()],
             ..Default::default()
         };
-        let row = validate_one(proposal(), &[&op], &[]).unwrap();
+        let row = validate_one(proposal(), &[&op], &[], &[]).unwrap();
         assert_eq!(row.decision, "needs_decision");
         assert!(row.required);
+    }
+
+    #[test]
+    fn temporary_exclusion_requires_an_assigned_owner_and_real_repair_reference() {
+        let op = Operation {
+            id: "op_1".into(),
+            ..Default::default()
+        };
+        let mut row = proposal();
+        row["decision"] = json!("defer_unreliable");
+        row["owner"] = json!("Storage team");
+        row["repair_reference"] = json!("issue-48");
+        row["activate_when"] = json!("When the setup race is fixed.");
+        let missing = validate_one(row.clone(), &[&op], &[], &["Storage team"]).unwrap();
+        assert_eq!(missing.decision, "needs_decision");
+        assert!(missing.repair_reference.is_empty());
+        let approved = validate_one(row, &[&op], &[], &["Storage team owns issue-48."]).unwrap();
+        assert_eq!(approved.decision, "defer");
+        assert_eq!(approved.repair_reference, "issue-48");
+        assert!(approved.required);
     }
 }

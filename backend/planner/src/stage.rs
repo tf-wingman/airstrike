@@ -122,7 +122,12 @@ async fn propose(
             &proposal::schema(ops),
         )
         .await?;
-    proposal::validate(response, ops, &offered)
+    proposal::validate(
+        response,
+        ops,
+        &offered,
+        &[&ctx.project.notes, &ctx.instruction],
+    )
 }
 
 /// A missing worker or operation cannot silently retire a previously required check.
