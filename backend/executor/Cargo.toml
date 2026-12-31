@@ -1,0 +1,14 @@
+[package]
+name = "airstrike-executor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+airstrike-cases = {path = "../cases"}
+airstrike-remote = {path = "../remote"}
+airstrike-runner = {path = "../runner"}
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
