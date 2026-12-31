@@ -334,6 +334,48 @@ fn retain_requirements(
     }
 }
 
+// A short second pass should reach tasks without decisions first. Keep the
+// priced, supported decisions for tasks that will receive no worker, only
+// while their source, assessment, instructions and available tests match.
+fn limited_pass(
+    ctx: &Stage,
+    ops: &mut [&Operation],
+    assessment: &Assessment,
+    existing: &Existing,
+    prior: &[Obligation],
+    capacity: usize,
+) -> Vec<Obligation> {
+    if ops.len() <= capacity || prior.is_empty() {
+        return vec![];
+    }
+    let facts = ops
+        .iter()
+        .map(|op| (&op.id, facts_key(ctx, op, assessment)))
+        .collect();
+    let offered = if existing.access == "source" {
+        existing.tests.iter().collect()
+    } else {
+        vec![]
+    };
+    let (matching, _, _) = prior_context(prior, &facts, &offered);
+    let mut covered: BTreeSet<_> = matching.iter().map(|o| &o.operation_id).collect();
+    for row in prior {
+        if row.decision == "needs_decision"
+            || row.decision == "include"
+                && (!row.supported() || row.estimate_secs.unwrap_or_default() == 0)
+        {
+            covered.remove(&row.operation_id);
+        }
+    }
+    ops.sort_by_key(|op| covered.contains(&op.id));
+    let unassigned: BTreeSet<_> = ops[capacity..].iter().map(|op| &op.id).collect();
+    matching
+        .into_iter()
+        .filter(|row| unassigned.contains(&row.operation_id))
+        .cloned()
+        .collect()
+}
+
 /// Use the assigned Codex turns only for proposing scope. Selection runs once on all results.
 pub async fn scope(ctx: &Stage) -> Result<Output> {
     let (inventory, assessment, existing, prior) = load(ctx)?;
@@ -373,9 +415,22 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
     if ops.is_empty() {
         gaps.push("No assessed operation is available for scope.".into());
     }
-    let mut proposals = vec![];
     let turns = ctx.remaining();
     let batch_size = ops.len().div_ceil(turns.max(1)).clamp(8, 16);
+    let mut proposals = limited_pass(
+        ctx,
+        &mut ops,
+        &assessment,
+        &existing,
+        &prior,
+        turns.saturating_mul(batch_size),
+    );
+    if !proposals.is_empty() {
+        gaps.push(format!(
+            "The turn budget did not cover a fresh review of {} decisions. Kept matching decisions and reapplied the test budget.",
+            proposals.len()
+        ));
+    }
     let batches: Vec<_> = ops.chunks(batch_size).collect();
     let total = batches.len();
     ctx.progress(
@@ -675,6 +730,31 @@ mod tests {
             ..primary.clone()
         };
         select("source-1", "test-1", 1, 10, vec![primary, optional], vec![])
+    }
+
+    #[test]
+    fn a_small_second_pass_reaches_undecided_tasks_and_keeps_matching_work() -> Result<()> {
+        let (_root, mut stage) = fixture(0)?;
+        let assessment: Assessment = stage.json(ASSESSMENT_PATH)?;
+        let old = prior_plan(&stage, &assessment);
+        let existing = Existing::unavailable("example", "source-1", true);
+        let mut ops: Vec<_> = assessment.operations.iter().collect();
+        let mut keep = |ctx: &Stage, capacity| {
+            limited_pass(
+                ctx,
+                &mut ops,
+                &assessment,
+                &existing,
+                &old.obligations,
+                capacity,
+            )
+        };
+        assert_eq!(keep(&stage, 1), old.obligations);
+        assert!(keep(&stage, 2).is_empty());
+        stage.project.notes = "A new client must supply the observation.".into();
+        assert!(keep(&stage, 0).is_empty());
+        assert_eq!(ops[0].id, "refuse");
+        Ok(())
     }
 
     #[test]

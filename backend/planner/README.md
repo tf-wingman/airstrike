@@ -11,6 +11,7 @@ The planner reads the frozen product assessment and inventory. It reads the upst
 - **Defer** needs a reason, owner and return condition. A temporary exclusion of an unreliable test also needs a repair reference. Supply these in the project notes or scope instruction.
 - The planner shortlists existing tests by name and path. It includes the inspector's findings for their suites. Match each assertion to the specific test and observation time. A suite owner or external reference cannot establish coverage. The plan counts distinct companion references without source evidence.
 - On a later assessment, the planner can reuse an unchanged observation by ID. AirStrike copies the full record, preserves its suite and applies the current budget. Changing the source revision, product facts or scope instruction requires a new decision. For each matching operation, the planner receives the previous required checks' identity fields so it can preserve applicable IDs while it reviews current evidence.
+- If the turn limit prevents a full reassessment, the planner reviews unresolved tasks first. For tasks that receive no worker, it keeps matching supported checks with a time estimate. The plan identifies the shortfall. It never counts a retained decision as a test result.
 
 ## Budget
 
