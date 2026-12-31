@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useResource } from '../api'
 import type { Navigate } from '../types'
-import type { CaseRecord, Check, ResolvedCase, Step, Tree } from './records'
+import type { CaseRecord, Check, ResolvedCase, Step, Tree, Value, Variant } from './records'
 import { Facts, FilePreview, methodName, ValuesList } from './Sheet'
 import { VariantChooser } from './VariantChooser'
 import { literal } from './variants'
@@ -73,13 +73,27 @@ function StepList({ steps, record, selected, select }: Pick<Props, 'record' | 's
   </ol>
 }
 
+// The writer and the matrix share the backend's resolved checks. An omitted
+// per-variant override may still have a shared expectation or a named input.
+function differences(row: ResolvedCase): Variant {
+  const expected: [string, Value][] = []
+  for (const step of row.steps) {
+    for (const check of step.checks ?? []) {
+      if (check.expected !== undefined) expected.push([check.id, check.expected])
+    }
+  }
+  return { ...row.variant, expected: Object.fromEntries(expected) }
+}
+
 export function CaseSheet({ record, tree, endpoint, selected, select, navigate }: Props) {
   const primary = tree.suites.find(suite => suite.id === record.suite_id)
   const variants = record.variants ?? []
   const variant = variants.find(v => v.id === selected.variant)
-  const query = new URLSearchParams({ case_id: record.id, variant: selected.variant, revision: tree.revision })
-  const resolved = useResource<ResolvedCase>(variant ? endpoint + '/resolve?' + query : null)
-  const steps = resolved.data?.steps
+  const query = new URLSearchParams({ case_id: record.id, revision: tree.revision })
+  const resolved = useResource<ResolvedCase[]>(variants.length ? endpoint + '/resolve?' + query : null)
+  const rows = useMemo(() => resolved.data?.map(differences), [resolved.data])
+  const active = resolved.data?.find(row => row.variant.id === selected.variant)
+  const steps = active?.steps
   const parameters = record.parameters ?? {}
 
   function references(folder: string, refs?: Record<string, string>) {
@@ -122,7 +136,9 @@ export function CaseSheet({ record, tree, endpoint, selected, select, navigate }
         ['Fixtures', references('fixtures', record.fixtures)], ['Rules', references('fixtures/rules', record.rules)]
       ]}/>
     </section>
-    {variants.length > 1 && <VariantChooser variants={variants} selected={selected.variant} filters={selected.filters}
+    {variants.length > 1 && !resolved.loading && <VariantChooser
+      variants={rows ?? variants.map(v => ({ ...v, expected: undefined }))}
+      selected={selected.variant} filters={selected.filters}
       onSelect={variant => select({ ...selected, variant })} onFilter={filters => select({ ...selected, filters })}/>}
     <section className="stack">
       {variant && <>
@@ -135,7 +151,7 @@ export function CaseSheet({ record, tree, endpoint, selected, select, navigate }
         <button className="link" onClick={() => select({ ...selected, variant: variants[0].id })}>Open {variants[0].id}</button></p>}
       {resolved.loading && <p role="status">Loading checks…</p>}
       {resolved.error && <p className="error" role="alert">{resolved.error} <button className="link" onClick={resolved.reload}>Retry</button></p>}
-      {!!resolved.data?.unresolved.length && <p className="notice">Incomplete checks · {resolved.data.unresolved.join(', ')}.</p>}
+      {!!active?.unresolved.length && <p className="notice">Incomplete checks · {active.unresolved.join(', ')}.</p>}
       {resolved.error && <p>Only shared expectations are shown. The backend could not resolve this variant.</p>}
       {(steps || !variants.length || resolved.error) && <>
         <h2>Actions and checks</h2>

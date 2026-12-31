@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '../api'
 import { CaseSheet } from './CaseSheet'
@@ -25,17 +25,17 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('requests the pinned resolution and shows each check, attribution, pause and missing expectation', async () => {
   const user = userEvent.setup()
-  const query = vi.spyOn(api, 'get').mockResolvedValue({
+  const query = vi.spyOn(api, 'get').mockResolvedValue([{
     case_id: record.id, revision: 5, variant: record.variants![0], unresolved: ['display'],
     steps: [{ ...record.steps![0], checks: record.steps![0].checks!.map(c => ({
       ...c, expected: c.id === 'code' ? 403 : c.id === 'saved' ? null : undefined
     })) }]
-  })
+  }])
   const select = vi.fn()
   const navigate = vi.fn()
   render(<CaseSheet tree={tree} record={record} endpoint="/api/projects/p" selected={selected} select={select} navigate={navigate}/>)
   expect((await screen.findByText('403')).tagName).toBe('CODE')
-  expect(query.mock.calls[0][0]).toBe('/api/projects/p/resolve?case_id=rename&variant=viewer&revision=old')
+  expect(query.mock.calls[0][0]).toBe('/api/projects/p/resolve?case_id=rename&revision=old')
   for (const label of ['Pause', '1000 ms', 'null', 'Missing expectation', 'Manual · Owner', 'Generated inputs', '"seed 2"']) {
     expect(screen.getByText(label)).toBeTruthy()
   }
@@ -53,7 +53,7 @@ it('keeps the shared checks visible when resolution is unavailable', async () =>
 })
 
 it('shows the exact primary suite setup and boundary included in design acceptance', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ steps: [], unresolved: [] })
+  vi.spyOn(api, 'get').mockResolvedValue([{ variant: record.variants![0], steps: [], unresolved: [] }])
   const navigate = vi.fn()
   const suite = {
     schema_version: 1, id: 'write', revision: 7, title: 'File edits', purpose: 'Change files',
@@ -66,4 +66,26 @@ it('shows the exact primary suite setup and boundary included in design acceptan
   expect(screen.getByText('Create the file')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'File edits · Revision 7' }))
   expect(navigate).toHaveBeenCalledWith('suites', { suite: 'write', revision: 'old' })
+})
+
+it('shows shared and input-based check results for each occupant of a matrix cell', async () => {
+  const variants = [
+    { id: 'omit', inputs: { limit: 1, actor: 'owner', field: 'omit' } },
+    { id: 'clear', inputs: { limit: 1, actor: 'owner', field: null } }
+  ]
+  const get = vi.spyOn(api, 'get').mockResolvedValue(variants.map(variant => ({
+    variant, unresolved: [], steps: [{ id: 'read', action: 'Read back', checks: [
+      { ...record.steps![0].checks![0], expected: 200 },
+      { ...record.steps![0].checks![1], expected: variant.id === 'omit' ? 1 : null }
+    ] }]
+  })))
+  render(<CaseSheet tree={tree} record={{ ...record, variants }} endpoint="/api/projects/p"
+    selected={{ variant: 'omit', filters: {} }} select={vi.fn()} navigate={vi.fn()}/>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Matrix' }))
+  await userEvent.selectOptions(screen.getByLabelText('Row'), 'actor')
+  const cell = within(screen.getByText('2 variants').closest('td')!)
+  expect(cell.getAllByText('200')).toHaveLength(2)
+  expect(within(cell.getByRole('button', { name: /omit/ })).getByText('1')).toBeTruthy()
+  expect(within(cell.getByRole('button', { name: /clear/ })).getByText('null')).toBeTruthy()
+  expect(get).toHaveBeenCalledTimes(1)
 })

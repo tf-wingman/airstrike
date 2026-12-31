@@ -20,7 +20,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
 it('requires a direct user confirmation to accept the exact historical design', async () => {
   const user = userEvent.setup()
-  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? tree : { steps: [], unresolved: [] })
+  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? tree :
+    [{ variant: { id: 'viewer' }, steps: [], unresolved: [] }])
   const post = vi.spyOn(api, 'post').mockResolvedValue({})
   render(<Suites {...page}/>)
   await user.click(await screen.findByRole('button', { name: 'Accept revision 3' }))
@@ -42,7 +43,7 @@ it('uses a pinned numeric case revision and withholds acceptance while expectati
     if (path.includes('/tree')) return {
       ...tree, diagnostics: { write: [{ path: 'variant.viewer.saved', message: 'Missing result', blocking: false }] }
     }
-    return { steps: [], unresolved: ['saved'] }
+    return [{ variant: { id: 'viewer' }, steps: [], unresolved: ['saved'] }]
   })
   render(<Suites {...page} params={{ case_id: 'write', case_revision: '3', revision: 'latest' }}/>)
   expect(await screen.findByText('Missing result', { exact: false })).toBeTruthy()

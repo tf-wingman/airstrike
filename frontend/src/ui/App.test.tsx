@@ -100,11 +100,12 @@ test('a shared case link and its selected check reach the Coordinator at the dis
       cases: [{ id: 'rename', suite_id: 'documents', title: 'Rename a file', revision: 2,
         variants: [{ id: 'editor' }, { id: 'viewer' }] }],
     })
-    if (path.startsWith('/api/projects/product-0/resolve?')) return Response.json({
+    if (path.startsWith('/api/projects/product-0/resolve?')) return Response.json(['editor', 'viewer'].map(id => ({
+      variant: { id },
       steps: [{ id: 'rename', action: 'Submit a name', checks: [{
-        id: 'rename-reply', observed: 'Reply', comparison: 'equals', expected: 403,
+        id: 'rename-reply', observed: 'Reply', comparison: 'eq', expected: id === 'editor' ? 200 : 403,
       }] }], unresolved: [],
-    })
+    })))
     if (path.endsWith('/chat') && options.method === 'POST') {
       return Response.json({ ...JSON.parse(String(options.body)), status: 'answered', reply: 'Denied.', changes: [] })
     }
@@ -112,13 +113,14 @@ test('a shared case link and its selected check reach the Coordinator at the dis
   })
   render(<App />)
   await user.click(await screen.findByRole('button', { name: 'rename-reply' }))
+  expect(screen.getByText('Reply').closest('p')?.textContent).toContain('equals 403')
   await user.click(screen.getByRole('button', { name: 'Coordinator' }))
   await user.type(screen.getByLabelText('Message Coordinator'), 'Explain this reply')
   await user.click(screen.getByRole('button', { name: 'Send' }))
   expect(await screen.findByText('Denied.')).toBeTruthy()
   const resolve = fetch.mock.calls.find(([path]) => path.includes('/resolve?'))
   expect(Object.fromEntries(new URLSearchParams(resolve?.[0].split('?')[1]))).toEqual({
-    case_id: 'rename', variant: 'viewer', revision: 'older',
+    case_id: 'rename', revision: 'older',
   })
   const writes = fetch.mock.calls.filter(([, options]) => options.method !== 'GET')
   expect(writes).toHaveLength(1)
