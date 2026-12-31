@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { useState } from 'react'
-import { expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it } from 'vitest'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { VariantChooser } from './VariantChooser'
 import type { Variant } from './records'
+
+afterEach(cleanup)
 
 const variants: Variant[] = [
   { id: 'first', inputs: { size: 1, field: 'omit', user: 'owner' }, expected: { saved: 1 } },
@@ -32,4 +34,15 @@ it('switches axes, selects among grouped outcomes, filters and sorts without cha
   await user.click(screen.getByRole('button', { name: 'Clear filters' }))
   await user.click(screen.getByRole('button', { name: 'Variant' }))
   expect(screen.getByRole('button', { name: 'second' }).getAttribute('aria-pressed')).toBe('true')
+})
+
+it('omits repeated setup, inputs and expectations from the differences table', () => {
+  const shared = variants.map(v => ({ ...v, setup: 'Connect', inputs: { ...v.inputs, port: 30 },
+    expected: { ...v.expected, connected: true } }))
+  const props = { selected: 'second', onSelect: () => {}, filters: {}, onFilter: () => {} }
+  const { rerender } = render(<VariantChooser {...props} variants={shared}/>)
+  expect(screen.getAllByRole('columnheader').map(cell => cell.textContent?.trim()))
+    .toEqual(['Variant', 'size', 'field', 'user', 'Expected saved'])
+  rerender(<VariantChooser {...props} variants={[...shared, { ...shared[0], id: 'fourth', setup: 'Restart' }]}/>)
+  expect(screen.getByRole('columnheader', { name: 'Extra setup' })).toBeTruthy()
 })

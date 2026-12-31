@@ -29,7 +29,7 @@ export function VariantChooser({ variants, selected, onSelect, filters, onFilter
     visible.sort((a, b) => (ascending ? 1 : -1) * a.id.localeCompare(b.id, 'en', { numeric: true }))
   }
   const filtered = Object.keys(filters).length > 0
-  const hasSetup = variants.some(v => v.setup)
+  const hasSetup = new Set(variants.map(v => v.setup ?? '')).size > 1
 
   function axis(label: string, name: string, other: string) {
     return <label className="field">{label}
