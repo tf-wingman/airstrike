@@ -1,5 +1,5 @@
 //! Stage outputs have separate write authorities. A single Git ref update publishes
-//! all groups, with a small reviewable commit per suite or native runner profile.
+//! all groups, with a commit per suite, linked procedure or native runner profile.
 use super::state::{Assignment, Kind};
 use airstrike_repo::{Change, Repo};
 use anyhow::{Context, Result, bail, ensure};
@@ -74,7 +74,7 @@ enum Group {
     Support,
     Suite(String),
     Profile(String),
-    Procedures,
+    Procedure(String),
     Index,
     Report,
 }
@@ -92,7 +92,7 @@ impl Group {
             .to_owned(),
             Self::Suite(id) => format!("Describe draft cases for {id}"),
             Self::Profile(id) => format!("Implement tests and bind the {id} profile"),
-            Self::Procedures => "Link case steps in shared procedures".into(),
+            Self::Procedure(id) => format!("Link case steps in procedure {id}"),
             Self::Support => "Supply shared test support".into(),
             Self::Report => "Define the product report template".into(),
             Self::Index => "Index the generated case descriptions".into(),
@@ -146,7 +146,7 @@ fn group(kind: Kind, path: &str, body: &str) -> Result<Group> {
                         Group::Suite(id(value["suite_id"].as_str().context("No suite ID")?)?)
                     }
                     "suites" => Group::Suite(record_id),
-                    _ => Group::Procedures,
+                    _ => Group::Procedure(record_id),
                 }
             }
             (Implement, ["bindings" | "profiles", name]) => Group::Profile(record(name)?),
@@ -297,19 +297,26 @@ mod tests {
     }
 
     #[test]
-    fn suite_changes_are_ordered_before_the_design_index() {
+    fn commit_each_procedure_after_the_suite_and_before_the_design_index() {
         let item = Assignment::new(Describe);
         let files = [
             ("suites/books.json", r#"{"id":"books"}"#),
             ("cases/read.json", r#"{"id":"read","suite_id":"books"}"#),
             ("cases/write.json", r#"{"id":"write","suite_id":"books"}"#),
+            ("procedures/reopen.json", r#"{"id":"reopen"}"#),
+            ("procedures/archive.json", r#"{"id":"archive"}"#),
             (DESIGN, "{}"),
         ];
         let proposal =
             Proposal::prepare(&item, files.map(|(p, c)| (p.into(), c.into())).into()).unwrap();
-        assert_eq!(proposal.groups.len(), 2);
+        assert_eq!(proposal.groups.len(), 4);
         assert_eq!(proposal.groups[0].1.len(), 3);
-        assert!(proposal.groups[1].0.starts_with("Index"));
+        for (commit, name) in proposal.groups[1..3].iter().zip(["archive", "reopen"]) {
+            assert_eq!(commit.1.len(), 1);
+            assert!(commit.0.contains(&format!("procedure {name} ")));
+        }
+        assert!(proposal.groups[3].0.starts_with("Index"));
+        assert_eq!(proposal.receipt.as_object().unwrap().len(), 6);
     }
 
     #[test]
