@@ -7,6 +7,7 @@ mod checks;
 #[cfg(test)]
 mod fixture;
 mod plan;
+mod reconcile;
 mod worker;
 
 use airstrike_cases::Case;

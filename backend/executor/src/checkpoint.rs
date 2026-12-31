@@ -29,6 +29,7 @@ pub(crate) struct Lease {
     dev: u64,
     ino: u64,
     pub held: bool,
+    pub users: Vec<(usize, usize)>,
 }
 
 pub(crate) struct Store {
@@ -157,6 +158,7 @@ impl Store {
                     dev: metadata.dev(),
                     ino: metadata.ino(),
                     held: false,
+                    users: vec![],
                 },
             );
         }
