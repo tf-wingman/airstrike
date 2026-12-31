@@ -81,15 +81,10 @@ impl Delivery {
             );
             Ok(s.id.clone())
         })?;
-        let index = if ctx.list("inventories")?.iter().any(|p| p == DESIGN_PATH) {
-            ctx.json(DESIGN_PATH)?
-        } else {
-            Design::new(ctx.project.source_revision.clone())
-        };
         Ok(Self {
             cases,
             suites,
-            index,
+            index: Design::load(ctx)?,
             blocked,
             modified: BTreeSet::new(),
             journeys: BTreeMap::new(),

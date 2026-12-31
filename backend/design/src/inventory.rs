@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::{Case, Suite};
+use airstrike_harness::Stage;
 use airstrike_planner::{Obligation, Plan};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -107,6 +108,14 @@ fn task_id(task: &str, suites: &BTreeMap<String, Suite>) -> Result<String> {
 }
 
 impl Assignment {
+    fn verify_inputs(&self, saved: &Family) -> Result<()> {
+        ensure!(
+            inputs(&self.obligations)? == saved.input_digest,
+            "Scope selection or expectations have changed."
+        );
+        Ok(())
+    }
+
     pub(crate) fn gap(&self, reason: &str) -> String {
         let ids = self
             .obligations
@@ -119,6 +128,14 @@ impl Assignment {
 }
 
 impl Design {
+    pub fn load(ctx: &Stage) -> Result<Self> {
+        if ctx.list("inventories")?.iter().any(|p| p == DESIGN_PATH) {
+            ctx.json(DESIGN_PATH)
+        } else {
+            Ok(Self::new(ctx.project.source_revision.clone()))
+        }
+    }
+
     pub fn new(source_revision: String) -> Self {
         Self {
             schema_version: 1,
@@ -326,6 +343,15 @@ impl Design {
         self.store(&job, case, links, true)
     }
 
+    /// Human drafts can precede link review. For an indexed family, stable
+    /// obligation IDs alone cannot establish that its expectations still apply.
+    pub fn verify_draft_inputs(&self, case: &Case, plan: &Plan) -> Result<()> {
+        if let Some(saved) = self.families.get(&case.id) {
+            self.selection(case, plan)?.verify_inputs(saved)?;
+        }
+        Ok(())
+    }
+
     /// A release report may use links only for the exact frozen case and plan.
     /// A missing or stale index is never proof of a passing check.
     pub fn verified_links(&self, case: &Case, plan: &Plan) -> Result<&[Link]> {
@@ -338,10 +364,7 @@ impl Design {
             saved.revision == case.revision && saved.case_digest == digest(case)?,
             "The indexed case revision or content has changed."
         );
-        ensure!(
-            inputs(&job.obligations)? == saved.input_digest,
-            "Scope selection or expectations have changed."
-        );
+        job.verify_inputs(saved)?;
         job.validate_case(case, &saved.links)?;
         Ok(&saved.links)
     }
@@ -564,6 +587,7 @@ mod tests {
         );
         assert_eq!(index.gaps.len(), 1);
         assert!(index.verified_links(&case, &plan).is_err());
+        index.verify_draft_inputs(&case, &plan).unwrap();
 
         let suggested = index.suggested_links(&case.id).to_vec();
         index.gaps.push("Another case needs review.".into());

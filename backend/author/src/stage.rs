@@ -385,6 +385,77 @@ mod tests {
     }
 
     #[test]
+    fn hold_only_the_family_whose_plan_expectation_changed() {
+        use airstrike_design::{DESIGN_PATH, Design, Link};
+
+        let (root, ctx, mut plan) = snapshot();
+        let mut save = ctx
+            .json::<airstrike_cases::Case>("cases/save.json")
+            .unwrap();
+        save.guarantee = "Keep the submitted title".into();
+        save.basis = "Save contract".into();
+        save.risk = "Lost title".into();
+        save.failure_check = "title".into();
+        save.steps[0].checks.truncate(1);
+        let row = &mut plan.obligations[0];
+        row.suite = "Documents".into();
+        row.method.clone_from(&save.method);
+        row.implementation.clone_from(&save.implementation);
+        row.observations = vec!["saved".into()];
+        row.expected.clone_from(&save.guarantee);
+        let mut design = Design::new(plan.source_revision.clone());
+        let link = Link {
+            obligation_id: "save".into(),
+            variant_ids: vec!["named".into(), "empty".into()],
+            check_ids: vec!["title".into()],
+        };
+        design.confirm_links(&save, &plan, vec![link]).unwrap();
+        fs::write(root.path().join("cases/save.json"), json!(save).to_string()).unwrap();
+        fs::create_dir(root.path().join("inventories")).unwrap();
+        let path = root.path().join(DESIGN_PATH);
+        fs::write(&path, json!(design).to_string()).unwrap();
+        assert_eq!(Drafts::default().load(&ctx, &plan).unwrap().len(), 1);
+
+        plan.obligations[0].expected = "Trim the submitted title".into();
+        let cases = BTreeMap::from([(save.id.clone(), save)]);
+        assert!(
+            design
+                .pending(&plan, &cases, &BTreeMap::new(), false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(design.gaps.len(), 1);
+        fs::write(path, json!(design).to_string()).unwrap();
+
+        let mut draft = sample();
+        draft.id = "copy".into();
+        draft.obligation_ids = vec!["copy".into()];
+        fs::write(
+            root.path().join("cases/copy.json"),
+            json!(draft).to_string(),
+        )
+        .unwrap();
+        plan.selected.push("copy".into());
+        plan.obligations.push(Obligation {
+            id: "copy".into(),
+            selected: true,
+            decision: "include".into(),
+            ..Default::default()
+        });
+        let mut state = Drafts::default();
+        let jobs = state.load(&ctx, &plan).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].case.id, "copy");
+        assert!(
+            state
+                .out
+                .gaps
+                .iter()
+                .any(|gap| gap.contains("save.json") && gap.contains("expectations"))
+        );
+    }
+
+    #[test]
     fn a_journey_gets_one_binding_and_uses_only_selected_source_revisions() {
         let (root, mut ctx, mut plan) = snapshot();
         ctx.project.max_cases = 1;

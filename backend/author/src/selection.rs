@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::{Case, Procedure};
+use airstrike_design::Design;
 use airstrike_discovery::redact;
 use airstrike_harness::Stage;
 use airstrike_planner::Plan;
@@ -28,6 +29,7 @@ pub fn selected(ctx: &Stage, plan: &Plan, gaps: &mut Vec<String>) -> Result<Vec<
         active.len() == plan.selected.len(),
         "Scope selections are missing or duplicated."
     );
+    let design = Design::load(ctx)?;
     let mut covered = BTreeSet::new();
     let mut ranked = vec![];
     for path in ctx
@@ -54,6 +56,12 @@ pub fn selected(ctx: &Stage, plan: &Plan, gaps: &mut Vec<String>) -> Result<Vec<
             if let Some(excluded) = case.obligation_ids.iter().find(|id| !active.contains(id)) {
                 gaps.push(format!(
                     "{path} includes {excluded} outside the current scope. Review the family before implementation."
+                ));
+                continue;
+            }
+            if let Err(error) = design.verify_draft_inputs(&case, plan) {
+                gaps.push(format!(
+                    "{path} needs review before implementation. {error}"
                 ));
                 continue;
             }

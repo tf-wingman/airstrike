@@ -6,8 +6,10 @@ Only a user or an enabled user schedule can start a run.
 
 ## Give the writer a fixed assignment
 
-1. Select case families in plan order. If a narrower plan excludes a member of
-   a family, hold the family for review. Leave its files intact.
+1. Select case families in plan order. Hold a family for review if the plan
+   excludes one of its obligations or changes the inputs recorded for it in
+   the design index. Leave its files intact. Human drafts can proceed before
+   check links are confirmed.
 2. Supply the original [case](../cases/README.md), resolved variants, shared
    setup and boundary, pinned fixtures and literal rule values. Include only
    permitted product excerpts and selected methods.

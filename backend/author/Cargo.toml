@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 airstrike-assessment = { path = "../assessment" }
 airstrike-cases = { path = "../cases" }
+airstrike-design = { path = "../design" }
 airstrike-discovery = { path = "../discovery" }
 airstrike-harness = { path = "../harness" }
 airstrike-methods = { path = "../methods" }
