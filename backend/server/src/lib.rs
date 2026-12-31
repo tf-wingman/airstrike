@@ -17,3 +17,5 @@ pub fn routes() -> axum::Router<App> {
         axum::routing::get(profile::get_profile).patch(profile::update),
     )
 }
+#[cfg(test)]
+mod api_tests;

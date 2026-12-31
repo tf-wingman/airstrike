@@ -73,6 +73,14 @@ fn id(value: &str) -> bool {
 }
 
 impl Config {
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Result<Self> {
+        Self::parse(
+            &include_str!("../../../conf/airstrike.example.conf")
+                .replace("<local PostgreSQL password>", "unused"),
+        )
+    }
+
     pub fn load(root: &Path) -> Result<Self> {
         let path = root.join(FILE);
         let data = fs::read_to_string(&path).with_context(|| format!("Cannot open {FILE}"))?;

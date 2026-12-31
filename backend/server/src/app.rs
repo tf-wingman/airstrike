@@ -34,6 +34,21 @@ pub(crate) fn overlap(a: &Path, b: &Path) -> bool {
 
 impl App {
     pub async fn start(root: &Path, settings: Config) -> Result<Self> {
+        let db = settings.connect().await?;
+        Self::open(root, settings, db).await
+    }
+
+    #[cfg(test)]
+    pub async fn fixture(root: &Path, db: PgPool) -> Result<Self> {
+        let mut settings = Config::fixture()?;
+        settings.scratch = root
+            .parent()
+            .context("Test root needs a parent")?
+            .join(format!("scratch-{}", Uuid::now_v7()));
+        Self::open(root, settings, db).await
+    }
+
+    async fn open(root: &Path, settings: Config, db: PgPool) -> Result<Self> {
         let root = root.canonicalize()?;
         let base = &settings.scratch;
         ensure!(
@@ -82,7 +97,6 @@ impl App {
             packages.insert(package.tests.clone(), path);
         }
 
-        let db = settings.connect().await?;
         let account_id = sqlx::query_scalar(
             "INSERT INTO workspace.account(name) VALUES($1)
             ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id",
