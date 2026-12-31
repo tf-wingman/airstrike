@@ -1,0 +1,127 @@
+//! A worker can ask for the definition of a symbol in its excerpts. The
+//! backend resolves every location from a newly scanned, blind snapshot.
+use crate::evidence::{Extract, extract};
+use airstrike_discovery::Inventory;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+pub const READ_LIMIT: usize = 4;
+
+/// Offer references to definitions without forwarding unrelated source.
+pub fn related(index: &Inventory, excerpts: &[Extract]) -> BTreeMap<String, String> {
+    let names: BTreeSet<_> = excerpts
+        .iter()
+        .flat_map(|f| f.lines.values())
+        .flat_map(|line| {
+            line.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .filter(|name| name.len() >= 4)
+        })
+        .collect();
+    index
+        .symbols
+        .iter()
+        .filter(|s| {
+            let local = s.name.rsplit([':', '.']).next().unwrap_or_default();
+            names.contains(local)
+                && !excerpts
+                    .iter()
+                    .any(|file| file.path == s.path && file.lines.contains_key(&s.line))
+        })
+        .take(96)
+        .map(|s| (format!("{}:{}", s.path, s.line), s.name.clone()))
+        .collect()
+}
+
+/// An arbitrary path or a plausible line not offered in this assignment
+/// cannot trigger a read. A partial response preserves the original evidence.
+pub fn requested(
+    root: &Path,
+    index: &Inventory,
+    available: &BTreeMap<String, String>,
+    requests: &[String],
+) -> Vec<Extract> {
+    if !index.blind {
+        return vec![];
+    }
+    let mut by_file = BTreeMap::<&str, Vec<usize>>::new();
+    for key in requests.iter().take(READ_LIMIT) {
+        if available.contains_key(key)
+            && let Some((path, line)) = key.rsplit_once(':')
+            && let Ok(n) = line.parse()
+        {
+            by_file.entry(path).or_default().push(n);
+        }
+    }
+    by_file
+        .into_iter()
+        .filter_map(|(path, anchors)| {
+            extract(root, index, path, &anchors, 8192)
+                .ok()
+                .filter(|f| !f.lines.is_empty())
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_discovery::{Options, Symbol, scan};
+    use std::fs;
+
+    #[test]
+    fn only_offered_definitions_expand_the_blind_context() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(
+            root.path().join("main.py"),
+            "def main(): return commit_change()",
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("storage.py"),
+            "def commit_change(): return True",
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("other.py"),
+            "def unrelated(): return False",
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("test_store.py"),
+            "def test_save(): assert False",
+        )
+        .unwrap();
+        let mut index = scan(root.path(), &Options::default()).unwrap();
+        index.symbols = vec![
+            Symbol {
+                name: "commit_change".into(),
+                path: "storage.py".into(),
+                kind: "function".into(),
+                line: 1,
+            },
+            Symbol {
+                name: "unrelated".into(),
+                path: "other.py".into(),
+                kind: "function".into(),
+                line: 1,
+            },
+        ];
+        let first = extract(root.path(), &index, "main.py", &[1], 1024).unwrap();
+        let offered = related(&index, &[first]);
+        assert_eq!(offered.len(), 1);
+        let requests = [
+            "other.py:1",
+            "storage.py:1",
+            "test_store.py:1",
+            "unavailable:2",
+        ]
+        .map(String::from);
+        let results = requested(root.path(), &index, &offered, &requests);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].path, "storage.py");
+        index.blind = false;
+        assert!(requested(root.path(), &index, &offered, &requests).is_empty());
+    }
+}

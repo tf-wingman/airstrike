@@ -3,7 +3,7 @@
 use crate::{Answer, Assessment, Operation, evidence::Extract};
 use airstrike_discovery::Surface;
 use airstrike_methods::{QUESTIONS, question};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,18 +37,19 @@ pub fn schema() -> Value {
     }));
     object(json!({
         "summary":text,"operations":{"type":"array","items":operation},
-        "answers":{"type":"array","items":answer},"gaps":list
+        "answers":{"type":"array","items":answer},"gaps":list,"requested_reads":list
     }))
 }
 
 /// A model cannot supply a source revision, a stored ID or an extra scanner row.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Proposal {
     pub summary: String,
     pub operations: Vec<Operation>,
     pub answers: Vec<Answer>,
     pub gaps: Vec<String>,
+    pub requested_reads: Vec<String>,
 }
 
 /// Local names have meaning only within the assignment which produced them.

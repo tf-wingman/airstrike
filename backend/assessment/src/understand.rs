@@ -1,6 +1,7 @@
 use super::{
     ASSESSMENT_PATH, Assessment, INVENTORY_PATH,
     evidence::{Batch, Extract, batches, extract},
+    links::{READ_LIMIT, related, requested},
     proposal::{Proposal, References, schema},
 };
 use airstrike_discovery::{Inventory, Options, Surface, scan};
@@ -74,9 +75,73 @@ async fn review(
     index: Arc<Inventory>,
     ordinal: usize,
     batch: Batch,
+    can_follow_up: bool,
 ) -> Result<(Assessment, Vec<Surface>)> {
     ensure!(!ctx.stopped(), "Assessment stopped");
-    let excerpts = sources(ctx, index.clone(), batch.clone()).await?;
+    let mut excerpts = sources(ctx, index.clone(), batch.clone()).await?;
+    let surfaces: Vec<_> = batch.entries.iter().map(|&i| &index.surfaces[i]).collect();
+    let questions = QUESTIONS
+        .iter()
+        .filter(|q| q.id != "Q11")
+        .collect::<Vec<_>>();
+    let methods = json!({"questions":questions});
+    let available = if can_follow_up {
+        related(&index, &excerpts)
+    } else {
+        BTreeMap::new()
+    };
+    let mut work = json!({
+        "product_overview":ordinal==0,"assigned_files":batch.paths,
+        "surfaces":surfaces,"excerpts":excerpts,"related_symbols":available,
+        "read_allowance":available.len().min(READ_LIMIT),
+    });
+    let item = format!("Product area {}", ordinal + 1);
+    let instructions = include_str!("understand.md");
+    let schema = schema();
+    let reply = ctx
+        .ask(&item, instructions, &methods, &work, &schema)
+        .await?;
+    let mut proposal: Proposal = serde_json::from_value(reply)?;
+    if !proposal.requested_reads.is_empty() {
+        let requests = std::mem::take(&mut proposal.requested_reads);
+        let extra = if let Some(root) = ctx.source.clone()
+            && !available.is_empty()
+        {
+            let scan = index.clone();
+            tokio::task::spawn_blocking(move || requested(&root, &scan, &available, &requests))
+                .await?
+        } else {
+            vec![]
+        };
+        if !extra.is_empty() {
+            work["additional_excerpts"] = json!(extra);
+            work["prior_draft"] = json!(proposal);
+            work["read_allowance"] = json!(0);
+            let follow_up = ctx
+                .ask(
+                    &format!("{item} definitions"),
+                    instructions,
+                    &methods,
+                    &work,
+                    &schema,
+                )
+                .await;
+            ensure!(!ctx.stopped(), "Assessment stopped");
+            match follow_up.and_then(|v| Ok(serde_json::from_value::<Proposal>(v)?)) {
+                Ok(updated) => {
+                    excerpts.extend(extra);
+                    proposal = updated;
+                }
+                Err(_) => proposal.gaps.push(format!(
+                    "{item} could not review the additional definitions."
+                )),
+            }
+        } else {
+            proposal.gaps.push(format!(
+                "{item} requested definitions outside its available evidence."
+            ));
+        }
+    }
     let refs = References {
         inputs: ctx.project.inputs.as_array().map_or(0, Vec::len),
         notes: !ctx.project.notes.trim().is_empty(),
@@ -86,7 +151,7 @@ async fn review(
             .as_array()
             .is_some_and(|v| !v.is_empty()),
         sources: &excerpts,
-        surfaces: batch.entries.iter().map(|&i| &index.surfaces[i]).collect(),
+        surfaces,
         contracts: index
             .files
             .iter()
@@ -94,24 +159,6 @@ async fn review(
             .map(|f| f.path.as_str())
             .collect(),
     };
-    let questions = QUESTIONS
-        .iter()
-        .filter(|q| q.id != "Q11")
-        .collect::<Vec<_>>();
-    let work = json!({
-        "product_overview":ordinal==0,"assigned_files":batch.paths,
-        "surfaces":refs.surfaces,"excerpts":excerpts
-    });
-    let reply = ctx
-        .ask(
-            &format!("Product area {}", ordinal + 1),
-            include_str!("understand.md"),
-            &json!({"questions":questions}),
-            &work,
-            &schema(),
-        )
-        .await?;
-    let proposal: Proposal = serde_json::from_value(reply)?;
     Ok(proposal.ground(&refs))
 }
 
@@ -211,6 +258,8 @@ pub async fn understand(ctx: &Stage) -> Result<Output> {
         ));
     }
     let total = work.len();
+    // Reserve every initial assignment before offering any extra reads.
+    let extra_turns = ctx.remaining().saturating_sub(total);
     ctx.progress(
         0,
         total,
@@ -231,7 +280,7 @@ pub async fn understand(ctx: &Stage) -> Result<Output> {
                         .first()
                         .cloned()
                         .unwrap_or_else(|| "Product inputs".into());
-                    let result = review(ctx, scan, ordinal, batch).await;
+                    let result = review(ctx, scan, ordinal, batch, ordinal < extra_turns).await;
                     (ordinal, name, result)
                 }
             })
