@@ -61,7 +61,10 @@ pub fn excerpt(
         "line outside indexed source"
     );
     let (_, language) = paths::classify(path).context("unsupported path")?;
-    ensure!(!index.blind || !paths::withhold(path), "path withheld");
+    ensure!(
+        !index.blind || !paths::withhold(path, paths::is_prose(path)),
+        "path withheld"
+    );
     let text = read(root, path, file.bytes)?;
     ensure!(fingerprint(&text) == file.digest, "snapshot changed");
     let first = line.saturating_sub(radius).max(1);
@@ -188,7 +191,7 @@ impl Walker<'_> {
                 || (!directory && !self.scope.included(&path))
             {
                 self.skip("outside file policy");
-            } else if self.options.blind && paths::withhold(&path) {
+            } else if self.scope.withheld(&path, directory) {
                 self.skip("blind pass exclusions");
             } else if directory {
                 if self.directory(&path).is_err() {
@@ -291,6 +294,47 @@ mod tests {
             fs::write(file, contents).unwrap();
         }
         root
+    }
+
+    #[test]
+    fn explicitly_selected_product_specs_allow_only_prose_outside_test_paths() {
+        let doc = "policy/SPECS/features/upload.md";
+        let forbidden = [
+            "policy/SPECS/cart.rb",
+            "policy/SPECS/x.spec.ts",
+            "policy/SPECS/tests/upload.md",
+            "policy/SPECS/upload.test.md",
+            "policy/SPECS/fixtures/sample.md",
+            "policy/SPECS/credentials.md",
+        ];
+        let mut files = vec![(doc, "Max upload is 4 MB")];
+        files.extend(forbidden.map(|path| (path, "unseen")));
+        let root = fixture(&files);
+        for include in [vec![], vec!["policy".into()], vec!["**".into()]] {
+            let options = Options {
+                include,
+                ..Options::default()
+            };
+            assert!(scan(root.path(), &options).unwrap().files.is_empty());
+            assert!(!paths::ExecutionScope::new(&options).unwrap().permits(doc));
+        }
+        for include in ["policy/SPECS", doc] {
+            let options = Options {
+                include: vec![include.into()],
+                ..Options::default()
+            };
+            let scope = paths::ExecutionScope::new(&options).unwrap();
+            assert!(scope.permits(doc));
+            assert!(forbidden.iter().all(|p| !scope.permits(p)));
+            let index = scan(root.path(), &options).unwrap();
+            assert_eq!(index.files.len(), 1);
+            assert_eq!(index.files[0].kind, "documentation");
+            assert!(
+                excerpt(root.path(), &index, doc, 1, 0)
+                    .unwrap()
+                    .contains("4 MB")
+            );
+        }
     }
 
     #[test]

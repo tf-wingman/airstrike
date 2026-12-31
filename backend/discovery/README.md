@@ -5,6 +5,7 @@ Call `scan(root, &options)` on a read-only, isolated snapshot. Record its reposi
 ## Separate the two passes
 
 1. Use the default `blind = true` for product discovery. This skips recognized test paths, fixtures, CI and patches. It masks recognized inline tests and credential-like lines. An uncertain embedded test boundary can hide the rest of a file. Inspect the gaps.
+   If a product keeps requirements under `specs/`, name that directory or its document in `include`. Only Markdown, AsciiDoc and reStructuredText outside other test paths qualify.
 2. For a controlled blind evaluation, also remove test artifacts, prior assessments and solution files from the supplied snapshot. File patterns cannot identify every custom suite or secret. Use explicit exclusions for product-specific paths.
 3. Only when the user grants test access, scan separately with `blind = false`. Read the existing tests, companion references, CI files and gaps from that pass. Keep this evidence out of the independent product assessment.
 

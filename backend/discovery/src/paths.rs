@@ -61,7 +61,7 @@ impl ExecutionScope {
             || path.contains(':')
             || path.chars().any(char::is_control)
             || !self.included(path)
-            || (self.blind && withhold(path))
+            || self.withheld(path, false)
         {
             return false;
         }
@@ -83,6 +83,24 @@ impl ExecutionScope {
                 .roots
                 .iter()
                 .any(|root| root.starts_with(directory) || Path::new(directory).starts_with(root))
+    }
+
+    /// A product may keep written requirements in a directory named specs.
+    /// Permit prose there only when the caller named that directory or a
+    /// descendant explicitly. A broad scan still withholds the entire tree.
+    pub(crate) fn withheld(&self, path: &str, directory: bool) -> bool {
+        if !self.blind || !withhold(path, false) {
+            return false;
+        }
+        if !directory && !is_prose(path) {
+            return true;
+        }
+        let named = Path::new(path).ancestors().any(|dir| {
+            dir.file_name()
+                .is_some_and(|s| s.eq_ignore_ascii_case("specs"))
+                && self.roots.iter().any(|root| root.starts_with(dir))
+        });
+        !named || withhold(path, true)
     }
 
     pub(crate) fn excluded(&self, path: &str) -> bool {
@@ -306,7 +324,7 @@ pub(crate) fn classify(path: &str) -> Option<(&'static str, &'static str)> {
     let lang = language(&name);
     let role = if is_ci(path) {
         "ci"
-    } else if path.split('/').any(is_test) {
+    } else if test_path(path, is_prose(path)) {
         if path.split('/').any(|n| {
             matches!(
                 n,
@@ -356,11 +374,28 @@ pub(crate) fn classify(path: &str) -> Option<(&'static str, &'static str)> {
     Some((role, lang))
 }
 
-pub(crate) fn withhold(path: &str) -> bool {
+pub(crate) fn is_prose(path: &str) -> bool {
+    matches!(
+        path.rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "md" | "markdown" | "adoc" | "rst"
+    )
+}
+
+fn test_path(path: &str, allow_specs: bool) -> bool {
+    path.split('/')
+        .any(|s| is_test(s) && !(allow_specs && s.eq_ignore_ascii_case("specs")))
+}
+
+pub(crate) fn withhold(path: &str, allow_specs: bool) -> bool {
     is_ci(path)
+        || test_path(path, allow_specs)
         || path
             .split('/')
-            .any(|s| is_test(s) || matches!(s, "assessments" | "patches" | "solutions"))
+            .any(|s| matches!(s, "assessments" | "patches" | "solutions"))
         || path.ends_with(".patch")
         || path.ends_with(".diff")
 }
