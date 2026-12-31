@@ -262,3 +262,6 @@ async fn decide(app: App, project: Uuid, id: Uuid, command: Command) -> Result<T
     }
     Ok(current)
 }
+
+#[cfg(test)]
+mod tests;
