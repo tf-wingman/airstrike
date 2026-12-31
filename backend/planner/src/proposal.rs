@@ -5,6 +5,7 @@ use airstrike_discovery::ExistingTest;
 use airstrike_methods::{IMPLEMENTATIONS, METHODS};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 const CONDITIONS: &[&str] = &[
     "include",
@@ -17,11 +18,17 @@ const CONDITIONS: &[&str] = &[
 /// Strict output contract for one assignment, restricted to the offered operation IDs.
 pub fn schema(operations: &[&Operation]) -> Value {
     let string_list = json!({"type":"array","items":{"type":"string"}});
+    let observation_ids: BTreeSet<_> = IMPLEMENTATIONS
+        .iter()
+        .flat_map(|entry| &entry.observations)
+        .collect();
     let mut fields = json!({
         "operation_id": {"type":"string","enum": operations.iter().map(|op| &op.id).collect::<Vec<_>>()},
         "method": {"type":"string","enum": METHODS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
         "implementation": {"type":"string","enum": IMPLEMENTATIONS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
-        "observations": string_list, "existing_tests": string_list,
+        "observations": {"type":"array","description":"Catalog IDs supported by the chosen implementation. For CLI stdout, stderr and exit status use output.","items":{"type":"string","enum":observation_ids}},
+        "observation": {"type":"string","description":"What to inspect and when. Describe the observation in plain words."},
+        "existing_tests": string_list,
         "decision": {"type":"string","enum":CONDITIONS},
         "required": {"type":"boolean"}, "direct_impact": {"type":"boolean"},
         "consequence": {"type":"integer","enum":[1,2,3,4,5]},
@@ -33,7 +40,6 @@ pub fn schema(operations: &[&Operation]) -> Value {
         "variant",
         "initial_state",
         "event",
-        "observation",
         "expected",
         "prohibited",
         "risk",
@@ -237,6 +243,55 @@ mod tests {
         assert_eq!(item["required"], json!(keys));
         assert_eq!(item["additionalProperties"], false);
         assert_eq!(item["properties"]["operation_id"]["enum"], json!(["op_1"]));
+    }
+
+    #[test]
+    fn observation_ids_restrict_prose_to_the_checkpoint_and_preserve_cli_variants() {
+        let op = Operation {
+            id: "op_1".into(),
+            basis: "contract".into(),
+            evidence: vec!["spec:2".into()],
+            ..Default::default()
+        };
+        let contract = schema(&[&op]);
+        let fields = &contract["properties"]["obligations"]["items"]["properties"];
+        let ids = fields["observations"]["items"]["enum"].as_array().unwrap();
+        let checkpoint =
+            "At process completion, capture and assert exact stdout, stderr, and return code.";
+        assert_eq!(fields["observation"]["type"], "string");
+        for id in ["output", "return", "state"] {
+            assert!(ids.contains(&json!(id)));
+        }
+        for prose in [
+            checkpoint,
+            "return: inspect status immediately on normal return.",
+            "state: independently reread the file.",
+        ] {
+            assert!(!ids.contains(&json!(prose)));
+        }
+        let rows: Vec<_> = ["normal", "blank", "extra", "missing", "trimmed"]
+            .into_iter()
+            .map(|variant| {
+                let mut row = proposal();
+                row["variant"] = json!(variant);
+                row["observation"] = json!(checkpoint);
+                row["observations"] = json!(["output"]);
+                row["implementation"] = json!("cli");
+                row["boundary"] = json!("process");
+                row
+            })
+            .collect();
+        let (proposals, gaps) = validate(
+            json!({"obligations":rows,"reuse":[]}),
+            &[&op],
+            &[],
+            &[],
+            &[],
+        )
+        .unwrap();
+        let plan = crate::select("source", "tests", 3, 60, proposals, gaps);
+        assert_eq!(plan.selected.len(), 5);
+        assert!(plan.gaps.is_empty());
     }
 
     #[test]
