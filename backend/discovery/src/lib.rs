@@ -4,6 +4,7 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+mod companions;
 mod existing;
 mod paths;
 mod redact;

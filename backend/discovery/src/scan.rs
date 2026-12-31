@@ -237,6 +237,7 @@ impl Walker<'_> {
         if evidence.masked_secrets {
             self.index.gap(path, "credential-like lines withheld");
         }
+        crate::companions::inspect(&mut self.index, path, kind, &evidence.text);
         if !self.options.blind && matches!(kind, "test" | "source" | "script") {
             crate::existing::inspect(&mut self.index, path, language, &evidence.text);
         }
