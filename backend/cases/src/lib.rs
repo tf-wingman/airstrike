@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
 
+mod execution;
 mod grouping;
 pub use grouping::ProcedureAction;
 mod readiness;

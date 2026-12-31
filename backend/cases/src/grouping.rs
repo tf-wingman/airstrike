@@ -41,6 +41,8 @@ pub struct ProcedureAction {
     pub source: ProcedureStep,
     pub step: Step,
     pub inputs: BTreeMap<String, Value>,
+    /// Active input-to-capture links, including bindings from earlier steps.
+    pub bindings: BTreeMap<String, String>,
     pub unresolved: Vec<String>,
 }
 
@@ -107,7 +109,7 @@ impl Procedure {
                 outputs.clear();
                 bound.clear();
             } else {
-                bound.insert(row, action.inputs.clone());
+                bound.insert(row, action.bindings.clone());
             }
             for capture in &action.step.captures {
                 let key = (
@@ -135,7 +137,7 @@ impl ProcedureStep {
         &self,
         case: &Case,
         outputs: &[Output<'_>],
-        prior: Option<&BTreeMap<String, Value>>,
+        prior: Option<&BTreeMap<String, String>>,
     ) -> Result<ProcedureAction> {
         let row = case.resolve(&self.variant_id)?;
         let index = row
@@ -148,7 +150,7 @@ impl ProcedureStep {
             !step.action.trim().is_empty(),
             "source step needs an action"
         );
-        let mut inputs = prior.cloned().unwrap_or(row.variant.inputs);
+        let mut bindings = prior.cloned().unwrap_or_default();
         for (name, output) in &self.bindings {
             id(name)?;
             ensure!(
@@ -159,6 +161,10 @@ impl ProcedureStep {
                 outputs.iter().any(|(_, saved)| saved == output),
                 "no live earlier capture '{output}' for input '{name}'"
             );
+            bindings.insert(name.clone(), output.clone());
+        }
+        let mut inputs = row.variant.inputs;
+        for (name, output) in &bindings {
             inputs.insert(name.clone(), json!({"$output":output}));
         }
 
@@ -197,20 +203,21 @@ impl ProcedureStep {
             source: self.clone(),
             step,
             inputs,
+            bindings,
             unresolved,
         })
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn case() -> Case {
+    pub(crate) fn case() -> Case {
         Case::parse(include_str!("rename.json")).unwrap()
     }
 
-    fn procedure() -> Procedure {
+    pub(crate) fn procedure() -> Procedure {
         serde_json::from_value(json!({
             "schema_version":1, "revision":1, "id":"rename-and-read", "title":"Rename and read",
             "setup":"Create a shared record.", "cleanup":"Delete the shared record.",
@@ -290,6 +297,7 @@ mod tests {
         plan.steps[2].bindings.insert("name".into(), "1.key".into());
         let actions = plan.resolve(&[case()]).unwrap();
         assert_eq!(actions[2].inputs["name"], json!({"$output":"1.key"}));
+        assert_eq!(actions[3].bindings["name"], "1.key");
         assert_eq!(
             actions[3].step.checks[0].expected,
             Some(json!({"$output":"2.key"}))
