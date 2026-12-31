@@ -53,6 +53,15 @@ impl Assignment {
         bindings: &[Binding],
         read: impl Fn(&str) -> Result<Value>,
     ) -> Result<Self> {
+        Self::prepare_with_repairs(case, bindings, read, |_, _| false)
+    }
+
+    pub(crate) fn prepare_with_repairs(
+        case: Case,
+        bindings: &[Binding],
+        read: impl Fn(&str) -> Result<Value>,
+        needs_repair: impl Fn(&Case, &str) -> bool,
+    ) -> Result<Self> {
         let raw = serde_json::to_string_pretty(&case)?;
         ensure!(
             redact(&raw) == raw,
@@ -132,10 +141,9 @@ impl Assignment {
                     b.case_id == case.id && b.revision == case.revision && &b.variant_id == id
                 })
                 .collect();
-            if existing.is_empty() && !checks.is_empty() {
-                automated.insert(id.clone(), checks);
-                continue;
-            }
+            // A script on a disjoint target cannot stand in for a missing
+            // script. Keep counting it while repairing only the missing one.
+            let assign = existing.is_empty() || needs_repair(&case, id);
             // Each target runs one binding. A different profile's checks
             // cannot supply the observations missing from this one.
             for binding in existing {
@@ -156,6 +164,9 @@ impl Assignment {
                         case.id, binding.profile_id
                     ));
                 }
+            }
+            if assign && !checks.is_empty() {
+                automated.insert(id.clone(), checks);
             }
         }
         Ok(Self {

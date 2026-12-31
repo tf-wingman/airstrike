@@ -375,6 +375,18 @@ impl Prior {
         }))
     }
 
+    pub fn prepare(&self, ctx: &Stage, case: Case) -> Result<Assignment> {
+        Assignment::prepare_with_repairs(
+            case,
+            &self.ready,
+            |p| ctx.json(p),
+            |case, variant| {
+                self.missing
+                    .contains_key(&(case.id.clone(), case.revision, variant.to_owned()))
+            },
+        )
+    }
+
     pub fn restrict(&mut self, job: &mut Assignment) {
         if let Some(designs) = &self.designs {
             let Some(digest) = designs.get(&job.case.id).filter(|v| !v.is_empty()) else {
@@ -420,7 +432,7 @@ mod tests {
         let mut gaps = vec![];
         let mut prior = Prior::load(ctx, &paths, std::slice::from_ref(case), &mut gaps)?;
         assert!(gaps.is_empty(), "{gaps:?}");
-        let mut job = Assignment::prepare(case.clone(), &prior.ready, |path| ctx.json(path))?;
+        let mut job = prior.prepare(ctx, case.clone())?;
         job.include_suite(serde_json::from_value(json!({
             "schema_version":1,"id":"docs","revision":1,"title":"Documents",
             "purpose":"Persistence","boundary":"API","setup":setup,"case_ids":["save"]
@@ -492,7 +504,7 @@ mod tests {
                 assert!(gaps[0].contains("save / empty / Ambiguous bindings"));
                 assert!(gaps[0].contains("first, second"));
             }
-            let mut job = Assignment::prepare(case.clone(), &prior.ready, |_| unreachable!())?;
+            let mut job = prior.prepare(&ctx, case.clone())?;
             prior.restrict(&mut job);
             assert_eq!(job.preserved, expected.len());
             assert!(!job.automated.contains_key("empty"));

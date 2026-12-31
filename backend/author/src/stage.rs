@@ -38,7 +38,7 @@ impl Drafts {
         let suites: BTreeSet<_> = ctx.list("suites")?.into_iter().collect();
         for case in selected {
             let id = case.id.clone();
-            match Assignment::prepare(case, &prior.ready, |p| ctx.json(p)) {
+            match prior.prepare(ctx, case) {
                 Ok(mut job) => {
                     let suite_path = format!("suites/{}.json", job.case.suite_id);
                     if !id.starts_with("journey.")
@@ -831,6 +831,69 @@ mod tests {
         let job = fresh.load(&ctx, &plan).unwrap().remove(0);
         assert_eq!(job.automated.len(), 2);
         assert!(!fresh.out.gaps.iter().any(|g| g.contains("rows.json")));
+    }
+
+    #[test]
+    fn restore_one_missing_script_when_another_target_still_has_the_variant() -> Result<()> {
+        let (root, mut ctx, plan) = snapshot();
+        ctx.project.targets = json!(["local", "other"]);
+        let mut case: airstrike_cases::Case = ctx.json("cases/save.json")?;
+        case.steps[0].checks.truncate(1);
+        case.variants.truncate(1);
+        fs::write(root.path().join("cases/save.json"), json!(case).to_string())?;
+
+        let mut first = Drafts::default();
+        let job = first.load(&ctx, &plan)?.remove(0);
+        first.deliver(&ctx, &job, &Default::default(), &[proposal()])?;
+        let missing = first
+            .out
+            .files
+            .keys()
+            .find(|p| p.contains("/test_"))
+            .unwrap()
+            .clone();
+        first.out.put_json(
+            "profiles/other.json",
+            &json!({
+                "id":"other","schema_version":1,"runner":"pytest","targets":["other"]
+            }),
+        )?;
+        first.out.put_json(
+            "bindings/other.json",
+            &json!([{
+                "profile_id":"other","case_id":"save","revision":3,"variant_id":"empty",
+                "native_id":"tests/test_other.py::test_save","check_ids":["title"]
+            }]),
+        )?;
+        first
+            .out
+            .files
+            .insert("tests/test_other.py".into(), "def test_save(): pass".into());
+        ctx.evidence = valid_bindings(&first.out);
+        for (path, data) in &first.out.files {
+            if path != &missing {
+                let asset = root.path().join(path);
+                fs::create_dir_all(asset.parent().unwrap())?;
+                fs::write(asset, data)?;
+            }
+        }
+
+        let mut retry = Drafts::default();
+        let jobs = retry.load(&ctx, &plan)?;
+        assert_eq!(retry.preserved, 1);
+        assert_eq!(jobs.len(), 1, "{:?}", retry.out.gaps);
+        assert!(jobs[0].restore.contains_key("empty"));
+        let mut wrong = proposal();
+        wrong["rows"][0]["targets"] = json!(["other"]);
+        assert!(
+            retry
+                .deliver(&ctx, &jobs[0], &Default::default(), &[wrong])
+                .is_err()
+        );
+        retry.deliver(&ctx, &jobs[0], &Default::default(), &[proposal()])?;
+        assert_eq!(retry.out.files.len(), 1);
+        assert_eq!(retry.out.files[&missing], first.out.files[&missing]);
+        Ok(())
     }
 
     #[test]
