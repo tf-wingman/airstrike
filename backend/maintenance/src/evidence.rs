@@ -3,7 +3,7 @@
 
 use airstrike_runner::Outcome;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -71,7 +71,19 @@ pub struct Check {
 pub struct Issue<'a> {
     pub run: &'a Run,
     pub row: &'a Row,
-    pub missed_by: Option<&'a Run>,
+    pub focus: Option<Focus<'a>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Focus<'a> {
+    pub run: &'a Run,
+    pub selected: Option<&'a Row>,
+}
+
+impl Issue<'_> {
+    pub fn omitted(&self) -> bool {
+        self.focus.is_some_and(|focus| focus.selected.is_none())
+    }
 }
 
 impl Row {
@@ -89,6 +101,10 @@ impl Row {
                     || a.checks.iter().any(|c| c.outcome == Outcome::Failed)
             })
             .min_by_key(|a| a.attempt)
+    }
+
+    fn failed(&self) -> bool {
+        self.outcome == Outcome::Failed || self.first_failure().is_some()
     }
 
     fn needs_review(&self) -> bool {
@@ -118,8 +134,8 @@ impl Evidence {
             .is_some_and(|run| !run.rows().is_empty())
     }
 
-    /// Include unresolved current items plus failures omitted by a comparable
-    /// focused selection. A selected pass or block is not a selection miss.
+    /// Pair broad failures with the matching focused selection. Preserve
+    /// disagreement separately from omitted work, regardless of run order.
     pub fn issues(&self) -> Vec<Issue<'_>> {
         let Some(current) = &self.current else {
             return vec![];
@@ -140,7 +156,7 @@ impl Evidence {
                 Issue {
                     run: current,
                     row,
-                    missed_by: None,
+                    focus: None,
                 },
             );
         }
@@ -152,20 +168,21 @@ impl Evidence {
             };
             let mut targets = BTreeMap::new();
             let mut revisions = BTreeMap::new();
-            let mut selected = BTreeSet::new();
+            let mut selected = BTreeMap::new();
             for row in focused.rows() {
                 targets.insert(row.target.as_str(), row.build.as_str());
                 revisions.insert(row.case_id.as_str(), row.revision);
-                selected.insert(row.key());
+                selected.insert(row.key(), row);
             }
             for row in broad.rows() {
+                let peer = selected.get(&row.key()).copied();
                 if row.build.is_empty()
                     || targets.get(row.target.as_str()).copied() != Some(row.build.as_str())
                     || revisions
                         .get(row.case_id.as_str())
                         .is_some_and(|r| *r != row.revision)
-                    || selected.contains(&row.key())
-                    || (row.outcome != Outcome::Failed && row.first_failure().is_none())
+                    || !row.failed()
+                    || peer.is_some_and(Row::failed)
                 {
                     continue;
                 }
@@ -174,7 +191,10 @@ impl Evidence {
                     Issue {
                         run: broad,
                         row,
-                        missed_by: Some(focused),
+                        focus: Some(Focus {
+                            run: focused,
+                            selected: peer,
+                        }),
                     },
                 );
             }
@@ -215,7 +235,8 @@ mod tests {
             let issues = evidence.issues();
             assert_eq!(issues.len(), 1);
             let miss = &issues[0];
-            assert!(miss.missed_by.unwrap().focused());
+            assert!(miss.omitted());
+            assert!(miss.focus.unwrap().run.focused());
             assert_eq!(miss.run.id, "broader");
             assert_eq!(miss.row.first_failure().unwrap().attempt, 1);
             assert!(!serde_json::to_string(miss.row).unwrap().contains("private"));
@@ -223,20 +244,36 @@ mod tests {
     }
 
     #[test]
-    fn do_not_blame_selection_for_a_different_build_or_an_already_selected_test() {
+    fn selected_but_inconsistent_results_are_not_selection_misses() {
+        for status in ["passed", "blocked"] {
+            let mut focused = run("pr", "viewer");
+            focused["result"]["results"][0]["outcome"] = json!(status);
+            for (current, comparison) in [(focused.clone(), broad()), (broad(), focused)] {
+                let evidence: Evidence =
+                    serde_json::from_value(json!({"current":current,"comparison":comparison}))
+                        .unwrap();
+                let issues = evidence.issues();
+                assert_eq!(issues.len(), 1);
+                let issue = &issues[0];
+                assert!(!issue.omitted());
+                assert_eq!(issue.run.id, "broader");
+                assert_eq!(
+                    json!(issue.focus.unwrap().selected.unwrap().outcome),
+                    status
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn do_not_blame_selection_for_a_different_build_or_an_unrelated_run() {
         let mut older = run("pr", "editor");
         older["source_revision"] = json!("old");
         let mut different = run("pr", "editor");
         different["result"]["results"][0]["build"] = json!("B");
         let mut stale = run("pr", "editor");
         stale["result"]["results"][0]["revision"] = json!(1);
-        for current in [
-            older,
-            different,
-            stale,
-            run("release", "editor"),
-            run("pr", "viewer"),
-        ] {
+        for current in [older, different, stale, run("release", "editor")] {
             let evidence: Evidence =
                 serde_json::from_value(json!({"current":current,"comparison":broad()})).unwrap();
             assert!(evidence.issues().is_empty());

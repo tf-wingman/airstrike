@@ -160,7 +160,8 @@ impl Issue<'_> {
             .checks()
             .map(|c| json!({"id":c.id,"required":c.required,"observe":redact(&c.observed)}))
             .collect();
-        json!({"item":item,"record":self.row,"omitted_from_focus":self.missed_by.is_some(),
+        json!({"item":item,"record":self.row,"omitted_from_focus":self.omitted(),
+            "focused_record":self.focus.and_then(|focus|focus.selected),
             "design":{"guarantee":redact(&case.guarantee),"scope":decisions,"method":case.method,
                       "boundary":redact(&case.boundary),"checks":checks,
                       "questions":case.open_questions.iter().map(|q|redact(q)).collect::<Vec<_>>()}})
@@ -174,8 +175,15 @@ impl Issue<'_> {
         if let Some(failure) = self.row.first_failure() {
             text.push_str(&format!(" · first failure at attempt {}", failure.attempt));
         }
-        if let Some(run) = self.missed_by {
-            text.push_str(&format!(" · omitted by focused run {}", run.id));
+        if let Some(focus) = self.focus {
+            if let Some(row) = focus.selected {
+                text.push_str(&format!(
+                    " · focused run {} recorded {:?}",
+                    focus.run.id, row.outcome
+                ));
+            } else {
+                text.push_str(&format!(" · omitted by focused run {}", focus.run.id));
+            }
         }
         text
     }
@@ -196,9 +204,13 @@ impl Issue<'_> {
         let (category, action) = answer
             .map(|a| a.category.review())
             .unwrap_or_else(|| Category::InsufficientEvidence.review());
-        let omission = answer
-            .and_then(|a| a.omission.action())
-            .or_else(|| self.missed_by.and_then(|_| Omission::Unknown.action()));
+        let omission = answer.and_then(|a| a.omission.action()).or_else(|| {
+            if self.omitted() {
+                Omission::Unknown.action()
+            } else {
+                None
+            }
+        });
         let mut proposal = design.propose(
             case,
             omission.unwrap_or(action),

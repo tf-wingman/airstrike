@@ -132,7 +132,7 @@ pub async fn maintain(ctx: &Stage) -> Result<Output> {
                 } else {
                     bytes += size;
                     items.push(item);
-                    expected.insert(offset, issue.missed_by.is_some());
+                    expected.insert(offset, issue.omitted());
                 }
             }
             offset += 1;
