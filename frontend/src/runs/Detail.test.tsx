@@ -53,7 +53,7 @@ it('reviews saved evidence on request and drops stale answers without rewriting 
   expect(screen.queryByText(/At review/)).toBeNull()
   await user.click(review)
   expect(await screen.findByText('The review refers to another run revision.')).toBeTruthy()
-  expect(screen.getByText('Required evidence gaps · 2 of 2')).toBeTruthy()
+  expect(screen.getByText('Saved report · Required evidence gaps · 2 of 2')).toBeTruthy()
 })
 
 it('finds assignments by frozen title while retaining their distinct IDs and variants', async () => {

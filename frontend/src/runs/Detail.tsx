@@ -22,7 +22,7 @@ function caseTitle(run: Run, id: string) {
 
 function Coverage({ counts }: { counts: Counts }) {
   return <section className="run-coverage">
-    <h2>{requiredGaps(counts)}</h2>
+    <h2>Saved report · {requiredGaps(counts)}</h2>
     <p>{count(counts.selected, 'target assignment')} · {count(counts.attempts, 'attempt')} · {count(counts.trials, 'generated trial')}</p>
     <div className="row">{outcomes.map(outcome => <span className="row" key={outcome}>
       <Status value={outcome} />{counts[outcome]}

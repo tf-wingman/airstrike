@@ -49,6 +49,10 @@ while an assessment, campaign or schedule is active.
 5. Open a result to inspect attempts, blocked work, cleanup and missing evidence.
    Reparse saved evidence to apply a parser correction. A retry executes product
    actions again and keeps the earlier attempts.
+6. Use **Review release evidence** on a completed run after accepting a design.
+   AirStrike checks the original cases, bindings, target build and evidence.
+   It shows the new gap count separately. The saved report stays unchanged.
+   Only the user can make the release decision.
 
 ## Execution limits
 
