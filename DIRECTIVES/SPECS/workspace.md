@@ -8,9 +8,34 @@ Keep the product and target revision visible. Separate planning, design and evid
 | --- | --- | --- |
 | Plan | What needs testing and why? | Product assessment, inventories, scope, exclusions, budget and unresolved questions |
 | Suites | What should each test verify? | Suite list by user task, case descriptions, variants, review changes and implementation links |
-| Runs | What happened on this build? | Run selection, progress, report, attempts, checks and links to external logs |
+| Runs | What should run and what happened? | Run now, schedules, progress, reports, attempts, checks and links to external logs |
 
 Keep application settings separate from these sections. A suite list counts cases. A run counts executions and attempts. Explain both counts at the point of use.
+
+## My Profile
+
+Open **My Profile → Workflow** from the user menu. Show one row per agent stage. Save these preferences per user in PostgreSQL.
+
+| Stage | Initial choice |
+| --- | --- |
+| Understand the product | Automatic |
+| Inspect existing tests | Automatic |
+| Decide scope and methods | Automatic |
+| Describe cases | Automatic |
+| Implement tests | Automatic |
+| Analyze results and propose maintenance | Wait for me |
+
+- **Automatic** starts the stage when its inputs are ready within the user's workflow.
+- **Wait for me** shows the inputs and previous work. The user can request changes or select **Approve and start**. Only dependent work waits.
+
+For example, set **Implement tests** to **Wait for me** to review the descriptions before a writer starts. This approval applies to the next stage only. Run controls and release acceptance remain separate.
+
+## Runs and cron schedules
+
+- **Run now** starts the selected tests against the specified target. Show the product, selection and target before the user starts.
+- **Schedules** lets the user create, edit, enable, pause or delete a cron schedule for this product. Show the selected tests, target, cron expression, time zone, enabled state and next run time.
+- Store schedules in PostgreSQL. The backend starts a due run even when the page is closed. Use the same [execution and reporting](execution.md) process as a manual start.
+- In the run history, show who started the run or which schedule triggered it. Pausing or deleting a schedule prevents future starts and preserves past reports.
 
 ## Layout
 
@@ -36,7 +61,7 @@ Runs        │ Setup and input variants                   │
 
 The Coordinator can explain information the user is allowed to see. Its **only write operations** are edits to the current product's suite definitions and test descriptions. This includes suite membership, case names, setup, inputs, variants, steps, checks and cleanup.
 
-It cannot change settings, project permissions, scope policy, executable code, fixtures, parsers, templates, acceptance, run state, results, reports or logs. It cannot start a run, publish a change externally or grant itself an exception. These limits also apply to delegated actions and to text embedded in a case.
+It cannot change settings, project permissions, scope policy, executable code, fixtures, parsers, templates, acceptance, run state, results, reports or logs. It cannot start a run, manage schedules, approve a stage, publish a change externally or grant itself an exception. These limits also apply to delegated actions and to text embedded in a case.
 
 Use backend commands for all edits. The same field rules and revision checks apply to direct edits and chat edits. The Rust backend checks the user's rights and the Coordinator's narrower authority. Confirmation never expands that authority.
 

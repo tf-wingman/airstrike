@@ -13,7 +13,9 @@ Product assessment       Existing test inventory
                /                      \
      Human review                Implementation
            |                           |
-     Accept revision R           Execute and report
+     Accept revision R           User or cron starts run
+           |                           |
+           |                     Execute and report
            |                           |
            +---- Match revision R -----+
                           |
@@ -21,7 +23,9 @@ Product assessment       Existing test inventory
                 of a release decision
 ```
 
-Review and implementation can proceed in parallel. The review decision controls the use of evidence for release. A user can inspect draft results before acceptance.
+By default, after the user starts an assessment, AirStrike proceeds through analysis, scope, case design and implementation. It stops before running tests. The user can change how each agent stage starts in [My Profile](workspace.md).
+
+Review and implementation can proceed in parallel. A user can run a draft and inspect its results. Acceptance of a case revision controls use of its evidence for release. Approving a workflow step never grants release acceptance.
 
 ## What each round must deliver
 
@@ -31,7 +35,7 @@ Review and implementation can proceed in parallel. The review decision controls 
 | 2. Inspect existing testing | Test locations, runner configuration, fixtures, CI and available results | Existing tests, implementation methods, assertions, limits and availability | Each identified suite has an evidence status. |
 | 3. Decide scope | Both inventories, assessment, method catalogs, constraints and budget | Scope by behavior, required observations, priorities, exclusions, methods and reasons | Every discovered operation has a decision or an explicit gap. |
 | 4. Describe tests | Selected behaviors, evidence, method rules and open decisions | Named suites, cases, variants, checks, setup and cleanup | Each required observation has a check or an identified missing specification. |
-| 5. Implement | A fixed case revision, permitted test workspace and native runner | Reused or new tests, mapping to checks, fixtures, command, parser and report profile | Bindings identify collected tests or manual checks. Missing bindings remain visible. |
+| 5. Implement | A fixed case revision, permitted test workspace and native runner | Reused or new tests, mapping to checks, fixtures, command, parser and report profile | Bindings identify intended native tests or manual checks. Missing bindings remain visible. |
 | 6. Execute and report | Selected variants, test revision, target build, profile and limits | Attempts, evidence, verdicts, report and test log | Every selected item has a recorded outcome, including interruptions. |
 | 7. Maintain | Evidence, change history and new product revision | Diagnosis, proposed repairs and affected records | Each issue has evidence, a proposed next action or an explicit unknown. |
 
@@ -51,7 +55,7 @@ An **obligation** is a behavior the project needs to verify. Identify the operat
 
 | Decision | Record |
 | --- | --- |
-| Include | Required or optional, risk, check, method, boundary and run trigger |
+| Include | Required or optional, risk, check, method, boundary and intended use |
 | Exclude | Reason and evidence that the behavior is outside scope |
 | Defer | What remains unverified and what event should activate the work |
 | Needs decision | Conflicting evidence or the question that prevents a reliable expectation |
@@ -70,18 +74,24 @@ The planner proposes the obligations, priority and reasons. The backend applies 
 4. For optional work, take higher consequence first, then direct impact, then more uncovered obligations, then lower cost, then stable ID in ascending order. Use the project's recorded priority order and cost unit. Mark estimates. Keep unpriced work visible and use an explicit allowance before scheduling it.
 5. Store the selected IDs, reasons, omissions, limits and stopping conditions. Distinguish elapsed time, total runner time and agent cost. Stop when the selected checks finish or a limit applies.
 
-## Choose when to run
+## Start a test run
 
-Use only the triggers configured for the product. A deferred check needs a reason, an owner and a condition for reconsideration.
+Only two actions can start a test run. A user selects **Run now**, or a cron schedule enabled by a user becomes due. Agents cannot start runs or manage schedules. Saving a draft, approving a workflow stage, opening a pull request and merging code never start a run by themselves.
 
-| Trigger | Meaning | Typical work |
-| --- | --- | --- |
-| Pull request (PR) | A proposed change is ready for review. | Changed contracts, required checks, previous failures and directly affected consumers. Include new tests with no execution history. |
-| Merge | Changes are combined on an integration revision. | Verify the exact combined tree. Expand checks where changes share an interface or fixture. |
-| Nightly | A timer starts a run once each night, even when no PR is open. | Broader checks, platform rotation, longer sequences and generated inputs that exceed the PR budget. |
-| Release | A specific build is a candidate for distribution. | Verify the actual package, supported upgrade paths and required variants. List missing evidence. |
+A **cron schedule** tells AirStrike when to repeat a selected run. For example, `0 2 * * *` means every day at 02:00 in the selected time zone. A nightly run is one use of this feature. There are no initial schedules.
 
-**Manual** means a person must act or judge an outcome. Store this requirement separately from the trigger. A nightly run can request a manual check. A user can start an automated test on demand.
+A manual start can run fully automated tests. A **manual check** requires a person to perform an action or judge a result, regardless of how the run started.
+
+## Choose the purpose of a run
+
+A deferred check needs a reason, owner and condition for reconsideration. Choose the scope for each run independently of its start time.
+
+| Purpose | Typical work |
+| --- | --- |
+| Pull request (PR) | Test the proposed change, required checks, previous failures and affected consumers. Include new tests without execution history. |
+| Merge | Test the combined revision. Expand checks where changes share an interface or fixture. |
+| Broader coverage | Rotate platforms or run longer sequences and generated inputs that exceed the PR budget. |
+| Release | Verify the actual candidate package, supported upgrade paths and required variants. List missing evidence. |
 
 ## Maintain the plan
 

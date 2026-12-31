@@ -9,7 +9,7 @@ These files are the source of truth for coding tools that build and maintain Air
 1. Discover the product's operations and inspect available tests independently.
 2. Decide what to verify. Choose the smallest test that can expose each failure.
 3. Write one test description for the user and the test writer.
-4. Implement, collect and run the selected checks. Report the evidence and any gaps.
+4. Implement the tests. Run them on user request or on a user-defined cron schedule. Report the evidence and any gaps.
 5. Revisit affected decisions when the product, requirements or tests change.
 
 ## Read in this order
@@ -24,7 +24,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
 | [Storage and configuration](storage.md) | How Git, local PostgreSQL and centralized TOML configuration work together. |
 | [Runtime agents](runtime.md) | How the Rust harness builds context and controls local Codex agents. |
-| [User workspace](workspace.md) | Navigation, review views, visual context and Coordinator permissions. |
+| [User workspace](workspace.md) | My Profile, stage controls, cron schedules, review views and Coordinator permissions. |
 | [Themes](themes.md) | Six reference palettes, color roles and contrast requirements. |
 | [Evaluate AirStrike](evaluation.md) | How to measure independent discovery and compare it with 17 public suites. |
 | [Open decisions](decisions.md) | Choices that require product or installation input before implementation. |
@@ -59,7 +59,7 @@ Use one monorepo. Build the backend in Rust. Build the frontend in ReactJS and T
 ## Core decisions
 
 1. Use one versioned JSON description per case family for human review and agent implementation. Variants share the procedure.
-2. Permit a writer to implement complete checks in a draft immediately. Require acceptance of the exact design revision before its evidence can support a release decision.
+2. By default, agents analyze, design and implement draft tests automatically. Users control each agent stage in My Profile. Require acceptance of the exact design revision before its evidence can support a release decision.
 3. The Coordinator can edit only test suites and test descriptions. It can explain other information that the user is allowed to see.
 4. Preserve results and earlier revisions. A correction creates a new record linked to the earlier one.
 5. Commit the product's test definitions and code to its separate test repository. Never commit logs, run results or reports to Git. Store raw files in the product's workspace and summaries and reports in PostgreSQL.

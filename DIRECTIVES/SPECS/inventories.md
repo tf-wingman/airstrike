@@ -12,7 +12,7 @@ A catalog defines the choices available to an agent. Use stable IDs and versions
 
 Record supported combinations of the testing and implementation methods. A browser cannot establish a database commit from a success message alone. A local function call cannot establish that a package installs.
 
-Keep the method name separate from the purpose, test boundary, input choice, expected-result rule, environment, run trigger and need for a person. For example, a regression test can use generated inputs, compare a reference model and run in a component test.
+Keep the method name separate from the test purpose, boundary, input choice, expected-result rule, environment, run trigger and need for a person. For example, a regression test can use generated inputs, compare a reference model and run in a component test.
 
 ## Choose an implementation
 

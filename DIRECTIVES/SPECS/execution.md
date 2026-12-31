@@ -2,6 +2,8 @@
 
 **A test result needs evidence.** The executor records what happened. A deterministic parser compares that record with the selected tests. A deterministic renderer produces the report and chronological log. Agents can prepare the rules and explain gaps.
 
+Only a user action or a user-enabled [cron schedule](workflow.md) starts a run. Test execution, result parsing and reporting then proceed together. An agent can assist with interpretation independently.
+
 ## Before execution
 
 A reporting agent inspects the product's runner, command output, machine-readable result files and native test IDs. It prepares a versioned **run profile** in the product test repository.
