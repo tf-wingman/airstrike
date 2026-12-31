@@ -209,6 +209,7 @@ struct Acceptance {
 
 impl Acceptance {
     fn validate(&self, repo: &Repo) -> anyhow::Result<Vec<u8>> {
+        edit::public_text(&self.reason)?;
         let case = edit::read_case(repo, &self.base, &self.case_id)?;
         if case.revision != self.revision {
             bail!(Stale);

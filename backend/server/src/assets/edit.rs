@@ -2,6 +2,7 @@
 //! The server chooses the writable document type and increments the revision.
 
 use airstrike_cases::{Case, Mode, Procedure, ProcedureAction, Suite};
+use airstrike_discovery::redact;
 use airstrike_repo::{Change, Repo};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -41,9 +42,21 @@ impl std::fmt::Display for Stale {
 
 impl std::error::Error for Stale {}
 
+/// Reject recognizable credentials before writing. Masking an input in place
+/// would silently change the expected behavior that the user reviewed.
+pub(super) fn public_text(text: &str) -> Result<()> {
+    ensure!(
+        !text.contains('\0') && redact(text) == text,
+        "Remove credentials and use a reference to a test resource."
+    );
+    Ok(())
+}
+
 /// Validate the entire edit before touching the checkout. A case and its change
 /// to primary suite membership are a single Git commit.
 pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result<Saved> {
+    public_text(&edit.reason)?;
+    public_text(&serde_json::to_string_pretty(&edit.value)?)?;
     let mut changes = Vec::new();
     let base = &edit.base;
     let value = match edit.path.split_once('/') {
@@ -368,6 +381,20 @@ mod tests {
                 .to_string()
                 .contains("cannot write")
         );
+        assert_eq!(repo.head().unwrap(), base);
+    }
+
+    #[test]
+    fn refuse_private_values_in_descriptions_and_commit_messages() {
+        let (_scratch, repo, base) = setup();
+        let mut request = edit(&base, "cases/read.json", case());
+        request.value["setup"] = json!("Send Authorization: Bearer sample-only");
+        let error = save(&repo, "Reviewer", &request, Actor::User).unwrap_err();
+        assert!(error.to_string().contains("credentials"));
+        assert!(!error.to_string().contains("sample-only"));
+        request.value = case();
+        request.reason = "Use password=sample-only".into();
+        assert!(save(&repo, "Reviewer", &request, Actor::User).is_err());
         assert_eq!(repo.head().unwrap(), base);
     }
 }
