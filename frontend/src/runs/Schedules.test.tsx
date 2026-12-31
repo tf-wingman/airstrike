@@ -11,6 +11,23 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('renders selected test IDs only on demand and keeps every page accessible', async () => {
+  const selected = Array.from({ length: 601 }, (_, i) => ({ case_id: 'case-' + i, variant_id: 'reader' }))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json([{
+    id: 'all', name: 'Daily', timezone: 'UTC', enabled: false,
+    selection: { purpose: 'broader', selected, targets: ['host'] },
+  }])))
+  const user = userEvent.setup()
+  render(<Schedules {...page()} />)
+  const summary = await screen.findByText('601 cases · 601 case variants')
+  expect(screen.queryByText('case-0/reader')).toBeNull()
+  await user.click(summary)
+  expect(await screen.findByText('case-0/reader')).toBeTruthy()
+  expect(screen.getAllByRole('listitem')).toHaveLength(30)
+  await user.click(screen.getByRole('button', { name: 'Next selected tests' }))
+  expect(screen.getByText('case-30/reader')).toBeTruthy()
+})
+
 it('preserves the exact selection on pause, opens the correct editor and confirms deletion', async () => {
   const user = userEvent.setup()
   const props = page()

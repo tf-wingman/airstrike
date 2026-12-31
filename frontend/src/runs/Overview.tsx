@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { pageRows, Paging } from '../Paging'
 import { choiceId } from './Cases'
 import { count, isProcedure, type Selection } from './campaign'
 import './overview.css'
@@ -26,16 +27,22 @@ export function Timestamp({ value, zone }: { value: string; zone?: string }) {
 }
 
 export function SelectionInfo({ selection, sources }: { selection: Selection; sources?: Record<string, string> }) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(0)
   const items = selection.selected
+  const range = pageRows(items, page)
   const ordinary = items.filter(item => !isProcedure(item.case_id))
   const procedures = items.length - ordinary.length
-  return <details className="run-selection">
+  return <details className="run-selection" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
       {count(new Set(ordinary.map(item => item.case_id)).size, 'case')} · {count(ordinary.length, 'case variant')}
       {procedures > 0 && ' · ' + count(procedures, 'procedure')}
     </summary>
-    <ul>{items.map(item => <li key={choiceId(item)}>{isProcedure(item.case_id)
-      ? <>Procedure · <code>{sources?.[item.case_id] || item.case_id}</code></>
-      : <code>{choiceId(item)}</code>}</li>)}</ul>
+    {open && <>
+      <Paging label="selected tests" page={range} onChange={setPage} />
+      <ul key={range.index}>{range.rows.map(item => <li key={choiceId(item)}>{isProcedure(item.case_id)
+        ? <>Procedure · <code>{sources?.[item.case_id] || item.case_id}</code></>
+        : <code>{choiceId(item)}</code>}</li>)}</ul>
+    </>}
   </details>
 }
