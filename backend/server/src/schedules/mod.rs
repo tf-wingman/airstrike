@@ -111,6 +111,9 @@ async fn edit(
     let next = input.prepare(Utc::now())?;
     if input.enabled {
         runs::validate_selection(&app, project, &input.selection).await?;
+    } else {
+        // A missing target must never prevent the owner from pausing the schedule.
+        input.selection.validate()?;
     }
     let row = sqlx::query_as(
         "UPDATE scheduling.schedule
