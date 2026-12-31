@@ -22,6 +22,37 @@ fn identity(binding: &Binding) -> Identity {
     )
 }
 
+fn profile(ctx: &Stage, b: &Binding) -> Result<RunProfile> {
+    let p: RunProfile = ctx.json(&format!("profiles/{}.json", b.profile_id))?;
+    ensure!(p.id == b.profile_id, "Profile ID mismatch");
+    p.execution(std::slice::from_ref(&b.native_id))?;
+    Ok(p)
+}
+
+// The executor needs exactly one binding per variant and target. An
+// unrestricted profile competes with every other profile for the variant.
+fn ambiguous_profiles(ctx: &Stage, bindings: &[Binding]) -> BTreeSet<String> {
+    // Leave unreadable profiles for inspection to report individually.
+    let profiles: Vec<_> = bindings
+        .iter()
+        .filter_map(|b| profile(ctx, b).ok())
+        .collect();
+    if profiles.len() > 1 && profiles.iter().any(|p| p.targets.is_empty()) {
+        return profiles.into_iter().map(|p| p.id).collect();
+    }
+    let mut owners = BTreeMap::new();
+    let mut ambiguous = BTreeSet::new();
+    for p in &profiles {
+        for target in &p.targets {
+            if let Some(other) = owners.insert(target, &p.id) {
+                ambiguous.insert(other.clone());
+                ambiguous.insert(p.id.clone());
+            }
+        }
+    }
+    ambiguous
+}
+
 #[derive(Debug, Serialize)]
 pub struct Restore {
     pub(crate) profile_id: String,
@@ -94,6 +125,21 @@ impl Prior {
         if let Some(rows) = verified {
             for binding in serde_json::from_value::<Vec<Binding>>(rows.clone())? {
                 current.entry(identity(&binding)).or_default().push(binding);
+            }
+        }
+        for (key @ (case, revision, variant), valid) in &mut current {
+            if valid.len() < 2 || !active.contains(&(case.as_str(), *revision)) {
+                continue;
+            }
+            let ambiguous = ambiguous_profiles(ctx, valid);
+            if !ambiguous.is_empty() {
+                prior.held.insert(key.clone());
+                // Keep the key so a stale binding cannot become a replacement.
+                valid.retain(|b| !ambiguous.contains(&b.profile_id));
+                gaps.push(redact(&format!(
+                    "{case} / {variant} / Ambiguous bindings for overlapping targets. Review profiles {}.",
+                    ambiguous.into_iter().collect::<Vec<_>>().join(", ")
+                )));
             }
         }
         for path in paths
@@ -266,9 +312,7 @@ impl Prior {
         replace: bool,
     ) -> Result<Option<Restore>> {
         let id = &b.profile_id;
-        let p: RunProfile = ctx.json(&format!("profiles/{id}.json"))?;
-        ensure!(p.id == *id, "Profile ID mismatch");
-        p.execution(std::slice::from_ref(&b.native_id))?;
+        let p = profile(ctx, b)?;
         let generated = path == format!("bindings/{id}.json") && id.starts_with("case_");
         let root = format!("tests/{id}");
         if replace {
@@ -385,10 +429,8 @@ mod tests {
         Ok(job)
     }
 
-    #[test]
-    fn changed_inputs_produce_distinct_profiles_and_retain_only_current_bindings() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let mut ctx = Stage::new(
+    fn stage(dir: &tempfile::TempDir) -> Stage {
+        Stage::new(
             "implement",
             Project::default(),
             None,
@@ -398,7 +440,71 @@ mod tests {
             Client::new(dir.path()),
             0,
             mpsc::unbounded_channel().0,
-        );
+        )
+    }
+
+    #[test]
+    fn only_retain_bindings_with_disjoint_targets() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut ctx = stage(&dir);
+        fs::create_dir(dir.path().join("bindings"))?;
+        fs::create_dir(dir.path().join("profiles"))?;
+        let mut case = sample();
+        case.steps[0].checks.truncate(1);
+        let binding = |id: &str| {
+            json!({
+                "profile_id":id, "case_id":"save", "revision":3,
+                "variant_id":"empty", "native_id":"test_save", "check_ids":["title"]
+            })
+        };
+        let profile = |id: &str, targets: &[&str]| {
+            fs::write(
+                dir.path().join(format!("profiles/{id}.json")),
+                json!({"schema_version":1, "id":id, "runner":"cargo", "targets":targets})
+                    .to_string(),
+            )
+        };
+        let rows = json!([binding("first"), binding("second"), binding("third")]);
+        let file = "bindings/custom.json";
+        fs::write(dir.path().join(file), rows.to_string())?;
+        ctx.evidence = json!({"valid_bindings":rows});
+        profile("first", &["linux", "macos"])?;
+        profile("third", &["android"])?;
+        for (targets, expected) in [
+            (vec!["windows"], vec!["first", "second", "third"]),
+            (vec!["windows", "macos"], vec!["third"]),
+            (vec![], vec![]),
+        ] {
+            profile("second", &targets)?;
+            let mut gaps = vec![];
+            let mut prior = Prior::load(
+                &ctx,
+                &BTreeSet::from([file.into()]),
+                std::slice::from_ref(&case),
+                &mut gaps,
+            )?;
+            let ready: Vec<_> = prior.ready.iter().map(|b| b.profile_id.as_str()).collect();
+            assert_eq!(ready, expected);
+            if expected.len() == 3 {
+                assert!(gaps.is_empty(), "{gaps:?}");
+            } else {
+                assert_eq!(gaps.len(), 1);
+                assert!(gaps[0].contains("save / empty / Ambiguous bindings"));
+                assert!(gaps[0].contains("first, second"));
+            }
+            let mut job = Assignment::prepare(case.clone(), &prior.ready, |_| unreachable!())?;
+            prior.restrict(&mut job);
+            assert_eq!(job.preserved, expected.len());
+            assert!(!job.automated.contains_key("empty"));
+            assert_eq!(job.automated["named"], ["title"]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn changed_inputs_produce_distinct_profiles_and_retain_only_current_bindings() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut ctx = stage(&dir);
         let mut case = sample();
         case.steps[0].checks.truncate(1);
         case.variants.truncate(1);
