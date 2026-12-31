@@ -4,6 +4,7 @@
 mod checks;
 #[cfg(test)]
 mod fixture;
+mod plan;
 
 use airstrike_cases::Case;
 pub use airstrike_runner::{Binding, Outcome, RunProfile, Runner};
