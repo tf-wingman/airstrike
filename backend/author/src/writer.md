@@ -22,6 +22,8 @@ Use declarations.assigned to locate the action in source_excerpts. Confirm any r
 
 For Cargo dependencies, name the package exactly as declared in its own Cargo.toml. Select the member directory that supplies a library target. The Rust import uses the library name, which can differ from the package name.
 
+Use the Cargo runner for a Rust consumer when it exposes the required observations. It can reuse the product lockfile. If a different runner must build a separate Rust helper, preserve the confirmed workspace Cargo.lock in the helper's disposable directory and build offline. A missing offline dependency for that fixture blocks the test. When the product build itself is under test, record its actual result.
+
 Rust tests can use the standard library, the supplied product libraries and serde_json 1 for JSON. Refer to serde_json directly in the source if you need it. The writer supplies its manifest entry. Do not list a registry dependency as a product path or assume you can import a product's transitive dependencies.
 
 Return a single source string with imports, helpers and the specified exercise function for each case. The backend supplies test registration, all parameters, assertion helpers, event recording, native identities, reporting and worker configuration. Do not write main functions, test registrations, event files or import-time actions. No commands during authoring. No credentials, external network, host storage, privileged operations, or writes outside disposable test state. Use synthetic values. Release resources on every exit, including failed assertions. Prefer time-bounded waits for state changes. Only perform safe isolated actions.
