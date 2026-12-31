@@ -37,7 +37,7 @@ pub fn schema(
     let mut fields = json!({
         "operation_id": {"type":"string","enum": operations.iter().map(|op| &op.id).collect::<Vec<_>>()},
         "method": {"type":"string","enum": METHODS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
-        "implementation": {"type":"string","enum": IMPLEMENTATIONS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
+        "implementation": {"type":"string","description":"The catalog implementation needed to expose the failure in the intended setup. Record missing access or a missing fixture separately.","enum": IMPLEMENTATIONS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
         "observations": {"type":"array","description":"Catalog IDs supported by the chosen implementation. For CLI stdout, stderr and exit status use output.","items":{"type":"string","enum":observation_ids}},
         "observation": {"type":"string","description":"What to inspect and when. Describe the observation in plain words."},
         "existing_tests": references(offered.iter().map(|t| &t.id)),
@@ -45,7 +45,7 @@ pub fn schema(
         "required": {"type":"boolean","description":"True when this behavior must be verified. Applies to both old and new obligations, including blocked work. Independent of user acceptance."},
         "direct_impact": {"type":"boolean"},
         "consequence": {"type":"integer","enum":[1,2,3,4,5]},
-        "estimate_secs": {"type":["integer","null"]}
+        "estimate_secs": {"type":["integer","null"],"description":"Whole family runner time with the intended prerequisites, including setup and cleanup. Exclude development time to build a missing hook."}
     });
     for field in [
         "suite",
