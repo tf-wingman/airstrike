@@ -210,6 +210,12 @@ function Check({ check, attempt, ...props }: CheckProps) {
   return <div className="run-check">
     {design && <div>
       <strong>{step?.action}</strong>
+      {check.manual_by && step && <div className="row">
+        {step.actor && <span>Actor · {step.actor}</span>}
+        {step.control && <span>Control · {step.control}</span>}
+        {step.after && <span>Wait for · {step.after}</span>}
+        {!!step.timeout_ms && <span>Timeout · {step.timeout_ms} ms</span>}
+      </div>}
       <p>Observe · {design.observed}</p>
       {check.manual_by && design.evidence && <p>Required evidence · {design.evidence}</p>}
     </div>}

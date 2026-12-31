@@ -210,7 +210,11 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
       expect(path).toContain('case_id=read&variant=viewer&revision=frozen')
       return Response.json({
         case_id: 'read', revision: 4, variant: { id: 'viewer' },
-        steps: [{ id: 'refresh', action: 'Read the document again', checks: [{ id: 'name', observed: 'Stored name' }] }],
+        steps: [
+          { id: 'save', actor: 'Owner', action: 'Save the document', control: 'pause', after: 'Request sent', timeout_ms: 200 },
+          { id: 'refresh', actor: 'Owner', action: 'Read the document again', control: 'resume', after: 'Save completed',
+            timeout_ms: 1500, checks: [{ id: 'name', observed: 'Stored name', manual_by: 'Operator' }] }
+        ],
       })
     }
     reads++
@@ -230,6 +234,11 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
   }))
   render(<Runs {...props} />)
   expect(await screen.findByText('Read the document again')).toBeTruthy()
+  expect(screen.getByText('Actor · Owner')).toBeTruthy()
+  expect(screen.getByText('Control · resume')).toBeTruthy()
+  expect(screen.getByText('Wait for · Save completed')).toBeTruthy()
+  expect(screen.getByText('Timeout · 1500 ms')).toBeTruthy()
+  expect(screen.queryByText(/Request sent/)).toBeNull()
   expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Attempt 2' }))
   expect(screen.queryByRole('link', { name: 'missing.txt' })).toBeNull()
   await user.click(screen.getByText(/Record manual check/))
