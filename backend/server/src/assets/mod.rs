@@ -4,6 +4,7 @@
 mod bindings;
 mod design;
 mod edit;
+mod links;
 mod snapshot;
 
 pub(crate) use design::design_digest;
@@ -33,6 +34,10 @@ pub fn routes() -> Router<App> {
         .route("/api/projects/{id}/assets", get(show_file).post(edit_file))
         .route("/api/projects/{id}/history", get(history))
         .route("/api/projects/{id}/resolve", get(resolve))
+        .route(
+            "/api/projects/{id}/links",
+            get(links::show).post(links::confirm),
+        )
         .route("/api/projects/{id}/acceptance", post(accept))
 }
 

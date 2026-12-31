@@ -9,7 +9,7 @@ use airstrike_repo::Repo;
 use airstrike_runner::Binding;
 use anyhow::{Context, Result, ensure};
 
-use super::{Tree, design_digest};
+use super::{Tree, design, design_digest};
 
 type History = BTreeMap<String, (usize, String)>;
 type StaleBindings = BTreeMap<(String, u32, String), String>;
@@ -174,18 +174,7 @@ impl Inputs<'_> {
             .designs
             .get(&case.id)
             .context("Missing or invalid design references.")?;
-        let touched = |path: String| self.changed(&path, *distance);
-        if touched(format!("cases/{}.json", case.id))
-            || touched(format!("suites/{}.json", case.suite_id))
-            || case
-                .fixtures
-                .keys()
-                .any(|id| touched(format!("fixtures/{id}.json")))
-            || case
-                .rules
-                .keys()
-                .any(|id| touched(format!("fixtures/rules/{id}.json")))
-        {
+        if design::paths(case).any(|path| self.changed(&path, *distance)) {
             ensure!(
                 design_digest(self.repo, original, &case.id)? == *current,
                 "Design inputs for {} changed. Revise the description and reimplement the test.",
@@ -199,7 +188,7 @@ impl Inputs<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assets::{Acceptance, design, edit, snapshot::Decisions};
+    use crate::assets::{Acceptance, edit, snapshot::Decisions};
     use airstrike_repo::Change;
     use serde_json::json;
 

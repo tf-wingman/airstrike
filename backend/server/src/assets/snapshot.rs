@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{bindings, design, edit};
+use super::{bindings, design, edit, links};
 
 /// Project-scoped keys returned from the append-only review ledger.
 pub(super) type Decisions = BTreeSet<(String, i64, Vec<u8>)>;
@@ -29,6 +29,8 @@ pub(crate) struct Tree {
     pub(crate) bindings_unavailable: bool,
     pub accepted: BTreeMap<String, u32>,
     pub design_digests: BTreeMap<String, String>,
+    pub verified_obligations: BTreeMap<String, Vec<String>>,
+    pub link_issues: BTreeMap<String, String>,
     pub diagnostics: BTreeMap<String, Vec<Diagnostic>>,
     pub files: Vec<String>,
     pub issues: Vec<String>,
@@ -58,6 +60,7 @@ impl Tree {
         }
         tree.files = files;
         tree.link_reviews(repo, decisions);
+        links::annotate(repo, &mut tree);
         tree.link_journeys();
         if let Err(error) = bindings::load(repo, &mut tree) {
             tree.bindings_unavailable = true;

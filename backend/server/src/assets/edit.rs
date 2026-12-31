@@ -127,7 +127,7 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
     })
 }
 
-fn document(path: &str, value: &impl Serialize) -> Result<Change> {
+pub(super) fn document(path: &str, value: &impl Serialize) -> Result<Change> {
     let mut bytes = serde_json::to_vec_pretty(value)?;
     bytes.push(b'\n');
     Ok(Change::write(path, bytes))
@@ -384,6 +384,8 @@ mod tests {
                 "cases/../tests/read.json",
                 "tests/read.json",
                 "bindings/read.json",
+                "inventories/design.json",
+                "scope/plan.json",
                 "fixtures/read.json",
                 "templates/report.json",
                 "runs/read.json",

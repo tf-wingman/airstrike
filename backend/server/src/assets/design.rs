@@ -13,6 +13,21 @@ pub(super) fn with_rules(repo: &Repo, revision: &str, case: &Case) -> Result<Cas
     case.with_rule_values(|path| Ok(serde_json::from_slice(&repo.read(revision, path)?)?))
 }
 
+/// Sources that must stay unchanged while saving a review or reusing code.
+pub(super) fn paths(case: &Case) -> impl Iterator<Item = String> + '_ {
+    [
+        format!("cases/{}.json", case.id),
+        format!("suites/{}.json", case.suite_id),
+    ]
+    .into_iter()
+    .chain(case.fixtures.keys().map(|id| format!("fixtures/{id}.json")))
+    .chain(
+        case.rules
+            .keys()
+            .map(|id| format!("fixtures/rules/{id}.json")),
+    )
+}
+
 /// Cover the complete typed case, shared setup and boundary, then every
 /// definition in the case's ordered fixture and rule maps. Suite membership
 /// and native test code outside this design have separate change histories.
