@@ -173,6 +173,7 @@ impl Workflow {
         profile: &Profile,
         approved: Option<Kind>,
     ) -> Result<Vec<Uuid>> {
+        self.attach_report(db).await?;
         let ids = Gates {
             automatic: &profile.workflow,
             approved,
@@ -199,6 +200,42 @@ impl Workflow {
             })).await?;
         }
         Ok(ids)
+    }
+
+    /// Reports can arrive while a person reviews another run or while a worker
+    /// is busy. Consume each current report once, in order, for this implementation.
+    async fn attach_report(&mut self, db: &mut PgConnection) -> Result<()> {
+        let implementation = self.assignment(Kind::Implement);
+        let review = self.assignment(Kind::Maintain);
+        if implementation.status != Status::Completed
+            || !(review.status == Status::Completed
+                || (review.status == Status::Pending && review.run_id.is_none()))
+        {
+            return Ok(());
+        }
+        let key = implementation.id;
+        let next = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT p.id, p.run_id FROM planning.event e
+             JOIN execution.report p ON p.id=(e.detail->>'report_id')::uuid
+             JOIN execution.run r ON r.id=p.run_id AND r.generation=p.generation
+             WHERE e.stage_id=$1 AND e.kind='report_ready' AND r.project_id=$2
+               AND NOT EXISTS (SELECT FROM planning.event seen WHERE seen.stage_id=$1
+                   AND seen.kind='report_assigned' AND seen.detail=e.detail)
+             ORDER BY p.created_at, p.id LIMIT 1",
+        )
+        .bind(key)
+        .bind(self.project_id)
+        .fetch_optional(&mut *db)
+        .await?;
+        if let Some((report, run)) = next {
+            if review.status == Status::Completed {
+                self.save(db, Some(review.id)).await?;
+                self.stages[Kind::Maintain as usize].replace();
+            }
+            self.stages[Kind::Maintain as usize].run_id = Some(run);
+            store::event(db, key, "report_assigned", json!({"report_id":report})).await?;
+        }
+        Ok(())
     }
 }
 
@@ -384,28 +421,32 @@ pub(crate) async fn on_report(app: &App, project: Uuid, run: Uuid) -> Result<()>
         return Ok(());
     };
     let mut flow = store::load(&mut tx, app.account_id, project, id).await?;
-    if flow.assignment(Kind::Implement).status != Status::Completed
-        || flow.assignment(Kind::Maintain).status == Status::Running
-    {
+    if flow.assignment(Kind::Implement).status != Status::Completed {
         return Ok(());
     }
     flow.authorize(&mut tx, &product.repo, true).await?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM execution.run WHERE id=$1 AND project_id=$2 AND account_id=$3)",
+    let key = flow.assignment(Kind::Implement).id;
+    let report: Uuid = sqlx::query_scalar(
+        "SELECT p.id FROM execution.run r JOIN execution.report p ON p.run_id=r.id AND p.generation=r.generation
+         WHERE r.id=$1 AND r.project_id=$2 AND r.account_id=$3",
     )
     .bind(run)
     .bind(project)
     .bind(app.account_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !exists {
-        return Err(Error::not_found("Unknown run."));
+    .fetch_one(&mut *tx).await?;
+    let requested=sqlx::query(
+        "INSERT INTO planning.event (stage_id,kind,detail) SELECT $1,'report_ready',$2
+         WHERE NOT EXISTS (SELECT FROM planning.event WHERE stage_id=$1 AND kind='report_ready' AND detail=$2)",
+    ).bind(key).bind(json!({"report_id":report})).execute(&mut *tx).await?;
+    if requested.rows_affected() == 0 {
+        return Ok(());
     }
-    let item = &mut flow.stages[Kind::Maintain as usize];
-    if item.run_id.is_some() {
-        item.replace();
+    let review = &mut flow.stages[Kind::Maintain as usize];
+    // A retry or a manual observation changed the exact report under review.
+    // Invalidate that approval target, without interrupting a different run.
+    if review.status == Status::Waiting && review.run_id == Some(run) {
+        review.replace();
     }
-    item.run_id = Some(run);
     flow.head = product.repo.head()?;
     let ids = flow.dispatch(&mut tx, &profile, None).await?;
     tx.commit().await?;

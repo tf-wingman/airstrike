@@ -144,6 +144,9 @@ impl Job {
         store::event(&mut tx,self.id,"snapshot",json!({
             "source_revision":stage.project.source_revision,"test_revision":stage.project.test_revision,
             "run_id":item.run_id,
+            "generation":stage.evidence["current"]["generation"],
+            "comparison_run_id":stage.evidence["comparison"]["id"],
+            "comparison_generation":stage.evidence["comparison"]["generation"],
         })).await?;
         tx.commit().await?;
 

@@ -183,3 +183,64 @@ async fn recover(db: PgPool, missing: bool) {
     assert_eq!(recovered["turns"], 0);
     assert_eq!(repo.head().unwrap(), saved);
 }
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
+    let (_dir, state, router, project) = fixture(db).await;
+    let path = format!("/api/projects/{project}/workflows");
+    let flow = ok(&router, "POST", &path, json!({})).await;
+    let workflow: Uuid = serde_json::from_value(flow["id"].clone()).unwrap();
+    let url = format!("{path}/{workflow}");
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut ready = store::load(&mut tx, state.account_id, project, workflow)
+        .await
+        .unwrap();
+    for row in &mut ready.stages[..5] {
+        row.finish(Status::Completed, "Saved.");
+        row.revision = ready.head.clone();
+    }
+    ready.save(&mut tx, None).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let first = Uuid::now_v7();
+    let second = Uuid::now_v7();
+    for run in [first, second] {
+        sqlx::query(
+            "INSERT INTO execution.run
+                (id,project_id,account_id,trigger_name,source_revision,test_revision,selection,frozen,status,generation)
+             VALUES ($1,$2,$3,'test','','0123456789012345678901234567890123456789',$4,$5,'completed',1)",
+        ).bind(run).bind(project).bind(state.account_id)
+            .bind(json!({"purpose":"pr","targets":["local"],"selected":[{"case_id":"read","variant_id":"a"}]}))
+            .bind(json!({"campaign":{"targets":[]},"meta":{},"template":{}}))
+            .execute(&state.db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO execution.report
+               (run_id,generation,counts,result,summary_md,summary_html,report_md,report_html,parser_revision)
+             VALUES ($1,1,'{}',$2,'','','','','test')",
+        ).bind(run).bind(json!({"results":[],"events":[]})).execute(&state.db).await.unwrap();
+        super::on_report(&state, project, run).await.unwrap();
+    }
+    let waiting = ok(&router, "GET", &url, Value::Null).await;
+    assert_eq!(waiting["stages"][5]["run_id"], first.to_string());
+    assert_eq!(waiting["stages"][5]["status"], "waiting");
+
+    let profile = state.profile().await.unwrap();
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut flow = store::load(&mut tx, state.account_id, project, workflow)
+        .await
+        .unwrap();
+    flow.stages[5].finish(Status::Completed, "Saved.");
+    assert!(
+        flow.dispatch(&mut tx, &profile, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    tx.commit().await.unwrap();
+    let next = ok(&router, "GET", &url, Value::Null).await;
+    assert_eq!(next["stages"][5]["run_id"], second.to_string());
+    assert_eq!(next["stages"][5]["attempt"], 2);
+    super::on_report(&state, project, second).await.unwrap();
+    assert_eq!(ok(&router, "GET", &url, Value::Null).await, next);
+}
