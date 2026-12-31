@@ -828,17 +828,9 @@ async fn a_run_claimed_during_shutdown_waits_for_explicit_recovery(db: PgPool) {
 }
 
 #[cfg(target_os = "linux")]
-#[sqlx::test(migrations = "../db/migrations")]
-#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
-async fn pause_resume_and_stop_preserve_interrupted_evidence(db: PgPool) {
-    let f = Fixture::new(
-        db,
-        &automated("import time\n\ndef test_value():\n    time.sleep(15)\n"),
-    )
-    .await;
+async fn start_and_wait_for_execution(f: &Fixture) -> String {
     let started = f.post("/runs", f.selection()).await;
     let path = format!("/runs/{}", started["id"].as_str().unwrap());
-    let control = format!("{path}/control");
     tokio::time::timeout(Duration::from_secs(12), async {
         loop {
             let run = f.get(&path).await;
@@ -857,6 +849,44 @@ async fn pause_resume_and_stop_preserve_interrupted_evidence(db: PgPool) {
     })
     .await
     .unwrap();
+    path
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn shutdown_waits_for_the_last_native_result_and_report(db: PgPool) {
+    let f = Fixture::new(
+        db,
+        &automated("import time\n\ndef test_value():\n    time.sleep(0.5)\n"),
+    )
+    .await;
+    let path = start_and_wait_for_execution(&f).await;
+    f.app.drain_runs().await;
+    let run = f.get(&path).await;
+    assert_eq!(run["status"], "completed");
+    assert_eq!(run["generation"], 1);
+    assert_eq!(run["counts"]["attempts"], 1);
+    assert!(
+        run["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "report.md")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn pause_resume_and_stop_preserve_interrupted_evidence(db: PgPool) {
+    let f = Fixture::new(
+        db,
+        &automated("import time\n\ndef test_value():\n    time.sleep(15)\n"),
+    )
+    .await;
+    let path = start_and_wait_for_execution(&f).await;
+    let control = format!("{path}/control");
     for (action, status) in [("pause", "paused"), ("resume", "running")] {
         let run = f
             .post(&control, json!({"action":action,"generation":0}))

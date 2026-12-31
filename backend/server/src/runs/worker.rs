@@ -6,7 +6,7 @@ use crate::{App, Error, Project, Result};
 use airstrike_executor::{Control, Progress, Start, Workspace, execute, read_checkpoint};
 use sqlx::types::Json;
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::sync::{Mutex, Notify, mpsc, watch};
 use uuid::Uuid;
 
 #[derive(Clone, Default)]
@@ -15,7 +15,7 @@ pub struct Registry(Arc<Mutex<Workers>>);
 #[derive(Default)]
 struct Workers {
     active: HashMap<Uuid, watch::Sender<Control>>,
-    closing: bool,
+    closing: Option<Arc<Notify>>,
 }
 
 impl App {
@@ -23,24 +23,23 @@ impl App {
     /// for active invocations to save receipts. A long or lost command still
     /// follows the normal interrupted-worker recovery path.
     pub async fn drain_runs(&self) {
-        let workers = {
-            let mut registry = self.runs.0.lock().await;
-            registry.closing = true;
-            std::mem::take(&mut registry.active)
-        };
-        for sender in workers.values() {
+        let mut workers = self.runs.0.lock().await;
+        let idle = Arc::new(Notify::new());
+        workers.closing = Some(idle.clone());
+        if workers.active.is_empty() {
+            return;
+        }
+        for sender in workers.active.values() {
             sender.send_modify(|control| {
                 if *control != Control::Stop {
                     *control = Control::Suspend;
                 }
             });
         }
-        let _ = tokio::time::timeout(Duration::from_secs(5), async {
-            for sender in workers.values() {
-                sender.closed().await;
-            }
-        })
-        .await;
+        drop(workers);
+        // A closed control channel only means execution has ended. The
+        // worker must still save the last progress update or final report.
+        let _ = tokio::time::timeout(Duration::from_secs(5), idle.notified()).await;
     }
 }
 
@@ -131,7 +130,7 @@ impl Job {
     pub(super) async fn steer(self, app: &App, control: Control) -> Result<()> {
         let workers = app.runs.0.lock().await;
         let sender = workers.active.get(&self.id).ok_or_else(changed)?;
-        if sender.is_closed() {
+        if sender.is_closed() || workers.closing.is_some() {
             return Err(changed());
         }
         let (status, allowed) = match control {
@@ -165,7 +164,7 @@ impl Job {
             let (tx, rx) = watch::channel(Control::Run);
             {
                 let mut workers = app.runs.0.lock().await;
-                if workers.closing {
+                if workers.closing.is_some() {
                     tx.send_replace(Control::Suspend);
                 } else {
                     workers.active.insert(self.id, tx.clone());
@@ -173,6 +172,14 @@ impl Job {
             }
             let worker = app.clone();
             let result = tokio::spawn(async move { self.run(&worker, start, rx).await }).await;
+            let error = match result {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(e.to_string()),
+                Err(_) => Some("The executor stopped before the result was saved.".into()),
+            };
+            if let Some(error) = error {
+                self.release(&app, "failed", &error).await;
+            }
             let mut workers = app.runs.0.lock().await;
             if workers
                 .active
@@ -181,13 +188,11 @@ impl Job {
             {
                 workers.active.remove(&self.id);
             }
-            drop(workers);
-            let error = match result {
-                Ok(Ok(())) => return,
-                Ok(Err(e)) => e.to_string(),
-                Err(_) => "The executor stopped before the result was saved.".into(),
-            };
-            self.release(&app, "failed", &error).await;
+            if workers.active.is_empty()
+                && let Some(idle) = &workers.closing
+            {
+                idle.notify_one();
+            }
         });
     }
 
