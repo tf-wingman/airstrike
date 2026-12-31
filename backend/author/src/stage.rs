@@ -2,7 +2,7 @@
 //! product actions. The backend validates the proposal and owns every write.
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_discovery::{Inventory, redact};
+use airstrike_discovery::redact;
 use airstrike_harness::{Output, Stage, ordered};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Context, Result, ensure};
@@ -120,7 +120,7 @@ impl Drafts {
 async fn write(
     ctx: &Stage,
     plan: &Plan,
-    index: &Inventory,
+    index: &prompt::Evidence,
     batch: &[&Assignment],
     errors: &BTreeMap<String, String>,
 ) -> Result<Vec<Value>> {
@@ -180,7 +180,7 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
     let index = if total > 0 && ctx.remaining() > 0 {
         tokio::task::spawn_blocking(move || prompt::index(&stage)).await??
     } else {
-        Inventory::default()
+        prompt::Evidence::default()
     };
     let mut jobs: Vec<_> = tasks.iter().collect();
     let mut corrections = BTreeMap::new();
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(journey.automated["default"], ["1.title", "2.title"]);
         let work = prompt::work(
             None,
-            &Inventory::default(),
+            &prompt::Evidence::default(),
             &plan,
             &[journey],
             &BTreeMap::new(),

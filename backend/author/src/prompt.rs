@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use airstrike_assessment::evidence::extract;
+use airstrike_assessment::{
+    Assessment,
+    evidence::{add_task_sources, current_assessment, extract},
+};
 use airstrike_discovery::{Inventory, Options, redact, scan};
 use airstrike_harness::Stage;
 use airstrike_methods::{IMPLEMENTATIONS, METHODS};
@@ -27,11 +30,17 @@ pub fn methods(batch: &[&Assignment]) -> Value {
     json!({"methods":methods,"implementations":implementations})
 }
 
-pub fn index(ctx: &Stage) -> Result<Inventory> {
+#[derive(Default)]
+pub struct Evidence {
+    files: Inventory,
+    assessment: Assessment,
+}
+
+pub fn index(ctx: &Stage) -> Result<Evidence> {
     let Some(root) = &ctx.source else {
-        return Ok(Inventory::default());
+        return Ok(Evidence::default());
     };
-    scan(
+    let files = scan(
         root,
         &Options {
             blind: !ctx.project.inspect_tests,
@@ -39,7 +48,11 @@ pub fn index(ctx: &Stage) -> Result<Inventory> {
             exclude: ctx.project.exclude.clone(),
             ..Options::default()
         },
-    )
+    )?;
+    // An older workspace can have cases without a matching assessment.
+    // In that case keep the original case and plan evidence only.
+    let assessment = current_assessment(ctx).unwrap_or_default();
+    Ok(Evidence { files, assessment })
 }
 
 /// Keep complete case families, including their unresolved and manual claims.
@@ -47,11 +60,12 @@ pub fn index(ctx: &Stage) -> Result<Inventory> {
 /// package entry points so a writer can use the actual product interface.
 pub fn work(
     root: Option<&Path>,
-    index: &Inventory,
+    evidence: &Evidence,
     plan: &Plan,
     batch: &[&Assignment],
     errors: &BTreeMap<String, String>,
 ) -> Value {
+    let index = &evidence.files;
     let mut ids: BTreeSet<_> = batch
         .iter()
         .flat_map(|a| a.case.obligation_ids.iter().map(String::as_str))
@@ -117,6 +131,12 @@ pub fn work(
     for path in entrypoints.into_iter().take(12) {
         anchors.entry(path).or_default().insert(1);
     }
+    add_task_sources(
+        index,
+        &evidence.assessment,
+        obligations.iter().map(|o| o.operation_id.as_str()),
+        &mut anchors,
+    );
     let limit = 80_000 / anchors.len().max(1);
     let mut excerpts = vec![];
     let mut omitted = 0;
@@ -157,7 +177,44 @@ pub fn work(
 mod tests {
     use super::*;
     use crate::assignment::tests::sample;
+    use airstrike_assessment::{ASSESSMENT_PATH, Answer, Operation};
+    use airstrike_codex::Client;
+    use airstrike_harness::Project;
     use airstrike_planner::{Budget, Obligation};
+
+    #[test]
+    fn only_use_question_sources_from_a_matching_assessment() {
+        let tests = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let ctx = Stage::new(
+            "implement",
+            Project {
+                source_revision: "current".into(),
+                ..Default::default()
+            },
+            Some(source.path().into()),
+            tests.path().into(),
+            String::new(),
+            Value::Null,
+            Client::new(tests.path()),
+            0,
+            tokio::sync::mpsc::unbounded_channel().0,
+        );
+        let path = tests.path().join(ASSESSMENT_PATH);
+        std::fs::create_dir(path.parent().unwrap()).unwrap();
+        assert!(index(&ctx).unwrap().assessment.answers.is_empty());
+        for (schema_version, rev, expected) in [(1, "old", 0), (2, "current", 0), (1, "current", 1)]
+        {
+            let saved = Assessment {
+                schema_version,
+                source_revision: rev.into(),
+                answers: vec![Answer::default()],
+                ..Default::default()
+            };
+            std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+            assert_eq!(index(&ctx).unwrap().assessment.answers.len(), expected);
+        }
+    }
 
     #[test]
     fn retain_exact_cases_but_omit_unpermitted_evidence() {
@@ -169,14 +226,44 @@ mod tests {
             "def test_save(): raise Exception('hidden-test')",
         );
         file("forbidden.py", "never-read");
+        file("policy.py", "MAX_TITLE = 17");
+        file("private.py", "out_of_scope");
+        file("other.py", "other_product_question");
         let index = scan(
             root.path(),
             &Options {
-                exclude: vec!["forbidden.py".into()],
+                exclude: vec!["forbidden.py".into(), "private.py".into()],
                 ..Options::default()
             },
         )
         .unwrap();
+        let evidence = Evidence {
+            files: index,
+            assessment: Assessment {
+                schema_version: 1,
+                source_revision: "commit".into(),
+                operations: vec![Operation {
+                    id: "save".into(),
+                    questions: vec!["Q3".into()],
+                    ..Default::default()
+                }],
+                answers: vec![
+                    Answer {
+                        subject: "save".into(),
+                        question_id: "Q3".into(),
+                        evidence: vec!["private.py:1".into(), "policy.py:1".into()],
+                        ..Default::default()
+                    },
+                    Answer {
+                        subject: "product".into(),
+                        question_id: "Q3".into(),
+                        evidence: vec!["other.py:1".into()],
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        };
         let plan = Plan {
             schema_version: 1,
             inputs_sha256: None,
@@ -191,6 +278,7 @@ mod tests {
             },
             obligations: vec![Obligation {
                 id: "keep".into(),
+                operation_id: "save".into(),
                 selected: true,
                 purpose: "Save and read back".into(),
                 reason: "password = confidential-example".into(),
@@ -209,7 +297,13 @@ mod tests {
         let mut case = sample();
         case.obligation_ids = vec!["keep".into()];
         let job = Assignment::prepare(case, &[], |_| unreachable!()).unwrap();
-        let data = work(Some(root.path()), &index, &plan, &[&job], &BTreeMap::new());
+        let data = work(
+            Some(root.path()),
+            &evidence,
+            &plan,
+            &[&job],
+            &BTreeMap::new(),
+        );
         assert_eq!(data["assignments"][0]["case"], json!(job.case));
         assert_eq!(data["unavailable_source_count"], 2);
         assert_eq!(data["obligations"][0]["purpose"], "Save and read back");
@@ -218,6 +312,9 @@ mod tests {
         assert!(!data.to_string().contains("test_catalog.py"));
         assert!(!data.to_string().contains("forbidden.py"));
         assert!(data.to_string().contains("def save(title)"));
+        assert!(data.to_string().contains("MAX_TITLE = 17"));
+        assert!(!data.to_string().contains("out_of_scope"));
+        assert!(!data.to_string().contains("other_product_question"));
         assert!(!data.to_string().contains("hidden-test"));
         assert!(!data.to_string().contains("never-read"));
         assert_eq!(methods(&[&job])["methods"][0]["id"], "example");
