@@ -40,6 +40,15 @@ fn parallel(kind: Kind, max: usize, inspect: bool) -> usize {
     }
 }
 
+// The independent inventories never read test assets. A sibling inventory
+// commit advances the write precondition, but does not change their inputs.
+fn test_input(kind: Kind, original: &str, current: &str) -> String {
+    match kind {
+        Kind::Understand | Kind::Inspect => original.to_owned(),
+        _ => current.to_owned(),
+    }
+}
+
 fn export(
     repo: &Repo,
     kind: Kind,
@@ -87,7 +96,7 @@ pub(super) fn prepare(
     let mut project = Project {
         name: settings.name.clone(),
         source_revision: flow.source_revision.clone(),
-        test_revision: item.base.clone(),
+        test_revision: test_input(item.stage, &flow.base, &item.base),
         inputs: serde_json::to_value(&settings.inputs)?,
         notes,
         include: settings.include.clone(),
@@ -180,6 +189,18 @@ mod tests {
         assert!(tests.join("analysis/assessment.json").exists());
         assert!(!tests.join("tests/old.py").exists());
         Ok(())
+    }
+
+    #[test]
+    fn sibling_commits_do_not_change_inventory_prompts() {
+        for kind in Kind::ALL {
+            let before = test_input(kind, "original", "original");
+            let after = test_input(kind, "original", "new");
+            assert_eq!(
+                before == after,
+                matches!(kind, Kind::Understand | Kind::Inspect)
+            );
+        }
     }
 
     #[test]
