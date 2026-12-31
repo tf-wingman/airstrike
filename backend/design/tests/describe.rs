@@ -143,6 +143,30 @@ async fn exhausted_budget_preserves_each_omitted_assignment() {
 }
 
 #[tokio::test]
+async fn failed_transport_stops_handoff_to_the_writer() {
+    let temp = tempfile::tempdir().unwrap();
+    let setup = stage(temp.path(), 1);
+    let ctx = Stage::new(
+        "describe",
+        setup.project,
+        setup.source,
+        setup.tests,
+        String::new(),
+        Value::Null,
+        Client::new(temp.path()).program(temp.path().join("missing-codex")),
+        1,
+        mpsc::unbounded_channel().0,
+    );
+    let error = describe(&ctx).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("All case design assignments failed")
+    );
+    assert_eq!(ctx.spent(), 1);
+}
+
+#[tokio::test]
 async fn refuse_stale_plan_and_stopped_stage() {
     let temp = tempfile::tempdir().unwrap();
     let mut ctx = stage(temp.path(), 1);

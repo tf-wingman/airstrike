@@ -73,6 +73,8 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     let mut errors: BTreeMap<String, Correction> = BTreeMap::new();
     let mut jobs = pending;
     let mut completed = 0;
+    let mut received = false;
+    let mut first_error = None;
     for round in 0..2 {
         let turns = ctx.remaining();
         let size = jobs.len().div_ceil(turns.max(1)).clamp(3, 6);
@@ -100,6 +102,7 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
                 ensure!(!ctx.stopped(), "Description stage stopped.");
                 match response {
                     Ok(reply) => {
+                        received = true;
                         let invalid = delivery.receive(batch, reply);
                         if round == 0 {
                             completed += batch.len() - invalid.len();
@@ -120,7 +123,8 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
                             completed += batch.len();
                         }
                     }
-                    Err(_) => {
+                    Err(error) => {
+                        first_error.get_or_insert(error);
                         for job in batch {
                             delivery.index.gaps.push(job.gap("The designer did not return a complete response. See the workflow error."));
                         }
@@ -141,6 +145,9 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
         errors = again;
     }
     ensure!(!ctx.stopped(), "Description stage stopped.");
+    if !received && let Some(error) = first_error {
+        return Err(error.context("All case design assignments failed."));
+    }
     let out = delivery.finish(ctx)?;
     ctx.progress(total, total, &out.message);
     Ok(out)
