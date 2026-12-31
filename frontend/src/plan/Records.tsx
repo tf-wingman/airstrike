@@ -120,7 +120,7 @@ export function Facts({ values }: { values: Record<string, ReactNode> }) {
       {Object.entries(values).map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd>{value ?? 'Unknown'}</dd>
+          <dd>{value === '' || value == null ? 'Unknown' : value}</dd>
         </div>
       ))}
     </dl>
