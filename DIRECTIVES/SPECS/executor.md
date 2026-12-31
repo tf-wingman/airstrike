@@ -1,31 +1,43 @@
-# Campaign executor and native runners
+# AirStrike Test Executor
 
-A **campaign** is a selection of tests, variants and targets. A **run** is one execution of that selection. A user or a user-enabled cron schedule starts the run. The Rust executor manages it from preparation through cleanup and reporting.
+## Purpose and scope
 
-## Responsibilities
+The AirStrike Test Executor coordinates a complete test campaign across one or more targets and test frameworks. It tracks the selected work, the outcome of each case and any resources that still need attention.
+
+A **campaign** is a selection of tests, variants and targets. A **run** is one execution of that selection. The executor starts work on a user request or a user-enabled cron schedule. Its responsibility ends when it has accounted for the selected work, reported any unresolved cleanup and handed the evidence to the reporting tools.
+
+## Architecture
 
 ```text
-Run now or cron
-       |
-AirStrike campaign executor
-       |
-       +-- Target A · supervised pytest process
-       +-- Target B · supervised cargo test process
-       +-- Target C · supervised Playwright Test process
-       |
-Collected results and logs → Parser → Summary and detailed report
+               Run now or cron
+                      ↓
+┌───────── AirStrike Test Executor ─────────┐
+│     Campaign coordination and progress    ├──→ Evidence → Reports
+│                     ↕                     │
+│   Target worker and resource management   │
+│                     ↕                     │
+│               Runner adapter              │
+└───────────────────────────────────────────┘
+       Selected tests ↓ ↑ Native results
+    pytest · cargo test · Playwright Test
 ```
 
-This example shows three possible assignments. One run can use a single target and runner.
+The diagram shows one assignment. A campaign can combine many. For example, the same build can have Rust library tests, Python API tests and browser journeys. Each uses its own runner. The executor combines their progress, outcomes and remaining gaps into one run.
 
 | Part | Responsibility |
 | --- | --- |
-| Campaign executor | Fix the inputs for the run, order dependent work, assign targets and track progress. |
+| Campaign coordination | Keep the selection and build fixed, order dependent work, assign targets and account for each selected variant. |
 | Target worker | Supervise runner processes, enforce time limits, manage assigned resources and collect results. |
-| Runner adapter | Translate selected variants into native test selections and associate the output with the correct attempts. |
+| Runner adapter | Translate selected variants into native test selections. Associate reported results with the correct cases, variants and attempts. |
 | Native runner | Discover and execute tests, manage ordinary fixtures, evaluate assertions and produce native results. |
 
-The executor and its resource management are part of AirStrike. The supervising worker runs outside the test process. These roles need no separate services. Agents prepare tests and profiles before execution. The chat Coordinator has no execution authority.
+## Boundaries
+
+- **Before the run**, agents assess the product, design cases and prepare tests and report templates. The executor uses the selected revisions. It cannot change expectations or expand the authorized scope.
+- **During the run**, the AirStrike worker supervises the runner from outside the test process. The executor owns campaign resources and recovery. The runner controls individual test steps, fixtures and assertions. A native pass establishes only what the available evidence supports.
+- **After execution**, the [parser and renderer](execution.md) use the recorded evidence to produce the summary and detailed report. The executor has no authority to accept a design or approve a release.
+
+These are responsibilities within one system. They require no separate services. The chat Coordinator cannot start a run.
 
 ## Plan and dispatch
 
