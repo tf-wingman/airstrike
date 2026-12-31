@@ -71,6 +71,21 @@ Pin product and test revisions, fixtures, permissions, host capabilities, costs,
 
 Require every assessable critical behavior in each design. Record missing execution capacity separately. Investigate a missed requirement even when all three plans agree. Do not set a numerical target for optional work without measurements.
 
+## Check AirStrike's own behavior
+
+Use small controlled fixtures to check the platform before interpreting planner scores.
+
+| Change to the fixture | Required result |
+| --- | --- |
+| Supply a known test ID, then a filter that matches nothing. | Find the known ID once. Report the second selection as empty. |
+| Hide a companion repository or remove a required plugin. | Distinguish unknown test content from a blocked execution. Preserve the affected obligation. |
+| Replace a saved-state assertion with a page-load check. | Reopen the missing observation even if the native test passes. |
+| Change a case while a writer is working from the old revision. | Refuse the stale binding for the new case. Retain the original context. |
+| Interrupt delivery after saving a worker result. Recover twice. | Deliver one result. Do not repeat the completed operation. |
+| Remove a required variant from a suite. | Show the release gap. Refuse to substitute a pass from a different configuration. |
+| Claim pairwise coverage for a sample with missing feasible pairs. | Name the uncovered pairs and reject the claim. |
+| Supply an assertion failure followed by a passing retry. | Show both attempts. A parser correction must preserve the original evidence. |
+
 ## Why agreement alone is insufficient
 
 An earlier planning exercise used CPython's `textwrap.shorten`. Three independent plans had eight examples each. Each found five of six sampled behaviors. All three missed a wrong result for a zero-length string. Each had tested whitespace that becomes empty.
