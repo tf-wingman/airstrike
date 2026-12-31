@@ -159,3 +159,20 @@ it('offers recovery until the executor has accounted for interrupted work', asyn
   expect(await screen.findByText('Assignments · 0 of 0')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull()
 })
+
+it('requests a new report from saved evidence without starting a test', async () => {
+  const writes: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (init.method !== 'GET') writes.push({ path, body: JSON.parse(String(init.body)) })
+    return Response.json({
+      ...run, status: 'completed', parser_revision: writes.length ? 'new-parser' : 'old-parser',
+      result: { state: 'completed', issues: [], unknown: [], results: [], elapsed_ms: 3, runner_ms: 2 },
+    })
+  }))
+  render(<Runs {...page({ run: 'r1' })} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Reparse saved evidence' }))
+  expect(await screen.findByText('new-parser')).toBeTruthy()
+  expect(writes).toEqual([{
+    path: '/api/projects/sample/runs/r1/control', body: { action: 'reparse', generation: 7 },
+  }])
+})

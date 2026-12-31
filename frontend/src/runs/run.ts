@@ -16,6 +16,7 @@ interface Progress {
 export interface Run {
   id: string
   generation: number
+  parser_revision: string
   created_at: string
   status: 'queued' | 'running' | 'paused' | 'stopping' | 'stopped' | 'completed' | 'interrupted' | 'failed'
   trigger: string

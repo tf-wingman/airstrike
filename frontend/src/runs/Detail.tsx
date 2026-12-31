@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, RefreshCw, RotateCcw, Square } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, FileSearch, Pause, Play, RefreshCw, RotateCcw, Square } from 'lucide-react'
 import { api, message, useResource } from '../api'
 import type { ResolvedCase } from '../suites/records'
 import type { PageProps } from '../types'
@@ -47,7 +47,8 @@ function Progress({ run }: { run: Run }) {
 function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refresh: () => void; dirty: boolean }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  async function control(action: 'stop' | 'pause' | 'resume' | 'retry' | 'recover') {
+  const finished = !active(run) && !needsRecovery(run) && run.result
+  async function control(action: 'stop' | 'pause' | 'resume' | 'retry' | 'recover' | 'reparse') {
     if (action === 'stop' && !window.confirm('Stop this run? Pending work will be canceled. Required cleanup will continue.')) return
     setPending(true)
     setError('')
@@ -67,7 +68,11 @@ function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refre
       {run.status === 'paused' && <button onClick={() => control('resume')}><Play aria-hidden="true" />Resume</button>}
       {active(run) && run.status !== 'stopping' && <button className="danger" onClick={() => control('stop')}><Square aria-hidden="true" />Stop</button>}
       {needsRecovery(run) && <button onClick={() => control('recover')}><RefreshCw aria-hidden="true" />Recover</button>}
-      {!active(run) && !needsRecovery(run) && run.result?.results.some(row => row.outcome !== 'passed') &&
+      {finished && <button onClick={() => control('reparse')}
+        title="Create a new report from recorded evidence. No tests will run.">
+        <FileSearch aria-hidden="true" />Reparse saved evidence
+      </button>}
+      {finished && finished.results.some(row => row.outcome !== 'passed') &&
         <button onClick={() => control('retry')}><RotateCcw aria-hidden="true" />Retry eligible work</button>}
     </fieldset>
     {error && <p role="alert" className="error">{error}</p>}
@@ -131,6 +136,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
           {' · '}<strong>Tests</strong> · <code title={run.test_revision}>{run.test_revision?.slice(0, 12)}</code></p>
         <SelectionInfo selection={selection} />
         {result && <p>Elapsed · {result.elapsed_ms} ms · Runner time · {result.runner_ms} ms</p>}
+        {run.parser_revision && <p>Latest report parser · <code>{run.parser_revision}</code></p>}
       </div>
       {run.files.length > 0 && <Reports key={run.generation} run={run} path={path} />}
       {!!run.unavailable?.length && <p className="error">Unavailable evidence · {run.unavailable.join(', ')}</p>}
