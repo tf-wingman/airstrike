@@ -4,13 +4,14 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '../api'
 import { WorkflowView, type Workflow } from './Workflow'
-import { product, flow } from './test/fixture'
+import { product as currentProduct, flow } from './test/fixture'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
+const product = { ...currentProduct, source_revision: flow.source_revision, targets: flow.settings.targets }
 const props = {
   product, readOnly: false, onDirty: vi.fn(), open: vi.fn(), navigate: vi.fn(), onSaved: vi.fn(),
 }
@@ -146,6 +147,73 @@ it('keeps completed work visible when there is no budget for another pass', () =
   }
 })
 
+it.each([
+  ['describe', 'Retry missing descriptions', { notes: 'New limits' }],
+  ['implement', 'Retry missing tests', { budget: { ...product.budget, max_cases: 6 } }],
+] as const)('blocks retries for %s when settings change during confirmation', async (stage, label, change) => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  const item = { ...flow.stages[0], stage, status: 'completed' as const, gaps: ['Gap'], revision: 'saved' }
+  const ready = { ...flow, stages: [item] }
+  const { rerender } = render(<WorkflowView {...props} flow={ready} />)
+  const retry = () => screen.getByRole('button', { name: label })
+  await user.click(retry())
+  rerender(<WorkflowView {...props} product={{ ...product, ...change }} flow={ready} />)
+  expect(screen.getByRole('alert').textContent).toContain('settings changed')
+  await user.click(retry())
+  expect(post).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByText(/settings changed.*new assessment/)).toBeTruthy()
+  expect(retry().hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Request changes' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: 'New assessment' }).hasAttribute('disabled')).toBe(false)
+  expect(screen.getByRole('button', { name: 'Saved output · saved' }).hasAttribute('disabled')).toBe(false)
+})
+
+it('allows report maintenance when only the source revision changed', () => {
+  const stages = [
+    { ...flow.stages[0], stage: 'describe' as const, status: 'completed' as const, gaps: ['Gap'] },
+    { ...flow.stages[0], stage: 'implement' as const, status: 'completed' as const, gaps: ['Gap'] },
+    { ...flow.stages[0], stage: 'maintain' as const, status: 'failed' as const },
+  ]
+  const changed = { ...product, source_revision: 'later' }
+  const { rerender } = render(<WorkflowView {...props} product={changed} flow={{ ...flow, stages }} />)
+  expect(screen.getByText(/source revision changed.*new assessment/)).toBeTruthy()
+  for (const name of ['Retry missing descriptions', 'Retry missing tests']) {
+    expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true)
+  }
+  const maintenance = () => screen.getByRole('button', { name: 'Retry stage' })
+  expect(maintenance().hasAttribute('disabled')).toBe(false)
+  rerender(<WorkflowView {...props} product={{ ...changed, targets: [] }} flow={{ ...flow, stages }} />)
+  expect(maintenance().hasAttribute('disabled')).toBe(true)
+})
+
+it('preserves approval instructions while the source checkout is unavailable', async () => {
+  const user = userEvent.setup()
+  const { rerender } = render(<WorkflowView {...props} flow={flow} />)
+  const approve = () => screen.getByRole('button', { name: 'Approve and start' })
+  await user.click(approve())
+  await user.type(screen.getByRole('textbox'), 'Check limits')
+  rerender(<WorkflowView {...props} product={{ ...product, source_revision: '' }} flow={flow} />)
+  expect(screen.getByRole('alert').textContent).toContain('Restore the source checkout')
+  expect(approve().hasAttribute('disabled')).toBe(true)
+  rerender(<WorkflowView {...props} flow={flow} />)
+  expect(screen.getByDisplayValue('Check limits')).toBeTruthy()
+  expect(approve().hasAttribute('disabled')).toBe(false)
+})
+
+it('allows stopping a running stage even after its inputs change', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  const active = running(['one'])
+  render(<WorkflowView {...props} product={currentProduct} flow={active} />)
+  expect(screen.getByRole('button', { name: 'Send guidance' }).hasAttribute('disabled')).toBe(true)
+  const stop = () => user.click(screen.getByRole('button', { name: 'Stop stage' }))
+  await stop()
+  await stop()
+  expect(post).toHaveBeenCalledOnce()
+})
+
 it('limits second passes to eligible gaps and preserves ordinary retry instructions', async () => {
   const user = userEvent.setup()
   const previous = (['understand', 'inspect', 'scope', 'describe', 'implement', 'maintain'] as const).map(stage => ({
@@ -266,7 +334,7 @@ it('previews current limits and stage choices before replacing the latest workfl
     user: 'local', theme: 'material-light' as const,
     workflow: { understand: true, inspect: true, scope: false, describe: true, implement: true, maintain: false },
   }
-  render(<WorkflowView {...props} flow={flow} profile={profile} />)
+  render(<WorkflowView {...props} product={currentProduct} flow={flow} profile={profile} />)
   const trigger = screen.getByRole('button', { name: 'New assessment' })
   await user.click(trigger)
   expect(screen.getByText(/previous workflow read-only/)).toBeTruthy()

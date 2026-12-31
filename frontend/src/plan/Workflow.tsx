@@ -95,6 +95,21 @@ function gapRetry(item: Assignment) {
   }
 }
 
+function changedInputs(product: Product, flow: Workflow) {
+  const { id, head, source_revision, updated_at, ...settings } = product
+  const keys = Object.keys(settings) as (keyof Settings)[]
+  if (keys.some(key => JSON.stringify(settings[key]) !== JSON.stringify(flow.settings[key]))) {
+    return { message: 'Product settings changed. Start a new assessment to use the current settings.' }
+  }
+  // Maintenance reviews a saved report and can examine a later source revision.
+  if (source_revision !== flow.source_revision) return {
+    sourceOnly: true,
+    message: source_revision
+      ? 'The source revision changed. Start a new assessment to update the plan or tests.'
+      : 'The source revision is unavailable. Restore the source checkout and refresh the plan.',
+  }
+}
+
 type Command = { action: 'start' } | {
   action: Exclude<keyof typeof controls, 'start'>
   workflow: string
@@ -245,6 +260,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
   const inputRevision = readOnly ? flow?.head ?? '' : product.head
   const exhausted = flow && flow.turns >= flow.budget.max_agent_turns
   const noTurns = 'The agent budget is spent. Start a new assessment to revise completed work.'
+  const change = flow && changedInputs(product, flow)
   function begin(next: Command, button: HTMLButtonElement) {
     trigger.current = button
     setCommand(next)
@@ -270,14 +286,15 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
   function actions(item: Assignment, blocked?: string) {
     if (!flow || readOnly) return null
     const retry = gapRetry(item)
-    const control = (action: Exclude<keyof typeof controls, 'start'>, disabled = false) => (
-      <button className={action === 'approve' ? 'small primary' : 'small'}
-        disabled={busy || !!blocked || disabled} title={blocked} aria-description={blocked} onClick={event => begin({
+    const control = (action: Exclude<keyof typeof controls, 'start'>, disabled = false) => {
+      const reason = action === 'stop' ? undefined : blocked
+      return <button className={action === 'approve' ? 'small primary' : 'small'}
+        disabled={busy || !!reason || disabled} title={reason} aria-description={reason} onClick={event => begin({
           action, workflow: flow.id, assignment: item, base: inputRevision,
         }, event.currentTarget)}>
         {action === 'retry' && retry ? retry.label : controls[action]}
       </button>
-    )
+    }
     switch (item.status) {
       case 'waiting': return control('approve')
       case 'failed': case 'stopped': return control('retry')
@@ -304,6 +321,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
         )}
       </div>
       {flow && preview && <p>Starting a new assessment makes the previous workflow read-only.</p>}
+      {!busy && !readOnly && change && <p className="notice">{change.message}</p>}
       {!preview && !readOnly && exhausted && <p className="notice">{noTurns}</p>}
       {command?.action === 'start' && (
         <CommandForm path={path} command={command} stale={readOnly || flow?.status === 'running'}
@@ -336,8 +354,9 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
             ? flow?.stages.find(entry => entry.status === 'running' && entry.stage !== 'inspect'
               && stageOrder.indexOf(entry.stage) > index)
             : undefined
-          const blocked = dependent ? `Wait for “${stageNames[dependent.stage]}” to finish or stop that stage first.`
-            : exhausted && item?.status === 'completed' ? noTurns : undefined
+          const inputIssue = stage === 'maintain' && change?.sourceOnly ? undefined : change?.message
+          const blocked = inputIssue ?? (dependent ? `Wait for “${stageNames[dependent.stage]}” to finish or stop that stage first.`
+            : exhausted && item?.status === 'completed' ? noTurns : undefined)
           const [status, Icon] = statusLabels[item?.status ?? 'pending']
           const active = command && command.action !== 'start' && command.assignment.stage === stage ? command : undefined
           return (
@@ -392,7 +411,8 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                   </div>
                 )}
                 {active && (
-                  <CommandForm path={path} command={active} close={close} onDirty={onDirty} blocked={blocked}
+                  <CommandForm path={path} command={active} close={close} onDirty={onDirty}
+                    blocked={active.action === 'stop' ? undefined : blocked}
                     stale={readOnly || item?.id !== active.assignment.id || item.status !== active.assignment.status
                       || (active.action === 'retry' && item.status === 'completed' && !gapRetry(item))
                       || (active.action !== 'steer' && active.action !== 'stop' && inputRevision !== active.base)
