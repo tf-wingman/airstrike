@@ -86,3 +86,20 @@
   font-size: 13px;
   margin-top: 8px;
 }
+
+@container workspace (max-width: 520px) {
+  .suite-variants .suite-matrix th {
+    min-width: 10ch;
+    padding-inline: 7px;
+  }
+
+  .suite-variants .suite-matrix td {
+    min-width: 14ch;
+    padding-inline: 3px;
+  }
+
+  .suite-matrix button,
+  .suite-matrix td > strong {
+    padding-inline: 6px;
+  }
+}
