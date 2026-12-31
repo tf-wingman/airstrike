@@ -33,10 +33,11 @@ impl Drafts {
         for dir in ["tests", "fixtures", "bindings", "profiles"] {
             self.paths.extend(ctx.list(dir)?);
         }
-        let mut prior = crate::prior::Prior::load(ctx, &self.paths, &mut self.out.gaps)?;
+        let selected = crate::selection::selected(ctx, plan, &mut self.out.gaps)?;
+        let mut prior = crate::prior::Prior::load(ctx, &self.paths, &selected, &mut self.out.gaps)?;
         let mut jobs = vec![];
         let suites: BTreeSet<_> = ctx.list("suites")?.into_iter().collect();
-        for case in crate::selection::selected(ctx, plan, &mut self.out.gaps)? {
+        for case in selected {
             let id = case.id.clone();
             match Assignment::prepare(case, &prior.ready, |p| ctx.json(p)) {
                 Ok(mut job) => {
@@ -529,6 +530,43 @@ mod tests {
         assert!(again.deliver(&ctx, &job, &[proposal()]).is_err());
         assert!(again.out.files.is_empty());
         assert_eq!(fs::read_to_string(&path).unwrap(), "human edit");
+    }
+
+    #[test]
+    fn only_retain_complete_profiles_for_the_current_case_revision() {
+        let (root, ctx, plan) = snapshot();
+        let mut state = Drafts::default();
+        let job = state.load(&ctx, &plan).unwrap().remove(0);
+        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        let mut rows = None;
+        for (path, data) in state.out.files {
+            let file = root.path().join(path);
+            if file.ends_with("rows.json") {
+                rows = Some(file.clone());
+            }
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, data).unwrap();
+        }
+        let mut current = Drafts::default();
+        current.load(&ctx, &plan).unwrap();
+        assert_eq!(current.preserved, 1);
+        fs::remove_file(rows.unwrap()).unwrap();
+        let mut damaged = Drafts::default();
+        damaged.load(&ctx, &plan).unwrap();
+        assert_eq!(damaged.preserved, 0);
+        assert!(damaged.out.gaps.iter().any(|g| g.contains("rows.json")));
+
+        let mut revised = job.case;
+        revised.revision += 1;
+        fs::write(
+            root.path().join("cases/save.json"),
+            json!(revised).to_string(),
+        )
+        .unwrap();
+        let mut fresh = Drafts::default();
+        let job = fresh.load(&ctx, &plan).unwrap().remove(0);
+        assert_eq!(job.automated.len(), 2);
+        assert!(!fresh.out.gaps.iter().any(|g| g.contains("rows.json")));
     }
 
     #[test]

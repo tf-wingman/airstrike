@@ -3,6 +3,8 @@
 //! profile, rather than introducing a second binding for the same variant.
 use std::collections::{BTreeMap, BTreeSet};
 
+use airstrike_cases::Case;
+use airstrike_discovery::redact;
 use airstrike_harness::{Output, Stage};
 use airstrike_runner::{Binding, RunProfile, Runner};
 use anyhow::{Result, ensure};
@@ -30,13 +32,26 @@ pub struct Prior {
 }
 
 impl Prior {
-    pub fn load(ctx: &Stage, paths: &BTreeSet<String>, gaps: &mut Vec<String>) -> Result<Self> {
+    pub fn load(
+        ctx: &Stage,
+        paths: &BTreeSet<String>,
+        selected: &[Case],
+        gaps: &mut Vec<String>,
+    ) -> Result<Self> {
         let mut prior = Self::default();
+        let active: BTreeSet<_> = selected
+            .iter()
+            .map(|c| (c.id.as_str(), c.revision))
+            .collect();
         for path in paths
             .iter()
             .filter(|p| p.starts_with("bindings/") && p.ends_with(".json"))
         {
+            let mut issues = BTreeSet::new();
             for binding in ctx.json::<Vec<Binding>>(path)? {
+                if !active.contains(&(binding.case_id.as_str(), binding.revision)) {
+                    continue;
+                }
                 let key = (
                     binding.case_id.clone(),
                     binding.revision,
@@ -48,12 +63,15 @@ impl Prior {
                     Ok(Some(restore)) => {
                         prior.missing.insert(key, restore);
                     }
-                    Err(_) => {
+                    Err(error) => {
                         prior.held.insert(key);
-                        gaps.push(format!("{path} has a missing or invalid profile, selector or executable. Review the original binding."));
+                        issues.insert(redact(&format!(
+                            "{path} / {error}. Review the original binding."
+                        )));
                     }
                 }
             }
+            gaps.extend(issues);
         }
         Ok(prior)
     }
@@ -80,6 +98,17 @@ impl Prior {
             _ => return Ok(None),
         };
         if paths.contains(&script) {
+            if generated {
+                let required: &[&str] = match p.runner {
+                    Runner::Pytest => &["rows.json"],
+                    Runner::Playwright => &["rows.json", "playwright.config.js"],
+                    Runner::Cargo => &["Cargo.toml"],
+                };
+                for name in required {
+                    let file = format!("{root}/{name}");
+                    ensure!(paths.contains(&file), "Missing test asset {file}");
+                }
+            }
             return Ok(None);
         }
         ensure!(
