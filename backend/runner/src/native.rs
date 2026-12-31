@@ -15,6 +15,7 @@ impl Attempt {
             reason: reason.chars().take(1024).collect(),
             observations: vec![],
             captures: BTreeMap::new(),
+            capture_offsets: BTreeMap::new(),
             attachments: vec![],
             duration_ms: None,
             cleanup: None,

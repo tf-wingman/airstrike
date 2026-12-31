@@ -164,9 +164,13 @@ impl RunProfile {
                 } => {
                     let key = format!("{step_id}.{capture}");
                     if captures.insert((event.native_id, event.attempt, key.clone())) {
+                        attempt
+                            .capture_offsets
+                            .insert(key.clone(), attempt.observations.len());
                         attempt.captures.insert(key, actual);
                     } else {
                         attempt.captures.remove(&key);
+                        attempt.capture_offsets.remove(&key);
                         result
                             .issues
                             .push(format!("duplicate capture {key} on line {}", line + 1));
@@ -374,6 +378,18 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
     }
 
     #[test]
+    fn captures_retain_their_position_within_each_native_attempt() {
+        let events = r#"{"native_id":"save","step_id":"read","capture":"before","actual":42}
+{"native_id":"save","step_id":"verify","check_id":"id","actual":42,"outcome":"passed"}
+{"native_id":"save","step_id":"read","capture":"after","actual":42}
+{"native_id":"save","attempt":2,"step_id":"read","capture":"after","actual":44}"#;
+        let result = profile(Runner::Cargo).parse(&["save".into()], "", None, Some(events));
+        assert_eq!(result.attempts[0].capture_offsets["read.before"], 0);
+        assert_eq!(result.attempts[0].capture_offsets["read.after"], 1);
+        assert_eq!(result.attempts[1].capture_offsets["read.after"], 0);
+    }
+
+    #[test]
     fn malformed_events_and_duplicate_captures_leave_valid_checks_intact() {
         let events = r#"{"native_id":"fail","started":true}
 {"native_id":"fail","step_id":"start","capture":"id","actual":123}
@@ -394,6 +410,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
         assert_eq!(attempt.observations[0].outcome, Failed);
         assert_eq!(attempt.captures["start.id"], json!(123));
         assert!(!attempt.captures.contains_key("start.key"));
+        assert!(!attempt.capture_offsets.contains_key("start.key"));
         assert_eq!(result.issues.len(), 5);
     }
 }
