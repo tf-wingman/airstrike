@@ -1,5 +1,5 @@
 use super::*;
-use git2::{Commit, ObjectType, Tree, TreeWalkMode, TreeWalkResult};
+use git2::{Commit, DiffOptions, FileMode, ObjectType, Tree, TreeWalkMode, TreeWalkResult};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 
@@ -31,6 +31,17 @@ impl Repo {
 
     pub fn list_source(&self, revision: &str, prefix: &str) -> Result<Vec<String>> {
         list(&self.source_git()?, revision, prefix, relative)
+    }
+
+    /// Managed test assets added, removed or changed between commits.
+    pub fn diff_paths(&self, base: &str, head: &str) -> Result<Vec<String>> {
+        changes(&checkout(&self.tests)?, base, head, asset)
+    }
+
+    /// Regular product files added, removed or changed between commits.
+    /// Apply project scope before sharing paths with agents or workers.
+    pub fn source_changed(&self, base: &str, head: &str) -> Result<Vec<String>> {
+        changes(&self.source_git()?, base, head, relative)
     }
 
     /// Copy managed test assets into an empty disposable directory. Never copy
@@ -131,6 +142,40 @@ impl Repo {
         }
         Ok(revisions)
     }
+}
+
+fn changes(
+    git: &Repository,
+    base: &str,
+    head: &str,
+    allowed: fn(&str) -> bool,
+) -> Result<Vec<String>> {
+    let before = git.find_commit(oid(base)?)?.tree()?;
+    let after = git.find_commit(oid(head)?)?.tree()?;
+    changed_paths(git, &before, &after, allowed)
+}
+
+pub(super) fn changed_paths(
+    git: &Repository,
+    before: &Tree,
+    after: &Tree,
+    allowed: fn(&str) -> bool,
+) -> Result<Vec<String>> {
+    let mut options = DiffOptions::new();
+    options.skip_binary_check(true);
+    let diff = git.diff_tree_to_tree(Some(before), Some(after), Some(&mut options))?;
+    let mut paths = std::collections::BTreeSet::new();
+    for delta in diff.deltas() {
+        for file in [delta.old_file(), delta.new_file()] {
+            if matches!(file.mode(), FileMode::Blob | FileMode::BlobExecutable)
+                && let Some(path) = file.path().and_then(Path::to_str)
+                && allowed(path)
+            {
+                paths.insert(path.to_owned());
+            }
+        }
+    }
+    Ok(paths.into_iter().collect())
 }
 
 fn touches(commit: &Commit, path: &str) -> Result<bool> {

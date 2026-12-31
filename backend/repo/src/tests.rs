@@ -416,3 +416,38 @@ fn worker_snapshot_contains_only_assigned_managed_assets() -> Result<()> {
     assert!(!dir.join("scripts").exists());
     Ok(())
 }
+
+#[test]
+fn changed_paths_compare_only_versioned_inputs_and_include_deletions() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let source = repo.source().unwrap();
+    let start = seed(source)?;
+    let git = checkout(source)?;
+    let mut index = git.index()?;
+    fs::write(source.join("scripts/start"), "edited")?;
+    index.add_path(Path::new("scripts/start"))?;
+    index.remove_path(Path::new("other"))?;
+    let parent = git.find_commit(oid(&start)?)?;
+    let sig = Signature::now("Editor", "editor@example.org")?;
+    let tree = git.find_tree(index.write_tree()?)?;
+    let end = git
+        .commit(Some("HEAD"), &sig, &sig, "Change source", &tree, &[&parent])?
+        .to_string();
+    fs::write(source.join("untracked"), "excluded")?;
+    assert_eq!(
+        repo.source_changed(&start, &end)?,
+        ["other", "scripts/start"]
+    );
+    let base = repo.init()?;
+    let first = save(&repo, &base, "draft")?;
+    let last = repo.commit(
+        &first,
+        "Editor",
+        "Replace",
+        &[Change::delete(CASE), Change::write("cases/new.json", "new")],
+    )?;
+    assert_eq!(repo.diff_paths(&base, &first)?, [CASE]);
+    assert_eq!(repo.diff_paths(&first, &last)?, ["cases/new.json", CASE]);
+    assert!(repo.diff_paths(&last, &last)?.is_empty());
+    Ok(())
+}
