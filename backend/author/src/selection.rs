@@ -15,6 +15,19 @@ pub fn selected(ctx: &Stage, plan: &Plan, gaps: &mut Vec<String>) -> Result<Vec<
         .enumerate()
         .map(|(n, id)| (id, n))
         .collect();
+    let mut active = BTreeSet::new();
+    for obligation in plan.obligations.iter().filter(|o| o.selected) {
+        ensure!(
+            obligation.decision == "include"
+                && priorities.contains_key(&obligation.id)
+                && active.insert(&obligation.id),
+            "Scope decisions do not match the selected obligations."
+        );
+    }
+    ensure!(
+        active.len() == plan.selected.len(),
+        "Scope selections are missing or duplicated."
+    );
     let mut covered = BTreeSet::new();
     let mut ranked = vec![];
     for path in ctx
@@ -36,6 +49,14 @@ pub fn selected(ctx: &Stage, plan: &Plan, gaps: &mut Vec<String>) -> Result<Vec<
             .min()
         {
             covered.extend(case.obligation_ids.iter().cloned());
+            // A shared case can outlive a narrower scope. Do not give the
+            // writer an excluded variant or silently edit a reviewed family.
+            if let Some(excluded) = case.obligation_ids.iter().find(|id| !active.contains(id)) {
+                gaps.push(format!(
+                    "{path} includes {excluded} outside the current scope. Review the family before implementation."
+                ));
+                continue;
+            }
             ranked.push((*rank, case));
         }
     }

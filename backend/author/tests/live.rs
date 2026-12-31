@@ -69,6 +69,7 @@ async fn generated_tests_distinguish_the_product_from_a_regression() -> Result<(
         obligations: vec![Obligation {
             id: "discount".into(),
             selected: true,
+            decision: "include".into(),
             suite: "Checkout".into(),
             implementation: "direct".into(),
             method: "example".into(),

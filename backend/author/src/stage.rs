@@ -311,6 +311,7 @@ mod tests {
             obligations: vec![Obligation {
                 id: "save".into(),
                 selected: true,
+                decision: "include".into(),
                 ..Default::default()
             }],
             selected: vec!["save".into()],
@@ -419,6 +420,22 @@ mod tests {
             json!({"1.title":"New","2.title":{"$output":"1.key"}})
         );
 
+        source.obligation_ids.push("excluded".into());
+        let save = root.path().join("cases/save.json");
+        fs::write(&save, json!(source).to_string()).unwrap();
+        let mut mixed = Drafts::default();
+        assert!(mixed.load(&ctx, &plan).unwrap().is_empty());
+        assert!(
+            mixed
+                .out
+                .gaps
+                .iter()
+                .any(|g| g.contains("excluded outside"))
+        );
+        assert!(mixed.out.gaps.iter().any(|g| g.contains("reuse.json")));
+        source.obligation_ids.pop();
+        fs::write(save, json!(source).to_string()).unwrap();
+
         procedure["steps"][0]["revision"] = json!(2);
         fs::write(path, procedure.to_string()).unwrap();
         let mut stale = Drafts::default();
@@ -431,8 +448,11 @@ mod tests {
                 .any(|g| g.contains("reuse.json") && g.contains("revision 2"))
         );
         plan.selected.clear();
+        plan.obligations[0].selected = false;
         let mut outside = Drafts::default();
         assert!(outside.load(&ctx, &plan).unwrap().is_empty());
+        plan.selected.push("save".into());
+        assert!(outside.load(&ctx, &plan).is_err());
     }
 
     #[tokio::test]
