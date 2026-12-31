@@ -1,0 +1,32 @@
+.project-target {
+  display: grid;
+  grid-template-columns: auto 1fr 1.6fr;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 10px 6px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.project-target:hover {
+  background: var(--hover);
+}
+
+.project-target span {
+  display: block;
+}
+
+.project-target .muted {
+  font-size: 13px;
+}
+
+@container workspace (max-width: 640px) {
+  .project-target {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .project-target > span:last-child {
+    grid-column: 2;
+  }
+}
