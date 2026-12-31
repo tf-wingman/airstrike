@@ -7,14 +7,15 @@ use std::{ops::Range, sync::LazyLock};
 pub(crate) struct Evidence {
     pub text: String,
     pub masked_tests: bool,
-    pub masked_secrets: bool,
+    /// Zero-based span from the first to the last withheld credential line.
+    pub masked_secrets: Option<Range<usize>>,
 }
 
 /// Redact credential-like lines from a text excerpt. Select permitted fields
 /// before calling this function. It cannot identify arbitrary sensitive prose.
 pub fn redact(text: &str) -> String {
     let filtered = filter(text, "text", false);
-    if !filtered.masked_secrets {
+    if filtered.masked_secrets.is_none() {
         return text.to_owned();
     }
     let mut result = text
@@ -80,7 +81,7 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         }
     }
     let mut clean = String::with_capacity(text.len());
-    let mut masked_secrets = false;
+    let mut masked_secrets = None;
     let mut block_end: Option<&str> = None;
     let mut block_indent = None;
     let mut hide_tail = false;
@@ -94,9 +95,10 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         lang,
         "yaml" | "toml" | "json" | "config" | "shell" | "build" | "unknown" | "text"
     );
-    for line in text.lines() {
+    for (n, line) in text.lines().enumerate() {
         let trimmed = line.trim();
         if let Some(end) = block_end {
+            masked_secrets.get_or_insert(n..n).end = n + 1;
             if trimmed.contains(end) {
                 block_end = None;
             }
@@ -105,6 +107,7 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         }
         let indent = line.len() - line.trim_start().len();
         if block_indent.is_some_and(|base| trimmed.is_empty() || indent > base) {
+            masked_secrets.get_or_insert(n..n).end = n + 1;
             clean.push('\n');
             continue;
         }
@@ -144,7 +147,7 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
             value.len().is_multiple_of(4) && value.bytes().any(|c| !c.is_ascii_lowercase())
         });
         if basic || CREDENTIAL.is_match(line) || (config && BARE.is_match(line)) {
-            masked_secrets = true;
+            masked_secrets.get_or_insert(n..n).end = n + 1;
             if trimmed.contains("-----BEGIN") && trimmed.contains("PRIVATE KEY-----") {
                 block_end = Some("-----END");
             } else if config

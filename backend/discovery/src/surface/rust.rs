@@ -5,13 +5,14 @@ mod registrations;
 use super::{Source, role};
 use heck::ToKebabCase;
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
+use std::ops::Range;
 use syn::{
     Attribute, Expr, Ident, Lit, Meta, Token, Type, UseTree, Visibility,
     punctuated::Punctuated,
     visit::{self, Visit},
 };
 
-pub(super) fn inspect(source: &mut Source<'_>, text: &str) {
+pub(super) fn inspect(source: &mut Source<'_>, text: &str, masked: Option<Range<usize>>) {
     let file = match syn::parse_file(text) {
         Ok(file) => file,
         Err(error) => {
@@ -19,21 +20,9 @@ pub(super) fn inspect(source: &mut Source<'_>, text: &str) {
                 error.span().start().line,
                 "Rust declarations could not be parsed in full",
             );
-            // Withholding a line can leave an incomplete expression. Keep only
-            // top-level declarations from the already filtered token stream.
-            let Ok(tokens) = text.parse::<TokenStream>() else {
+            let Some(file) = declarations(text, masked) else {
                 return;
             };
-            let outer = tokens
-                .into_iter()
-                .map(|item| match item {
-                    TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
-                        TokenTree::Group(Group::new(Delimiter::Brace, TokenStream::new()))
-                    }
-                    token => token,
-                })
-                .collect();
-            let Ok(file) = syn::parse2(outer) else { return };
             file
         }
     };
@@ -44,6 +33,49 @@ pub(super) fn inspect(source: &mut Source<'_>, text: &str) {
         public_trait: false,
     }
     .visit_file(&file);
+}
+
+fn declarations(text: &str, masked: Option<Range<usize>>) -> Option<syn::File> {
+    let tokens = match text.parse::<TokenStream>() {
+        Ok(tokens) => tokens,
+        Err(error) => {
+            // A withheld line can remove one delimiter. Omit the damaged
+            // region, including nested declarations, and require valid Rust
+            // on either side. Only the filtered text is available here.
+            let span = masked?;
+            let location = error.span();
+            let at = text.as_bytes().get(location.byte_range().start)?;
+            if !b"{}()[]".contains(at) {
+                return None;
+            }
+            let n = location.start().line.checked_sub(1)?;
+            let skipped = span.start.min(n)..span.end.max(n + 1);
+            let mut remaining = String::new();
+            for (i, line) in text.lines().enumerate() {
+                // A dangling attribute must not bind to the next function.
+                if i == skipped.start {
+                    syn::parse_file(&remaining).ok()?;
+                }
+                if !skipped.contains(&i) {
+                    remaining.push_str(line);
+                }
+                remaining.push('\n');
+            }
+            return syn::parse_file(&remaining).ok();
+        }
+    };
+    // Withholding a line can leave an incomplete expression. Keep only
+    // top-level declarations from the already filtered token stream.
+    let outer = tokens
+        .into_iter()
+        .map(|item| match item {
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
+                TokenTree::Group(Group::new(Delimiter::Brace, TokenStream::new()))
+            }
+            token => token,
+        })
+        .collect();
+    syn::parse2(outer).ok()
 }
 
 struct Rust<'a, 's> {

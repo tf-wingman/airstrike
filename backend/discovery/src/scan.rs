@@ -247,7 +247,7 @@ impl Walker<'_> {
         if evidence.masked_tests {
             self.index.gap(path, "embedded test context withheld");
         }
-        if evidence.masked_secrets {
+        if evidence.masked_secrets.is_some() {
             self.index.gap(path, "credential-like lines withheld");
         }
         crate::companions::inspect(&mut self.index, path, kind, &evidence.text);
@@ -263,14 +263,20 @@ impl Walker<'_> {
         {
             // Keep product enumeration independent even when suite access is allowed.
             let product = if self.options.blind {
-                evidence.text
+                evidence
             } else {
-                redact::filter(&text, language, true).text
+                redact::filter(&text, language, true)
             };
             if path.rsplit('/').next() == Some("Cargo.toml") {
-                self.cargo.push((path.to_owned(), product));
+                self.cargo.push((path.to_owned(), product.text));
             } else {
-                self.calls.index(&mut self.index, path, language, &product);
+                self.calls.index_filtered(
+                    &mut self.index,
+                    path,
+                    language,
+                    &product.text,
+                    product.masked_secrets,
+                );
             }
         }
         self.index.files.push(SourceFile {
@@ -433,6 +439,64 @@ pub async fn save() {}
         );
         let saved = serde_json::to_string(&index).unwrap();
         assert!(!saved.contains("sensitive") && !saved.contains("hidden"));
+    }
+
+    #[test]
+    fn a_masked_delimiter_keeps_only_complete_rust_declarations() {
+        for body in [
+            "fn private() { let token = \"placeholder\";\n    pub fn nested() {}\n}",
+            "fn private() {\n    pub fn nested() {}\n    let token = \"placeholder\"; }",
+        ] {
+            let source = format!(
+                r##"pub fn read() {{}}
+{body}
+#[test] fn hidden() {{}}
+const EXAMPLE: &str = r#"
+pub fn quoted() {{}}
+"#;
+/*
+pub fn commented() {{}}
+*/
+pub fn save() {{}}
+"##
+            );
+            let root = fixture(&[("lib.rs", &source)]);
+            let index = scan(root.path(), &Options::default()).unwrap();
+            let symbols: Vec<_> = index
+                .symbols
+                .iter()
+                .map(|s| (s.name.as_str(), s.line))
+                .collect();
+            assert_eq!(symbols, [("read", 1), ("save", 12)]);
+            assert_eq!(index.surfaces.len(), 2);
+            assert!(
+                index
+                    .gaps
+                    .iter()
+                    .any(|g| g.reason.contains("could not be parsed"))
+            );
+            let excerpt = excerpt(root.path(), &index, "lib.rs", 1, usize::MAX).unwrap();
+            let saved = serde_json::to_string(&index).unwrap();
+            for hidden in ["placeholder", "hidden"] {
+                assert!(!excerpt.contains(hidden) && !saved.contains(hidden));
+            }
+        }
+    }
+
+    #[test]
+    fn a_masked_handler_cannot_transfer_its_route_to_the_next_function() {
+        let root = fixture(&[(
+            "lib.rs",
+            "#[get(\"/unrelated\")]\nfn masked() { let token = \"placeholder\";\n}\npub fn save() {}",
+        )]);
+        let index = scan(root.path(), &Options::default()).unwrap();
+        assert!(index.surfaces.iter().all(|s| s.kind != "route"));
+        assert!(
+            index
+                .gaps
+                .iter()
+                .any(|g| g.reason.contains("could not be parsed"))
+        );
     }
 
     #[test]

@@ -31,6 +31,17 @@ pub(crate) struct Calls(BTreeSet<(String, String, String)>);
 
 impl Calls {
     pub(crate) fn index(&mut self, index: &mut Inventory, path: &str, lang: &str, text: &str) {
+        self.index_filtered(index, path, lang, text, None);
+    }
+
+    pub(crate) fn index_filtered(
+        &mut self,
+        index: &mut Inventory,
+        path: &str,
+        lang: &str,
+        text: &str,
+        masked: Option<std::ops::Range<usize>>,
+    ) {
         let mut file = Source {
             path,
             lines: text.lines().collect(),
@@ -39,7 +50,7 @@ impl Calls {
         };
         match lang {
             "toml" | "json" => manifest::inspect(&mut file, text),
-            "rust" => rust::inspect(&mut file, text),
+            "rust" => rust::inspect(&mut file, text, masked),
             "python" => python::inspect(&mut file),
             "javascript" | "typescript" | "vue" | "svelte" => web::inspect(&mut file),
             "slint" | "qml" => ui::inspect(&mut file, text),
