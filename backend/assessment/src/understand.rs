@@ -195,6 +195,44 @@ fn merge_answer(current: &mut Answer, additional: Answer) {
     }
 }
 
+/// A task keeps one display area. Scope still needs the evidence from every
+/// other area that examined it, without assigning that evidence to its peers.
+fn link_answers(
+    supplied: Vec<Answer>,
+    displaced: &BTreeMap<String, BTreeSet<String>>,
+    operations: &[Operation],
+) -> BTreeMap<(String, String), Answer> {
+    let areas: BTreeSet<_> = operations.iter().map(|op| &op.area).collect();
+    let mut linked = BTreeMap::new();
+    let mut keep = |row: Answer| {
+        let key = (row.subject.clone(), row.question_id.clone());
+        if let Some(first) = linked.get_mut(&key) {
+            merge_answer(first, row);
+        } else {
+            linked.insert(key, row);
+        }
+    };
+    for row in supplied {
+        if let Some(ids) = displaced.get(&row.subject) {
+            for id in ids {
+                let mut shared = row.clone();
+                shared.subject.clone_from(id);
+                for text in [&mut shared.answer, &mut shared.unresolved] {
+                    if !text.is_empty() {
+                        *text = format!("{} — {text}", row.subject);
+                    }
+                }
+                keep(shared);
+            }
+            if !areas.contains(&row.subject) {
+                continue;
+            }
+        }
+        keep(row);
+    }
+    linked
+}
+
 /// Several workers can trace the same entry point through different branches.
 /// Compare effects only at the same observation, including later pairs of
 /// workers. Leave semantic differences between descriptions to scope review.
@@ -224,7 +262,7 @@ fn combine(
 ) -> Assessment {
     let mut summary = String::new();
     let mut views = BTreeMap::<String, Vec<Operation>>::new();
-    let mut answers = BTreeMap::new();
+    let mut supplied = Vec::new();
     let mut surfaces: BTreeSet<_> = index.surfaces.iter().map(|s| s.id.clone()).collect();
     for (part, extra) in parts {
         if summary.is_empty() {
@@ -234,14 +272,7 @@ fn combine(
         for op in part.operations {
             views.entry(op.id.clone()).or_default().push(op);
         }
-        for answer in part.answers {
-            let key = (answer.subject.clone(), answer.question_id.clone());
-            if let Some(original) = answers.get_mut(&key) {
-                merge_answer(original, answer);
-            } else {
-                answers.insert(key, answer);
-            }
-        }
+        supplied.extend(part.answers);
         for s in extra {
             if surfaces.insert(s.id.clone()) {
                 index.surfaces.push(s);
@@ -249,6 +280,7 @@ fn combine(
         }
     }
     let mut operations = Vec::with_capacity(views.len());
+    let mut displaced = BTreeMap::<String, BTreeSet<String>>::new();
     for (_, mut group) in views {
         let conflict = conflicting_effects(&group);
         // Lead with a supported observation. Keep other views, including
@@ -257,6 +289,12 @@ fn combine(
         let mut group = group.into_iter();
         let mut op = group.next().unwrap();
         for other in group {
+            if other.area != op.area && other.area != "product" {
+                displaced
+                    .entry(other.area)
+                    .or_default()
+                    .insert(op.id.clone());
+            }
             extend_unique(&mut op.evidence, other.evidence);
             extend_unique(&mut op.surface_ids, other.surface_ids);
             extend_unique(&mut op.questions, other.questions);
@@ -271,8 +309,19 @@ fn combine(
         }
         operations.push(op);
     }
-    for op in operations.iter().filter(|op| op.basis == "conflicting") {
-        if let Some(row) = answers.get_mut(&(op.id.clone(), "Q1".into())) {
+    let mut answers = link_answers(supplied, &displaced, &operations);
+    for op in &operations {
+        // An answer from another group can close an earlier omission.
+        for id in &op.questions {
+            if !answers.contains_key(&(op.id.clone(), id.clone()))
+                && !answers.contains_key(&(op.area.clone(), id.clone()))
+            {
+                gaps.push(format!("{id} remains unexamined for {}.", op.id));
+            }
+        }
+        if op.basis == "conflicting"
+            && let Some(row) = answers.get_mut(&(op.id.clone(), "Q1".into()))
+        {
             row.status = "conflicting".into();
             if row.unresolved.is_empty() {
                 row.unresolved = "Which effect is required for this task?".into();
@@ -476,6 +525,86 @@ mod tests {
         assert_eq!(result.answers[0].status, "conflicting");
         assert_eq!(result.answers[0].answer, "Refused.\nAccepted.");
         assert_eq!(result.answers[0].evidence, ["a.py:1", "b.py:1"]);
+    }
+
+    #[test]
+    fn shared_answers_follow_a_task_when_views_use_different_areas() {
+        let task = |id: &str, area: &str| Operation {
+            id: id.into(),
+            area: area.into(),
+            questions: vec!["Q5".into(), "Q8".into()],
+            ..Default::default()
+        };
+        let claim = |subject: &str, question: &str, status: &str, text: &str| Answer {
+            subject: subject.into(),
+            question_id: question.into(),
+            status: status.into(),
+            answer: text.into(),
+            evidence: vec![format!("{subject}.rs:1")],
+            ..Default::default()
+        };
+        let edit = Assessment {
+            operations: vec![task("save", "Editor"), task("close", "Editor")],
+            answers: vec![claim("save", "P4", "supported", "Local folders")],
+            ..Default::default()
+        };
+        let disk = Assessment {
+            operations: vec![task("save", "Storage"), task("copy", "Storage")],
+            answers: vec![claim("Storage", "Q5", "supported", "Read the new file")],
+            ..Default::default()
+        };
+        let remote = Assessment {
+            operations: vec![task("save", "Sync")],
+            answers: vec![
+                claim("Sync", "P4", "conflicting", "Remote support disputed"),
+                Answer {
+                    unresolved: "Who releases the lock?".into(),
+                    ..claim("Sync", "Q8", "unknown", "")
+                },
+            ],
+            ..Default::default()
+        };
+        let overview = Assessment {
+            operations: vec![task("save", "product")],
+            answers: vec![claim("product", "P4", "supported", "All supported builds")],
+            ..Default::default()
+        };
+        let result = combine(
+            &mut Inventory::default(),
+            "v2",
+            vec![
+                (edit, vec![]),
+                (disk, vec![]),
+                (remote, vec![]),
+                (overview, vec![]),
+            ],
+            vec![],
+        );
+        let get = |subject: &str, question: &str| {
+            result
+                .answers
+                .iter()
+                .find(|r| r.subject == subject && r.question_id == question)
+        };
+        let p4 = get("save", "P4").unwrap();
+        assert_eq!(p4.status, "conflicting");
+        assert_eq!(p4.evidence, ["save.rs:1", "Sync.rs:1"]);
+        assert!(p4.answer.contains("Sync — Remote support disputed"));
+        assert_eq!(
+            get("save", "Q8").unwrap().unresolved,
+            "Sync — Who releases the lock?"
+        );
+        assert!(get("Sync", "P4").is_none());
+        assert!(get("product", "P4").is_some());
+        assert!(get("Storage", "Q5").is_some());
+        assert!(get("save", "Q5").is_some());
+        assert!(get("Editor", "Q5").is_none());
+        assert!(
+            result
+                .gaps
+                .contains(&"Q5 remains unexamined for close.".into())
+        );
+        assert!(!result.gaps.iter().any(|g| g.ends_with("for save.")));
     }
 
     #[tokio::test]

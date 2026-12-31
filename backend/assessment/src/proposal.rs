@@ -116,8 +116,8 @@ impl References<'_> {
 }
 
 impl Proposal {
-    /// Preserve valid siblings when one record fails. Expose each discarded
-    /// link and every activated question that lacks a disposition.
+    /// Preserve valid siblings when one record fails. Check unanswered
+    /// questions after combining the evidence from all work groups.
     pub fn ground(self, refs: &References) -> (Assessment, Vec<Surface>) {
         let mut result = Assessment {
             schema_version: 1,
@@ -263,45 +263,37 @@ impl Proposal {
         for op in &mut result.operations {
             op.questions.sort();
             op.questions.dedup();
-            for id in &op.questions {
-                if [&op.id, &op.area]
-                    .iter()
-                    .any(|s| answered.contains(&((*s).clone(), id.clone())))
-                {
-                    continue;
-                }
-                if id == "Q1" {
-                    let status = match op.basis.as_str() {
-                        "unknown" | "conflicting" => op.basis.clone(),
-                        _ => "supported".into(),
-                    };
-                    result.answers.push(Answer {
-                        subject: op.id.clone(),
-                        question_id: id.clone(),
-                        status,
-                        evidence: op.evidence.clone(),
-                        answer: format!(
-                            "{}. {} {} {} Expected {} Prohibited {} Observe {}",
-                            op.actor,
-                            op.preconditions,
-                            op.action,
-                            op.configurations.join(", "),
-                            op.expected,
-                            op.prohibited,
-                            op.observation
-                        ),
-                        unresolved: if op.expected.trim().is_empty() {
-                            "What result must this operation produce?".into()
-                        } else {
-                            String::new()
-                        },
-                    });
-                } else {
-                    result
-                        .gaps
-                        .push(format!("{id} remains unexamined for {}.", op.id));
-                }
+            if [&op.id, &op.area]
+                .into_iter()
+                .any(|subject| answered.contains(&(subject.clone(), "Q1".into())))
+            {
+                continue;
             }
+            let status = match op.basis.as_str() {
+                "unknown" | "conflicting" => op.basis.clone(),
+                _ => "supported".into(),
+            };
+            result.answers.push(Answer {
+                subject: op.id.clone(),
+                question_id: "Q1".into(),
+                status,
+                evidence: op.evidence.clone(),
+                answer: format!(
+                    "{}. {} {} {} Expected {} Prohibited {} Observe {}",
+                    op.actor,
+                    op.preconditions,
+                    op.action,
+                    op.configurations.join(", "),
+                    op.expected,
+                    op.prohibited,
+                    op.observation
+                ),
+                unresolved: if op.expected.trim().is_empty() {
+                    "What result must this operation produce?".into()
+                } else {
+                    String::new()
+                },
+            });
         }
         (result, extra)
     }
@@ -368,7 +360,7 @@ mod tests {
         assert_eq!(result.operations[0].surface_ids, ["op_actual"]);
         assert_eq!(result.answers[0].subject, "op_actual");
         assert!(result.answers.iter().any(|a| a.question_id == "Q1"));
-        assert!(result.gaps.iter().any(|g| g.contains("Q6")));
+        assert!(result.operations[0].questions.contains(&"Q6".into()));
     }
 
     #[test]
@@ -401,7 +393,7 @@ mod tests {
                 .iter()
                 .all(|answer| answer.status == "unknown" && !answer.unresolved.is_empty())
         );
-        assert!(result.gaps.iter().any(|g| g.contains("Q6")));
+        assert!(result.operations[0].questions.contains(&"Q6".into()));
     }
 
     #[test]
@@ -420,7 +412,7 @@ mod tests {
             ..Default::default()
         };
         let (result, _) = reply.ground(&refs);
-        assert!(!result.gaps.iter().any(|g| g.contains("Q9")));
+        assert!(!result.operations[0].questions.contains(&"Q9".into()));
 
         let mut interactive = candidate;
         interactive.questions.push("Q9".into());
@@ -429,7 +421,7 @@ mod tests {
             ..Default::default()
         };
         let (result, _) = reply.ground(&refs);
-        assert!(result.gaps.iter().any(|g| g.contains("Q9")));
+        assert!(result.operations[0].questions.contains(&"Q9".into()));
     }
 
     #[test]
