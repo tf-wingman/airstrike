@@ -3,6 +3,8 @@
 
 pub mod evidence;
 mod existing;
+mod inspect;
+pub use inspect::inspect;
 pub mod proposal;
 mod understand;
 pub use existing::{Existing, ExistingSuite};

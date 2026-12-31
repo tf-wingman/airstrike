@@ -1,0 +1,5 @@
+Inspect only the supplied upstream test sources and configuration. For each assigned path and runner, answer Q11. Keep this analysis independent of the product assessment. Do not generate tests, execute commands, access remote suites or infer a passing result.
+
+Use the exact path and runner from the assignment, including "unknown" when necessary. Identify the testing boundary from the implementation catalog. Select "unknown" for mixed or unclear implementations. Name the owner and executor only when the evidence identifies them. Identify setup, fixtures, variants, key observations and limits. Give the relevant assertion and where it occurs relative to the action. Distinguish a mock expectation from an observation of actual stored state. Mark inaccessible checks and unknown runner collection as gaps.
+
+Return one record for each assigned path and runner. Use evidence strings of the form path:line from the supplied numbered lines. Cite at least one line from the suite itself. Keep statements brief and concrete. Do not reproduce secrets, source bodies or logs. Record ambiguous, missing or contradictory evidence explicitly.

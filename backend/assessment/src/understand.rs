@@ -316,7 +316,11 @@ mod tests {
             0,
             mpsc::unbounded_channel().0,
         );
-        let result = understand(&ctx).await.unwrap();
+        let copy = ctx.clone();
+        let result = tokio::spawn(async move { understand(&copy).await })
+            .await
+            .unwrap()
+            .unwrap();
         let saved = &result.files[INVENTORY_PATH];
         let inventory: Inventory = serde_json::from_str(saved).unwrap();
         assert!(inventory.blind);
