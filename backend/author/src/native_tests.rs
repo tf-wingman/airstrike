@@ -209,6 +209,23 @@ async fn generated_cargo_selectors_and_assertions() {
 }
 
 #[tokio::test]
+#[ignore = "requires Linux worker with serde_json 1 in its offline Cargo registry"]
+async fn generated_cargo_can_inspect_json_when_the_product_does_not_reexport_the_parser() {
+    exercise(
+        "cargo",
+        r#"use serde_json::Value;
+        fn exercise(probe: &Probe) {
+            if probe.variant == "blocked" {
+                return probe.blocked("title", "Missing product executable");
+            }
+            let expected: Value = serde_json::from_str(&probe.expected("title")).unwrap();
+            probe.check("title", "null", expected.is_null());
+        }"#,
+    )
+    .await;
+}
+
+#[tokio::test]
 #[ignore = "requires Linux worker with Playwright and Chromium"]
 async fn generated_playwright_selectors_and_assertions() {
     exercise(

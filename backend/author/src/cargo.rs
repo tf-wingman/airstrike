@@ -85,6 +85,18 @@ pub fn render(
     );
     if !proposal.crates.is_empty() {
         manifest.push_str("\n[package.metadata.airstrike]\nuse-product-lock = true\n");
+    }
+    // A product's transitive dependencies are not visible to its test crate.
+    // Only the documented JSON helper may come from the offline registry.
+    let json = proposal
+        .code
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|word| word == "serde_json")
+        && !proposal
+            .crates
+            .iter()
+            .any(|dep| matches!(dep.name.as_str(), "serde_json" | "serde-json"));
+    if !proposal.crates.is_empty() || json {
         manifest.push_str("\n[dependencies]\n");
         for dep in &proposal.crates {
             writeln!(
@@ -92,6 +104,9 @@ pub fn render(
                 "{} = {{ path = \"/source/{}\" }}",
                 dep.name, dep.path
             )?;
+        }
+        if json {
+            manifest.push_str("serde_json = \"1\"\n");
         }
     }
     // Each build runs in disposable storage. Keep test assertions enabled
@@ -215,5 +230,27 @@ mod tests {
             manifest.contains("[dependencies]\nviewer = { path = \"/source/crates/viewer\" }\n")
         );
         assert!(manifest.contains("[profile.test]\ndebug = 0\nincremental = false\n"));
+        assert!(!manifest.contains("serde_json"));
+    }
+
+    #[test]
+    fn json_calls_have_a_direct_dependency_without_shadowing_a_local_library() {
+        let mut input = crate::proposal::tests::proposal();
+        input["runner"] = serde_json::json!("cargo");
+        input["code"] = serde_json::json!("use serde_json::Value; fn exercise(_: &Probe) {}");
+        for name in ["viewer", "serde_json", "serde-json"] {
+            input["crates"] = serde_json::json!([{"name":name,"path":"core"}]);
+            let p = serde_json::from_value(input.clone()).unwrap();
+            let mut out = Output::default();
+            render(&mut out, "tests/read", "read", &p, &BTreeMap::new()).unwrap();
+            let text = &out.files["tests/read/Cargo.toml"];
+            let manifest = text.parse::<toml::Table>().unwrap();
+            let deps = &manifest["dependencies"];
+            assert_eq!(deps[name]["path"].as_str(), Some("/source/core"));
+            assert_eq!(
+                deps.get("serde_json").and_then(toml::Value::as_str),
+                (name == "viewer").then_some("1")
+            );
+        }
     }
 }

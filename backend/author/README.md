@@ -45,6 +45,10 @@ directory before collection. Cargo resolves offline and can add the test
 crate there. An explicit test lockfile takes precedence. The original
 source and test checkouts stay unchanged.
 
+For Rust tests that use `serde_json`, the writer declares version 1 as a
+direct dependency. Provision it in the worker's offline Cargo registry.
+A product path dependency with that name takes precedence.
+
 | Product test path | Contents |
 | --- | --- |
 | `tests/<profile>/` | Native test and resolved input rows for one revision and target set |
