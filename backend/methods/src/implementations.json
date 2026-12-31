@@ -2,7 +2,7 @@
   {
     "id":"direct","version":1,"title":"Direct call",
     "boundaries":["function","component"],
-    "methods":["example","boundary","decision_table","workflow","recovery","property","reference","metamorphic","fuzz","performance","schedule"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","fuzz","performance","schedule"],
     "observations":["return","state","resource","metric"],
     "tools":"pytest or cargo test with an importable build.",
     "fixtures":"Fresh in-process state and controlled neighbors.",
@@ -14,7 +14,7 @@
   {
     "id":"cli","version":1,"title":"Command",
     "boundaries":["process","component"],
-    "methods":["example","boundary","decision_table","workflow","recovery","property","reference","metamorphic","fuzz","performance"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","fuzz","performance"],
     "observations":["output","state","saved","resource","metric"],
     "tools":"pytest or cargo test with process control and the selected executable.",
     "fixtures":"A disposable working directory, explicit environment and isolated data.",
@@ -26,7 +26,7 @@
   {
     "id":"service","version":1,"title":"Service request",
     "boundaries":["interface","integration"],
-    "methods":["example","boundary","decision_table","workflow","recovery","property","reference","metamorphic","performance","schedule"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","performance","schedule"],
     "observations":["request","reply","state","saved","metric"],
     "tools":"pytest, cargo test or Playwright Test with a client for the actual interface.",
     "fixtures":"A controlled service, isolated records and separate user sessions.",
@@ -38,7 +38,7 @@
   {
     "id":"browser","version":1,"title":"Browser journey",
     "boundaries":["browser","user journey"],
-    "methods":["example","boundary","decision_table","workflow","reference","metamorphic","performance"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","reference","metamorphic","performance"],
     "observations":["rendered","request","reply","metric"],
     "tools":"Playwright Test with the selected browser and a reachable page.",
     "fixtures":"An isolated browser context per actor, test accounts and seeded records.",
@@ -50,7 +50,7 @@
   {
     "id":"worker","version":1,"title":"Controlled worker or cluster",
     "boundaries":["worker","cluster"],
-    "methods":["example","boundary","decision_table","workflow","recovery","property","reference","metamorphic","performance","schedule"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","performance","schedule"],
     "observations":["state","saved","order","effects","resource","metric"],
     "tools":"pytest or cargo test with control of owned workers and event barriers.",
     "fixtures":"Disposable queues or nodes, isolated storage and an independent observer.",
@@ -62,7 +62,7 @@
   {
     "id":"package","version":1,"title":"Installed artifact",
     "boundaries":["installation","upgrade","compatibility"],
-    "methods":["example","boundary","decision_table","workflow","recovery","reference","performance"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","recovery","reference","performance"],
     "observations":["installation","output","state","saved","resource","metric"],
     "tools":"pytest or cargo test with an authorized disposable host and package tooling.",
     "fixtures":"Identified start and target packages, supported host and disposable user data.",
@@ -74,7 +74,7 @@
   {
     "id":"manual","version":1,"title":"Assigned human observation",
     "boundaries":["physical interaction","human judgment"],
-    "methods":["example","boundary","decision_table","workflow","reference"],
+    "methods":["example","boundary","decision_table","pairwise","workflow","reference"],
     "observations":["human","rendered","output","installation"],
     "tools":"An assigned observer with access to the selected target.",
     "fixtures":"Identified target, initial state and explicit comparison rule.",

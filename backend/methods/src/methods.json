@@ -30,6 +30,12 @@
     "required":["interruption","retry"],"example":{"interruption":"After write, before reply","retry":"Submit the same key"}
   },
   {
+    "id":"pairwise","version":1,"title":"Pairwise configuration coverage",
+    "applicability":"Supported options interact and exhaustive rows cost too much.",
+    "instructions":"Name the factors and scalar levels. Each constraint excludes a partial row that cannot be invoked. Keep executable refusals. Preserve complete required rows first, including known higher-order interactions. Give each selected row an expected result. Use selection sample for missing feasible pairs. Compare planned and observed pairs with the same independently derived total.",
+    "required":["factors","constraints","selection"],"example":{"factors":{"role":["admin","viewer"],"mode":["empty","full"]},"constraints":[{"role":"viewer","mode":"empty"}],"required":[{"role":"admin","mode":"full"}],"selection":"pairwise"}
+  },
+  {
     "id":"property","version":1,"title":"Property-based testing",
     "applicability":"Many inputs obey an independently stated rule that a bounded generator can exercise.",
     "instructions":"Define the domain, generator, rule, trial limit and replay procedure. Generate inputs with the native harness. Record generator, actual checked trial count and replay seed together as evidence. Save failing inputs. A fixed fallback gives no generated coverage.",

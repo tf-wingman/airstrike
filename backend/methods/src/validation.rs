@@ -35,6 +35,9 @@ pub fn validate(id: &str, implementation_id: &str, parameters: &Value) -> Result
 
 pub(crate) fn validate_parameters(id: &str, parameters: &Value) -> Result<()> {
     let entry = method(id).with_context(|| format!("unknown testing method {id}"))?;
+    if id == "pairwise" {
+        return crate::pairwise::validate(parameters);
+    }
     let params = parameters
         .as_object()
         .context("parameters must be an object")?;
@@ -72,6 +75,8 @@ pub fn validate_variants(id: &str, parameters: &Value, variants: &Value) -> Resu
     let rows = variants.as_array().context("variants must be an array")?;
     if id == "decision_table" {
         decision_table(parameters, rows)?;
+    } else if id == "pairwise" {
+        crate::pairwise::validate_claim(parameters, rows)?;
     }
     Ok(())
 }
