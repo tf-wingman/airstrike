@@ -433,6 +433,19 @@ impl View<'_> {
             row.attempts.iter().map(|attempt| {
                 let mut label = if first_failure == Some(attempt.attempt) {
                     format!("{} · First failure", attempt.attempt)
+                } else if !attempt.started
+                    && !row.native_id.is_empty()
+                    && attempt.native_outcome.is_none()
+                {
+                    format!("{} · Start unknown", attempt.attempt)
+                } else if !attempt.started
+                    && row.native_id.is_empty()
+                    && attempt
+                        .checks
+                        .iter()
+                        .any(|c| !c.manual_by.is_empty() && c.manual.is_none())
+                {
+                    format!("{} · Manual check due", attempt.attempt)
                 } else if !attempt.started {
                     format!("{} · Did not start", attempt.attempt)
                 } else {

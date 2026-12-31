@@ -83,6 +83,33 @@ fn both_formats_preserve_failure_retry_and_cleanup() {
 }
 
 #[test]
+fn distinguish_unknown_native_start_from_skip_and_pending_manual_work() {
+    let (meta, plan, mut run) = sample();
+    for (native, label) in [
+        (None, "Start unknown"),
+        (Some(Outcome::Skipped), "Did not start"),
+        (None, "Manual check due"),
+    ] {
+        let row = &mut run.results[0];
+        let attempt = &mut row.attempts[0];
+        attempt.started = false;
+        attempt.native_outcome = native;
+        attempt.outcome = native.unwrap_or(Outcome::Unverified);
+        attempt.checks[0].outcome = Outcome::Unverified;
+        attempt.checks[0].actual = None;
+        row.outcome = attempt.outcome;
+        if label == "Manual check due" {
+            row.native_id.clear();
+            attempt.checks[0].manual_by = "Owner".into();
+        }
+        let output = render(&meta, &plan, &run, &layout()).unwrap();
+        for report in [&output.report_md, &output.report_html] {
+            assert!(report.contains(label), "Missing {label}");
+        }
+    }
+}
+
+#[test]
 fn large_lists_keep_each_link_and_put_failures_before_unverified_assignments() {
     let (mut meta, plan, mut run) = sample();
     meta.omissions = (0..24).map(|i| format!("Excluded area {i}")).collect();
