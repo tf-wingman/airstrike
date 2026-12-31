@@ -82,6 +82,7 @@ pub struct Catalog {
     pub directory: PathBuf,
     pub base: Inventory,
     runner: Vec<u8>,
+    manifest: Vec<u8>,
 }
 
 fn slug(key: &str) -> bool {
@@ -99,19 +100,21 @@ fn unique(keys: &[String]) -> bool {
 
 impl Catalog {
     pub fn load(directory: PathBuf) -> Result<Self> {
-        let mut base: Inventory =
-            serde_json::from_slice(&fs::read(directory.join("target.json"))?)?;
+        let manifest = fs::read(directory.join("target.json"))?;
+        let mut base: Inventory = serde_json::from_slice(&manifest)?;
         base.validate()?;
         let runner = fs::read(directory.join("runner.py"))?;
         Ok(Self {
             directory,
             base,
             runner,
+            manifest,
         })
     }
 
     pub fn unchanged(&self) -> bool {
         fs::read(self.directory.join("runner.py")).is_ok_and(|data| data == self.runner)
+            && fs::read(self.directory.join("target.json")).is_ok_and(|data| data == self.manifest)
     }
 
     pub async fn inventory(&self, pool: &PgPool) -> sqlx::Result<Inventory> {
