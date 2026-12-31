@@ -82,9 +82,15 @@ impl Assignment {
                 link.obligation_id
             );
             for id in &link.variant_ids {
+                let mandatory = self
+                    .obligations
+                    .iter()
+                    .any(|o| o.id == link.obligation_id && o.required);
                 ensure!(
-                    case.variants.iter().any(|v| &v.id == id),
-                    "Unknown variant {id}."
+                    case.variants
+                        .iter()
+                        .any(|v| &v.id == id && (!mandatory || v.required)),
+                    "Unknown or incorrectly optional variant {id}."
                 );
                 linked.insert(id);
             }
@@ -101,12 +107,12 @@ impl Assignment {
             });
             for resolved in case.resolve_all()? {
                 ensure!(
-                    resolved
-                        .steps
-                        .iter()
-                        .flat_map(|s| &s.checks)
-                        .any(|c| checks.contains(&c.id) && c.expected.as_ref() == Some(&expected)),
-                    "Add a required generation check with expected {expected}."
+                    resolved.steps.iter().flat_map(|s| &s.checks).any(|c| c.id
+                        != case.failure_check
+                        && c.comparison == "eq"
+                        && checks.contains(&c.id)
+                        && c.expected.as_ref() == Some(&expected)),
+                    "Add a required generation check with expected {expected}, separate from failure_check."
                 );
             }
         }
@@ -178,6 +184,36 @@ mod tests {
             }])
             .is_err()
         );
+    }
+
+    #[test]
+    fn cannot_downgrade_a_required_observation_to_an_optional_variant() {
+        let (mut work, mut case, link) = fixture();
+        work.obligations[0].required = true;
+        case["variants"][0]["required"] = json!(false);
+        assert!(work.validate(&case.to_string(), &[link]).is_err());
+    }
+
+    #[test]
+    fn require_a_property_observation_separate_from_generation_counts() {
+        let (mut work, mut case, mut link) = fixture();
+        work.obligations[0].method = "property".into();
+        case["method"] = json!("property");
+        case["parameters"] = json!({
+            "domain":"Names of length 1..10","generator":"names","trials":10,
+            "rule":"Renaming must not change the name","replay":"seed 1"
+        });
+        let counts = json!({"generator":"names","actual":10,"replay":"seed 1"});
+        case["steps"][0]["checks"][0]["expected"] = counts;
+        case["failure_check"] = json!("status");
+        link.check_ids = vec!["status".into()];
+        assert!(
+            work.validate(&case.to_string(), std::slice::from_ref(&link))
+                .is_err()
+        );
+        case["failure_check"] = json!("saved");
+        link.check_ids.push("saved".into());
+        assert!(work.validate(&case.to_string(), &[link]).is_ok());
     }
 
     #[test]
