@@ -4,7 +4,6 @@ The proposals below are for review. They give no runtime permission. Move an agr
 
 | Question | Suggested first choice | Why it matters |
 | --- | --- | --- |
-| Which exact GPT-6.1 model ID should the installation request? | Use `gpt-6.1-sol` if the user confirms it and the local app-server offers High. | The version and effort are fixed. Pinning the ID prevents a different model from changing a comparison. |
 | How should the product team store a case description? | Use a versioned JSON record with schema validation. Keep the [review sheet](cases.md) as the human view. | One loader can validate references and generate the same writer input. Prefer a different syntax only if editing the files directly is important. |
 | Which runner and result format should come first? | Choose one native runner from the first pilot. Start with its machine-readable output. | Prove that a writer can collect, run and trace a real check before adding adapters. |
 | Which database and permissions should AirStrike use? | Give the backend a dedicated database role. Reserve the supplied administrator for setup. Confirm the database name and grants before installation. | The connection address is known. The runtime privileges are open. |
