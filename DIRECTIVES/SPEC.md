@@ -49,7 +49,7 @@ Neither agents nor users can add methods through AirStrike. Developers introduce
 
 Feature Testing is AirStrike’s first supported method. A product can have multiple named Spec Matrices, one per feature testing group. All configurations for a group belong to its matrix.
 
-Each multidimensional matrix defines its own dimensions and operations. Dimensions identify a cell. Cell attributes specify whether to run the operation and what outcome to expect.
+Each Spec Matrix is multidimensional and can define custom dimensions alongside Host, Resource and Operation. Each matrix specifies the permitted values for each dimension.
 
 | Initial field | Role | Meaning |
 |---|---|---|
@@ -59,6 +59,8 @@ Each multidimensional matrix defines its own dimensions and operations. Dimensio
 | Enabled | Cell attribute | Whether to execute or skip the operation |
 | Expected outcome | Cell attribute | The observable result required for the operation to pass |
 
-Within a matrix, each host and resource combination can have its own operations. Each operation can be enabled independently and have a different expected outcome at each coordinate. To verify that the product rejects an operation, enable the cell and specify the expected rejection.
+AirStrike deterministically generates the Cartesian product of the permitted value sets. Each combination identifies one potential cell. Compatibility constraints and coverage selection are separate from generation. A run need not include every generated cell.
 
-Each matrix supports additional dimensions and cell attributes. The UI can display different two-dimensional views of the same matrix.
+Each configuration can have its own applicable operations. Each cell independently specifies whether to run the operation and what outcome to expect. To verify that the product rejects an operation, enable the cell and specify the expected rejection.
+
+Each matrix supports additional cell attributes. The UI can display different two-dimensional views of the same matrix.
