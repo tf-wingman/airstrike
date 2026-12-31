@@ -143,13 +143,7 @@ fn check_instruction(text: &str) -> Result<()> {
 }
 
 impl Workflow {
-    /// Revalidate the effective permissions while the project row is locked.
-    pub(super) async fn authorize(
-        &self,
-        db: &mut PgConnection,
-        repo: &Repo,
-        maintenance: bool,
-    ) -> Result<()> {
+    async fn validate_settings(&self, db: &mut PgConnection) -> Result<()> {
         let row = sqlx::query("SELECT * FROM workspace.project WHERE id=$1")
             .bind(self.project_id)
             .fetch_one(db)
@@ -159,12 +153,54 @@ impl Workflow {
                 "The project settings changed. Start a new assessment.",
             ));
         }
-        if !maintenance && repo.source_head()?.unwrap_or_default() != self.source_revision {
+        Ok(())
+    }
+
+    /// Revalidate the effective permissions while the project row is locked.
+    pub(super) async fn authorize(
+        &self,
+        db: &mut PgConnection,
+        repo: &Repo,
+        maintenance: bool,
+    ) -> Result<()> {
+        self.validate_settings(db).await?;
+        if maintenance {
+            // An execution retry can commit a new report before its notification
+            // reaches this workflow. Never read or publish under the old approval.
+            let current: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                     SELECT FROM execution.report p JOIN planning.event e
+                       ON e.stage_id=$1 AND e.kind='report_assigned'
+                       AND e.detail->>'report_id'=p.id::text
+                     WHERE p.run_id=r.id AND p.generation=r.generation)
+                 FROM execution.run r WHERE r.id=$2 AND r.project_id=$3 FOR SHARE",
+            )
+            .bind(self.assignment(Kind::Implement).id)
+            .bind(self.assignment(Kind::Maintain).run_id)
+            .bind(self.project_id)
+            .fetch_one(db)
+            .await?;
+            if !current {
+                return Err(Error::conflict(
+                    "The run report changed. Review the new report.",
+                ));
+            }
+        } else if repo.source_head()?.unwrap_or_default() != self.source_revision {
             return Err(Error::conflict(
                 "The product revision changed. Start a new assessment.",
             ));
         }
         Ok(())
+    }
+
+    fn stop(&mut self, kind: Kind, stage: Option<&airstrike_harness::Stage>, message: &str) {
+        let assignment = &mut self.stages[kind as usize];
+        if let Some(stage) = stage {
+            let spent = stage.spent() as i32;
+            self.turns += spent - assignment.spent;
+            assignment.spent = spent;
+        }
+        assignment.finish(Status::Stopped, message);
     }
 
     pub(super) async fn dispatch(
@@ -365,14 +401,9 @@ async fn control(
         }
         Action::Stop => {
             interrupt = app.workflows.active(key).await;
-            let assignment = &mut flow.stages[kind as usize];
-            if let Some(stage) = &interrupt {
-                let spent = stage.spent() as i32;
-                flow.turns += spent - assignment.spent;
-                assignment.spent = spent;
-            }
-            assignment.finish(
-                Status::Stopped,
+            flow.stop(
+                kind,
+                interrupt.as_ref(),
                 "Stopped by the user. Earlier commits are unchanged.",
             );
             claimed = flow.dispatch(&mut tx, &profile, None).await?;
@@ -424,7 +455,7 @@ pub(crate) async fn on_report(app: &App, project: Uuid, run: Uuid) -> Result<()>
     if flow.assignment(Kind::Implement).status != Status::Completed {
         return Ok(());
     }
-    flow.authorize(&mut tx, &product.repo, true).await?;
+    flow.validate_settings(&mut tx).await?;
     let key = flow.assignment(Kind::Implement).id;
     let report: Uuid = sqlx::query_scalar(
         "SELECT p.id FROM execution.run r JOIN execution.report p ON p.run_id=r.id AND p.generation=r.generation
@@ -441,15 +472,29 @@ pub(crate) async fn on_report(app: &App, project: Uuid, run: Uuid) -> Result<()>
     if requested.rows_affected() == 0 {
         return Ok(());
     }
-    let review = &mut flow.stages[Kind::Maintain as usize];
+    let mut interrupt = None;
+    let review = flow.assignment(Kind::Maintain);
     // A retry or a manual observation changed the exact report under review.
     // Invalidate that approval target, without interrupting a different run.
-    if review.status == Status::Waiting && review.run_id == Some(run) {
-        review.replace();
+    if review.run_id == Some(run) && review.status != Status::Completed {
+        if review.status == Status::Running {
+            let prior = review.id;
+            interrupt = app.workflows.active(prior).await;
+            flow.stop(
+                Kind::Maintain,
+                interrupt.as_ref(),
+                "A newer report replaced this review.",
+            );
+            flow.save(&mut tx, Some(prior)).await?;
+        }
+        flow.stages[Kind::Maintain as usize].replace();
     }
     flow.head = product.repo.head()?;
     let ids = flow.dispatch(&mut tx, &profile, None).await?;
     tx.commit().await?;
+    if let Some(stage) = interrupt {
+        stage.stop();
+    }
     worker::launch(app.clone(), &flow, ids);
     Ok(())
 }

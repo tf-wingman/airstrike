@@ -1,6 +1,10 @@
 //! These integration tests use a disposable database and local Git fixtures.
 //! The only worker the tests start records that upstream test access is withheld.
-use super::{proposal::Proposal, state::Status, store};
+use super::{
+    proposal::Proposal,
+    state::{Kind, Status},
+    store,
+};
 use crate::{
     App,
     api_tests::{ok, send},
@@ -243,4 +247,45 @@ async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
     assert_eq!(next["stages"][5]["attempt"], 2);
     super::on_report(&state, project, second).await.unwrap();
     assert_eq!(ok(&router, "GET", &url, Value::Null).await, next);
+
+    // A retry can save new evidence after approval and before the worker
+    // submits its result. Check both sides of the report notification.
+    let repo = state.project(project).await.unwrap().repo;
+    let mut tx = store::lock(&state, project).await.unwrap();
+    flow.authorize(&mut tx, &repo, true).await.unwrap();
+    let [prior] = flow
+        .dispatch(&mut tx, &profile, Some(Kind::Maintain))
+        .await
+        .unwrap()
+        .try_into()
+        .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "WITH changed AS (
+            UPDATE execution.run SET generation=2 WHERE id=$1 RETURNING id
+         ) INSERT INTO execution.report
+            (run_id,generation,counts,result,summary_md,summary_html,report_md,report_html,parser_revision)
+          SELECT id,2,'{}',$2,'','','','','test' FROM changed",
+    ).bind(second).bind(json!({"results":[],"events":[]})).execute(&state.db).await.unwrap();
+    let mut tx = store::lock(&state, project).await.unwrap();
+    assert!(flow.authorize(&mut tx, &repo, true).await.is_err());
+    tx.rollback().await.unwrap();
+    super::on_report(&state, project, second).await.unwrap();
+    let updated = ok(&router, "GET", &url, Value::Null).await;
+    assert_eq!(updated["stages"][5]["run_id"], second.to_string());
+    assert_eq!(updated["stages"][5]["status"], "waiting");
+    assert_eq!(updated["stages"][5]["attempt"], 3);
+    let status: String = sqlx::query_scalar("SELECT status FROM planning.stage WHERE id=$1")
+        .bind(prior)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(status, "stopped");
+    let stale = json!({"stage":"maintain","action":"approve","assignment_id":prior});
+    assert_eq!(
+        send(&router, "POST", &format!("{url}/control"), stale)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
 }
