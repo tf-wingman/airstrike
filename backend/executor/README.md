@@ -32,7 +32,11 @@ Start a new run after any change to the frozen inputs. A completed campaign can 
 
 ## Evidence
 
-Use `AIRSTRIKE_EVENTS` to record observations at the specified step. A native pass alone cannot confirm a required check. A `$output` reference needs an earlier capture in the same attempt. A `$rule` reference has no evaluator yet and cannot supply a pass. Record manual checks through `observe` against the exact revision, target and attempt.
+Use `AIRSTRIKE_EVENTS` to record observations at the specified step. A native pass alone cannot confirm a required check.
+
+- A `$output` reference needs an earlier capture in the same attempt.
+- The server resolves each [pinned rule](../cases/README.md) to a literal before dispatch. An unresolved `$rule` cannot supply a pass.
+- Record manual checks through `observe` against the exact revision, target and attempt.
 
 The run's ignored output directory contains a private `.executor` checkpoint and one `invocation-N` directory per command. Keep these files out of Git. Use `read_checkpoint` to restore a saved result. Use `reinterpret` with verified original files to apply a parser correction. Neither operation starts a runner.
 

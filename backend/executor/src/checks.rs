@@ -171,7 +171,7 @@ fn observations(
             if let Some(id) = rule
                 && result.outcome == Unverified
             {
-                result.reason = format!("No supported evaluator for reference rule {id}");
+                result.reason = format!("No frozen value for reference rule {id}");
             }
             checks.push(result);
         }
@@ -423,6 +423,27 @@ mod tests {
         assert_eq!(row.outcome, Unverified);
         assert!(row.reason.contains("reference rule policy"));
         assert!(row.attempts[0].checks[0].expected.is_none());
+    }
+
+    #[test]
+    fn resolved_rule_literals_drive_the_observation_comparison() {
+        let (mut case, binding, mut row, mut native) = sample();
+        case.rules.insert("policy".into(), "1".into());
+        case.steps[1].checks[0].expected = Some(json!({"$rule":"policy"}));
+        let frozen = case
+            .with_rule_values(|path| {
+                assert_eq!(path, "fixtures/rules/policy.json");
+                Ok(json!({"id":"policy", "version":"1", "expected":403}))
+            })
+            .unwrap();
+        row.record(&frozen, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Passed);
+        assert_eq!(row.attempts[0].checks[0].expected, Some(json!(403)));
+        native.observations[0].actual = json!(200);
+        row.record(&frozen, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Failed);
     }
 
     #[test]
