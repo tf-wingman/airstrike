@@ -72,3 +72,55 @@ it('opens the frozen case and a specific evidence path, retaining earlier attemp
   await waitFor(() => expect(actions).toEqual([{ action: 'retry', generation: 7 }]))
   expect(screen.getByText('First failure')).toBeTruthy()
 })
+
+it('opens the linked attempt, shows its frozen action and protects unsaved manual input', async () => {
+  const user = userEvent.setup()
+  const props = page({ run: 'r1', case_id: 'read', variant: 'viewer', target: 'host', attempt: '2' })
+  const observation = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/observe')) {
+      observation(JSON.parse(String(init.body)))
+      return Response.json({})
+    }
+    if (path.includes('/resolve?')) {
+      expect(path).toContain('case_id=read&variant=viewer&revision=frozen')
+      return Response.json({
+        case_id: 'read', revision: 4, variant: { id: 'viewer' },
+        steps: [{ id: 'refresh', action: 'Read the document again', checks: [{ id: 'name', observed: 'Stored name' }] }],
+      })
+    }
+    return Response.json({
+      ...run, status: 'completed', unavailable: ['missing.txt'],
+      result: {
+        issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
+        results: [{
+          case_id: 'read', variant_id: 'viewer', revision: 4, target: 'host', outcome: 'unverified',
+          attempts: [{
+            attempt: 2, started: true, outcome: 'unverified', evidence: ['missing.txt'],
+            checks: [{ step_id: 'refresh', check_id: 'name', expected: 'D', outcome: 'unverified', manual_by: 'Operator', comparison: 'eq' }],
+          }],
+        }],
+      },
+    })
+  }))
+  render(<Runs {...props} />)
+  expect(await screen.findByText('Read the document again')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Attempt 2' }))
+  expect(screen.queryByRole('link', { name: 'missing.txt' })).toBeNull()
+  await user.click(screen.getByText(/Record manual check/))
+  await user.type(screen.getByLabelText('Action performed'), 'Read')
+  const search = screen.getByRole<HTMLInputElement>('searchbox')
+  expect(search.matches(':disabled')).toBe(true)
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true, check_id: 'name' }))
+  await user.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(search.matches(':disabled')).toBe(false)
+  await user.type(screen.getByLabelText('Action performed'), 'Read again')
+  await user.type(screen.getByLabelText('Actual observation'), 'D')
+  await user.type(screen.getByLabelText('Evidence or reference'), 'Change log')
+  await user.click(screen.getByRole('button', { name: 'Save observation' }))
+  expect(observation).toHaveBeenCalledWith({
+    generation: 7, case_id: 'read', revision: 4, variant_id: 'viewer', target: 'host',
+    attempt: 2, check_id: 'name', action: 'Read again', actual: 'D', evidence: 'Change log', judgment: null,
+  })
+  expect(search.matches(':disabled')).toBe(false)
+})

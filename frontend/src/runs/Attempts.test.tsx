@@ -44,10 +44,10 @@ it('keeps missing actual distinct from null and records a manual judgment on the
   await user.type(screen.getByLabelText('Action performed'), 'Reload')
   await user.type(screen.getByLabelText('Actual observation'), 'null')
   await user.type(screen.getByLabelText('Evidence or reference'), 'Station log')
-  await user.click(screen.getByRole('button'))
+  await user.click(screen.getByRole('button', { name: 'Save observation' }))
   expect(observe).not.toHaveBeenCalled()
   await user.selectOptions(screen.getByLabelText(/Does the observation/), 'no')
-  await user.click(screen.getByRole('button'))
+  await user.click(screen.getByRole('button', { name: 'Save observation' }))
   expect(observe).toHaveBeenCalledWith({
     case_id: 'rename', revision: 3, variant_id: 'viewer', target: 'test-2', attempt: 1, check_id: 'name',
     actual: null, evidence: 'Station log', action: 'Reload', judgment: false,

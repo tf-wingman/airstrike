@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, RefreshCw, RotateCcw, Square } from 'lucide-react'
 import { api, message, useResource } from '../api'
+import type { ResolvedCase } from '../suites/records'
 import type { PageProps } from '../types'
 import { Attempts } from './Attempts'
 import { Files } from './History'
@@ -43,7 +44,7 @@ function Progress({ run }: { run: Run }) {
   </section>
 }
 
-function Controls({ run, path, refresh }: { run: Run; path: string; refresh: () => void }) {
+function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refresh: () => void; dirty: boolean }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   async function control(action: 'stop' | 'pause' | 'resume' | 'retry' | 'recover') {
@@ -61,7 +62,7 @@ function Controls({ run, path, refresh }: { run: Run; path: string; refresh: () 
   }
 
   return <div>
-    <fieldset className="actions" aria-label="Run controls" disabled={pending}>
+    <fieldset className="actions" aria-label="Run controls" disabled={pending || dirty}>
       {run.status === 'running' && <button onClick={() => control('pause')}><Pause aria-hidden="true" />Pause</button>}
       {run.status === 'paused' && <button onClick={() => control('resume')}><Play aria-hidden="true" />Resume</button>}
       {active(run) && run.status !== 'stopping' && <button className="danger" onClick={() => control('stop')}><Square aria-hidden="true" />Stop</button>}
@@ -79,11 +80,18 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [target, setTarget] = useState('')
+  const [drafts, setDrafts] = useState<string[]>([])
+  const dirty = drafts.length > 0
+  const query = new URLSearchParams({ case_id: params.case_id, variant: params.variant, revision: run?.test_revision || '' })
+  const design = useResource<ResolvedCase>(params.case_id && params.variant && run?.test_revision
+    ? projectPath(product.id) + '/resolve?' + query : null)
+  useEffect(() => setDrafts([]), [params.case_id, params.variant, params.target])
   useRefresh(reload, !loading && run && active(run) ? 2000 : null)
   useEffect(() => {
     setContext({ run: params.run, revision: run?.test_revision, case_id: params.case_id,
-      variant: params.variant, object_id: params.target, filters: { search, status, target } })
-  }, [setContext, params.run, params.case_id, params.variant, params.target, run?.test_revision, search, status, target])
+      variant: params.variant, object_id: params.target, dirty, check_id: drafts.at(-1)?.split('/')[1],
+      filters: { search, status, target, attempt: drafts.at(-1)?.split('/')[0] || params.attempt || '' } })
+  }, [setContext, params.run, params.case_id, params.variant, params.target, params.attempt, run?.test_revision, search, status, target, drafts, dirty])
 
   if (!run) return error ? <div className="page"><p className="error" role="alert">{error}</p>
     <button onClick={reload}>Refresh</button> <button onClick={() => navigate('runs')}>History</button></div>
@@ -109,7 +117,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         <h1>{purposes[selection.purpose]} · {run.id.slice(0, 8)}</h1>
         <div className="row"><Status value={run.status} /> · {run.trigger} · <Timestamp value={run.created_at} /></div>
       </div>
-      <Controls run={run} path={path} refresh={reload} />
+      <Controls run={run} path={path} refresh={reload} dirty={dirty} />
     </header>
     <div className="stack">
       {error && <p role="alert" className="error">{error} <button className="link" onClick={reload}>Refresh</button></p>}
@@ -129,7 +137,8 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
       {!!result?.unknown.length && <p className="notice">Unmatched results · {result.unknown.join(', ')}</p>}
       {result && <>
         <h2>Assignments · {executions.length} of {result.results.length}</h2>
-        <div className="run-filters">
+        {dirty && <p role="status">Unsaved manual observations. Save them before filtering or retrying.</p>}
+        <fieldset className="run-filters" disabled={dirty}>
           <input type="search" aria-label="Search results" placeholder="Case, variant or reason" value={search} onChange={event => setSearch(event.target.value)} />
           <select aria-label="Outcome" value={status} onChange={event => setStatus(event.target.value)}>
             <option value="">All outcomes</option>
@@ -140,7 +149,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
             <option value="">All targets</option>
             {selection.targets.map(id => <option key={id}>{id}</option>)}
           </select>
-        </div>
+        </fieldset>
         {!executions.length && <p>No assignments match this selection.</p>}
         <div>
           {executions.map(row => {
@@ -164,7 +173,13 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
                   {row.profile_id && <span>Profile · {row.profile_id}</span>}
                 </div>
                 {row.reason && <p>{row.reason}</p>}
-                <Attempts result={row} evidenceUrl={file => fileUrl(path, file)} observe={observe} />
+                {design.error && <p className="error">Case description unavailable. {design.error}</p>}
+                <Attempts result={row} focus={params.attempt} observe={observe}
+                  definition={design.data?.revision === row.revision ? design.data : undefined}
+                  evidenceUrl={file => run.unavailable?.includes(file) ? undefined : fileUrl(path, file)}
+                  onDraft={(id, dirty) => setDrafts(previous => dirty && previous.at(-1) === id ? previous : [
+                    ...previous.filter(key => key !== id), ...(dirty ? [id] : []),
+                  ])} />
               </div>}
             </section>
           })}
