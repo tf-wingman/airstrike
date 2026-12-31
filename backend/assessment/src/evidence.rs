@@ -1,0 +1,284 @@
+//! Deterministic reading assignments. Select user-facing operations before
+//! support code and spread a limited number of turns across components.
+
+use airstrike_discovery::{Inventory, excerpt};
+use anyhow::{Result, ensure};
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    path::Path,
+};
+
+const MAX_FILES: usize = 18;
+const MAX_ENTRIES: usize = 64;
+const SOURCE_BYTES: usize = 88_000;
+
+/// Each candidate belongs to one assignment. Entries are indices into the
+/// surface list for blind scans and the test list for authorized test scans.
+#[derive(Debug, Default, Clone)]
+pub struct Batch {
+    pub paths: Vec<String>,
+    pub entries: Vec<usize>,
+}
+
+/// A numbered excerpt omits blank, redacted and unselected lines. References
+/// are validated against these exact locations, not all lines in the file.
+#[derive(Debug, Serialize)]
+pub struct Extract {
+    pub path: String,
+    pub lines: BTreeMap<usize, String>,
+    pub partial: bool,
+}
+
+fn component(path: &str) -> &str {
+    let mut parts = path.split('/');
+    let top = parts.next().unwrap_or_default();
+    match parts.next() {
+        Some(next) if parts.next().is_some() => &path[..top.len() + 1 + next.len()],
+        Some(_) => top,
+        None => ".",
+    }
+}
+
+/// Return all batches in priority order. The caller must record any batches
+/// left after the turn budget, including the IDs the model never saw.
+pub fn batches(index: &Inventory) -> Vec<Batch> {
+    let mut candidates = BTreeMap::<&str, Vec<usize>>::new();
+    if index.blind {
+        for (i, s) in index.surfaces.iter().enumerate() {
+            candidates.entry(&s.path).or_default().push(i);
+        }
+    } else {
+        for (i, t) in index.tests.iter().enumerate() {
+            candidates.entry(&t.path).or_default().push(i);
+        }
+    }
+    let mut queue = Vec::new();
+    for f in &index.files {
+        let entries = candidates.remove(f.path.as_str()).unwrap_or_default();
+        let priority = if !index.blind {
+            if !entries.is_empty() {
+                0
+            } else if f.kind == "test" {
+                1
+            } else {
+                continue;
+            }
+        } else if entries.iter().any(|&i| {
+            matches!(
+                index.surfaces[i].kind.as_str(),
+                "command"
+                    | "route"
+                    | "screen"
+                    | "action"
+                    | "event"
+                    | "job"
+                    | "entrypoint"
+                    | "interface"
+            )
+        }) {
+            0
+        } else if !entries.is_empty() {
+            1
+        } else if f.kind == "source" || f.kind == "script" {
+            2
+        } else {
+            3
+        };
+        if entries.is_empty() {
+            queue.push((priority, &f.path, Vec::new()));
+        } else {
+            for ids in entries.chunks(MAX_ENTRIES) {
+                queue.push((priority, &f.path, ids.to_vec()));
+            }
+        }
+    }
+    queue.sort_by_key(|(priority, path, _)| (*priority, *path));
+    let mut areas = BTreeMap::<(usize, &str), VecDeque<Batch>>::new();
+    for (priority, path, entries) in queue {
+        let area = areas.entry((priority, component(path))).or_default();
+        if area.back().is_none_or(|b| {
+            b.paths.len() >= MAX_FILES || b.entries.len() + entries.len() > MAX_ENTRIES
+        }) {
+            area.push_back(Batch::default());
+        }
+        let batch = area.back_mut().unwrap();
+        batch.paths.push(path.clone());
+        batch.entries.extend(entries);
+    }
+    // Alternate components; combine small slices so a single-file directory
+    // does not consume an entire turn.
+    let mut batches: Vec<Batch> = Vec::new();
+    while !areas.is_empty() {
+        areas.retain(|_, work| {
+            let batch = work.pop_front().unwrap();
+            match batches.last_mut() {
+                Some(last)
+                    if last.paths.len() + batch.paths.len() <= MAX_FILES
+                        && last.entries.len() + batch.entries.len() <= MAX_ENTRIES =>
+                {
+                    last.paths.extend(batch.paths);
+                    last.entries.extend(batch.entries);
+                }
+                _ => batches.push(batch),
+            }
+            !work.is_empty()
+        });
+    }
+    batches
+}
+
+impl Batch {
+    /// Read the indexed, redacted snapshot. Split the excerpt allowance over
+    /// files and use the remaining space for later ones.
+    pub fn extract(&self, root: &Path, index: &Inventory) -> Result<Vec<Extract>> {
+        let mut refs = BTreeMap::<&str, Vec<usize>>::new();
+        for &i in &self.entries {
+            let (path, line) = if index.blind {
+                let s = &index.surfaces[i];
+                (s.path.as_str(), s.line)
+            } else {
+                let t = &index.tests[i];
+                (t.path.as_str(), t.line)
+            };
+            refs.entry(path).or_default().push(line);
+        }
+        let mut left = SOURCE_BYTES;
+        let mut result = Vec::new();
+        for (i, path) in self.paths.iter().enumerate() {
+            let anchors = refs.remove(path.as_str()).unwrap_or_default();
+            let sample = extract(root, index, path, &anchors, left / (self.paths.len() - i))?;
+            left -= sample.lines.values().map(|s| s.len() + 12).sum::<usize>();
+            result.push(sample);
+        }
+        Ok(result)
+    }
+}
+
+/// Use actual public symbols as anchors. For code without known entry points,
+/// sample several positions so later definitions can also be discovered.
+pub fn extract(
+    root: &Path,
+    index: &Inventory,
+    path: &str,
+    anchors: &[usize],
+    limit: usize,
+) -> Result<Extract> {
+    let file = index
+        .files
+        .iter()
+        .find(|f| f.path == path)
+        .ok_or_else(|| anyhow::anyhow!("file outside snapshot"))?;
+    let mut out = Extract {
+        path: path.to_owned(),
+        lines: BTreeMap::new(),
+        partial: false,
+    };
+    if file.lines == 0 {
+        return Ok(out);
+    }
+    ensure!(
+        anchors.iter().all(|&n| (1..=file.lines).contains(&n)),
+        "invalid source anchor"
+    );
+    let raw = excerpt(root, index, path, 1, file.lines - 1)?;
+    let lines: Vec<_> = raw.lines().collect();
+    let mut points: BTreeSet<usize> = anchors.iter().copied().collect();
+    points.insert(1);
+    if anchors.is_empty() {
+        points.extend((1..=lines.len()).step_by((lines.len() / 6).max(1)));
+    }
+    // Distance to the nearest anchor determines inclusion. Output remains in
+    // original line order. Never cut a source line or a multibyte character.
+    let mut order: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, text)| {
+            if text.trim().is_empty() {
+                return None;
+            }
+            let n = i + 1;
+            let before = points
+                .range(..=n)
+                .next_back()
+                .map(|p| n - p)
+                .unwrap_or(usize::MAX);
+            let after = points
+                .range(n..)
+                .next()
+                .map(|p| p - n)
+                .unwrap_or(usize::MAX);
+            Some((before.min(after), n))
+        })
+        .collect();
+    order.sort_unstable();
+    let mut left = limit;
+    for (_, n) in order {
+        let line = lines[n - 1].trim_end();
+        let size = line.len() + 12;
+        if size <= left {
+            out.lines.insert(n, line.into());
+            left -= size;
+        } else {
+            out.partial = true;
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_discovery::{Options, Surface, scan};
+    use std::fs;
+
+    #[test]
+    fn budget_priority_does_not_lose_operations_or_starve_a_second_component() {
+        let tmp = tempfile::tempdir().unwrap();
+        let main = "src/alpha/lib.rs";
+        let public = "ui/frames/open.ts";
+        for path in [main, public, "bin/side.sh"] {
+            let file = tmp.path().join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "return_value").unwrap();
+        }
+        let mut index = scan(tmp.path(), &Options::default()).unwrap();
+        index.surfaces = (0..151)
+            .map(|n| Surface {
+                path: if n == 150 { public } else { main }.into(),
+                kind: "command".into(),
+                line: 1,
+                id: format!("s{n}"),
+                ..Default::default()
+            })
+            .collect();
+        let work = batches(&index);
+        assert_eq!(work[0].paths, [main]);
+        assert!(work[1].paths.contains(&public.into()));
+        let mut ids: Vec<_> = work
+            .iter()
+            .flat_map(|b| b.entries.iter().copied())
+            .collect();
+        ids.sort();
+        assert_eq!(ids, (0..151).collect::<Vec<_>>());
+        assert!(work.iter().all(|b| b.entries.len() <= MAX_ENTRIES));
+    }
+
+    #[test]
+    fn later_anchors_retain_real_line_numbers_and_blind_reads_stay_blind() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("app.py");
+        let mut text = "a = 1\n".repeat(100);
+        text.push_str("send_message()\ndef test_hidden():\n  assert 'held out'\n");
+        fs::write(&path, text).unwrap();
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let sample = extract(root.path(), &index, "app.py", &[101], 50).unwrap();
+        assert!(sample.partial);
+        assert_eq!(sample.lines.get(&101).unwrap(), "send_message()");
+        let full = extract(root.path(), &index, "app.py", &[], SOURCE_BYTES).unwrap();
+        assert!(!full.lines.contains_key(&102));
+        assert!(!full.lines.contains_key(&103));
+        fs::write(&path, "different()").unwrap();
+        assert!(extract(root.path(), &index, "app.py", &[], 100).is_err());
+    }
+}

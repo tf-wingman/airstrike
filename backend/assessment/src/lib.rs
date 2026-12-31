@@ -1,6 +1,7 @@
 //! Product behavior and upstream test evidence are separate, versioned records.
 //! The product pass cannot use upstream tests as its list of requirements.
 
+pub mod evidence;
 mod existing;
 pub use existing::{Existing, ExistingSuite};
 use serde::{Deserialize, Serialize};
