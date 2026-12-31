@@ -135,8 +135,8 @@ impl Config {
                 "{FILE}: invalid or repeated targets.id"
             );
             ensure!(
-                !target.build.trim().is_empty() && !target.runners.is_empty(),
-                "{FILE}: missing targets.build or targets.runners"
+                !target.build.trim().is_empty(),
+                "{FILE}: missing targets.build"
             );
             ensure!(
                 target
@@ -146,7 +146,10 @@ impl Config {
                     .all(|v| id(v)),
                 "{FILE}: invalid capability or resource"
             );
-            if target.id != "local" && !cfg.remote.contains_key(&target.id) {
+            if target.id != "local"
+                && !target.runners.is_empty()
+                && !cfg.remote.contains_key(&target.id)
+            {
                 bail!(
                     "{FILE}: target {} needs an explicit remote alias",
                     target.id
@@ -222,6 +225,10 @@ mod tests {
     fn hosts_require_explicit_trusted_routes() {
         let missing = sample().replace("id = \"local\"", "id = \"builder\"");
         assert!(Config::parse(&missing).is_err());
+        let manual = missing.replace("[\"pytest\", \"cargo\", \"playwright\"]", "[]");
+        let parsed = Config::parse(&manual).unwrap();
+        assert!(parsed.targets[0].runners.is_empty() && parsed.remote.is_empty());
+        assert!(Config::parse(&manual.replace("Local sandbox", " ")).is_err());
         let remote = missing + "\n[remote.builder]\nalias = \"worker\"";
         assert!(Config::parse(&remote).is_ok());
         assert!(Config::parse(&remote.replace("worker", "-ounsafe")).is_err());
