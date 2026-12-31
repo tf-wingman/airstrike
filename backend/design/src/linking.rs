@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use crate::delivery::{Delivery, public_record};
 use crate::inventory::digest;
 
+mod handoffs;
+
 const INSTRUCTIONS: &str = include_str!("linking.md");
 const CASE_BYTES: usize = 96_000;
 
@@ -245,13 +247,13 @@ impl Review {
         }
     }
 
-    async fn ask(&self, ctx: &Stage, position: usize, total: usize) -> Result<Vec<String>> {
+    async fn ask(&self, ctx: &Stage, item: &str) -> Result<Vec<String>> {
         let offered: Vec<_> = self.stale.values().collect();
         let schema = json!({"type":"object","additionalProperties":false,"required":["procedures"],
             "properties":{"procedures":{"type":"array","items":{"type":"string"}}}});
         let result = ctx
             .ask(
-                &format!("procedure group {position} of {total}"),
+                item,
                 INSTRUCTIONS,
                 &json!({"procedure_schema":serde_json::from_str::<Value>(PROCEDURE_SCHEMA)?}),
                 &json!({"cases":self.cases,"stale":offered}),
@@ -260,19 +262,16 @@ impl Review {
             .await?;
         Ok(serde_json::from_value(result["procedures"].clone())?)
     }
-}
 
-pub(crate) async fn review(ctx: &Stage, plan: &Plan, delivery: &mut Delivery) -> Result<()> {
-    let mut review = Review::collect(ctx, plan, delivery)?;
-    if review.cases.len() >= 2 || !review.stale.is_empty() {
-        let groups = review.groups(&mut delivery.index.gaps)?;
-        let keys: BTreeSet<_> = groups.iter().map(|g| g.key.clone()).collect();
-        delivery
-            .index
-            .reviewed_groups
-            .retain(|key| keys.contains(key));
+    async fn review_groups(
+        &mut self,
+        ctx: &Stage,
+        delivery: &mut Delivery,
+        groups: &mut [Review],
+        label: &str,
+    ) -> Result<()> {
         let pending: Vec<_> = groups
-            .into_iter()
+            .iter_mut()
             .filter(|g| !delivery.index.reviewed_groups.contains(&g.key))
             .collect();
         let total = pending.len();
@@ -280,19 +279,38 @@ pub(crate) async fn review(ctx: &Stage, plan: &Plan, delivery: &mut Delivery) ->
             ctx.project.parallel,
             pending.into_iter().take(ctx.remaining()).enumerate().map(
                 |(index, group)| async move {
-                    let reply = group.ask(ctx, index + 1, total).await;
+                    let item = format!("{label} {} of {total}", index + 1);
+                    let reply = group.ask(ctx, &item).await;
                     (group, reply)
                 },
             ),
         );
-        while let Some((mut group, response)) = jobs.next().await {
+        while let Some((group, response)) = jobs.next().await {
             ensure!(!ctx.stopped(), "Procedure review stopped.");
             if let Ok(records) = response {
-                group.known = std::mem::take(&mut review.known);
+                group.known = std::mem::take(&mut self.known);
                 group.accept(ctx, delivery, records);
-                review.known = group.known;
+                self.known = std::mem::take(&mut group.known);
             }
         }
+        Ok(())
+    }
+}
+
+pub(crate) async fn review(ctx: &Stage, plan: &Plan, delivery: &mut Delivery) -> Result<()> {
+    let mut review = Review::collect(ctx, plan, delivery)?;
+    if review.cases.len() >= 2 || !review.stale.is_empty() {
+        let mut groups = review.groups(&mut delivery.index.gaps)?;
+        let mut keys: BTreeSet<_> = groups.iter().map(|g| g.key.clone()).collect();
+        let renewals = groups.partition_point(|g| !g.stale.is_empty());
+        review
+            .review_groups(ctx, delivery, &mut groups, "procedure group")
+            .await?;
+        handoffs::review(ctx, delivery, &mut review, &groups[renewals..], &mut keys).await?;
+        delivery
+            .index
+            .reviewed_groups
+            .retain(|key| keys.contains(key));
         let missing = keys.len() - delivery.index.reviewed_groups.len();
         if missing > 0 {
             delivery.index.gaps.push(format!(
@@ -437,6 +455,39 @@ mod tests {
             rx.try_recv(),
             Ok(airstrike_harness::Event::Failed { item, .. }) if item == "procedure group 1 of 1"
         ));
+    }
+
+    #[tokio::test]
+    async fn skip_a_cross_batch_search_without_a_turn_for_the_full_record_review() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = context(tmp.path(), 1);
+        let (plan, mut delivery) = pair(&ctx);
+        let mut reviewer = Review::collect(&ctx, &plan, &delivery).unwrap();
+        let groups: Vec<_> = reviewer
+            .cases
+            .iter()
+            .map(|c| Review {
+                cases: vec![c.clone()],
+                ..Review::default()
+            })
+            .collect();
+        let mut keys = BTreeSet::new();
+        handoffs::review(&ctx, &mut delivery, &mut reviewer, &groups, &mut keys)
+            .await
+            .unwrap();
+        assert_eq!(keys.len(), 1);
+        assert!(delivery.index.reviewed_groups.is_empty());
+        assert_eq!(ctx.spent(), 0);
+
+        // Completed reviews use no agent turns on the same inputs.
+        delivery.index.reviewed_groups = keys;
+        let ctx = context(tmp.path(), 2);
+        let mut keys = BTreeSet::new();
+        handoffs::review(&ctx, &mut delivery, &mut reviewer, &groups, &mut keys)
+            .await
+            .unwrap();
+        assert_eq!(keys, delivery.index.reviewed_groups);
+        assert_eq!(ctx.spent(), 0);
     }
 
     #[tokio::test]

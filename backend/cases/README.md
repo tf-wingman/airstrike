@@ -64,6 +64,13 @@ It applies to later uses of the same input in the same case revision and variant
 Selecting a cleanup step ends the shared fixture and its bindings. Always specify
 final cleanup for the journey.
 
+The designer reviews complete cases in batches. With several batches and
+spare turns, it uses a short index of case titles to find tasks that cross
+batches. A separate reviewer receives two to four complete records for each
+candidate. It can decline the link. AirStrike validates the selected actions,
+state changes and bindings before saving any procedure. Review is bounded by
+the index page size and the remaining turns. It can miss a valid connection.
+
 ## Run a procedure
 
 `procedure.execution_case` builds one temporary workflow with the procedure revision
