@@ -5,6 +5,7 @@ use crate::{Inventory, Surface, Symbol};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod python;
 mod rust;
 
 pub(crate) fn stable_id(prefix: &str, parts: &[&str]) -> String {
@@ -32,8 +33,10 @@ impl Calls {
             index,
             calls: self,
         };
-        if lang == "rust" {
-            rust::inspect(&mut file, text);
+        match lang {
+            "rust" => rust::inspect(&mut file, text),
+            "python" => python::inspect(&mut file),
+            _ => {}
         }
     }
 
