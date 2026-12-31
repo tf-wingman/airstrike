@@ -119,16 +119,19 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
 
   const { result, selection } = run
   const queryText = search.toLowerCase().trim()
-  const executions = result?.results.filter(row =>
-    (!target || row.target === target) &&
-    (!status || row.outcome === status || (status === 'manual' && row.attempts.some(attempt =>
-      attempt.checks.some(check => check.manual_by && !check.manual)))) &&
-    (!queryText || [caseTitle(run, row.case_id), row.case_id, run.journey_sources?.[row.case_id], row.variant_id,
-      row.native_id, row.reason].join(' ').toLowerCase().includes(queryText)),
-  ) ?? []
+  const selected = params.case_id && result?.results.find(row => row.case_id === params.case_id &&
+    row.variant_id === params.variant && row.target === (params.target ?? ''))
+  const executions = result?.results.filter(row => {
+    // Saving one check can change the outcome or reason. Keep other drafts mounted.
+    if (dirty && row === selected) return true
+    return (!target || row.target === target) &&
+      (!status || row.outcome === status || (status === 'manual' && row.attempts.some(attempt =>
+        attempt.checks.some(check => check.manual_by && !check.manual)))) &&
+      (!queryText || [caseTitle(run, row.case_id), row.case_id, run.journey_sources?.[row.case_id], row.variant_id,
+        row.native_id, row.reason].join(' ').toLowerCase().includes(queryText))
+  }) ?? []
   // A link from Suites can request an attempt on any page and target.
-  const linked = params.case_id ? executions.findIndex(row => row.case_id === params.case_id &&
-    row.variant_id === params.variant && row.target === (params.target ?? '')) : -1
+  const linked = selected ? executions.indexOf(selected) : -1
   const range = pageRows(executions, linked < 0 ? page : pageOf(linked))
 
   function changePage(next: number) {

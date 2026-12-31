@@ -201,6 +201,56 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
   expect(search.matches(':disabled')).toBe(false)
 })
 
+it('keeps the other manual draft open when saving a failure changes the filtered outcome', async () => {
+  const user = userEvent.setup()
+  const props = page({ run: 'r1' })
+  const writes: { generation: number, check_id: string, actual: string }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes('/resolve?')) return Response.json({ revision: 1, steps: [] })
+    if (url.endsWith('/observe')) {
+      writes.push(JSON.parse(String(init.body)))
+      return Response.json({})
+    }
+    const outcome = writes.length ? 'failed' : 'unverified'
+    const checks = ['name', 'owner'].map((check_id, index) => ({
+      step_id: 'read', check_id, comparison: 'eq', expected: 'D', manual_by: 'Operator',
+      outcome: index < writes.length ? 'failed' : 'unverified',
+      manual: index < writes.length ? { observer: 'Operator', time: run.created_at } : null,
+    }))
+    return Response.json({
+      ...run, status: 'completed', generation: run.generation + writes.length,
+      result: {
+        issues: [], unknown: [], elapsed_ms: 5, runner_ms: 0,
+        results: [{
+          ...run.selection.selected[0], revision: 1, target: 'host', outcome,
+          attempts: [{ attempt: 1, started: true, outcome, checks, evidence: [] }],
+        }],
+      },
+    })
+  }))
+  const { rerender } = render(<Runs {...props} />)
+  const filter = await screen.findByLabelText('Outcome')
+  await user.selectOptions(filter, 'unverified')
+  rerender(<Runs {...props} params={{ run: 'r1', case_id: 'read', variant: 'viewer', target: 'host' }} />)
+  for (const button of screen.getAllByText(/Record manual check/)) await user.click(button)
+  for (const [index, value] of ['X', 'Y'].entries()) {
+    await user.type(screen.getAllByLabelText('Action performed')[index], 'Read')
+    await user.type(screen.getAllByLabelText('Actual observation')[index], value)
+    await user.type(screen.getAllByLabelText('Evidence or reference')[index], 'Log')
+  }
+  await user.click(screen.getAllByRole('button', { name: 'Save observation' })[0])
+  expect(await screen.findByText('First failure')).toBeTruthy()
+  expect(screen.getByDisplayValue('Y')).toBeTruthy()
+  expect(filter.matches(':disabled')).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Save observation' }))
+  expect(await screen.findByText('No assignments match this selection.')).toBeTruthy()
+  expect(filter.matches(':disabled')).toBe(false)
+  expect(writes).toMatchObject([
+    { generation: 7, check_id: 'name', actual: 'X' },
+    { generation: 8, check_id: 'owner', actual: 'Y' },
+  ])
+})
+
 it('opens the selected report snapshot and treats log contents as text', async () => {
   const user = userEvent.setup()
   const requests: string[] = []
