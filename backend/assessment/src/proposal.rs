@@ -1,0 +1,381 @@
+//! Translate an agent's local labels into product IDs. Only evidence visible
+//! in this assignment can support a behavior or an answer.
+use crate::{Answer, Assessment, Operation, evidence::Extract};
+use airstrike_discovery::Surface;
+use airstrike_methods::{QUESTIONS, question};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) fn object(fields: Value) -> Value {
+    let required = fields.as_object().unwrap().keys().collect::<Vec<_>>();
+    json!({"type":"object","additionalProperties":false,"properties":fields,"required":required})
+}
+
+/// All fields are explicit, including empty lists and unresolved choices.
+pub fn schema() -> Value {
+    let text = json!({"type":"string"});
+    let list = json!({"type":"array","items":text});
+    let ids = QUESTIONS
+        .iter()
+        .filter(|q| q.id != "Q11")
+        .map(|q| &q.id)
+        .collect::<Vec<_>>();
+    let operation = object(json!({
+        "id":text,"title":text,"area":text,"actor":text,"resource":text,
+        "preconditions":text,"action":text,"expected":text,"prohibited":text,
+        "observation":text,"risk":text,
+        "basis":{"type":"string","enum":["contract","current behavior","user decision","conflicting","unknown"]},
+        "configurations":list,"surface_ids":list,"evidence":list,
+        "questions":{"type":"array","items":{"type":"string","enum":ids}}
+    }));
+    let answer = object(json!({
+        "question_id":{"type":"string","enum":ids},"subject":text,"answer":text,
+        "status":{"type":"string","enum":["supported","unknown","conflicting","inapplicable"]},
+        "evidence":list,"unresolved":text
+    }));
+    object(json!({
+        "summary":text,"operations":{"type":"array","items":operation},
+        "answers":{"type":"array","items":answer},"gaps":list
+    }))
+}
+
+/// A model cannot supply a source revision, a stored ID or an extra scanner row.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proposal {
+    pub summary: String,
+    pub operations: Vec<Operation>,
+    pub answers: Vec<Answer>,
+    pub gaps: Vec<String>,
+}
+
+/// Local names have meaning only within the assignment which produced them.
+#[derive(Default)]
+pub struct References<'a> {
+    pub sources: &'a [Extract],
+    pub surfaces: Vec<&'a Surface>,
+    pub inputs: usize,
+    pub notes: bool,
+    pub targets: bool,
+    pub contracts: BTreeSet<&'a str>,
+}
+
+impl References<'_> {
+    pub(crate) fn resolves(&self, reference: &str) -> bool {
+        let Some((path, n)) = reference.rsplit_once(':') else {
+            return false;
+        };
+        let Ok(line) = n.parse::<usize>() else {
+            return false;
+        };
+        match path {
+            "input" => (1..=self.inputs).contains(&line),
+            "notes" => line == 1 && self.notes,
+            "targets" => line == 1 && self.targets,
+            _ => {
+                self.sources
+                    .iter()
+                    .any(|s| s.path == path && s.lines.contains_key(&line))
+                    || self
+                        .surfaces
+                        .iter()
+                        .any(|s| s.path == path && s.line == line)
+            }
+        }
+    }
+
+    fn surface(&self, id: &str) -> Option<&Surface> {
+        self.surfaces.iter().find(|s| s.id == id).copied()
+    }
+
+    /// An unindexed task uses its assigned entry point and the evidence path.
+    /// A change of line number or expectation preserves that identity.
+    fn extra(&self, operation: &Operation) -> Surface {
+        let (path, line) = operation.evidence[0].rsplit_once(':').unwrap();
+        let symbol = operation.id.trim();
+        let digest = Sha256::digest(format!("{path}\0{symbol}").as_bytes());
+        Surface {
+            id: format!("op_{digest:x}")[..27].into(),
+            kind: if path == "input" || path == "notes" {
+                "declared"
+            } else {
+                "identified"
+            }
+            .into(),
+            name: operation.title.clone(),
+            symbol: symbol.into(),
+            path: path.into(),
+            line: line.parse().unwrap(),
+            evidence: operation.evidence[0].clone(),
+            ..Surface::default()
+        }
+    }
+}
+
+impl Proposal {
+    /// Preserve valid siblings when one record fails. Expose each discarded
+    /// link and every activated question that lacks a disposition.
+    pub fn ground(self, refs: &References) -> (Assessment, Vec<Surface>) {
+        let mut result = Assessment {
+            schema_version: 1,
+            summary: self.summary,
+            gaps: self.gaps,
+            ..Default::default()
+        };
+        let mut aliases = BTreeMap::new();
+        let mut extra = Vec::new();
+        let mut subjects = BTreeSet::from(["product".to_string()]);
+        for mut op in self.operations {
+            let local = op.id.trim().to_string();
+            if local.is_empty()
+                || local == "product"
+                || aliases.contains_key(&local)
+                || [&op.title, &op.actor, &op.action, &op.area, &op.observation]
+                    .iter()
+                    .any(|s| s.trim().is_empty())
+            {
+                result.gaps.push(format!(
+                    "Missing operation details or repeated local ID for {}.",
+                    op.title
+                ));
+                continue;
+            }
+            let cited = op.evidence.len();
+            op.evidence
+                .retain(|s| refs.resolves(s) && !s.starts_with("targets:"));
+            if cited != op.evidence.len() {
+                result
+                    .gaps
+                    .push(format!("{} cited unavailable evidence.", op.title));
+            }
+            if op.evidence.is_empty() {
+                result
+                    .gaps
+                    .push(format!("No task evidence for {}.", op.title));
+                continue;
+            }
+            let mut seen = BTreeSet::new();
+            op.surface_ids.retain(|id| {
+                if refs.surface(id).is_none() {
+                    result
+                        .gaps
+                        .push(format!("{} referenced an unassigned surface.", op.title));
+                    false
+                } else {
+                    seen.insert(id.clone())
+                }
+            });
+            if op.surface_ids.is_empty() {
+                // Recover a mistyped scanner ID only from an exact location.
+                for reference in &op.evidence {
+                    let mut matches = refs
+                        .surfaces
+                        .iter()
+                        .filter(|s| format!("{}:{}", s.path, s.line) == *reference);
+                    if let (Some(entry), None) = (matches.next(), matches.next()) {
+                        op.surface_ids.push(entry.id.clone());
+                        break;
+                    }
+                }
+            }
+            // Several distinct tasks can start in one menu, route or dispatcher.
+            if op
+                .surface_ids
+                .first()
+                .is_none_or(|id| subjects.contains(id))
+            {
+                let surface = refs.extra(&op);
+                op.surface_ids.insert(0, surface.id.clone());
+                extra.push(surface);
+            }
+            op.id = op.surface_ids[0].clone();
+            if !subjects.insert(op.id.clone()) {
+                result
+                    .gaps
+                    .push(format!("Repeated owner for surface {}.", op.id));
+                continue;
+            }
+            if matches!(op.basis.as_str(), "contract" | "user decision")
+                && !op.evidence.iter().any(|e| {
+                    e.rsplit_once(':').is_some_and(|(path, _)| {
+                        matches!(path, "notes" | "input")
+                            || (op.basis == "contract" && refs.contracts.contains(path))
+                    })
+                })
+            {
+                op.basis = "current behavior".into();
+            }
+            subjects.insert(op.area.clone());
+            aliases.insert(local, op.id.clone());
+            op.questions
+                .retain(|id| id.starts_with('Q') && id != "Q11" && question(id).is_some());
+            op.questions.push("Q1".into());
+            if op.configurations.len() > 1 {
+                op.questions.push("Q9".into());
+            }
+            result.operations.push(op);
+        }
+        let mut answered = BTreeSet::new();
+        for mut row in self.answers {
+            if let Some(id) = aliases.get(&row.subject) {
+                row.subject = id.clone();
+            }
+            if question(&row.question_id).is_none()
+                || row.question_id == "Q11"
+                || !subjects.contains(&row.subject)
+                || row.answer.trim().is_empty()
+            {
+                result.gaps.push(format!(
+                    "Unresolved subject or answer for {}.",
+                    row.question_id
+                ));
+                continue;
+            }
+            row.evidence.retain(|e| refs.resolves(e));
+            if matches!(row.status.as_str(), "supported" | "conflicting") && row.evidence.is_empty()
+            {
+                result.gaps.push(format!(
+                    "Missing evidence for {} on {}.",
+                    row.question_id, row.subject
+                ));
+                continue;
+            }
+            if !answered.insert((row.subject.clone(), row.question_id.clone())) {
+                result.gaps.push(format!(
+                    "Repeated answer for {} on {}.",
+                    row.question_id, row.subject
+                ));
+                continue;
+            }
+            if row.question_id.starts_with('Q') && row.status != "inapplicable" {
+                for op in &mut result.operations {
+                    if op.id == row.subject || op.area == row.subject {
+                        op.questions.push(row.question_id.clone());
+                    }
+                }
+            }
+            result.answers.push(row);
+        }
+        for op in &mut result.operations {
+            op.questions.sort();
+            op.questions.dedup();
+            for id in &op.questions {
+                if [&op.id, &op.area]
+                    .iter()
+                    .any(|s| answered.contains(&((*s).clone(), id.clone())))
+                {
+                    continue;
+                }
+                if id == "Q1" {
+                    let status = match op.basis.as_str() {
+                        "unknown" | "conflicting" => op.basis.clone(),
+                        _ => "supported".into(),
+                    };
+                    result.answers.push(Answer {
+                        subject: op.id.clone(),
+                        question_id: id.clone(),
+                        status,
+                        evidence: op.evidence.clone(),
+                        answer: format!("{} {} {}", op.expected, op.prohibited, op.observation),
+                        unresolved: String::new(),
+                    });
+                } else {
+                    result
+                        .gaps
+                        .push(format!("{id} remains unexamined for {}.", op.id));
+                }
+            }
+        }
+        (result, extra)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task() -> Operation {
+        Operation {
+            id: "add".into(),
+            title: "Add a note".into(),
+            area: "Editing".into(),
+            actor: "Author".into(),
+            resource: "note".into(),
+            action: "Submit text.".into(),
+            expected: "Saved.".into(),
+            prohibited: "No duplicates.".into(),
+            observation: "Reload the note.".into(),
+            basis: "contract".into(),
+            evidence: vec!["app.rs:3".into()],
+            questions: vec!["Q2".into(), "Q6".into()],
+            ..Operation::default()
+        }
+    }
+
+    #[test]
+    fn rejects_unseen_references_and_restores_scanner_identity() {
+        let surface = Surface {
+            id: "op_actual".into(),
+            path: "app.rs".into(),
+            line: 3,
+            ..Default::default()
+        };
+        let refs = References {
+            surfaces: vec![&surface],
+            ..Default::default()
+        };
+        let mut op = task();
+        op.surface_ids = vec!["op_other".into(), "op_actual".into()];
+        let made_up = Operation {
+            id: "remove".into(),
+            evidence: vec!["app.rs:1".into()],
+            ..task()
+        };
+        let answer = Answer {
+            subject: "add".into(),
+            question_id: "Q2".into(),
+            answer: "Blank input is rejected.".into(),
+            status: "supported".into(),
+            evidence: vec!["app.rs:3".into()],
+            ..Default::default()
+        };
+        let reply = Proposal {
+            operations: vec![op, made_up],
+            answers: vec![answer],
+            ..Default::default()
+        };
+        let (result, extra) = reply.ground(&refs);
+        assert!(extra.is_empty());
+        assert_eq!(result.operations.len(), 1);
+        assert_eq!(result.operations[0].basis, "current behavior");
+        assert_eq!(result.operations[0].surface_ids, ["op_actual"]);
+        assert_eq!(result.answers[0].subject, "op_actual");
+        assert!(result.answers.iter().any(|a| a.question_id == "Q1"));
+        assert!(result.gaps.iter().any(|g| g.contains("Q6")));
+    }
+
+    #[test]
+    fn a_deployment_description_supplies_evidence_without_a_source_checkout() {
+        let refs = References {
+            inputs: 1,
+            targets: true,
+            ..Default::default()
+        };
+        let mut op = task();
+        op.evidence = vec!["input:1".into()];
+        let mut unrelated = task();
+        unrelated.id = "second".into();
+        unrelated.evidence = vec!["targets:1".into()];
+        let reply = Proposal {
+            operations: vec![op, unrelated],
+            ..Default::default()
+        };
+        let (result, extra) = reply.ground(&refs);
+        assert_eq!(result.operations.len(), 1);
+        assert_eq!(extra[0].kind, "declared");
+        assert_eq!(extra[0].symbol, "add");
+        assert_eq!(extra[0].id, result.operations[0].id);
+    }
+}

@@ -3,6 +3,7 @@
 
 pub mod evidence;
 mod existing;
+pub mod proposal;
 pub use existing::{Existing, ExistingSuite};
 use serde::{Deserialize, Serialize};
 
