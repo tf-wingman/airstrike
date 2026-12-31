@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { parseJson } from '../json'
 import { create, edit, kindOf, serialize } from './draft'
 import type { CaseRecord } from './records'
 
@@ -18,6 +19,14 @@ it('preserves typed values, references, missing expectations and IDs through an 
   for (const kind of ['cases', 'suites', 'procedures'] as const) {
     expect(kindOf(serialize(edit(create(kind, 'write'))))).toBe(kind)
   }
+})
+
+it('shows exact stored expectations but blocks saving an unsafe number', () => {
+  const source = JSON.stringify(record).replace('"expected":null', '"expected":18446744073709551615')
+  const draft = edit(parseJson(source, 'response') as CaseRecord)
+  if (!('suite_id' in draft)) throw new Error('Expected a case')
+  expect(draft.steps[0].checks[2].expected).toBe('18446744073709551615')
+  expect(() => serialize(draft)).toThrow(/Check original has a number outside the safe range/)
 })
 
 it('prevents invalid JSON, unsafe integers and duplicate input names from overwriting a draft', () => {

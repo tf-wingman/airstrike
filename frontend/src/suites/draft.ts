@@ -1,3 +1,4 @@
+import { parseJson } from '../json'
 import type { Asset, CaseRecord, Check, Procedure, ProcedureStep, Step, Suite, Value, Values, Variant } from './records'
 
 export interface Field { name: string, text: string }
@@ -60,12 +61,7 @@ export function edit(record: Asset): Draft {
 
 function parse(text: string, label: string): Value {
   try {
-    return JSON.parse(text, (_, value) => {
-      if (typeof value === 'number' && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
-        throw new RangeError('Number out of range')
-      }
-      return value
-    })
+    return parseJson(text) as Value
   } catch (error) {
     if (error instanceof RangeError) throw new Error(label + ' has a number outside the safe range of this editor.')
     throw new Error(label + ' needs a JSON value. Use double quotes around text.')

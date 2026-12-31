@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useResource } from '../api'
+import { isRawNumber, parseJson } from '../json'
 import { FilePreview, type AssetFile } from './Sheet'
 import type { Value, Values } from './records'
 import { entry, literal } from './variants'
@@ -18,7 +19,7 @@ interface Change {
 }
 
 function isObject(value: Value | undefined): value is Values {
-  return value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
+  return value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value) && !isRawNumber(value)
 }
 
 function identified(value: Value | undefined): value is (Values & { id: string })[] {
@@ -47,9 +48,10 @@ export function changes(before: Value | undefined, after: Value | undefined, pat
 export function Diff({ before, after }: { before: string, after: string }) {
   let rows: Change[]
   try {
-    rows = changes(JSON.parse(before), JSON.parse(after))
-  } catch {
-    return <p className="error" role="alert">Cannot compare a revision with invalid JSON.</p>
+    rows = changes(parseJson(before, 'document') as Value, parseJson(after, 'document') as Value)
+  } catch (error) {
+    return <p className="error" role="alert">{error instanceof RangeError
+      ? error.message : 'Cannot compare a revision with invalid JSON.'}</p>
   }
   return rows.length > 0 ? <div className="table-wrap suite-diff">
     <table aria-label="Changed fields">

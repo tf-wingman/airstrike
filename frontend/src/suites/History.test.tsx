@@ -3,7 +3,15 @@ import { expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '../api'
-import { changes, History } from './History'
+import { changes, Diff, History } from './History'
+
+it('shows both original integer literals when adjacent 64-bit values change', () => {
+  const view = render(<Diff before='{"count":9007199254740992}' after='{"count":9007199254740993}'/>)
+  expect(screen.getByText('count')).toBeTruthy()
+  expect(screen.getByText('9007199254740992')).toBeTruthy()
+  expect(screen.getByText('9007199254740993')).toBeTruthy()
+  view.unmount()
+})
 
 it('matches ordered checks by ID and separates explicit null from an unresolved result', () => {
   const first = { id: 'a', expected: 2 }

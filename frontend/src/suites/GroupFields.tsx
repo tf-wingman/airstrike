@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useResource } from '../api'
+import { parseJson } from '../json'
 import type { DraftLink, DraftProcedure } from './draft'
 import type { CaseRecord, Suite, Tree } from './records'
 import type { AssetFile } from './Sheet'
@@ -36,14 +37,15 @@ export function SuiteFields({ value, set, tree }: { value: Suite, set: (value: S
   </>
 }
 
-function pinned(file: AssetFile | undefined) {
-  if (!file) return
+function pinned(file: AssetFile | undefined): { source?: CaseRecord, error?: string } {
+  if (!file) return {}
   try {
-    const record: CaseRecord = JSON.parse(file.content)
-    if (Array.isArray(record.steps) && Array.isArray(record.variants)) return record
-  } catch {
-    return
+    const record = parseJson(file.content, 'response') as CaseRecord
+    if (Array.isArray(record.steps) && Array.isArray(record.variants)) return { source: record }
+  } catch (error) {
+    if (error instanceof RangeError) return { error: error.message }
   }
+  return { error: 'Invalid case revision.' }
 }
 
 function ProcedureFieldsRow({ link, set, tree, endpoint }: {
@@ -53,7 +55,7 @@ function ProcedureFieldsRow({ link, set, tree, endpoint }: {
   const past = !!link.case_id && link.revision > 0 && current?.revision !== link.revision
   const query = new URLSearchParams({ path: 'cases/' + link.case_id + '.json', case_revision: String(link.revision), revision: tree.revision })
   const asset = useResource<AssetFile>(past ? endpoint + '/assets?' + query : null)
-  const source = past ? pinned(asset.data) : current
+  const { source, error } = past ? pinned(asset.data) : { source: current }
   const step = source?.steps?.find(s => s.id === link.step_id)
 
   function changeCase(id: string) {
@@ -93,7 +95,7 @@ function ProcedureFieldsRow({ link, set, tree, endpoint }: {
       <Text label="Ending state" required value={link.after} set={after => set({ ...link, after })}/>
     </div>
     {asset.loading && <p role="status">Loading the pinned case…</p>}
-    {(asset.error || (asset.data && !source)) && <p className="error" role="alert">{asset.error || 'Invalid case revision.'}</p>}
+    {(asset.error || error) && <p className="error" role="alert">{asset.error || error}</p>}
     {!!step?.captures?.length && <p>Outputs · {step.captures.join(', ')}</p>}
     <Fields title="Input bindings" nameLabel="Input" valueLabel="Earlier output" entries={link.bindings}
       names={step?.inputs} set={bindings => set({ ...link, bindings })}/>
