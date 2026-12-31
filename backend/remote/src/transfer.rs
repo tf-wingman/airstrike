@@ -13,7 +13,7 @@ const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PATH: usize = 4096;
 const DIRECTORY: u8 = 2;
 
-fn relative(path: &str) -> Result<()> {
+fn relative(path: &str, directory: bool) -> Result<()> {
     ensure!(
         path.len() <= MAX_PATH
             && !path.contains(['\\', ':'])
@@ -23,8 +23,10 @@ fn relative(path: &str) -> Result<()> {
                 .all(|part| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git")),
         "expected a path inside the snapshot"
     );
+    // A case directory can describe a password change. Apply the credential
+    // policy to each complete file path, including all of its parents.
     ensure!(
-        !airstrike_discovery::credential_path(path),
+        directory || !airstrike_discovery::credential_path(path),
         "credential file in remote snapshot"
     );
     Ok(())
@@ -58,8 +60,8 @@ pub(crate) async fn send(to: &mut (impl AsyncWrite + Unpin), root: &Path) -> Res
                 .strip_prefix(root)?
                 .to_str()
                 .ok_or_else(|| anyhow::anyhow!("remote snapshots require UTF-8 paths"))?;
-            relative(name)?;
             let kind = entry.file_type().await?;
+            relative(name, kind.is_dir())?;
             ensure!(
                 kind.is_file() || kind.is_dir(),
                 "remote snapshot contains a link or special file"
@@ -110,9 +112,9 @@ pub(crate) async fn receive(from: &mut (impl AsyncRead + Unpin), root: &Path) ->
         let mut bytes = vec![0; length];
         from.read_exact(&mut bytes).await?;
         let name = std::str::from_utf8(&bytes)?;
-        relative(name)?;
-        let path = root.join(name);
         let kind = from.read_u8().await?;
+        relative(name, kind == DIRECTORY)?;
+        let path = root.join(name);
         if kind == DIRECTORY {
             fs::create_dir(path).await?;
             continue;
@@ -177,8 +179,12 @@ mod tests {
             ".ssh/config",
             "d/id_rsa",
         ] {
-            assert!(relative(path).is_err(), "{path}");
+            assert!(relative(path, false).is_err(), "{path}");
         }
+        assert!(relative("tests/change-password", true).is_ok());
+        assert!(relative("tests/change-password/rows.json", false).is_ok());
+        assert!(relative("tests/credentials/rows.json", false).is_err());
+        assert!(relative("tests/.git", true).is_err());
         let tree = tempdir()?;
         fs::write(tree.path().join("a"), b"payload").await?;
         let mut bytes = Vec::new();
