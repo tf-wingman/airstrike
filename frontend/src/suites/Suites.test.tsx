@@ -90,3 +90,20 @@ it('sends the active suite search and its exact revision to chat', async () => {
     suite: 'files', object_id: 'files', revision: 'old', filters: { view: 'suites', search: 'write' }
   })
 })
+
+it('shows a stale source pin directly on a procedure and withholds execution', async () => {
+  const procedure = {
+    schema_version: 1, id: 'save', revision: 2, title: 'Save and read', steps: [],
+    interface: 'Browser', outcome: 'Saved', cleanup: 'Delete', setup: 'Open'
+  }
+  const id = 'journey.sha256.pinned'
+  const issue = { path: 'steps', message: 'Step 1 pins write revision 1. Current revision is 3.', blocking: false }
+  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? {
+    ...tree, revision: 'latest', procedures: [procedure], journey_sources: { [id]: 'save' },
+    diagnostics: { [id]: [issue] }
+  } : [])
+  render(<Suites {...page} params={{ case_id: id }}/>)
+  expect(await screen.findByText(issue.message)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Set up run' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Edit procedure' })).toBeTruthy()
+})

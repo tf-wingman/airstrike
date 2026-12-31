@@ -90,9 +90,11 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
     (family.suite_id === s.id || s.case_ids.includes(family.id)))
   const suite = group?.id || family?.suite_id
   const accepted = !!family && isAccepted(family, tree)
-  const journey = 'interface' in record
-    ? tree.journeys?.find(item => tree.journey_sources?.[item.id] === record.id)
+  const journeyId = 'interface' in record
+    ? Object.entries(tree.journey_sources ?? {}).find(([, id]) => id === record.id)?.[0]
     : undefined
+  const journey = journeyId ? tree.journeys?.find(item => item.id === journeyId) : undefined
+  const journeyIssues = journeyId ? tree.diagnostics[journeyId] ?? [] : []
   const executable = family ?? journey
   const [tab, setTab] = useState<'sheet' | 'links' | 'history'>('sheet')
   const [search, setSearch] = useState('')
@@ -146,6 +148,10 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
       <button aria-current={tab === 'history' ? 'page' : undefined} onClick={() => setTab('history')}><HistoryIcon/>History</button>
     </nav>
     <div hidden={tab !== 'sheet'}>
+      {journeyIssues.length > 0 && <div className="notice suite-review-panel">
+        <strong>Review the procedure before execution.</strong>
+        {journeyIssues.map((problem, i) => <p key={i}>{problem.message}</p>)}
+      </div>}
       {issue && <p className="notice suite-review-panel">{issue}{' '}
         <button className="link" onClick={() => navigate('suites', { ...details, action: 'links' })}>Review links</button>
       </p>}
