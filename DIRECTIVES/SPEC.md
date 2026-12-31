@@ -47,7 +47,9 @@ Neither agents nor users can add methods through AirStrike. Developers introduce
 
 ### Feature Testing
 
-Feature Testing is AirStrike’s first supported method. It uses one extensible, multidimensional Spec Matrix. Dimensions identify a cell. Attributes describe what to do at that cell.
+Feature Testing is AirStrike’s first supported method. A product can have multiple named Spec Matrices, one per feature testing group. All configurations for a group belong to its matrix.
+
+Each multidimensional matrix defines its own dimensions and operations. Dimensions identify a cell. Cell attributes specify whether to run the operation and what outcome to expect.
 
 | Initial field | Role | Meaning |
 |---|---|---|
@@ -57,6 +59,6 @@ Feature Testing is AirStrike’s first supported method. It uses one extensible,
 | Enabled | Cell attribute | Whether to execute or skip the operation |
 | Expected outcome | Cell attribute | The observable result required for the operation to pass |
 
-For the same feature, each host and resource combination can have its own operations. Each operation can be enabled independently and have a different expected outcome at each coordinate. To verify that the product rejects an operation, enable the cell and specify the expected rejection.
+Within a matrix, each host and resource combination can have its own operations. Each operation can be enabled independently and have a different expected outcome at each coordinate. To verify that the product rejects an operation, enable the cell and specify the expected rejection.
 
-The matrix supports additional dimensions and cell attributes. The UI can display different two-dimensional views of the same matrix.
+Each matrix supports additional dimensions and cell attributes. The UI can display different two-dimensional views of the same matrix.
