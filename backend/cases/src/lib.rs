@@ -249,6 +249,51 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn published_schemas_accept_the_same_examples_and_serialized_defaults() {
+        let source: Value = serde_json::from_str(include_str!("rename.json")).unwrap();
+        let case = Case::parse(&source.to_string()).unwrap();
+        let suite = json!({
+            "schema_version":1, "id":"documents", "revision":1, "title":"Documents",
+            "purpose":"Rename", "boundary":"API", "setup":"Accounts", "case_ids":["rename"]
+        });
+        let journey = json!({
+            "schema_version":1, "id":"entry", "revision":1, "title":"Start request",
+            "interface":"API", "outcome":"Refusal", "setup":"Create a record", "cleanup":"Delete it",
+            "steps":[{"case_id":"rename", "revision":3, "variant_id":"viewer",
+                      "step_id":"request", "before":"ready", "after":"refused"}]
+        });
+        let parsed_suite: Suite = serde_json::from_value(suite.clone()).unwrap();
+        let procedure: Procedure = serde_json::from_value(journey.clone()).unwrap();
+        parsed_suite
+            .validate_cases(std::slice::from_ref(&case))
+            .unwrap();
+        procedure.validate(std::slice::from_ref(&case)).unwrap();
+        for (schema, input, serialized) in [
+            (CASE_SCHEMA, source, json!(case)),
+            (SUITE_SCHEMA, suite, json!(parsed_suite)),
+            (PROCEDURE_SCHEMA, journey, json!(procedure)),
+        ] {
+            let validator =
+                jsonschema::validator_for(&serde_json::from_str(schema).unwrap()).unwrap();
+            validator.validate(&input).unwrap();
+            validator.validate(&serialized).unwrap();
+            for invalid in [
+                json!({"revision":0}),
+                json!({"schema_version":2}),
+                json!({"id":"../other"}),
+                json!({"accepted":true}),
+            ] {
+                let mut broken = serialized.clone();
+                broken
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(invalid.as_object().unwrap().clone());
+                assert!(!validator.is_valid(&broken));
+            }
+        }
+    }
+
+    #[test]
     fn defaults_keep_omission_different_from_null() {
         let mut check: Check = serde_json::from_value(json!({"id":"saved"})).unwrap();
         assert!(check.required);
