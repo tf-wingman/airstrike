@@ -128,6 +128,7 @@ async fn write(
     index: &prompt::Evidence,
     batch: &[&Assignment],
     errors: &BTreeMap<String, String>,
+    follow_up: bool,
 ) -> Result<Vec<Value>> {
     let label = if errors.is_empty() {
         "implement"
@@ -135,16 +136,28 @@ async fn write(
         "repair-implementation"
     };
     let item = format!("{label}-{}", batch[0].case.id);
-    let work = prompt::work(ctx.source.as_deref(), index, plan, batch, errors);
+    let mut work = prompt::work(ctx.source.as_deref(), index, plan, batch, errors);
+    let methods = prompt::methods(batch);
+    let schema = proposal::schema();
     let mut reply = ctx
-        .ask(
-            &item,
-            prompt::INSTRUCTIONS,
-            &prompt::methods(batch),
-            &work,
-            &proposal::schema(),
-        )
+        .ask(&item, prompt::INSTRUCTIONS, &methods, &work, &schema)
         .await?;
+    if follow_up
+        && let Some(root) = ctx.source.as_deref()
+        && prompt::supplement(root, index, &mut work, &reply)
+        && let Ok(extra) = ctx
+            .ask(
+                &format!("{item} definitions"),
+                prompt::INSTRUCTIONS,
+                &methods,
+                &work,
+                &schema,
+            )
+            .await
+        && let Some(rows) = reply["implementations"].as_array_mut()
+    {
+        proposal::fill_unbound(rows, &extra);
+    }
     Ok(serde_json::from_value(reply["implementations"].take())?)
 }
 
@@ -187,10 +200,12 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
         let turns = ctx.remaining();
         let retry_slots = (round > 0 || state.preserved > 0).then_some(ctx.project.parallel);
         let size = group_cases(&mut jobs, turns, retry_slots, |job| &job.case.suite_id);
+        // Reserve a first answer for every batch before permitting extra reads.
+        let follow_up = round == 0 && jobs.len().div_ceil(size) <= turns / 2;
         let mut again = BTreeMap::new();
         {
             let mut pending = writer.batches(&jobs, size, |stage, batch| {
-                write(stage, &plan, &index, batch, &corrections)
+                write(stage, &plan, &index, batch, &corrections, follow_up)
             });
             while let Some((batch, reply)) = pending.next().await {
                 ensure!(!ctx.stopped(), "Implementation stopped.");

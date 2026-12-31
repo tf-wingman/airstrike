@@ -7,6 +7,7 @@ use airstrike_assessment::{
     Assessment,
     evidence::{add_task_sources, current_assessment, task_excerpts},
     interfaces::{add_entrypoints, declarations},
+    links::{READ_LIMIT, related, requested},
 };
 use airstrike_discovery::{Inventory, Options, redact, scan};
 use airstrike_harness::Stage;
@@ -127,6 +128,11 @@ pub fn work(
         &mut anchors,
     );
     let (excerpts, omitted) = task_excerpts(root, index, anchors, 80_000);
+    let symbols = if index.blind && errors.is_empty() {
+        related(index, &excerpts)
+    } else {
+        BTreeMap::new()
+    };
     // A saved scope can predate a change to inspection permission. Expose
     // only current, authorized candidates and the relevant product intent.
     let intent: Vec<_> = obligations
@@ -147,8 +153,41 @@ pub fn work(
         "obligations":intent, "upstream_candidates":upstream,
         "declarations":declarations(&operations, index),
         "source_excerpts":excerpts, "unavailable_source_count":omitted.len(),
+        "related_symbols":symbols,"read_allowance":symbols.len().min(READ_LIMIT),
         "correct_these_errors":correction
     })
+}
+
+/// Reopen only unfinished assignments. Definitions come from the same blind
+/// inventory and allowlist used for discovery, never a model-supplied path.
+pub fn supplement(root: &Path, evidence: &Evidence, work: &mut Value, first: &Value) -> bool {
+    let Some(reads) = first["requested_reads"]
+        .as_array()
+        .filter(|r| !r.is_empty())
+    else {
+        return false;
+    };
+    let reads: Vec<_> = reads
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    let Ok(available) = serde_json::from_value(work["related_symbols"].take()) else {
+        return false;
+    };
+    let extra = requested(root, &evidence.files, &available, &reads);
+    if extra.is_empty() {
+        return false;
+    }
+    work["read_allowance"] = json!(0);
+    work["additional_excerpts"] = json!(extra);
+    let jobs = work["assignments"].as_array_mut().unwrap();
+    jobs.retain(|job| {
+        first["implementations"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .any(|r| r["case_id"] == job["case"]["id"] && r["runner"].is_null())
+        })
+    });
+    !jobs.is_empty()
 }
 
 #[cfg(test)]
@@ -198,7 +237,14 @@ mod tests {
     fn retain_exact_cases_but_omit_unpermitted_evidence() {
         let root = tempfile::tempdir().unwrap();
         let file = |name: &str, value: &str| std::fs::write(root.path().join(name), value).unwrap();
-        file("catalog.py", "def save(title): return title");
+        file(
+            "catalog.py",
+            "def save(title): return persist_record(title)",
+        );
+        file(
+            "records.py",
+            "def persist_record(title): return title.strip()",
+        );
         file(
             "adapter.rs",
             "pub fn store(title: &str) -> usize {\n    title.len()\n}",
@@ -287,7 +333,7 @@ mod tests {
         let mut case = sample();
         case.obligation_ids = vec!["keep".into()];
         let job = Assignment::prepare(case, &[], |_| unreachable!()).unwrap();
-        let data = work(
+        let mut data = work(
             Some(root.path()),
             &evidence,
             &plan,
@@ -310,5 +356,19 @@ mod tests {
         assert!(!data.to_string().contains("hidden-test"));
         assert!(!data.to_string().contains("never-read"));
         assert_eq!(methods(&[&job])["methods"][0]["id"], "example");
+        assert_eq!(data["related_symbols"]["records.py:1"], "persist_record");
+        assert!(!data.to_string().contains("title.strip()"));
+        let first = json!({"implementations":[{"case_id":"save","runner":null}],
+            "requested_reads":["private.py:1","test_catalog.py:1","records.py:1"]});
+        assert!(supplement(root.path(), &evidence, &mut data, &first));
+        assert_eq!(data["read_allowance"], 0);
+        assert!(
+            data["additional_excerpts"]
+                .to_string()
+                .contains("title.strip()")
+        );
+        assert!(!data.to_string().contains("out_of_scope"));
+        assert!(!data.to_string().contains("hidden-test"));
+        assert!(!supplement(root.path(), &evidence, &mut data, &first));
     }
 }

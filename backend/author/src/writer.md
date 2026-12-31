@@ -2,6 +2,8 @@ Write the native tests for this product. Return one implementation per assignmen
 
 Use the literal expected value in the resolved row for a pinned rule. The original rule ID and version identify its source. Never evaluate a rule as code.
 
+Give a complete answer from the supplied evidence. If a specific missing definition could let you implement an otherwise unbound case, request its exact path:line key from related_symbols in requested_reads, up to read_allowance. A symbol name alone proves nothing about its behavior. Use requested_reads=[] when no lookup would help. An additional turn, if available, supplies the authorized definitions and only the remaining assignments.
+
 Each journey.* assignment is one ordered test. Keep the same product state through its steps. Use its shared setup and final cleanup. Exercise only the selected actions, honor the before and after states and use the numeric step IDs and prefixed input and check IDs. Capture actual outputs such as probe.capture("1", "key", value). For each journey.steps binding, use that earlier value for the action and subsequent uses in that source variant until cleanup. Preserve unbound literal inputs, even if they look like references. The journey and journey_sources entries are authoring context only. Keep runtime values in local variables. Never call complete source tests or credit them with this result.
 
 When a journey refers to a source fixture, read case_setup and variant_setup from the matching journey_sources entry. Preserve exact values and formatting. The shared procedure controls when to initialize the state. Never reset it between linked actions unless a step requires that reset.

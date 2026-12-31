@@ -204,7 +204,26 @@ pub fn schema() -> Value {
         "crates":array(object(json!({"name":text,"path":text}))),
         "prerequisites":strings, "resources":strings, "gaps":strings
     }));
-    object(json!({"implementations":array(proposal)}))
+    object(json!({"implementations":array(proposal),"requested_reads":strings}))
+}
+
+// A second writer only sees cases that the first left unbound. Keep every
+// existing implementation intact and leave ambiguous replacements for review.
+pub fn fill_unbound(rows: &mut [Value], follow_up: &Value) {
+    let Some(candidates) = follow_up["implementations"].as_array() else {
+        return;
+    };
+    for row in rows.iter_mut().filter(|r| r["runner"].is_null()) {
+        let mut matches = candidates
+            .iter()
+            .filter(|r| r["case_id"] == row["case_id"] && r["revision"] == row["revision"]);
+        if let Some(candidate) = matches.next()
+            && matches.next().is_none()
+            && !candidate["runner"].is_null()
+        {
+            *row = candidate.clone();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -220,6 +239,28 @@ pub(crate) mod tests {
             "fixtures":[{"name":"sample.json","text":"{}"}],
             "prerequisites":[], "resources":[], "crates":[], "gaps":[]
         })
+    }
+
+    #[test]
+    fn extra_evidence_only_fills_unambiguous_missing_work() {
+        let mut rows = vec![proposal()];
+        for id in ["missing", "duplicate", "stale"] {
+            rows.push(json!({"case_id":id, "revision":3, "runner":null}));
+        }
+        fill_unbound(
+            &mut rows,
+            &json!({"implementations":[
+                {"case_id":"save", "revision":3, "runner":"cargo"},
+                {"case_id":"missing", "revision":3, "runner":"pytest"},
+                {"case_id":"duplicate", "revision":3, "runner":"pytest"},
+                {"case_id":"duplicate", "revision":3, "runner":"cargo"},
+                {"case_id":"stale", "revision":2, "runner":"pytest"}
+            ]}),
+        );
+        assert_eq!(rows[0], proposal());
+        assert_eq!(rows[1]["runner"], "pytest");
+        assert!(rows[2]["runner"].is_null());
+        assert!(rows[3]["runner"].is_null());
     }
 
     #[test]
