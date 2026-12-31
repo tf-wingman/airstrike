@@ -21,13 +21,31 @@ The backend must read all database connection settings from a configuration file
 
 `DIRECTIVES/` holds the product specifications and architectural decisions that guide coding agents building and maintaining AirStrike.
 
-AirStrike orchestrates runtime agents to analyze products, author and maintain test cases, run tests and consolidate results into reports.
+Each agent-driven stage has its own Markdown playbook. Its prompts, context and instructions tell runtime agents what to examine, which questions to ask, what decisions to make, what output to produce and when to stop.
 
-Runtime playbooks contain the prompts, guiding questions, context and instructions that steer these agents. Each playbook has a lowercase name and lives in the module that uses it, under version control alongside that module’s code. There is no central playbook directory.
+Each playbook has a lowercase name and lives in the module that uses it, under version control alongside that module’s code. There is no central playbook directory.
+
+## Testing workflow
+
+For the first version, AirStrike assumes that test hosts, resources and dependencies are available and prepared before the workflow begins.
+
+| Stage | Responsibility and output |
+|---|---|
+| 1. Product assessment | Assess the product across the five dimensions below and record the findings. |
+| 2. Testing strategy | Define scope, priorities, exclusions, testing budget and stopping conditions. |
+| 3. Method selection | Select applicable methods from the supported inventory within the strategy’s boundaries. |
+| 4. Test specification | Describe what each test case family must verify using the selected method’s specification format. |
+| 5. Test implementation | Translate the specifications into an inventory of reusable, executable test cases. |
+| 6. Test execution | Run selected cases, collect evidence and report results. |
+| 7. Test maintenance | Investigate failures, identify coverage gaps, maintain existing cases and propose revisions. |
+
+AirStrike orchestrates agents to plan, specify, implement and maintain tests and consolidate results into reports. Deterministic programs execute test cases and enforce the strategy’s scope, budget and stopping conditions.
+
+During maintenance, agents distinguish product defects, test implementation defects, environment limitations, incorrect specifications and insufficient evidence. Agents may propose specification corrections. They must never silently change a specification to make a failing test pass.
 
 ## Product assessment
 
-AirStrike agents assess each product along five independent dimensions to decide what to test, which methods to use and how much testing is justified.
+Agents examine the target and any available source code across five independent dimensions to inform the testing strategy and method selection.
 
 | Dimension | Guiding question |
 |---|---|
@@ -41,15 +59,15 @@ Agents ground each assessment in available evidence and mark unsupported conclus
 
 ## Testing method inventory
 
-AirStrike maintains a defined inventory of supported software testing methods. Agents analyze the target and any available source code to determine which methods apply and select which to use. Users can activate additional methods from the inventory.
+AirStrike maintains a defined inventory of supported software testing methods. Each method defines its own format for specifying test case families. Agents use the product assessment and testing strategy to select methods. Users can activate additional methods from the inventory.
 
 Neither agents nor users can add methods through AirStrike. Developers introduce new methods through project pull requests so support can expand incrementally.
 
 ### Feature Testing
 
-Feature Testing is AirStrike’s first supported method. A product can have multiple named Spec Matrices, one per feature testing group. All configurations for a group belong to its matrix.
+Feature Testing is currently AirStrike’s only supported method. Its only specification format is the multidimensional Spec Matrix. A product can have multiple named Spec Matrices, one per feature testing group (test case family). All configurations for a group belong to its matrix.
 
-Each Spec Matrix is multidimensional and can define custom dimensions alongside Host, Resource and Operation. Each matrix specifies the permitted values for each dimension.
+Each Spec Matrix can define custom dimensions alongside Host, Resource and Operation. Each matrix specifies the permitted values for each dimension.
 
 | Initial field | Role | Meaning |
 |---|---|---|
