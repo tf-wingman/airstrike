@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 pub struct Evidence {
     pub current: Option<Run>,
     pub comparison: Option<Run>,
+    pub design_digests: BTreeMap<String, String>,
     pub changed_paths: Option<Vec<String>>,
     pub review_only_change: bool,
 }
@@ -19,6 +20,7 @@ pub struct Run {
     pub id: String,
     pub source_revision: String,
     pub test_revision: String,
+    design_digests: Option<BTreeMap<String, String>>,
     selection: Selection,
     result: Option<Results>,
 }
@@ -129,6 +131,20 @@ impl Run {
 }
 
 impl Evidence {
+    /// The suite setup and fixture contents can change without a new case
+    /// number. Only legacy runs without a digest map can use the Git revision.
+    pub fn matches_design(&self, issue: &Issue<'_>, test_revision: &str) -> bool {
+        let id = &issue.row.case_id;
+        let Some(current) = self.design_digests.get(id) else {
+            return false;
+        };
+        let matches = |run: &Run| match &run.design_digests {
+            Some(frozen) => frozen.get(id) == Some(current),
+            None => !test_revision.is_empty() && run.test_revision == test_revision,
+        };
+        matches(issue.run) && issue.focus.is_none_or(|focus| matches(focus.run))
+    }
+
     pub fn has_records(&self) -> bool {
         self.current
             .as_ref()
@@ -241,6 +257,26 @@ mod tests {
             assert_eq!(miss.run.id, "broader");
             assert_eq!(miss.row.first_failure().unwrap().attempt, 1);
             assert!(!serde_json::to_string(miss.row).unwrap().contains("private"));
+        }
+    }
+
+    #[test]
+    fn a_selection_miss_needs_matching_designs_in_both_runs() {
+        let mut focused = run("pr", "editor");
+        let mut broader = broad();
+        broader["design_digests"] = json!({"rename":"original"});
+        for digest in ["original", "changed"] {
+            focused["design_digests"] = json!({"rename":digest});
+            let evidence: Evidence = serde_json::from_value(json!({
+                "current":focused,"comparison":broader,"design_digests":{"rename":"original"}
+            }))
+            .unwrap();
+            let issues = evidence.issues();
+            assert!(issues[0].omitted());
+            assert_eq!(
+                evidence.matches_design(&issues[0], "T2"),
+                digest == "original"
+            );
         }
     }
 

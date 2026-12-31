@@ -131,7 +131,17 @@ pub async fn maintain(ctx: &Stage) -> Result<Output> {
             .gaps
             .push("No run observations were supplied. Only change impact can be assessed.".into());
     }
-    let issues = evidence.issues();
+    let mut issues = evidence.issues();
+    issues.retain(|issue| {
+        if evidence.matches_design(issue, &ctx.project.test_revision) {
+            return true;
+        }
+        output.gaps.push(format!(
+            "{}. Historical evidence only. The design changed or could not be verified. Review the original test snapshot.",
+            issue.reference()
+        ));
+        false
+    });
     ctx.progress(
         0,
         issues.len(),

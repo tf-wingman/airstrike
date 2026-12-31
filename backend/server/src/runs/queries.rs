@@ -42,6 +42,8 @@ pub(super) struct Run {
     selection: DbJson<Selection>,
     targets: DbJson<Vec<Build>>,
     journey_sources: DbJson<BTreeMap<String, String>>,
+    #[serde(skip)]
+    design_digests: Option<DbJson<BTreeMap<String, String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     case_titles: Option<DbJson<BTreeMap<String, String>>>,
     progress: Option<DbJson<Progress>>,
@@ -67,6 +69,7 @@ async fn load(app: &App, project: Uuid, id: Option<Uuid>) -> Result<Vec<Run>> {
                 r.source_revision, r.test_revision, r.selection, r.progress, r.error,
                 r.frozen->'campaign'->'targets' AS targets, r.generation, p.counts,
                 COALESCE(r.frozen->'meta'->'journey_sources','{}'::jsonb) AS journey_sources,
+                CASE WHEN $3::uuid IS NOT NULL THEN r.frozen->'design_digests' END AS design_digests,
                 COALESCE(p.parser_revision,'') AS parser_revision,
                 CASE WHEN $3::uuid IS NOT NULL THEN (
                     SELECT jsonb_object_agg(c->>'id', c->>'title')
@@ -320,6 +323,7 @@ fn maintenance_view(run: &Run) -> Value {
         .collect();
     json!({"id":run.id, "generation":run.generation,
         "source_revision":run.source_revision, "test_revision":run.test_revision,
+        "design_digests":run.design_digests,
         "selection":{"purpose":run.selection.purpose}, "result":{"results":rows}})
 }
 

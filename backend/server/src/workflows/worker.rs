@@ -179,7 +179,11 @@ impl Job {
                 crate::assets::tree(&app, self.project_id, Some(&item.base)).await?,
             )?,
             (Kind::Maintain, Some(run)) => {
-                crate::runs::maintenance_context(&app, self.project_id, run).await?
+                let mut evidence =
+                    crate::runs::maintenance_context(&app, self.project_id, run).await?;
+                let tree = crate::assets::tree(&app, self.project_id, Some(&item.base)).await?;
+                evidence["design_digests"] = json!(tree.design_digests);
+                evidence
             }
             _ => Value::Null,
         };

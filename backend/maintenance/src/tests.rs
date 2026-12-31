@@ -15,7 +15,9 @@ fn assignment(turns: usize) -> (Stage, TempDir) {
         "guarantee":"A published document appears on a new read.",
         "steps":[{"id":"read","action":"Read the published document.","checks":[{"id":"persisted","observed":"Publication state","comparison":"eq","evidence":"Fresh read","expected":true}]}],
         "variants":[{"id":"viewer"}]}).to_string()).unwrap();
-    let evidence = json!({"current":{"id":"run-example","test_revision":"T","source_revision":"S","selection":{"purpose":"pr"},
+    let evidence = json!({"design_digests":{"publish":"original"},
+        "current":{"id":"run-example","test_revision":"T","source_revision":"S","selection":{"purpose":"pr"},
+        "design_digests":{"publish":"original"},
         "result":{"results":[{"case_id":"publish","revision":1,"variant_id":"viewer","target":"app","build":"1",
            "outcome":"failed","attempts":[{"attempt":1,"native_attempt":1,"outcome":"failed","checks":[{"check_id":"persisted","outcome":"failed"}]}]}]}}});
     let project = Project {
@@ -74,8 +76,44 @@ async fn a_review_only_commit_keeps_both_revisions_without_a_test_change_warning
     ctx.evidence["review_only_change"] = json!(true);
     let output = maintain(&ctx).await?;
     assert!(!warns(&output));
+    assert!(output.files[MAINTENANCE_PATH].contains("publish"));
     assert_eq!(ctx.evidence["current"]["test_revision"], "T");
     assert_eq!(ctx.project.test_revision, "T2");
+    Ok(())
+}
+
+#[tokio::test]
+async fn changed_design_keeps_the_failure_out_of_diagnosis_and_proposals() -> Result<()> {
+    let (mut ctx, _dir) = assignment(1);
+    ctx.project.test_revision = "T2".into();
+    ctx.evidence["design_digests"]["publish"] = json!("changed-suite-setup");
+    let output = maintain(&ctx).await?;
+    assert!(output.files.is_empty());
+    assert_eq!(ctx.spent(), 0);
+    assert!(output.gaps.iter().any(|gap| {
+        gap.contains("Historical evidence")
+            && gap.contains("run-example")
+            && gap.contains("first failure at attempt 1")
+    }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_legacy_runs_can_fall_back_to_the_exact_valid_test_snapshot() -> Result<()> {
+    let (mut ctx, _dir) = assignment(0);
+    ctx.evidence["current"]["design_digests"] = json!({});
+    assert!(maintain(&ctx).await?.files.is_empty());
+    ctx.evidence["current"]
+        .as_object_mut()
+        .unwrap()
+        .remove("design_digests");
+    assert!(maintain(&ctx).await?.files[MAINTENANCE_PATH].contains("publish"));
+    ctx.evidence["design_digests"] = json!({});
+    assert!(maintain(&ctx).await?.files.is_empty());
+    ctx.evidence["design_digests"] = json!({"publish":"original"});
+    ctx.project.test_revision = "T2".into();
+    ctx.evidence["review_only_change"] = json!(true);
+    assert!(maintain(&ctx).await?.files.is_empty());
     Ok(())
 }
 
@@ -147,6 +185,8 @@ async fn journey_failure_is_reviewed_only_at_its_pinned_procedure_and_sources() 
         procedure.to_string(),
     )
     .unwrap();
+    ctx.evidence["design_digests"]["journey.refresh"] = json!("pinned-sources");
+    ctx.evidence["current"]["design_digests"]["journey.refresh"] = json!("pinned-sources");
     let row = &mut ctx.evidence["current"]["result"]["results"][0];
     row["case_id"] = json!("journey.refresh");
     row["revision"] = json!(4);
