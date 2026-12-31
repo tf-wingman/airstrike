@@ -22,9 +22,10 @@ async fn main() -> Result<()> {
         address.0,
         address.1
     );
-    axum::serve(listener, workspace(app))
+    axum::serve(listener, workspace(app.clone()))
         .with_graceful_shutdown(shutdown())
         .await?;
+    app.drain_runs().await;
     Ok(())
 }
 

@@ -32,6 +32,10 @@ For example, select profiles `prepare` and `read`. Give both the local resource 
 
 Start a new run after any change to the frozen inputs. A completed campaign can still contain failed, blocked or unverified work.
 
+On a normal server shutdown, the executor stops assigning work and gets up to
+five seconds to save active commands. After restart, select **Recover** to
+continue. A command without a saved receipt stays on hold for inspection.
+
 ## Evidence
 
 Use `AIRSTRIKE_EVENTS` to record observations at the specified step. A native pass alone cannot confirm a required check.

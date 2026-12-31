@@ -5,12 +5,44 @@ use super::{Selection, freeze::Frozen, reports};
 use crate::{App, Error, Project, Result};
 use airstrike_executor::{Control, Progress, Start, Workspace, execute, read_checkpoint};
 use sqlx::types::Json;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, mpsc, watch};
 use uuid::Uuid;
 
 #[derive(Clone, Default)]
-pub struct Registry(Arc<Mutex<HashMap<Uuid, watch::Sender<Control>>>>);
+pub struct Registry(Arc<Mutex<Workers>>);
+
+#[derive(Default)]
+struct Workers {
+    active: HashMap<Uuid, watch::Sender<Control>>,
+    closing: bool,
+}
+
+impl App {
+    /// Called after the HTTP listener closes. Keep the runtime alive briefly
+    /// for active invocations to save receipts. A long or lost command still
+    /// follows the normal interrupted-worker recovery path.
+    pub async fn drain_runs(&self) {
+        let workers = {
+            let mut registry = self.runs.0.lock().await;
+            registry.closing = true;
+            std::mem::take(&mut registry.active)
+        };
+        for sender in workers.values() {
+            sender.send_modify(|control| {
+                if *control != Control::Stop {
+                    *control = Control::Suspend;
+                }
+            });
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+            for sender in workers.values() {
+                sender.closed().await;
+            }
+        })
+        .await;
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Job {
@@ -97,8 +129,8 @@ impl Job {
     /// Serialize the command and its database transition. A stale UI cannot
     /// stop a subsequent retry, even if it still references the same run ID.
     pub(super) async fn steer(self, app: &App, control: Control) -> Result<()> {
-        let active = app.runs.0.lock().await;
-        let sender = active.get(&self.id).ok_or_else(changed)?;
+        let workers = app.runs.0.lock().await;
+        let sender = workers.active.get(&self.id).ok_or_else(changed)?;
         if sender.is_closed() {
             return Err(changed());
         }
@@ -106,6 +138,7 @@ impl Job {
             Control::Pause => ("paused", vec!["running"]),
             Control::Run => ("running", vec!["paused"]),
             Control::Stop => ("stopping", vec!["queued", "running", "paused"]),
+            Control::Suspend => return Err(changed()),
         };
         let result = sqlx::query(
             "UPDATE execution.run SET status=$5,updated_at=now()
@@ -130,17 +163,25 @@ impl Job {
     pub(super) fn launch(self, app: App, start: Start) {
         tokio::spawn(async move {
             let (tx, rx) = watch::channel(Control::Run);
-            app.runs.0.lock().await.insert(self.id, tx.clone());
+            {
+                let mut workers = app.runs.0.lock().await;
+                if workers.closing {
+                    tx.send_replace(Control::Suspend);
+                } else {
+                    workers.active.insert(self.id, tx.clone());
+                }
+            }
             let worker = app.clone();
             let result = tokio::spawn(async move { self.run(&worker, start, rx).await }).await;
-            let mut active = app.runs.0.lock().await;
-            if active
+            let mut workers = app.runs.0.lock().await;
+            if workers
+                .active
                 .get(&self.id)
                 .is_some_and(|sender| sender.same_channel(&tx))
             {
-                active.remove(&self.id);
+                workers.active.remove(&self.id);
             }
-            drop(active);
+            drop(workers);
             let error = match result {
                 Ok(Ok(())) => return,
                 Ok(Err(e)) => e.to_string(),
@@ -209,7 +250,17 @@ impl Job {
         let outcome = execute(frozen.campaign.clone(), workspace, start, control, progress).await;
         drop(guard);
         let _ = writer.await;
-        reports::save(app, &project, self.id, frozen, outcome?, self.generation).await
+        let outcome = outcome?;
+        if outcome.state == "paused" {
+            self.release(
+                app,
+                "interrupted",
+                "Server stopped. Recover the saved checkpoint.",
+            )
+            .await;
+            return Ok(());
+        }
+        reports::save(app, &project, self.id, frozen, outcome, self.generation).await
     }
 
     async fn progress(self, app: App, mut updates: mpsc::UnboundedReceiver<Progress>) {

@@ -800,6 +800,36 @@ async fn a_schedule_occurrence_is_claimed_once_even_after_a_restart(db: PgPool) 
 #[cfg(target_os = "linux")]
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn a_run_claimed_during_shutdown_waits_for_explicit_recovery(db: PgPool) {
+    let mut f = Fixture::new(db, &automated("def test_value(): pass")).await;
+    // A previously accepted request can reach the worker registry after
+    // the listener has closed. It must leave a recoverable checkpoint.
+    f.app.drain_runs().await;
+    let started = f.post("/runs", f.selection()).await;
+    let path = format!("/runs/{}", started["id"].as_str().unwrap());
+    let suspended = f.done(&path).await;
+    assert_eq!(suspended["status"], "interrupted");
+    assert_eq!(suspended["generation"], 0);
+    assert!(suspended["result"].is_null());
+    assert_eq!(suspended["progress"]["active"], json!([]));
+
+    f.app.runs = Default::default();
+    f.router = routes().with_state(f.app.clone());
+    super::start(f.app.clone()).await.unwrap();
+    assert_eq!(f.get(&path).await["status"], "interrupted");
+    f.post(
+        &format!("{path}/control"),
+        json!({"action":"recover","generation":0}),
+    )
+    .await;
+    let finished = f.done(&path).await;
+    assert_eq!(finished["status"], "completed");
+    assert_eq!(finished["counts"]["attempts"], 1);
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
 async fn pause_resume_and_stop_preserve_interrupted_evidence(db: PgPool) {
     let f = Fixture::new(
         db,

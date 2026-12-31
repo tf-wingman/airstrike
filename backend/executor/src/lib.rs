@@ -95,6 +95,9 @@ pub enum Control {
     Run,
     Pause,
     Stop,
+    /// The server is closing. Drain active commands and return a nonterminal
+    /// checkpoint so a user can recover the remaining work after restart.
+    Suspend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

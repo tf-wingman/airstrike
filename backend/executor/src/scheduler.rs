@@ -353,7 +353,7 @@ pub async fn execute(
                 None if interrupted => "interrupted",
                 None => "completed",
             }
-        } else if request == Control::Pause && stopping.is_none() {
+        } else if matches!(request, Control::Pause | Control::Suspend) && stopping.is_none() {
             "paused"
         } else {
             "running"
@@ -414,7 +414,7 @@ pub async fn execute(
         // Pauses, waits and terminal states also pass this checkpoint.
         store.save(&state)?;
         state.notify(c, &progress);
-        if finished {
+        if finished || (request == Control::Suspend && active.is_empty()) {
             return Ok(state.run);
         }
         if let Some((index, worker)) = dispatch {
@@ -546,6 +546,20 @@ mod tests {
             assert!(result.results[0].attempts.is_empty());
             assert!(!ws.output.join("invocation-1").exists());
         }
+    }
+
+    #[tokio::test]
+    async fn suspending_returns_pending_work_for_explicit_recovery() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.targets[0].id = "unconfigured".into();
+        let pending = run(c.clone(), ws.clone(), Start::New, Control::Suspend).await;
+        assert_eq!(pending.state, "paused");
+        assert!(!pending.terminal());
+        assert!(!ws.output.join("invocation-1").exists());
+        let recovered = run(c, ws, Start::Recover, Control::Run).await;
+        assert_eq!(recovered.state, "completed");
+        assert!(recovered.results[0].reason.contains("No authorized route"));
     }
 
     #[tokio::test]
