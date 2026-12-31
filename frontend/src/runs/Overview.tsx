@@ -26,6 +26,28 @@ export function Timestamp({ value, zone }: { value: string; zone?: string }) {
   return <time dateTime={value} title={value}>{label}</time>
 }
 
+export function Issues({ title, items, inline }: { title: string; items: string[]; inline?: boolean }) {
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
+  if (items.length <= 4) return inline ? <p>{title} · {items.join(', ')}</p> :
+    <><strong>{title}</strong>{items.map((item, index) => <p key={index}>{item}</p>)}</>
+
+  const query = search.toLowerCase().trim()
+  const range = pageRows(query ? items.filter(item => item.toLowerCase().includes(query)) : items, page)
+  const label = title.toLowerCase()
+  return <details className="run-selection">
+    <summary>{title} · {items.length}</summary>
+    <div className="row">
+      <input type="search" aria-label={'Search ' + label} placeholder="Search messages" value={search}
+        onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
+        onChange={event => { setSearch(event.target.value); setPage(0) }} />
+      <Paging label={label} page={range} onChange={setPage} />
+    </div>
+    {range.total === 0 ? <p>No matches.</p> :
+      <ul key={range.index}>{range.rows.map((item, index) => <li key={index}>{item}</li>)}</ul>}
+  </details>
+}
+
 export function SelectionInfo({ selection, sources }: { selection: Selection; sources?: Record<string, string> }) {
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(0)

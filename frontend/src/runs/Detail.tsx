@@ -6,7 +6,7 @@ import type { ResolvedCase } from '../suites/records'
 import type { PageProps } from '../types'
 import { Attempts } from './Attempts'
 import { Reports } from './Reports'
-import { SelectionInfo, Timestamp, useRefresh } from './Overview'
+import { Issues, SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
 import { count, isProcedure, projectPath, purposes } from './campaign'
 import { active, fileUrl, needsRecovery, type Counts, type Run } from './run'
@@ -43,7 +43,7 @@ function Progress({ run }: { run: Run }) {
     <h2>{completed} of {total} assignments · {blocked} blocked</h2>
     {total > 0 && <progress aria-label="Completed assignments" value={completed} max={total} />}
     {active.length > 0 && <p>Active · {active.join(', ')}</p>}
-    {cleanup.map(issue => <p key={issue} className="error">Cleanup · {issue}</p>)}
+    {!!cleanup.length && <div className="error"><Issues title="Cleanup" items={cleanup} inline /></div>}
     {event && <p className="muted">{event.source} #{event.sequence} · {event.case_id} {event.variant_id} · {event.event}</p>}
     {run.status === 'paused' && <p>New work is paused. Active runners can finish and clean up.</p>}
   </section>
@@ -162,9 +162,9 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         {run.parser_revision && <p>Latest report parser · <code>{run.parser_revision}</code></p>}
       </div>
       {run.files.length > 0 && <Reports key={run.generation} run={run} path={path} />}
-      {!!run.unavailable?.length && <p className="error">Unavailable evidence · {run.unavailable.join(', ')}</p>}
-      {!!result?.issues.length && <div className="notice">{result.issues.map((issue, i) => <p key={i}>{issue}</p>)}</div>}
-      {!!result?.unknown.length && <p className="notice">Unmatched results · {result.unknown.join(', ')}</p>}
+      {!!run.unavailable?.length && <div className="error"><Issues title="Unavailable evidence" items={run.unavailable} inline /></div>}
+      {!!result?.issues.length && <div className="notice"><Issues title="Run issues" items={result.issues} /></div>}
+      {!!result?.unknown.length && <div className="notice"><Issues title="Unmatched results" items={result.unknown} inline /></div>}
       {result && <>
         <h2 ref={assignments}>Assignments · {executions.length} of {result.results.length}</h2>
         {dirty && <p role="status">Unsaved manual observations. Save them before filtering or retrying.</p>}

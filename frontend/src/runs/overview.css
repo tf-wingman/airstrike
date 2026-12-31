@@ -1,5 +1,6 @@
 .run-selection { overflow-wrap: anywhere; }
 .run-selection summary { text-decoration: underline; text-underline-offset: 3px; }
+.run-selection[open] summary { margin-bottom: 8px; }
 .run-selection ul { max-height: 14em; overflow: auto; margin: 8px 0; padding-left: 16px; }
 .run-schedule {
   display: grid;

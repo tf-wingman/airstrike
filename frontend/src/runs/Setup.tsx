@@ -4,6 +4,7 @@ import { api, ApiError, message, useResource } from '../api'
 import type { PageProps, Target } from '../types'
 import type { Tree } from '../suites/records'
 import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
+import { Issues } from './Overview'
 import { count, isProcedure, projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
 import './setup.css'
 
@@ -201,7 +202,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
         </div>
       </section>
       {hasMissing && <div className="error" role="alert">
-        <p>Unavailable selections · {[...absent, ...missing.map(choiceId)].join(', ')}</p>
+        <Issues title="Unavailable selections" items={[...absent, ...missing.map(choiceId)]} inline />
         <button type="button" onClick={() => {
           changed()
           setSelected(selected.filter(choice => ids.has(choiceId(choice))))
@@ -209,8 +210,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
         }}>Remove unavailable items</button>
       </div>}
       {!!tree.issues?.length && <div className="notice">
-        <strong>Repository issues</strong>
-        {tree.issues.map((issue, index) => <p key={index}>{issue}</p>)}
+        <Issues title="Repository issues" items={tree.issues} />
       </div>}
       <Cases tree={tree} rows={rows} selected={selected} onChange={items => { changed(); setSelected(items) }} onFilters={setFilters} />
     </fieldset>

@@ -13,7 +13,7 @@ afterEach(() => {
 const selection = { purpose: 'merge', selected: [{ case_id: 'edit', variant_id: 'owner' }], targets: ['host'] }
 const source = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 
-async function setup(action: string, write?: () => Promise<Response>) {
+async function setup(action: string, write?: () => Promise<Response>, issues: string[] = []) {
   const user = userEvent.setup()
   const props = page({ action })
   props.product.source = '/work/source'
@@ -30,7 +30,7 @@ async function setup(action: string, write?: () => Promise<Response>) {
       { id: 'other', build: '2.4', runners: ['pytest'] },
     ])
     if (path === '/api/projects/sample/tree') return Response.json({
-      revision: 'visible', suites: [], accepted: {}, bindings: [], profiles: [],
+      revision: 'visible', suites: [], accepted: {}, bindings: [], profiles: [], issues,
       cases: [{ id: 'edit', revision: 2, title: 'Edit', variants: [{ id: 'owner' }, { id: 'reader' }] }],
     })
     changes.push({ path, body: JSON.parse(String(init.body)) })
@@ -47,6 +47,21 @@ async function setup(action: string, write?: () => Promise<Response>) {
   expect(changes).toEqual([])
   return { user, changes, navigate: props.navigate, refresh: props.refresh, unmount }
 }
+
+it('finds a repository issue beyond the visible page without submitting a ready run', async () => {
+  const issues = Array.from({ length: 537 }, (_, i) => 'Missing revision ' + i)
+  const { user, changes } = await setup('new', undefined, issues)
+  const summary = screen.getByText('Repository issues · 537')
+  expect(summary.closest('details')?.open).toBe(false)
+  await user.click(summary)
+  expect(screen.getAllByRole('listitem')).toHaveLength(30)
+  await user.click(screen.getByRole('button', { name: 'Next repository issues' }))
+  expect(screen.getByText('Missing revision 30')).toBeTruthy()
+  await user.type(screen.getByLabelText('Search repository issues'), '536{Enter}')
+  expect(screen.getByText('Missing revision 536')).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('edit/owner').checked).toBe(true)
+  expect(changes).toEqual([])
+})
 
 it('starts the selected revision explicitly and reuses the request ID after an uncertain response', async () => {
   const { user, changes, navigate } = await setup('new')
