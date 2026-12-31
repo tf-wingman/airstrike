@@ -1,3 +1,4 @@
+import { seconds } from '../duration'
 import type { CatalogKind } from './Catalog'
 import type { Tree } from '../suites/records'
 import { References, type InventoryKind } from './Inventory'
@@ -96,7 +97,7 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
         ...(row.activate_when && { 'Revisit when': row.activate_when }),
         Priority: [row.required ? 'Required' : 'Optional', `Consequence ${row.consequence} of 5`,
           row.direct_impact ? 'Direct impact' : 'Indirect impact'].join(' · '),
-        'Estimated cost': row.estimate_secs == null ? 'Unpriced' : row.estimate_secs + ' s per family, including setup and cleanup',
+        'Estimated cost': !row.estimate_secs ? 'No estimate' : seconds(row.estimate_secs) + ' per family, including setup and cleanup',
         Purpose: row.purpose, Suite: row.suite, Actor: row.actor, Variant: row.variant,
         'Initial state': row.initial_state, Event: row.event, Risk: row.risk, Boundary: row.boundary,
         Observation: row.observation, Expected: row.expected, Prohibited: row.prohibited,
@@ -129,8 +130,8 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
       </div>
       <Facts values={{
         Required: `${required.length - missing.size} of ${required.length} selected`,
-        Budget: `${budget.max_cases} case families · ${budget.runner_secs} s of runner time`,
-        Estimate: `${budget.estimated_secs} s selected · Unpriced obligations · ${budget.unpriced}`,
+        Budget: `${budget.max_cases} case families · ${seconds(budget.runner_secs)} of runner time`,
+        Estimate: `${seconds(budget.estimated_secs)} total runner time · ${budget.unpriced} without a time estimate`,
         Inputs: <span>Source <code>{scope.source_revision || 'unknown'}</code> · Tests <code>{scope.test_revision || 'unversioned'}</code> · Catalog v{scope.catalog_version}</span>,
       }} />
       {missing.size > 0 && (

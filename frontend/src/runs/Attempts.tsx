@@ -3,7 +3,7 @@ import { Download } from 'lucide-react'
 import { parseJson } from '../json'
 import type { ResolvedCase } from '../suites/records'
 import { Status } from './Status'
-import { duration } from './run'
+import { duration } from '../duration'
 import type { Attempt, CheckResult, Observation, VariantResult } from './results'
 import './attempts.css'
 

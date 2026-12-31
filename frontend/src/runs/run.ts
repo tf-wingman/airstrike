@@ -51,15 +51,6 @@ export function active(run: Run) {
   return ['queued', 'running', 'paused', 'stopping'].includes(run.status)
 }
 
-export function duration(ms: number) {
-  if (ms < 1000) return ms + ' ms'
-  const hours = Math.floor(ms / 3_600_000)
-  const minutes = Math.floor(ms / 60_000) % 60
-  const seconds = (ms % 60_000) / 1000
-  return [hours && hours + ' h', (minutes || hours) && minutes + ' min', seconds + ' s']
-    .filter(Boolean).join(' ')
-}
-
 /** Recovery may finish with uncertain work that must stay interrupted. */
 export function needsRecovery(run: Run) {
   return run.status === 'failed' ||

@@ -36,18 +36,19 @@ it('labels the previous scope during reassessment and leaves pinned reviews alon
   const props = page({ view: 'scope' })
   const scope = {
     obligations: [], selected: [], required_obligations: [], gaps: [],
-    budget: { max_cases: 4, runner_secs: 120, estimated_secs: 0, unpriced: 0 },
+    budget: { max_cases: 4, runner_secs: 864000, estimated_secs: 427940, unpriced: 20 },
   }
   const get = vi.spyOn(api, 'get').mockImplementation(async path => path.endsWith('/workflows')
     ? [flow] : path.includes('/tree') ? { revision: 'pinned', cases: [] } : { ...plan, scope })
   const { rerender } = render(<Plan {...props} />)
   expect(await screen.findByText(/previous scope and budget/)).toBeTruthy()
-  expect(screen.getByText(/120 s of runner time/)).toBeTruthy()
+  expect(screen.getByText(/240 h of runner time/)).toBeTruthy()
+  expect(screen.getByText(/118 h 52 min 20 s total runner time · 20 without a time estimate/)).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'View workflow' }))
   expect(props.navigate).toHaveBeenCalledWith('plan', { view: 'assessment' })
   get.mockClear()
   rerender(<Plan {...props} params={{ view: 'scope', revision: 'pinned' }} />)
-  expect(await screen.findByText(/120 s of runner time/)).toBeTruthy()
+  expect(await screen.findByText(/240 h of runner time/)).toBeTruthy()
   expect(screen.queryByText(/previous scope and budget/)).toBeNull()
   expect(get.mock.calls.some(([url]) => url.endsWith('/workflows'))).toBe(false)
 })

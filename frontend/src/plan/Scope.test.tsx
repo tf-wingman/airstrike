@@ -28,7 +28,7 @@ it('preserves the selection order and exposes required omissions and their cost'
     review={{ selected: 'B', select, filters: {}, setFilters: vi.fn() }} />)
   expect(screen.getAllByText(/Save ·/).map(el => el.textContent)).toEqual(['Save · C', 'Save · A', 'Save · B'])
   expect(screen.getByRole('button', { name: /Required · omitted/ })).toBeTruthy()
-  expect(screen.getByText('Unpriced')).toBeTruthy()
+  expect(screen.getByText('No estimate')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Review omissions' }))
   expect(select).toHaveBeenCalledWith()
 })

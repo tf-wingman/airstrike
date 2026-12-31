@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Runs } from './index'
-import { duration } from './run'
+import { duration } from '../duration'
 import { page } from './testPage'
 
 afterEach(() => {

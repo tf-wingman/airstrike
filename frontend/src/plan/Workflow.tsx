@@ -1,3 +1,4 @@
+import { seconds } from '../duration'
 import { Check, Circle, CirclePause, CircleSlash, LoaderCircle, Square, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { pageOf, pageRows, Paging } from '../Paging'
@@ -105,9 +106,9 @@ interface Props {
 
 function Budget({ budget }: { budget: Settings['budget'] }) {
   return <Facts values={{
-    'Test budget': `${budget.max_cases} case families · ${budget.runner_secs} s of runner time`,
+    'Test budget': `${budget.max_cases} case families · ${seconds(budget.runner_secs)} of runner time`,
     'Agent budget': `${budget.max_agent_turns} turns · ${budget.parallel} in parallel`,
-    Limits: `${budget.timeout_secs} s per run · ${budget.max_bytes.toLocaleString()} bytes per output file`,
+    Limits: `${seconds(budget.timeout_secs)} per run · ${budget.max_bytes.toLocaleString()} bytes per output file`,
   }} />
 }
 
