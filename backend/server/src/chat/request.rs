@@ -44,6 +44,37 @@ pub(super) struct Context {
     pub draft: bool,
 }
 
+impl Context {
+    /// The filter on the results table is independent of the expanded row.
+    /// For a procedure the object ID names the source, not the execution.
+    pub fn assignment(&self) -> crate::Result<Option<(&str, &str, &str)>> {
+        let id = self.filters.get("assignment_case").unwrap_or(&self.case_id);
+        let target = self
+            .filters
+            .get("assignment_target")
+            .unwrap_or(&self.object_id);
+        if !self.case_id.is_empty() && id != &self.case_id {
+            return Err(crate::Error::conflict(
+                "The selected case changed. Reload the run.",
+            ));
+        }
+        Ok((!id.is_empty() && !self.variant.is_empty()).then_some((id, &self.variant, target)))
+    }
+
+    pub fn run_revision(&self, run: &serde_json::Value) -> crate::Result<String> {
+        let revision = run["test_revision"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| crate::Error::conflict("The run has no test revision."))?;
+        if !self.revision.is_empty() && revision != self.revision {
+            return Err(crate::Error::conflict(
+                "The selected test revision differs from the run. Reload the run.",
+            ));
+        }
+        Ok(revision.to_owned())
+    }
+}
+
 impl Message {
     /// No image data enters the database. Include it in the request identity
     /// so a retry cannot substitute another view or another target.
@@ -122,6 +153,33 @@ mod tests {
             "context":{"case_id":"edit","variant":"V2","focused_field":"title"}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_run_uses_the_expanded_row_and_its_frozen_test_revision() {
+        let mut c = Context::default();
+        assert!(c.assignment().unwrap().is_none());
+        c.case_id = "edit".into();
+        c.variant = "V2".into();
+        c.object_id = "host1".into();
+        c.filters.insert("target".into(), "host2".into());
+        assert_eq!(c.assignment().unwrap(), Some(("edit", "V2", "host1")));
+        c.filters
+            .insert("assignment_case".into(), "journey.save".into());
+        assert!(c.assignment().is_err());
+        c.case_id.clear();
+        c.object_id = "save".into();
+        c.filters.insert("assignment_target".into(), "host3".into());
+        assert_eq!(
+            c.assignment().unwrap(),
+            Some(("journey.save", "V2", "host3"))
+        );
+        c.filters.insert("assignment_target".into(), String::new());
+        assert_eq!(c.assignment().unwrap(), Some(("journey.save", "V2", "")));
+        let run = json!({"test_revision":"a".repeat(40)});
+        assert_eq!(c.run_revision(&run).unwrap(), "a".repeat(40));
+        c.revision = "b".repeat(40);
+        assert!(c.run_revision(&run).is_err());
     }
 
     #[test]

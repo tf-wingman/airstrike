@@ -7,7 +7,7 @@ mod request;
 mod save;
 mod worker;
 
-use crate::{App, Error, Result, assets};
+use crate::{App, Error, Result, assets, runs};
 use airstrike_codex::Control;
 use axum::{
     Json, Router,
@@ -112,7 +112,14 @@ async fn send(
 async fn offer(app: App, project_id: Uuid, message: Message) -> Result<Turn> {
     let product = app.project(project_id).await?;
     let digest = message.digest()?;
-    let base = if message.context.revision.is_empty() {
+    let selected_run = if let Some(run) = message.context.run {
+        Some(runs::chat_context(&app, project_id, run, message.context.assignment()?).await?)
+    } else {
+        None
+    };
+    let base = if let Some(run) = &selected_run {
+        message.context.run_revision(run)?
+    } else if message.context.revision.is_empty() {
         let repo = product.repo.clone();
         spawn_blocking(move || repo.head()).await??
     } else {
@@ -141,7 +148,9 @@ async fn offer(app: App, project_id: Uuid, message: Message) -> Result<Turn> {
     let (sender, receiver) = mpsc::channel(1);
     app.chat.0.lock().await.insert(id, sender);
     tokio::spawn(async move {
-        if let Err(error) = worker::run(&app, product, id, base, message, receiver).await {
+        if let Err(error) =
+            worker::run(&app, product, id, base, message, selected_run, receiver).await
+        {
             let reply = worker::public_error(&error);
             if sqlx::query(
                 "UPDATE coordinator.turn SET status='failed',reply=$2,updated_at=now()

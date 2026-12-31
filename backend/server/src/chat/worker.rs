@@ -7,7 +7,7 @@ use super::{
     request::{Context, Message},
     save,
 };
-use crate::{App, Error, Project, Result, assets, runs};
+use crate::{App, Error, Project, Result, assets};
 use airstrike_codex::{Control, Event, Request};
 use airstrike_discovery::redact;
 use serde_json::{Value, json};
@@ -63,6 +63,7 @@ async fn assignment(
     id: Uuid,
     base: &str,
     message: &Message,
+    selected_run: Option<Value>,
 ) -> Result<Request> {
     let c = &message.context;
     let settings = &product.settings;
@@ -82,8 +83,8 @@ async fn assignment(
             spawn_blocking(move || prompt::plan(&repo, &revision, &view, &selected, inspect))
                 .await?;
     }
-    if let Some(run) = c.run {
-        evidence["run"] = runs::chat_context(app, product.id, run).await?;
+    if let Some(run) = selected_run {
+        evidence["run"] = run;
     }
     let mut history = sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object('message',message,'reply',reply,'status',status,
@@ -126,9 +127,10 @@ pub(super) async fn run(
     id: Uuid,
     base: String,
     message: Message,
+    selected_run: Option<Value>,
     mut control: mpsc::Receiver<Control>,
 ) -> Result<()> {
-    let request = assignment(app, &product, id, &base, &message).await?;
+    let request = assignment(app, &product, id, &base, &message, selected_run).await?;
     if control.try_recv().is_ok() {
         return Ok(());
     }
