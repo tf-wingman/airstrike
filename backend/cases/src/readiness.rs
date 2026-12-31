@@ -1,0 +1,334 @@
+use std::collections::BTreeSet;
+
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::{Case, Check};
+
+/// Which handoff to validate. A successful check never grants user acceptance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Draft,
+    Implement,
+    Accept,
+}
+
+/// A blocking issue prevents saving. Other issues keep the design in draft.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Diagnostic {
+    pub path: String,
+    pub message: String,
+    pub blocking: bool,
+}
+
+impl Diagnostic {
+    fn gap(path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+            blocking: false,
+        }
+    }
+}
+
+impl Check {
+    pub(crate) fn missing_fields(&self, manual: bool) -> Vec<&'static str> {
+        let mut fields = vec![];
+        for (field, value) in [
+            ("observed", &self.observed),
+            ("comparison", &self.comparison),
+            ("evidence", &self.evidence),
+        ] {
+            if value.trim().is_empty() {
+                fields.push(field);
+            }
+        }
+        if manual && self.manual_by.trim().is_empty() {
+            fields.push("manual_by");
+        }
+        fields
+    }
+}
+
+impl Case {
+    /// Return precise gaps for a reviewer, including the variant and check ID
+    /// for each missing required expectation.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        match self.validate_draft() {
+            Ok(()) => self.gaps(Mode::Accept),
+            Err(error) => vec![Diagnostic {
+                path: "$".to_owned(),
+                message: format!("{error:#}"),
+                blocking: true,
+            }],
+        }
+    }
+
+    /// Drafts need valid IDs and references. Writers may start with complete,
+    /// independent checks. Approval requires every required check in every row.
+    pub fn validate(&self, mode: Mode) -> Result<()> {
+        self.validate_draft()?;
+        if mode != Mode::Draft
+            && let Some(issue) = self.gaps(mode).first()
+        {
+            bail!("{}: {}", issue.path, issue.message);
+        }
+        Ok(())
+    }
+
+    fn validate_method(&self) -> Result<()> {
+        let parameters = serde_json::to_value(&self.parameters)?;
+        airstrike_methods::validate(&self.method, &self.implementation, &parameters)?;
+        if matches!(self.method.as_str(), "decision_table" | "pairwise") {
+            let mut variants = serde_json::to_value(&self.variants)?;
+            if self.method == "decision_table" {
+                // A shared expectation can still vary by row through an input reference.
+                for (index, row) in self.resolve_all()?.iter().enumerate() {
+                    for check in row.steps.iter().flat_map(|s| &s.checks) {
+                        if let Some(expected) = &check.expected {
+                            variants[index]["expected"][&check.id] = expected.clone();
+                        }
+                    }
+                }
+            }
+            airstrike_methods::validate_variants(&self.method, &parameters, &variants)?;
+        }
+        Ok(())
+    }
+
+    fn gaps(&self, mode: Mode) -> Vec<Diagnostic> {
+        let mut gaps = vec![];
+        for (field, text) in [
+            ("actor", &self.actor),
+            ("operation", &self.operation),
+            ("boundary", &self.boundary),
+            ("setup", &self.setup),
+            ("cleanup", &self.cleanup),
+            ("method", &self.method),
+            ("implementation", &self.implementation),
+        ] {
+            if text.trim().is_empty() {
+                gaps.push(Diagnostic::gap(field, "Provide a value."));
+            }
+        }
+        if mode == Mode::Accept {
+            for (field, text) in [
+                ("guarantee", &self.guarantee),
+                ("basis", &self.basis),
+                ("risk", &self.risk),
+            ] {
+                if text.trim().is_empty() {
+                    gaps.push(Diagnostic::gap(field, "Provide a value."));
+                }
+            }
+            if self.obligation_ids.is_empty() {
+                gaps.push(Diagnostic::gap(
+                    "obligation_ids",
+                    "Link a scope obligation.",
+                ));
+            }
+            if !self.open_questions.is_empty() {
+                gaps.push(Diagnostic::gap(
+                    "open_questions",
+                    "Resolve the open questions.",
+                ));
+            }
+        }
+        if !self.method.is_empty()
+            && !self.implementation.is_empty()
+            && let Err(error) = self.validate_method()
+        {
+            gaps.push(Diagnostic::gap("parameters", format!("{error:#}")));
+        }
+        if self.variants.is_empty() {
+            gaps.push(Diagnostic::gap("variants", "Add at least one variant."));
+        }
+        self.step_gaps(mode, &mut gaps);
+        gaps
+    }
+
+    fn step_gaps(&self, mode: Mode, gaps: &mut Vec<Diagnostic>) {
+        let mut paused = BTreeSet::new();
+        let mut behavior = false;
+        let mut ready = false;
+        for step in &self.steps {
+            let path = format!("steps[{}]", step.id);
+            if step.action.trim().is_empty() {
+                gaps.push(Diagnostic::gap(
+                    format!("{path}.action"),
+                    "Specify the action.",
+                ));
+            }
+            let actor = if step.actor.trim().is_empty() {
+                &self.actor
+            } else {
+                &step.actor
+            };
+            match step.control.as_str() {
+                "pause" if !paused.insert(actor) => {
+                    gaps.push(Diagnostic::gap(
+                        &path,
+                        format!("'{actor}' is already paused."),
+                    ));
+                }
+                "resume" if !paused.remove(actor) => {
+                    gaps.push(Diagnostic::gap(
+                        &path,
+                        format!("'{actor}' has no matching pause."),
+                    ));
+                }
+                _ => {}
+            }
+            for check in &step.checks {
+                let missing = check.missing_fields(self.implementation == "manual");
+                if mode == Mode::Accept {
+                    for field in &missing {
+                        gaps.push(Diagnostic::gap(
+                            format!("{path}.checks[{}].{field}", check.id),
+                            "Provide a value.",
+                        ));
+                    }
+                }
+                behavior |= check.required && !step.cleanup;
+                for variant in &self.variants {
+                    if check.expected.is_some() || variant.expected.contains_key(&check.id) {
+                        ready |= !step.cleanup && missing.is_empty();
+                    } else if check.required && mode == Mode::Accept {
+                        gaps.push(Diagnostic::gap(
+                            format!("variants[{}].expected[{}]", variant.id, check.id),
+                            format!(
+                                "Step '{}' needs an expectation for check '{}'.",
+                                step.id, check.id
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        for actor in paused {
+            gaps.push(Diagnostic::gap(
+                "steps",
+                format!("Resume '{actor}' after the pause."),
+            ));
+        }
+        if mode == Mode::Accept && !behavior {
+            gaps.push(Diagnostic::gap(
+                "steps",
+                "Add a required behavior check before cleanup.",
+            ));
+        }
+        if mode == Mode::Implement && !ready {
+            gaps.push(Diagnostic::gap(
+                "steps",
+                "No behavior check is ready for implementation.",
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn example() -> Case {
+        Case::parse(include_str!("rename.json")).unwrap()
+    }
+
+    #[test]
+    fn valid_identity_is_enough_to_start_a_draft() {
+        let mut case = Case::parse(r#"{"schema_version":1,"id":"new","revision":1,"title":"Create","suite_id":"documents"}"#).unwrap();
+        assert!(case.validate(Mode::Draft).is_ok());
+        assert!(case.validate(Mode::Implement).is_err());
+        assert!(case.validate(Mode::Accept).is_err());
+        assert!(case.diagnostics().iter().all(|issue| !issue.blocking));
+        case.schema_version = 2;
+        assert!(case.validate(Mode::Draft).is_err());
+        assert!(case.diagnostics()[0].blocking);
+    }
+
+    #[test]
+    fn allow_independent_work_but_trace_missing_check_before_approval() {
+        let mut case = example();
+        assert!(case.diagnostics().is_empty());
+        case.variants[1].expected.remove("saved");
+        assert!(case.validate(Mode::Implement).is_ok());
+        assert!(case.validate(Mode::Accept).is_err());
+        let gaps = case.diagnostics();
+        assert_eq!(gaps.len(), 1);
+        assert_eq!(gaps[0].path, "variants[viewer].expected[saved]");
+        assert!(!gaps[0].blocking);
+        case.variants[1]
+            .expected
+            .insert("saved".into(), json!(null));
+        assert!(case.validate(Mode::Accept).is_ok());
+        case.open_questions
+            .push("Does null remove the name?".into());
+        assert!(case.validate(Mode::Accept).is_err());
+    }
+
+    #[test]
+    fn cleanup_cannot_stand_in_for_product_behavior() {
+        let mut case = example();
+        for step in &mut case.steps {
+            step.cleanup = true;
+        }
+        assert!(case.validate(Mode::Implement).is_err());
+        assert!(case.validate(Mode::Accept).is_err());
+        case.steps[1].cleanup = false;
+        case.steps[1].checks[0].required = false;
+        assert!(case.validate(Mode::Accept).is_err());
+        case.steps[1].checks[0].required = true;
+        assert!(case.validate(Mode::Accept).is_ok());
+    }
+
+    #[test]
+    fn manual_observations_require_an_owner() {
+        let mut case = example();
+        case.implementation = "manual".into();
+        assert_eq!(case.resolve("viewer").unwrap().unresolved.len(), 4);
+        assert!(case.validate(Mode::Implement).is_err());
+        assert!(
+            case.diagnostics()
+                .iter()
+                .any(|g| g.path.ends_with("manual_by"))
+        );
+        for check in case.steps.iter_mut().flat_map(|s| &mut s.checks) {
+            check.manual_by = "Test operator".into();
+        }
+        assert!(case.validate(Mode::Accept).is_ok());
+    }
+
+    #[test]
+    fn controls_pair_by_actor() {
+        let mut case = example();
+        case.steps[0].control = "pause".into();
+        case.steps[2].control = "resume".into();
+        assert!(case.validate(Mode::Accept).is_err());
+        case.steps[0].actor = "Owner".into();
+        assert!(case.validate(Mode::Accept).is_ok());
+    }
+
+    #[test]
+    fn check_catalog_versions_parameters_and_resolved_decision_effects() {
+        let mut case = example();
+        case.method_version = 2;
+        assert!(case.validate(Mode::Draft).is_err());
+        case.method_version = 1;
+        case.method = "boundary".into();
+        assert!(case.validate(Mode::Draft).is_ok());
+        assert!(case.validate(Mode::Implement).is_err());
+        case.method = "decision_table".into();
+        case.parameters.insert("conditions".into(), json!(["name"]));
+        assert!(case.validate(Mode::Accept).is_err());
+        case.parameters.insert("conditions".into(), json!(["role"]));
+        assert!(case.validate(Mode::Accept).is_ok());
+
+        case.variants[1] = case.variants[0].clone();
+        case.variants[1].id = "second".into();
+        case.variants[1]
+            .inputs
+            .insert("name".into(), json!("Different"));
+        assert!(case.validate(Mode::Accept).is_err());
+    }
+}

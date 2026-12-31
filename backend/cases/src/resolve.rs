@@ -255,11 +255,16 @@ impl Case {
                 if check.expected.is_none() {
                     check.expected = variant.expected.get(&check.id).cloned();
                 }
-                if let Some(value) = &check.expected {
-                    if let Some(("$input", name)) = reference(value)? {
-                        check.expected = Some(variant.inputs[name].clone());
-                    }
-                } else {
+                if let Some(value) = &check.expected
+                    && let Some(("$input", name)) = reference(value)?
+                {
+                    check.expected = Some(variant.inputs[name].clone());
+                }
+                if check.expected.is_none()
+                    || !check
+                        .missing_fields(self.implementation == "manual")
+                        .is_empty()
+                {
                     unresolved.push(check.id.clone());
                 }
             }

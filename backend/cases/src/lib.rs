@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
 
+mod readiness;
+pub use readiness::{Diagnostic, Mode};
 mod resolve;
 pub use resolve::ResolvedCase;
 
