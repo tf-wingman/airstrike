@@ -1111,6 +1111,31 @@ async fn each_control_keeps_the_reviewed_revision_and_the_explicit_job_scope() {
 }
 
 #[tokio::test]
+async fn cli_omits_authorization_only_when_no_credentials_are_configured() {
+    let (url, requests) = server([ok(r#"{"name":"Shared"}"#)]).await;
+    let invalid = cli(&url)
+        .env("AIRSTRIKE_TOKEN", "")
+        .arg("me")
+        .output()
+        .await
+        .unwrap();
+    assert!(!invalid.status.success());
+    let open = cli(&url)
+        .env_remove("AIRSTRIKE_TOKEN")
+        .arg("me")
+        .output()
+        .await
+        .unwrap();
+    assert!(open.status.success());
+    assert!(String::from_utf8(open.stdout).unwrap().contains("Shared"));
+    assert!(
+        !requests.await.unwrap()[0]
+            .headers
+            .contains_key("authorization")
+    );
+}
+
+#[tokio::test]
 async fn cli_reads_private_token_files_without_exposing_secrets_in_diagnostics() {
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), "file-credential\r\n").unwrap();

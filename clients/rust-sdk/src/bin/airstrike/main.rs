@@ -1,4 +1,4 @@
-use airstrike_sdk::{Client, DEFAULT_URL, Error, display_text, model::*, token_from_env};
+use airstrike_sdk::{Client, DEFAULT_URL, Error, display_text, model::*};
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Parser, Subcommand};
 use serde::{Serialize, de::DeserializeOwned};
@@ -22,7 +22,7 @@ mod streams;
     name = "airstrike",
     version,
     about = "Operate AirStrike Targets from the command line",
-    after_help = "Set AIRSTRIKE_TOKEN_FILE or AIRSTRIKE_TOKEN to authenticate. Use - as an input file for stdin."
+    after_help = "Shared servers accept requests directly. For sign-in, set AIRSTRIKE_TOKEN_FILE or AIRSTRIKE_TOKEN. Use - as an input file for stdin."
 )]
 struct Cli {
     /// Server base URL, excluding the API version.
@@ -255,7 +255,7 @@ fn emit(value: &impl Serialize) -> Result<()> {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let mut client = Client::new(&cli.url, &token_from_env()?)?;
+    let mut client = Client::from_env_at(&cli.url)?;
     if let Some(key) = cli.request_key {
         client = client.with_key(key);
     }

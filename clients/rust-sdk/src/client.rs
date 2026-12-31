@@ -22,7 +22,7 @@ const MAX_PROBLEM_BYTES: usize = 16 * 1024;
 pub struct Client {
     base: Url,
     http: reqwest::Client,
-    authorization: HeaderValue,
+    authorization: Option<HeaderValue>,
     key: Option<Uuid>,
 }
 
@@ -72,6 +72,15 @@ impl Client {
         let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|_| Error::local("credentials", "invalid AirStrike token"))?;
         authorization.set_sensitive(true);
+        Self::build(base, Some(authorization))
+    }
+
+    /// Connect without credentials to a server configured for shared access.
+    pub fn open(base_url: &str) -> Result<Self, Error> {
+        Self::build(validate_url(base_url)?, None)
+    }
+
+    fn build(base: Url, authorization: Option<HeaderValue>) -> Result<Self, Error> {
         let mut builder = reqwest::Client::builder()
             .user_agent(concat!("airstrike-sdk/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(5))
@@ -100,14 +109,29 @@ impl Client {
         })
     }
 
-    /// Read AIRSTRIKE_URL and credentials from [token_from_env].
+    /// Use shared access only when neither credential variable is set.
+    /// Invalid explicit credentials must never switch to a different principal.
+    pub fn from_env_at(url: &str) -> Result<Self, Error> {
+        if env::var_os("AIRSTRIKE_TOKEN").is_none() && env::var_os("AIRSTRIKE_TOKEN_FILE").is_none()
+        {
+            Self::open(url)
+        } else {
+            Self::new(url, &token_from_env()?)
+        }
+    }
+
+    /// Read AIRSTRIKE_URL and any configured credentials.
     pub fn from_env() -> Result<Self, Error> {
         let url = match env::var("AIRSTRIKE_URL") {
             Ok(url) => url,
             Err(env::VarError::NotPresent) => DEFAULT_URL.to_owned(),
             Err(_) => return Err(Error::local("base_url", "invalid AIRSTRIKE_URL")),
         };
-        Self::new(&url, &token_from_env()?)
+        Self::from_env_at(&url)
+    }
+
+    pub fn has_credentials(&self) -> bool {
+        self.authorization.is_some()
     }
 
     pub fn base_url(&self) -> &str {
@@ -145,9 +169,13 @@ impl Client {
     // Paths here are SDK-owned, containing only constants, UUIDs, integers
     // and validated keys. Encode query parameters via RequestBuilder::query.
     pub(crate) fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        self.http
-            .request(method, format!("{}/api/v1/{path}", self.base_url()))
-            .header(AUTHORIZATION, self.authorization.clone())
+        let request = self
+            .http
+            .request(method, format!("{}/api/v1/{path}", self.base_url()));
+        match &self.authorization {
+            Some(value) => request.header(AUTHORIZATION, value.clone()),
+            None => request,
+        }
     }
 
     pub(crate) async fn json<T: DeserializeOwned>(
@@ -243,12 +271,16 @@ impl Client {
                 .to_string(),
         });
         let clean = |value: &str, limit| {
-            let token = self
-                .authorization
-                .to_str()
-                .expect("ASCII token")
-                .trim_start_matches("Bearer ");
-            let text = value.replace(token, "[redacted]");
+            let text = match &self.authorization {
+                Some(header) => {
+                    let token = header
+                        .to_str()
+                        .expect("ASCII token")
+                        .trim_start_matches("Bearer ");
+                    value.replace(token, "[redacted]")
+                }
+                None => value.to_owned(),
+            };
             display_text(&text)
                 .replace(['\n', '\t'], " ")
                 .chars()

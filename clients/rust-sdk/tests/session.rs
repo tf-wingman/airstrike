@@ -30,6 +30,29 @@ fn credentials_are_kept_out_of_urls_and_diagnostics() {
 }
 
 #[tokio::test]
+async fn shared_sessions_omit_bearers_and_keep_write_receipts_and_errors() {
+    let (url, requests) = server([ok("{}"), "HTTP/1.1 401 Unauthorized\r\n\r\n".into()]).await;
+    let client = Client::open(&url).unwrap();
+    assert!(!client.has_credentials());
+    assert!(Client::new(&url, "").is_err());
+    assert!(Client::open("http://external.example").is_err());
+    client
+        .create_target(&CreateTarget::default())
+        .await
+        .unwrap();
+    let error = client.me().await.unwrap_err();
+    assert!(error.is_unauthorized());
+    assert_eq!(error.message(), "Unauthorized");
+    let requests = requests.await.unwrap();
+    assert!(
+        requests
+            .iter()
+            .all(|request| !request.headers.contains_key("authorization"))
+    );
+    assert!(requests[0].headers.contains_key("idempotency-key"));
+}
+
+#[tokio::test]
 async fn authenticate_and_replay_only_the_requested_write() {
     let (url, requests) =
         server([ok(r#"{"name":"Ada"}"#), String::new(), ok("{}"), ok("{}")]).await;
