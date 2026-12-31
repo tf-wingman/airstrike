@@ -249,9 +249,15 @@ fn finish_dispatch(
     active: &mut BTreeMap<Id, (usize, Instant)>,
     run: &mut RunResult,
     joined: &Result<(Id, Result<Receipt>), JoinError>,
-) -> usize {
+) -> Result<usize> {
     let id = match joined {
         Ok((id, _)) => *id,
+        // User stops use the watch channel and return a receipt. Task
+        // cancellation means the runtime is going away. Leave the last
+        // checkpoint intact instead of assigning work to a dead worker.
+        Err(error) if error.is_cancelled() => {
+            anyhow::bail!("Worker task cancelled. Recover the last campaign checkpoint.")
+        }
         Err(error) => error.id(),
     };
     let (index, started) = active.remove(&id).expect("worker must have a dispatch");
@@ -262,7 +268,7 @@ fn finish_dispatch(
             .runner_ms
             .saturating_add(started.elapsed().as_millis() as u64);
     }
-    index
+    Ok(index)
 }
 
 /// Start, resume after interruption or retry one frozen campaign. A user or
@@ -427,7 +433,7 @@ pub async fn execute(
             changed = control.changed(), if !closed && stopping.is_none() => { closed = changed.is_err(); }
             _ = tokio::time::sleep(deadline), if stopping.is_none() => {}
             Some(joined) = tasks.join_next_with_id(), if !active.is_empty() => {
-                let index = finish_dispatch(&mut active, &mut state.run, &joined);
+                let index = finish_dispatch(&mut active, &mut state.run, &joined)?;
                 match joined {
                     Ok((_, Ok(mut receipt))) => {
                         let serial = state.batches[index].active.unwrap();
@@ -482,10 +488,22 @@ mod tests {
             assert!(remaining(&c, &run, &active).1.is_zero());
             let joined = tasks.join_next_with_id().await.unwrap();
             assert_eq!(joined.is_err(), panic);
-            assert_eq!(finish_dispatch(&mut active, &mut run, &joined), 3);
+            assert_eq!(finish_dispatch(&mut active, &mut run, &joined).unwrap(), 3);
             assert!(active.is_empty());
             assert!(remaining(&c, &run, &active).1.is_zero());
         }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_worker_cannot_free_a_slot_for_new_work_on_shutdown() {
+        let (mut run, _) = campaign().prepare().unwrap();
+        let mut tasks = JoinSet::<Result<Receipt>>::new();
+        let worker = tasks.spawn(std::future::pending());
+        let mut active = BTreeMap::from([(worker.id(), (3, Instant::now()))]);
+        worker.abort();
+        let joined = tasks.join_next_with_id().await.unwrap();
+        assert!(finish_dispatch(&mut active, &mut run, &joined).is_err());
+        assert!(active.contains_key(&worker.id()));
     }
 
     #[tokio::test]
