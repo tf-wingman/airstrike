@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from 'react'
 import { Plus } from 'lucide-react'
 import { useResource } from '../api'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import type { Params } from '../types'
 import type { DraftCase, DraftCheck, DraftStep, DraftVariant } from './draft'
 import type { Tree, Values } from './records'
@@ -55,7 +56,7 @@ function Methods({ value, set }: Editor<DraftCase>) {
       ...value, parameters: [...value.parameters, ...missing.map(name => ({ name, text: '' }))]
     })}><Plus/>Add required names · {missing.join(', ')}</button>}
     {method && Object.keys(method.example).length > 0 &&
-      <details><summary>Example parameters</summary><pre>{JSON.stringify(method.example, null, 2)}</pre></details>}
+      <details><summary>Example parameters</summary><JsonLiteral block>{JSON.stringify(method.example, null, 2)}</JsonLiteral></details>}
     <Fields title="Parameters" entries={value.parameters} names={method?.required} set={parameters => set({ ...value, parameters })}/>
   </section>
 }
@@ -176,7 +177,7 @@ export function CaseFields({ tree, value, set, selected }: Editor<DraftCase> & {
     </section>
     <section className="stack">
       <h2 data-part="Variants" tabIndex={-1}>Variants</h2>
-      <p className="muted">Quote text in JSON values. The value <code>null</code> is explicit. Set each expectation here or on the shared check.</p>
+      <p className="muted">Quote text in JSON values. The value <JsonLiteral>null</JsonLiteral> is explicit. Set each expectation here or on the shared check.</p>
       {value.variants.map((v, i) => <Group key={i} open={!v.id || value.variants.length === 1 || v.id === selected?.variant} data-variant={v.id}>
         <summary>Variant {i + 1} · {v.id || 'New'}</summary>
         <div className="stack suite-nested">
@@ -192,7 +193,7 @@ export function CaseFields({ tree, value, set, selected }: Editor<DraftCase> & {
     <section className="stack">
       <h2 data-part="Actions and checks" tabIndex={-1}>Actions and checks</h2>
       <p className="muted">A shared expectation may reference an input, a prior output or a pinned rule.{' '}
-        <code>{'{"$input":"name"}'}</code> · <code>{'{"$output":"read.name"}'}</code> · <code>{'{"$rule":"format"}'}</code>
+        <JsonLiteral>{'{"$input":"name"}'}</JsonLiteral> · <JsonLiteral>{'{"$output":"read.name"}'}</JsonLiteral> · <JsonLiteral>{'{"$rule":"format"}'}</JsonLiteral>
       </p>
       {value.steps.map((step, i) => <Group key={i} data-step={step.id}
         open={!step.id || value.steps.length === 1 || step.id === selected?.step_id || step.checks.some(c => c.id === selected?.check_id)}>

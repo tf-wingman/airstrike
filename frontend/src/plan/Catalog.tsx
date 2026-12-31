@@ -1,3 +1,4 @@
+import { JsonLiteral } from '../theme/JsonLiteral'
 import { Facts, list, Records, type Review } from './Records'
 
 interface Entry {
@@ -85,7 +86,7 @@ export function Catalog({ data, kind, open, review }: Props) {
             'Required fields': item.required.length ? list(item.required) : 'No extra fields',
             Implementations: related('implementations', data.implementations.filter(impl => impl.methods.includes(item.id))),
             ...(Object.keys(item.example).length ? {
-              'Example parameters': <pre>{JSON.stringify(item.example, null, 2)}</pre>,
+              'Example parameters': <JsonLiteral block>{JSON.stringify(item.example, null, 2)}</JsonLiteral>,
             } : {}),
           }} />} />
       )}

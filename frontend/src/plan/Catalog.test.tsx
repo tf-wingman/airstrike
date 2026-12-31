@@ -25,7 +25,9 @@ it('links only implementation paths declared for a method', async () => {
   render(<Catalog data={data} kind="methods" open={open}
     review={{ selected: 'boundary', select: vi.fn(), filters: {}, setFilters: vi.fn() }} />)
   expect(screen.queryByText('Other method')).toBeNull()
-  expect(screen.getByText(/"limit": 0/)).toBeTruthy()
+  const key = screen.getByText('"limit"')
+  expect(key.className).toBe('syntax-keyword')
+  expect(key.closest('pre')?.textContent).toBe('{\n  "limit": 0\n}')
   await user.click(screen.getByText('Direct call'))
   expect(open).toHaveBeenCalledWith('implementations', 'direct')
   cleanup()
