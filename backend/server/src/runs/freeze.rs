@@ -1,0 +1,348 @@
+//! The user or schedule selects IDs. Everything that grants access comes from
+//! the project's settings and operator configuration, never the test repository.
+
+use super::{Selection, package};
+use crate::{App, Error, Project, Result, assets};
+use airstrike_discovery::{ExecutionScope, Options};
+use airstrike_executor::{Campaign, Limits, Target, Workspace};
+use airstrike_planner::{Plan, SCOPE_PATH};
+use airstrike_remote::AuthorizedRemote;
+use airstrike_repo::Repo;
+use airstrike_report::{DEFAULT_TEMPLATE, ReportMeta, TEMPLATE_PATH, Template};
+use anyhow::{Context, ensure};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Frozen {
+    pub campaign: Campaign,
+    pub meta: ReportMeta,
+    pub template: Template,
+    version: String,
+    package_sha256: Option<String>,
+    routes: BTreeMap<String, AuthorizedRemote>,
+    include: Vec<String>,
+    exclude: Vec<String>,
+    inspect_tests: bool,
+}
+
+fn routes(app: &App, targets: &[Target]) -> BTreeMap<String, AuthorizedRemote> {
+    targets
+        .iter()
+        .filter_map(|t| {
+            app.remote
+                .get(&t.id)
+                .map(|route| (t.id.clone(), route.clone()))
+        })
+        .collect()
+}
+
+fn limits(project: &Project) -> Limits {
+    let b = &project.settings.budget;
+    Limits {
+        parallel: b.parallel,
+        timeout_secs: b.timeout_secs,
+        runner_secs: b.runner_secs,
+        max_bytes: b.max_bytes,
+    }
+}
+
+/// Preserve all required obligations, including requirements that were too
+/// expensive or had no case. Never infer scope from selected tests alone.
+fn plan_and_layout(
+    repo: &Repo,
+    files: &[String],
+    campaign: &Campaign,
+    meta: &mut ReportMeta,
+) -> anyhow::Result<Template> {
+    let revision = &campaign.test_revision;
+    if files.iter().any(|p| p == SCOPE_PATH) {
+        let plan: Plan = serde_json::from_slice(&repo.read(revision, SCOPE_PATH)?)
+            .context("Invalid scope plan.")?;
+        ensure!(plan.schema_version == 1, "Unsupported scope plan version.");
+        if plan.source_revision != campaign.source_revision {
+            meta.omissions.push(format!(
+                "The scope plan was prepared for source {}. Confirm that it covers this build.",
+                plan.source_revision
+            ));
+        }
+        meta.required_obligations = plan.required_obligations;
+        meta.omissions.extend(plan.gaps);
+        for obligation in plan.obligations {
+            if obligation.required && !meta.required_obligations.contains(&obligation.id) {
+                meta.required_obligations.push(obligation.id.clone());
+            }
+            if !obligation.selected {
+                meta.omissions.push(format!(
+                    "{} ({}). {} {}",
+                    obligation.id,
+                    obligation.decision,
+                    obligation.reason,
+                    obligation.selection_reason
+                ));
+            }
+        }
+    } else {
+        meta.omissions
+            .push("No scope plan is available. Release coverage is unknown.".into());
+    }
+    if files.iter().any(|p| p == TEMPLATE_PATH) {
+        let content = repo.read(revision, TEMPLATE_PATH)?;
+        Template::parse(std::str::from_utf8(&content)?)
+    } else {
+        meta.omissions
+            .push("No product report template. Used the built-in layout.".into());
+        Template::parse(DEFAULT_TEMPLATE)
+    }
+}
+
+impl Frozen {
+    /// Resolve a manual start against the displayed test revision. A schedule
+    /// uses the current HEAD, retaining any deleted selections as blocked work.
+    pub(super) async fn capture(
+        app: &App,
+        project: &Project,
+        id: Uuid,
+        selection: &Selection,
+        base: Option<&str>,
+        trigger: String,
+    ) -> Result<Self> {
+        let settings = &project.settings;
+        let targets =
+            selection.authorize(&app.targets, &settings.targets, settings.budget.max_cases)?;
+        let tree = assets::tree(app, project.id, None).await?;
+        if let Some(base) = base {
+            if base != tree.revision {
+                return Err(Error::conflict(
+                    "Test assets changed. Reload before starting a run.",
+                ));
+            }
+            selection.check_variants(&tree.cases)?;
+        }
+        let package = app.package(project);
+        let repo = project.repo.clone();
+        let theme = app.profile().await?.theme;
+        let mut frozen = Self {
+            routes: routes(app, &targets),
+            campaign: Campaign {
+                run_id: id.to_string(),
+                test_revision: tree.revision,
+                source_revision: String::new(),
+                cases: tree.cases,
+                bindings: tree.bindings,
+                profiles: tree.profiles,
+                selected: selection.selected.clone(),
+                targets,
+                limits: limits(project),
+            },
+            meta: ReportMeta {
+                product: settings.name.clone(),
+                trigger,
+                theme,
+                accepted: tree.accepted,
+                scope: format!(
+                    "{} · AirStrike {}",
+                    selection.purpose,
+                    env!("CARGO_PKG_VERSION")
+                ),
+                omissions: tree.issues,
+                ..Default::default()
+            },
+            template: Template::parse(DEFAULT_TEMPLATE)?,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            package_sha256: None,
+            include: settings.include.clone(),
+            exclude: settings.exclude.clone(),
+            inspect_tests: settings.inspect_tests,
+        };
+        tokio::task::spawn_blocking(move || -> Result<Self> {
+            frozen.campaign.source_revision = repo.source_head()?.unwrap_or_default();
+            if let Some(root) = package {
+                let digest = package::fingerprint(&root)?;
+                frozen
+                    .meta
+                    .scope
+                    .push_str(&format!(" · Package SHA-256 {digest}"));
+                frozen.package_sha256 = Some(digest);
+            }
+            frozen.template =
+                plan_and_layout(&repo, &tree.files, &frozen.campaign, &mut frozen.meta)?;
+            Ok(frozen)
+        })
+        .await?
+    }
+
+    /// Do not route a retry to a different build, alias, or broader permission
+    /// set. Revocation applies even to a previously authorized snapshot.
+    pub(super) fn authorize(
+        &self,
+        app: &App,
+        project: &Project,
+        selection: &Selection,
+    ) -> Result<()> {
+        let settings = &project.settings;
+        let targets =
+            selection.authorize(&app.targets, &settings.targets, settings.budget.max_cases)?;
+        if self.campaign.targets != targets
+            || self.routes != routes(app, &targets)
+            || self.include != settings.include
+            || self.exclude != settings.exclude
+            || self.inspect_tests != settings.inspect_tests
+            || self.campaign.limits != limits(project)
+            || self.version != env!("CARGO_PKG_VERSION")
+            || self.package_sha256.is_some() != app.package(project).is_some()
+        {
+            return Err(Error::conflict(
+                "The target, scope or execution configuration changed. Start a new run.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// This method runs on a blocking thread. Keep the guard until all workers
+    /// have exited. Only materialized, read-only inputs reach a target worker.
+    pub(super) fn workspace(
+        &self,
+        repo: &Repo,
+        scratch: &Path,
+        package: Option<&Path>,
+    ) -> anyhow::Result<(TempDir, Workspace)> {
+        let guard = tempfile::Builder::new()
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir_in(scratch)?;
+        let tests = guard.path().join("tests");
+        let campaign = &self.campaign;
+        // Workers need executable code and fixtures. Keep planning records,
+        // credentials and reviewer context outside their mount namespace.
+        repo.materialize_if(&campaign.test_revision, &tests, |path| {
+            matches!(
+                path.split('/').next(),
+                Some("tests" | "scripts" | "fixtures")
+            ) && !airstrike_discovery::credential_path(path)
+        })?;
+        let mut workspace = Workspace::new(tests, None, repo.output_dir(&campaign.run_id)?);
+        if !campaign.source_revision.is_empty() {
+            let source = guard.path().join("source");
+            let scope = ExecutionScope::new(&Options {
+                blind: !self.inspect_tests,
+                include: self.include.clone(),
+                exclude: self.exclude.clone(),
+                ..Default::default()
+            })?;
+            repo.materialize_source_if(&campaign.source_revision, &source, |name| {
+                scope.permits(name)
+            })?;
+            workspace.source = Some(source);
+        }
+        if let Some(expected) = &self.package_sha256 {
+            let product = guard.path().join("product");
+            package::snapshot(
+                package.context("Build no longer available.")?,
+                &product,
+                expected,
+            )?;
+            workspace.product_dir = Some(product);
+        }
+        workspace.remote = self.routes.clone();
+        Ok((guard, workspace))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_repo::Change;
+    use serde_json::json;
+
+    #[test]
+    fn a_later_plan_or_test_edit_cannot_change_the_captured_assignment() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let app = root.join("app");
+        std::fs::create_dir(&app)?;
+        let input = Repo::open(&app, None, &root.join("input"))?;
+        let source_revision = input.commit(
+            &input.init()?,
+            "Developer",
+            "Add source",
+            &[
+                Change::write("scripts/start.py", "source"),
+                Change::write("tests/test_old.py", "existing suite"),
+                Change::write("docs/restricted.md", "excluded"),
+            ],
+        )?;
+        let repo = Repo::open(&app, Some(input.tests()), &root.join("tests"))?;
+        let plan = json!({
+            "schema_version":1, "source_revision":source_revision, "test_revision":"base", "catalog_version":1,
+            "budget":{"max_cases":1,"runner_secs":5,"estimated_secs":6,"unpriced":0},
+            "obligations":[], "selected":[], "required_obligations":["omitted"], "gaps":["budget"]
+        });
+        let revision = repo.commit(
+            &repo.init()?,
+            "Author",
+            "Add assets",
+            &[
+                Change::write(SCOPE_PATH, plan.to_string()),
+                Change::write(TEMPLATE_PATH, r#"{"schema_version":1,"revision":2}"#),
+                Change::write("tests/test_run.py", "pinned"),
+                Change::write("fixtures/credentials.json", "private"),
+                Change::write("analysis/review.md", "private"),
+            ],
+        )?;
+        let files = repo.list(&revision, "")?;
+        repo.commit(
+            &revision,
+            "Author",
+            "Update assets",
+            &[
+                Change::write("tests/test_run.py", "new"),
+                Change::write(TEMPLATE_PATH, DEFAULT_TEMPLATE),
+                Change::delete(SCOPE_PATH),
+            ],
+        )?;
+        let campaign = Campaign {
+            run_id: Uuid::now_v7().to_string(),
+            source_revision,
+            test_revision: revision,
+            cases: vec![],
+            profiles: vec![],
+            bindings: vec![],
+            selected: vec![],
+            targets: vec![Target::local("one")],
+            limits: Limits::default(),
+        };
+        let mut meta = ReportMeta::default();
+        let template = plan_and_layout(&repo, &files, &campaign, &mut meta)?;
+        assert_eq!(template.revision, 2);
+        assert_eq!(meta.required_obligations, ["omitted"]);
+        assert_eq!(meta.omissions, ["budget"]);
+        let frozen = Frozen {
+            campaign,
+            meta,
+            template,
+            include: vec![],
+            exclude: vec!["docs".into()],
+            inspect_tests: false,
+            routes: BTreeMap::new(),
+            package_sha256: None,
+            version: env!("CARGO_PKG_VERSION").into(),
+        };
+        let (guard, workspace) = frozen.workspace(&repo, root, None)?;
+        assert_eq!(
+            std::fs::read_to_string(workspace.tests.join("tests/test_run.py"))?,
+            "pinned"
+        );
+        assert!(!workspace.tests.join("fixtures/credentials.json").exists());
+        assert!(!workspace.tests.join("analysis/review.md").exists());
+        let source = workspace.source.unwrap();
+        assert!(source.join("scripts/start.py").exists());
+        assert!(!source.join("tests/test_old.py").exists());
+        assert!(!source.join("docs/restricted.md").exists());
+        drop(guard);
+        assert!(!source.exists());
+        assert!(workspace.output.exists());
+        Ok(())
+    }
+}
