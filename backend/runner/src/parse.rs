@@ -106,6 +106,25 @@ impl RunProfile {
                 }
             }
         }
+        // A retry can only be interpreted with all prior attempt records.
+        // Inspect the ordered native rows before adding partial event evidence.
+        let mut previous = "";
+        let mut count = 0;
+        for ((id, attempt), record) in &mut indexed {
+            if previous != id {
+                previous = id;
+                count = 0;
+            }
+            count += 1;
+            if *attempt != count {
+                let gap = format!("missing earlier result for {id} attempt {attempt}");
+                if record.outcome == Outcome::Passed {
+                    record.outcome = Outcome::Unverified;
+                    record.reason.clone_from(&gap);
+                }
+                result.issues.push(gap);
+            }
+        }
         let mut captures = BTreeSet::new();
         for (line, raw) in events.unwrap_or("").lines().enumerate() {
             let Some(event) = serde_json::from_str::<Event>(raw)
@@ -339,6 +358,19 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
         assert_eq!(result.attempts[1].observations[0].actual, json!("Final"));
         assert!(!p.parse(&ids, "{}", None, None).issues.is_empty());
         assert!(p.parse(&[], "{}", None, None).attempts.is_empty());
+    }
+
+    #[test]
+    fn a_lone_passing_retry_cannot_clear_a_missing_first_result() {
+        let stdout = r#"{"suites":[{"title":"sample.spec.js","specs":[
+          {"file":"sample.spec.js","title":"rename","tests":[
+            {"projectName":"","results":[{"status":"passed","retry":1}]}]}]}]}"#;
+        let mut p = profile(Runner::Playwright);
+        p.retries = 1;
+        let result = p.parse(&["sample.spec.js › rename".into()], stdout, None, None);
+        assert_eq!(result.attempts[0].attempt, 2);
+        assert_eq!(result.attempts[0].outcome, Unverified);
+        assert!(result.issues[0].contains("missing earlier result"));
     }
 
     #[test]
