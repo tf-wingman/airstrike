@@ -65,6 +65,14 @@ pub(crate) async fn read_json<T: DeserializeOwned>(
 
 pub(crate) fn validate(invocation: &Invocation) -> Result<()> {
     ensure!(
+        !invocation
+            .inputs
+            .keys()
+            .chain(&invocation.outputs)
+            .any(|name| airstrike_discovery::credential_path(name)),
+        "credential paths cannot be remote input or output files"
+    );
+    ensure!(
         invocation.resources.is_empty(),
         "remote targets cannot share named resources"
     );
@@ -145,4 +153,48 @@ pub(crate) async fn receive(
         "expected start authorization"
     );
     Ok(command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn pytest(path: &Path) -> Invocation {
+        Invocation::new(
+            path.into(),
+            None,
+            "pytest".into(),
+            vec![],
+            Duration::from_secs(10),
+        )
+    }
+
+    #[test]
+    fn refuse_private_files_in_command_metadata() -> Result<()> {
+        let tests = tempdir()?;
+        let mut spec = pytest(tests.path());
+        spec.inputs.insert(".env".into(), "example".into());
+        assert!(validate(&spec).is_err());
+        spec.inputs.clear();
+        spec.outputs.push("credentials.json".into());
+        assert!(validate(&spec).is_err());
+        spec.outputs[0] = "junit.xml".into();
+        validate(&spec)
+    }
+
+    #[tokio::test]
+    async fn interrupted_upload_cannot_start_the_worker() -> Result<()> {
+        let tests = tempdir()?;
+        let spec = pytest(tests.path());
+        let mut data = Vec::new();
+        let mut banner = HELLO;
+        upload(&mut banner, &mut data, &spec).await?;
+        let target = tempdir()?;
+        assert!(
+            receive(&mut &data[..], target.path()).await.is_err(),
+            "a complete snapshot without START must never launch a test"
+        );
+        Ok(())
+    }
 }
