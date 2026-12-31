@@ -76,7 +76,7 @@ Compare the independently discovered list with the completed records. Show missi
 - Discovered operations without a scope decision.
 - Applicable questions without an answer status.
 - Required obligations without a specification.
-- Specified checks without a collected executable binding.
+- Specified checks without a collected executable binding or an assigned manual procedure.
 - Required checks without matching evidence for the selected build and variant.
 
 Stop assessment when the relevant questions and operations have dispositions or a work limit applies. Preserve the remaining work. An unknown answer is different from an unexamined question.

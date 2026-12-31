@@ -16,16 +16,20 @@ A reporting agent inspects the product's runner, command output, machine-readabl
 
 Reuse existing parsers and templates. A reporting agent may specify a product-specific mapping or propose a missing parser with representative input and expected output. Do not load arbitrary product code into the backend. A new AirStrike parser needs a development change. A report template cannot decide an outcome.
 
+Before collection and again before execution, the backend must verify the adapter, command, target, permitted resources and limits against the assignment. A profile cannot grant permission to run a command. Apply the same isolation to collection as to execution.
+
 Before enabling a profile, compare parsed records with known samples. Include a pass, an intended assertion failure, a skipped test, an empty selection, a repeated attempt and interrupted or malformed output. Reject a mapping that assigns a result to the wrong case.
 
 ## Execution contract
 
 1. Freeze the plan, selected variants, target build, test revision, fixtures, runner, parser and templates. Check the required capabilities. Keep the reason for every omission.
-2. Collect native test IDs. Compare them with the intended selection. Resolve collisions and report missing IDs. An empty selection has no passing tests.
+2. Collect native test IDs for automation. List manual checks separately. Compare them with the intended selection. Resolve collisions and report missing IDs. An empty selection has no passing tests.
 3. Run only the authorized selection. Isolate resources. Record start, completion, timeout, cancellation, process status and cleanup independently. Keep the first failure.
 4. Capture output and files for each attempt. Prevent credentials from entering captured evidence. Store raw files and test logs in the external product repository as defined in [Storage](storage.md).
 5. Parse the recorded output. Join by native test identity and parameters. Verify required checks at the specified steps. Retain unknown IDs separately. Never assign results by row position.
 6. Save the summary, evidence references and report in PostgreSQL. A retry adds an attempt. It cannot overwrite the first attempt.
+
+For a manual check, record the signed-in observer, action, actual observation, time and evidence against the exact run, case revision, variant, attempt and check. Apply the specified comparison. Keep a required human judgment explicit. An unanswered request for judgment remains unverified.
 
 An exit code is a process observation. A test of a refusal can require a nonzero exit code and a specific diagnostic. A successful process can still have zero assertions.
 
@@ -33,7 +37,7 @@ An exit code is a process observation. A test of a refusal can require a nonzero
 
 | Outcome | Evidence rule |
 | --- | --- |
-| Passed | Every required check for the variant matched, including required cleanup. |
+| Passed | At least one required behavior check ran. All required checks matched, including required cleanup. |
 | Failed | An observed result violated a specified check. Keep this evidence even if a later step aborts. |
 | Blocked | A selected case could not start because a prerequisite was unavailable. |
 | Skipped | A deliberate exclusion or a runner skip prevented execution. Record who or what skipped it and why. |
@@ -42,7 +46,7 @@ An exit code is a process observation. A test of a refusal can require a nonzero
 
 Keep the cause separate from the outcome. A failed fixture does not prove a product defect. If a later run passes, show both results. Never present an unverified, skipped, incomplete or blocked requirement as satisfied.
 
-A high-level runner result may establish that a native test passed. It establishes individual checks only when the binding and the evidence confirm they ran. Report remaining gaps explicitly.
+A missing binding, unresolved expectation or empty set of behavior checks leaves a gap. Preserve completed checks from partial drafts. A high-level runner result may establish that a native test passed. It establishes individual checks only when the binding and the evidence confirm they ran. Report remaining gaps explicitly.
 
 ## Report and log
 
@@ -52,7 +56,7 @@ Use the saved profile for every rendering. The same recorded inputs and versions
 - **Coverage.** Show the numbers discovered, collected, selected, started, checked and completed. Identify which checks lack evidence. Give the denominator for each percentage.
 - **Detail.** For each discrepancy, show the expected value, actual observation, checkpoint, first failing attempt, later attempts and cleanup. Link to the raw evidence and case revision.
 - **Log.** Preserve each source's event order. Label interleaved events with their source and time. Do not infer causation from timestamps alone.
-- **Release evidence.** Match the accepted case revision, its bindings and the release build. Display all required failures and gaps. A report does not authorize a release.
+- **Release evidence.** Start with every required obligation in the frozen release plan. Match each one to the exact accepted design, bindings, variant, checks and release build. Show missing or failed evidence even if a filter, suite edit or cost limit removed the case from the run. A report does not authorize a release.
 
 ## When a parser cannot decide
 

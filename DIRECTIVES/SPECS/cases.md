@@ -77,10 +77,12 @@ For a generated selection, save the factors, constraints, selection rule, versio
 1. Read the same saved revision into the user view and the writer's assignment. Include every referenced rule, fixture identity and variant binding. A chat summary or screenshot cannot replace the record.
 2. Resolve references by ID and version. Reject missing or duplicate IDs, unbound inputs, conflicting outcomes and references to observations that do not yet exist.
 3. Allow incomplete drafts for review. Identify precisely which checks lack an expectation. A writer can implement independent, complete parts. It must return unresolved checks to the designer.
-4. Bind each implemented check to its case revision, variant and native test ID. A native test can satisfy multiple checks only when the evidence distinguishes them.
+4. Bind each automated check to its case revision, variant and native test ID. A native test can satisfy multiple checks only when the evidence distinguishes them.
 5. Show a review diff for changes to behavior, fixtures, variants and checks. An edit to an accepted design starts a draft. Preserve the accepted version and its earlier evidence.
 
-Only an authorized user can accept a design revision for release. No agent can grant acceptance. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
+A manual check identifies the required action, observation, evidence and person responsible. Use the same case and variant IDs as for automation. Do not invent a native test ID.
+
+Only an authorized user can accept a design revision for release. Require a defined expectation for each required check and at least one required behavior check per variant. An incomplete design stays in draft. Acceptance of a complete design does not establish that it was implemented or executed. No agent can grant acceptance. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
 
 ## Reconstruction test
 

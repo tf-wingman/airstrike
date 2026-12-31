@@ -31,7 +31,7 @@ Review and implementation can proceed in parallel. The review decision controls 
 | 2. Inspect existing testing | Test locations, runner configuration, fixtures, CI and available results | Existing tests, implementation methods, assertions, limits and availability | Each identified suite has an evidence status. |
 | 3. Decide scope | Both inventories, assessment, method catalogs, constraints and budget | Scope by behavior, required observations, priorities, exclusions, methods and reasons | Every discovered operation has a decision or an explicit gap. |
 | 4. Describe tests | Selected behaviors, evidence, method rules and open decisions | Named suites, cases, variants, checks, setup and cleanup | Each required observation has a check or an identified missing specification. |
-| 5. Implement | A fixed case revision, permitted test workspace and native runner | Reused or new tests, mapping to checks, fixtures, command, parser and report profile | Bindings identify actual collected tests. Missing bindings remain visible. |
+| 5. Implement | A fixed case revision, permitted test workspace and native runner | Reused or new tests, mapping to checks, fixtures, command, parser and report profile | Bindings identify collected tests or manual checks. Missing bindings remain visible. |
 | 6. Execute and report | Selected variants, test revision, target build, profile and limits | Attempts, evidence, verdicts, report and test log | Every selected item has a recorded outcome, including interruptions. |
 | 7. Maintain | Evidence, change history and new product revision | Diagnosis, proposed repairs and affected records | Each issue has evidence, a proposed next action or an explicit unknown. |
 
@@ -55,6 +55,8 @@ An **obligation** is a behavior the project needs to verify. Identify the operat
 | Exclude | Reason and evidence that the behavior is outside scope |
 | Defer | What remains unverified and what event should activate the work |
 | Needs decision | Conflicting evidence or the question that prevents a reliable expectation |
+
+A suite edit changes the grouping or content of tests. Only a new scope decision can remove a required obligation from a future plan. Preserve the previous plan.
 
 Prefer an existing test when it checks the same effect at the right time. If an upstream test lacks an observation, add the missing check in the product test repository. Write a new test when the failure needs a different boundary or setup.
 
