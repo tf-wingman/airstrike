@@ -1,0 +1,374 @@
+use crate::{Gap, Inventory, Options, SourceFile, paths, redact};
+use anyhow::{Context, Result, ensure};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use rustix::fs::{Mode, OFlags, open, openat};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::Read,
+    path::Path,
+};
+
+/// Index an authorized, immutable snapshot. Only local ignore rules apply.
+/// Unavailable files stay visible as gaps. No product command is executed.
+pub fn scan(root: &Path, options: &Options) -> Result<Inventory> {
+    ensure!(
+        root.symlink_metadata()?.is_dir(),
+        "expected snapshot directory"
+    );
+    let mut walker = Walker {
+        root,
+        options,
+        scope: paths::ExecutionScope::new(options)?,
+        rules: Vec::new(),
+        remaining: options.max_total_bytes,
+        reads: 0,
+        index: Inventory {
+            blind: options.blind,
+            ..Inventory::default()
+        },
+        withheld: BTreeMap::new(),
+    };
+    walker.directory("")?;
+    let mut index = walker.index;
+    for (reason, count) in walker.withheld {
+        index.gap(".", format!("{reason} ({count} entries)"));
+    }
+    index.files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(index)
+}
+
+/// Read up to `radius` lines before and after a one-based line. The backend
+/// must supply the stored index for this snapshot and assignment.
+pub fn excerpt(
+    root: &Path,
+    index: &Inventory,
+    path: &str,
+    line: usize,
+    radius: usize,
+) -> Result<String> {
+    let file = index
+        .files
+        .iter()
+        .find(|f| f.path == path)
+        .context("path outside assignment")?;
+    ensure!(
+        (1..=file.lines).contains(&line),
+        "line outside indexed source"
+    );
+    let (_, language) = paths::classify(path).context("unsupported path")?;
+    ensure!(!index.blind || !paths::withhold(path), "path withheld");
+    let text = read(root, path, file.bytes)?;
+    ensure!(fingerprint(&text) == file.digest, "snapshot changed");
+    let first = line.saturating_sub(radius).max(1);
+    let last = line.saturating_add(radius).min(file.lines);
+    Ok(redact::filter(&text, language, index.blind)
+        .text
+        .lines()
+        .skip(first - 1)
+        .take(last - first + 1)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+impl Inventory {
+    pub(crate) fn gap(&mut self, path: &str, reason: impl Into<String>) {
+        self.gaps.push(Gap {
+            path: path.to_owned(),
+            reason: reason.into(),
+        });
+    }
+}
+
+fn fingerprint(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+// Reopen each component relative to an already open directory. A replacement
+// symlink cannot redirect an approved path during an excerpt request.
+fn read(root: &Path, path: &str, limit: usize) -> Result<String> {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let mut handle = open(root, flags | OFlags::DIRECTORY, Mode::empty())?;
+    let mut segments = path.split('/').peekable();
+    while let Some(part) = segments.next() {
+        ensure!(
+            !matches!(part, "" | "." | "..") && !part.contains('\\'),
+            "invalid path"
+        );
+        let flags = if segments.peek().is_some() {
+            flags | OFlags::DIRECTORY
+        } else {
+            flags
+        };
+        handle = openat(&handle, part, flags, Mode::empty())?;
+    }
+    let file = File::from(handle);
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.len() <= limit as u64,
+        "unsupported file or size"
+    );
+    let mut text = String::new();
+    file.take((limit as u64).saturating_add(1))
+        .read_to_string(&mut text)?;
+    ensure!(
+        text.len() <= limit && !text.contains('\0'),
+        "binary or oversized file"
+    );
+    Ok(text)
+}
+
+struct Walker<'a> {
+    root: &'a Path,
+    options: &'a Options,
+    scope: paths::ExecutionScope,
+    rules: Vec<Gitignore>,
+    remaining: usize,
+    reads: usize,
+    index: Inventory,
+    withheld: BTreeMap<&'static str, usize>,
+}
+
+impl Walker<'_> {
+    fn skip(&mut self, reason: &'static str) {
+        // Omit sensitive names and blind test identities from all records.
+        *self.withheld.entry(reason).or_default() += 1;
+    }
+
+    fn directory(&mut self, dir: &str) -> Result<()> {
+        let mut entries =
+            fs::read_dir(self.root.join(dir))?.collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort_by_key(|entry| entry.file_name());
+        let mut builder = GitignoreBuilder::new(self.root.join(dir));
+        let mut local = false;
+        for name in [".gitignore", ".ignore"] {
+            if entries.iter().any(|e| e.file_name() == name) {
+                let rules = read(self.root, &join(dir, name), 1024 * 1024)?;
+                for rule in rules.lines() {
+                    builder.add_line(None, rule)?;
+                }
+                local = true;
+            }
+        }
+        if local {
+            self.rules.push(builder.build()?);
+        }
+        for entry in entries {
+            let Ok(name) = entry.file_name().into_string() else {
+                self.skip("unusable paths");
+                continue;
+            };
+            if name.contains('\\') || name.chars().any(char::is_control) {
+                self.skip("unusable paths");
+                continue;
+            }
+            let path = join(dir, &name);
+            let Ok(filetype) = entry.file_type() else {
+                self.skip("unreadable paths");
+                continue;
+            };
+            let directory = filetype.is_dir();
+            let ignored = self
+                .rules
+                .iter()
+                .rev()
+                .map(|rule| rule.matched(entry.path(), directory))
+                .find(|m| !m.is_none())
+                .is_some_and(|m| m.is_ignore());
+            if ignored
+                || self.scope.excluded(&path)
+                || paths::omit(&name, directory)
+                || (!directory && paths::generated(&name))
+                || (!directory && !self.scope.included(&path))
+            {
+                self.skip("outside file policy");
+            } else if self.options.blind && paths::withhold(&path) {
+                self.skip("blind pass exclusions");
+            } else if directory {
+                if self.directory(&path).is_err() {
+                    self.index
+                        .gap(&path, "cannot read directory or local ignore rules");
+                }
+            } else if !filetype.is_file() {
+                self.index.gap(&path, "link or non-regular file");
+            } else if let Ok(meta) = entry.metadata() {
+                self.file(&path, meta.len());
+            } else {
+                self.index.gap(&path, "metadata unavailable");
+            }
+        }
+        if local {
+            self.rules.pop();
+        }
+        Ok(())
+    }
+
+    fn file(&mut self, path: &str, bytes: u64) {
+        let Some((kind, language)) = paths::classify(path) else {
+            self.index.gap(path, "unrecognized file type");
+            return;
+        };
+        if bytes > self.options.max_file_bytes as u64 {
+            self.index.gap(path, "file byte limit");
+            return;
+        }
+        if self.reads >= self.options.max_files {
+            self.index.gap(path, "file count limit");
+            return;
+        }
+        if bytes > self.remaining as u64 {
+            self.index.gap(path, "total byte limit");
+            return;
+        }
+        self.reads += 1;
+        self.remaining -= bytes as usize;
+        let Ok(text) = read(self.root, path, bytes as usize) else {
+            self.index.gap(path, "unreadable, binary or invalid UTF-8");
+            return;
+        };
+        let evidence = redact::filter(&text, language, self.options.blind);
+        if evidence.masked_tests {
+            self.index.gap(path, "embedded test context withheld");
+        }
+        if evidence.masked_secrets {
+            self.index.gap(path, "credential-like lines withheld");
+        }
+        self.index.files.push(SourceFile {
+            path: path.to_owned(),
+            kind: kind.to_owned(),
+            language: language.to_owned(),
+            bytes: text.len(),
+            lines: text.lines().count(),
+            digest: fingerprint(&text),
+        });
+    }
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn fixture(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        for (path, contents) in files {
+            let file = root.path().join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, contents).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn separate_passes_enforce_path_scope_and_local_ignore_rules() {
+        let root = fixture(&[
+            (".gitignore", "*.local.rs\nignored/\n"),
+            ("src/.gitignore", "!keep.local.rs\n"),
+            ("src/keep.local.rs", "pub fn keep() {}"),
+            ("src/drop.local.rs", "unseen"),
+            ("src/private/code.rs", "unseen"),
+            ("src/ignored/a.rs", "unseen"),
+            ("other/code.rs", "unseen"),
+            ("src/.env", "unseen"),
+            ("src/credentials.json", "unseen"),
+            ("src/fixtures/value.json", "unseen"),
+            ("src/foo.spec.ts", "unseen"),
+            ("src/test_secret.py", "unseen"),
+            ("src/main.rs", "pub fn run() {}"),
+            (".github/workflows/build.yml", "unseen"),
+        ]);
+        let mut options = Options {
+            include: vec!["src".into(), ".github/**".into()],
+            exclude: vec!["src/private".into()],
+            ..Options::default()
+        };
+        let blind = scan(root.path(), &options).unwrap();
+        let paths: Vec<_> = blind.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["src/keep.local.rs", "src/main.rs"]);
+        assert!(excerpt(root.path(), &blind, "src/test_secret.py", 1, 0).is_err());
+        let json = serde_json::to_string(&blind).unwrap();
+        assert!(!json.contains("test_secret"));
+        options.blind = false;
+        let full = scan(root.path(), &options).unwrap();
+        assert_eq!(full.files.len(), 6);
+        assert!(full.files.iter().any(|f| f.kind == "ci"));
+        assert!(
+            !serde_json::to_string(&full)
+                .unwrap()
+                .contains("credentials.json")
+        );
+    }
+
+    #[test]
+    fn excerpt_masks_inline_tests_and_credentials_and_rejects_stale_files() {
+        let source = "pub fn read() {}\n#[test] fn hidden() {}\nconst API_KEY: &str = \"sensitive\";\npub fn write() {}\n";
+        let root = fixture(&[("lib.rs", source)]);
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let full = excerpt(root.path(), &index, "lib.rs", 1, usize::MAX).unwrap();
+        assert!(!full.contains("hidden"));
+        assert!(!full.contains("sensitive"));
+        assert_eq!(
+            excerpt(root.path(), &index, "lib.rs", 4, 0).unwrap(),
+            "pub fn write() {}"
+        );
+        assert!(excerpt(root.path(), &index, "lib.rs", 0, 0).is_err());
+        fs::write(root.path().join("lib.rs"), source.replace("read", "xxxx")).unwrap();
+        assert!(excerpt(root.path(), &index, "lib.rs", 1, 0).is_err());
+    }
+
+    #[test]
+    fn never_follow_links_even_when_a_parent_is_replaced_after_indexing() {
+        let root = fixture(&[("src/code.py", "print('hi')")]);
+        symlink("src/code.py", root.path().join("alias.py")).unwrap();
+        let index = scan(root.path(), &Options::default()).unwrap();
+        assert_eq!(index.files.len(), 1);
+        assert!(index.gaps.iter().any(|g| g.path == "alias.py"));
+        fs::rename(root.path().join("src"), root.path().join("moved")).unwrap();
+        symlink("moved", root.path().join("src")).unwrap();
+        assert!(excerpt(root.path(), &index, "src/code.py", 1, 0).is_err());
+    }
+
+    #[test]
+    fn limits_keep_unexamined_paths_and_order_is_repeatable() {
+        let root = fixture(&[
+            ("d.py", "abc"),
+            ("a.py", "oversize"),
+            ("b.py", "abc"),
+            ("c.py", "ab"),
+        ]);
+        let mut options = Options {
+            max_total_bytes: 4,
+            max_file_bytes: 3,
+            ..Options::default()
+        };
+        let first = scan(root.path(), &options).unwrap();
+        assert_eq!(first.files.len(), 1);
+        assert_eq!(first.files[0].path, "b.py");
+        assert_eq!(first.gaps.len(), 3);
+        let again = scan(root.path(), &options).unwrap();
+        assert_eq!(
+            serde_json::to_value(first).unwrap(),
+            serde_json::to_value(again).unwrap()
+        );
+        options.max_files = 0;
+        let limited = scan(root.path(), &options).unwrap();
+        assert!(limited.files.is_empty());
+        assert!(
+            limited
+                .gaps
+                .iter()
+                .any(|g| g.path == "c.py" && g.reason.contains("count"))
+        );
+        options.include.push("../outside".into());
+        assert!(scan(root.path(), &options).is_err());
+    }
+}

@@ -39,8 +39,8 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
     static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
         r#"(?ix)
-        (?:\b(?:[\w.-]*?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|authorization))["']?\s*[:=]\s*["'`])
-        | (?:[a-z][\w.+-]*://[^/\s:@]+:[^/\s@]+@)
+        (?:\b(?:[\w.-]*?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|authorization))["']?\s*(?::[^;=]{1,64})?[:=]\s*(?:r\x23*)?["'`])
+        | (?:[a-z][\w.+-]*://[^/\s@]+@)
         | (?:\bbearer\s+[\w./+=-]+)
         | (?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[\w-]{12,})
         | (?:-----BEGIN[\w\s]*PRIVATE\sKEY-----)"#
