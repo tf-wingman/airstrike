@@ -15,9 +15,21 @@ const CONDITIONS: &[&str] = &[
     "needs_decision",
 ];
 
-/// Strict output contract for one assignment, restricted to the offered operation IDs.
-pub fn schema(operations: &[&Operation]) -> Value {
-    let string_list = json!({"type":"array","items":{"type":"string"}});
+fn references<'a>(keys: impl Iterator<Item = &'a String>) -> Value {
+    let ids: BTreeSet<_> = keys.collect();
+    if ids.is_empty() {
+        json!({"type":"array","items":{"type":"string"},"maxItems":0})
+    } else {
+        json!({"type":"array","items":{"type":"string","enum":ids}})
+    }
+}
+
+/// Strict output contract for one assignment, restricted to its authorized references.
+pub fn schema(
+    operations: &[&Operation],
+    offered: &[&ExistingTest],
+    prior: &[&Obligation],
+) -> Value {
     let observation_ids: BTreeSet<_> = IMPLEMENTATIONS
         .iter()
         .flat_map(|entry| &entry.observations)
@@ -28,7 +40,7 @@ pub fn schema(operations: &[&Operation]) -> Value {
         "implementation": {"type":"string","enum": IMPLEMENTATIONS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
         "observations": {"type":"array","description":"Catalog IDs supported by the chosen implementation. For CLI stdout, stderr and exit status use output.","items":{"type":"string","enum":observation_ids}},
         "observation": {"type":"string","description":"What to inspect and when. Describe the observation in plain words."},
-        "existing_tests": string_list,
+        "existing_tests": references(offered.iter().map(|t| &t.id)),
         "decision": {"type":"string","enum":CONDITIONS},
         "required": {"type":"boolean"}, "direct_impact": {"type":"boolean"},
         "consequence": {"type":"integer","enum":[1,2,3,4,5]},
@@ -55,7 +67,7 @@ pub fn schema(operations: &[&Operation]) -> Value {
     let required: Vec<_> = fields.as_object().unwrap().keys().collect();
     json!({
         "type":"object", "additionalProperties":false, "required":["obligations","reuse"],
-        "properties":{"reuse":string_list,"obligations":{"type":"array","items":{
+        "properties":{"reuse":references(prior.iter().map(|o| &o.id)),"obligations":{"type":"array","items":{
             "type":"object", "additionalProperties":false,
             "properties":fields, "required":required
         }}}
@@ -237,12 +249,27 @@ mod tests {
             id: "op_1".into(),
             ..Default::default()
         };
-        let contract = schema(&[&op]);
+        let contract = schema(&[&op], &[], &[]);
         let item = &contract["properties"]["obligations"]["items"];
         let keys: Vec<_> = proposal().as_object().unwrap().keys().cloned().collect();
         assert_eq!(item["required"], json!(keys));
         assert_eq!(item["additionalProperties"], false);
         assert_eq!(item["properties"]["operation_id"]["enum"], json!(["op_1"]));
+        assert_eq!(item["properties"]["existing_tests"]["maxItems"], 0);
+        assert_eq!(contract["properties"]["reuse"]["maxItems"], 0);
+        let offered = ExistingTest {
+            id: "test_a".into(),
+            ..Default::default()
+        };
+        let prior = Obligation {
+            id: "obl_b".into(),
+            ..Default::default()
+        };
+        let populated = schema(&[&op], &[&offered], &[&prior]);
+        let props = &populated["properties"];
+        assert_eq!(props["reuse"]["items"]["enum"], json!(["obl_b"]));
+        let refs = &props["obligations"]["items"]["properties"]["existing_tests"];
+        assert_eq!(refs["items"]["enum"], json!(["test_a"]));
     }
 
     #[test]
@@ -253,7 +280,7 @@ mod tests {
             evidence: vec!["spec:2".into()],
             ..Default::default()
         };
-        let contract = schema(&[&op]);
+        let contract = schema(&[&op], &[], &[]);
         let fields = &contract["properties"]["obligations"]["items"]["properties"];
         let ids = fields["observations"]["items"]["enum"].as_array().unwrap();
         let checkpoint =

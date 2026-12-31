@@ -172,7 +172,7 @@ async fn propose(
             INSTRUCTIONS,
             catalog,
             &work,
-            &proposal::schema(ops),
+            &proposal::schema(ops, &offered, &reusable),
         )
         .await?;
     let (mut rows, issues) = proposal::validate(
