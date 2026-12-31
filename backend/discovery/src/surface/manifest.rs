@@ -1,7 +1,11 @@
-//! Public entry points declared in package manifests and API descriptions.
+//! Public entry points from package manifests, Cargo conventions and API descriptions.
 
 use super::Source;
 use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
 
 pub(super) fn inspect(file: &mut Source<'_>, text: &str) {
     let name = file.path.rsplit('/').next().unwrap_or_default();
@@ -12,18 +16,7 @@ pub(super) fn inspect(file: &mut Source<'_>, text: &str) {
                 return;
             };
             if name == "Cargo.toml" {
-                let bins = manifest.get("bin").and_then(toml::Value::as_array);
-                for bin in bins.into_iter().flatten() {
-                    let Some(name) = bin.get("name").and_then(toml::Value::as_str) else {
-                        file.gap(1, "unnamed binary target");
-                        continue;
-                    };
-                    let path = bin
-                        .get("path")
-                        .and_then(toml::Value::as_str)
-                        .unwrap_or_default();
-                    declared(file, "command", name, path, name);
-                }
+                cargo(file, &manifest);
             } else {
                 for table in [
                     &["project", "scripts"][..],
@@ -98,6 +91,85 @@ pub(super) fn inspect(file: &mut Source<'_>, text: &str) {
     }
 }
 
+fn cargo(file: &mut Source<'_>, manifest: &toml::Table) {
+    let package = manifest.get("package");
+    let field = |key: &str| package.and_then(|p| p.get(key));
+    let package_name = field("name").and_then(toml::Value::as_str);
+    // The 2015 edition disables automatic discovery with an explicit bin
+    // and can use src/main.rs for an otherwise unmatched binary name.
+    let legacy = field("edition").is_none_or(|e| e.as_str() == Some("2015"));
+    let bins = manifest.get("bin").and_then(toml::Value::as_array);
+    let auto = field("autobins")
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(!legacy || bins.is_none_or(Vec::is_empty));
+
+    let dir = file.path.trim_end_matches("Cargo.toml");
+    let src = format!("{dir}src/");
+    let files = &file.index.files;
+    let first = files.partition_point(|f| f.path < src);
+    let mut candidates = BTreeMap::<String, Vec<String>>::new();
+    for f in files[first..]
+        .iter()
+        .take_while(|f| f.path.starts_with(&src))
+    {
+        if !matches!(f.kind.as_str(), "source" | "manifest") {
+            continue;
+        }
+        let path = &f.path[dir.len()..];
+        let name = if path == "src/main.rs" {
+            package_name
+        } else {
+            path.strip_prefix("src/bin/")
+                .and_then(|bin| {
+                    bin.strip_suffix("/main.rs")
+                        .or_else(|| bin.strip_suffix(".rs"))
+                })
+                .filter(|name| !name.contains('/') && !name.starts_with('.'))
+        };
+        if let Some(name) = name {
+            candidates
+                .entry(name.to_owned())
+                .or_default()
+                .push(path.to_owned());
+        }
+    }
+    let main = package_name
+        .and_then(|n| candidates.get(n))
+        .is_some_and(|paths| paths.iter().any(|path| path == "src/main.rs"));
+    let mut used = BTreeSet::new();
+    for bin in bins.into_iter().flatten() {
+        let Some(name) = bin.get("name").and_then(toml::Value::as_str) else {
+            file.gap(1, "unnamed binary target");
+            continue;
+        };
+        let defaults = candidates.remove(name).unwrap_or_default();
+        let path = match (
+            bin.get("path").and_then(toml::Value::as_str),
+            defaults.as_slice(),
+        ) {
+            (Some(path), _) => path,
+            (None, [path]) => path,
+            (None, []) if legacy && main => "src/main.rs",
+            _ => {
+                file.gap(1, &format!("no unique indexed path for binary {name}"));
+                ""
+            }
+        };
+        declared(file, "command", name, path, name);
+        used.insert(PathBuf::from(path.trim_start_matches("./")));
+    }
+    if let Some(package) = package_name.filter(|_| auto) {
+        for (name, mut paths) in candidates {
+            paths.retain(|p| !used.contains(Path::new(p)));
+            match paths.as_slice() {
+                [] => (),
+                [path] => declared(file, "command", &name, path, package),
+                _ => file.gap(1, &format!("ambiguous binary target {name}")),
+            }
+        }
+    }
+}
+
 fn declared(file: &mut Source<'_>, kind: &str, name: &str, symbol: &str, token: &str) {
     let line = file
         .lines
@@ -111,7 +183,85 @@ fn declared(file: &mut Source<'_>, kind: &str, name: &str, symbol: &str, token: 
 #[cfg(test)]
 mod tests {
     use crate::{Options, scan};
-    use std::fs;
+    use std::{collections::BTreeMap, fs};
+
+    fn binaries(extra: &str, files: &[&str]) -> (BTreeMap<String, String>, Vec<crate::Gap>) {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("tools");
+        fs::create_dir(&dir).unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname='notes'\n{extra}"),
+        )
+        .unwrap();
+        for path in files {
+            let source = dir.join(path);
+            fs::create_dir_all(source.parent().unwrap()).unwrap();
+            fs::write(source, "fn main() {}").unwrap();
+        }
+        let index = scan(
+            root.path(),
+            &Options {
+                exclude: vec!["tools/src/bin/hidden.rs".into()],
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        let commands = index
+            .surfaces
+            .into_iter()
+            .filter(|s| s.kind == "command")
+            .map(|s| {
+                assert_eq!(s.path, "tools/Cargo.toml");
+                (s.name, s.symbol)
+            })
+            .collect();
+        (commands, index.gaps)
+    }
+
+    #[test]
+    fn cargo_commands_respect_package_scope_and_explicit_names() {
+        let files = &[
+            "src/main.rs",
+            "src/bin/print.rs",
+            "src/bin/edit/main.rs",
+            "src/bin/hidden.rs",
+            "src/bin/edit/other.rs",
+        ];
+        let (commands, _) = binaries("", files);
+        assert_eq!(commands.len(), 3);
+        assert_eq!(commands["notes"], "src/main.rs");
+        assert_eq!(commands["print"], "src/bin/print.rs");
+        assert_eq!(commands["edit"], "src/bin/edit/main.rs");
+        let (commands, _) = binaries(
+            "edition='2024'\n[[bin]]\nname='read'\npath='./src/main.rs'\n[[bin]]\nname='edit'",
+            files,
+        );
+        assert_eq!(commands.len(), 3);
+        assert_eq!(commands["read"], "./src/main.rs");
+        assert_eq!(commands["edit"], "src/bin/edit/main.rs");
+        assert_eq!(commands["print"], "src/bin/print.rs");
+    }
+
+    #[test]
+    fn explicit_bins_can_use_conventions_with_auto_discovery_disabled() {
+        let files = &["src/main.rs", "src/bin/print.rs"];
+        let (commands, _) = binaries(
+            "edition='2024'\nautobins=false\n[[bin]]\nname='print'",
+            files,
+        );
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands["print"], "src/bin/print.rs");
+        let (legacy, _) = binaries("[[bin]]\nname='read'", files);
+        assert_eq!(legacy.len(), 1);
+        assert_eq!(legacy["read"], "src/main.rs");
+        let (commands, gaps) = binaries("", &["src/bin/print.rs", "src/bin/print/main.rs"]);
+        assert!(commands.is_empty());
+        assert!(
+            gaps.iter()
+                .any(|g| g.reason.contains("ambiguous binary target"))
+        );
+    }
 
     #[test]
     fn manifest_entries_retain_command_names_and_declared_targets() {

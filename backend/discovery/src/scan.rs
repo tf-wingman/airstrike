@@ -26,6 +26,7 @@ pub fn scan(root: &Path, options: &Options) -> Result<Inventory> {
         remaining: options.max_total_bytes,
         reads: 0,
         calls: Calls::default(),
+        cargo: Vec::new(),
         index: Inventory {
             blind: options.blind,
             ..Inventory::default()
@@ -34,11 +35,16 @@ pub fn scan(root: &Path, options: &Options) -> Result<Inventory> {
     };
     walker.directory("")?;
     let mut index = walker.index;
+    index.files.sort_by(|a, b| a.path.cmp(&b.path));
+    // Cargo can declare a command by file convention. Resolve it only
+    // after path policy, filtering and file limits have selected the inputs.
+    for (path, text) in walker.cargo {
+        walker.calls.index(&mut index, &path, "toml", &text);
+    }
     walker.calls.finish(&mut index);
     for (reason, count) in walker.withheld {
         index.gap(".", format!("{reason} ({count} entries)"));
     }
-    index.files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(index)
 }
 
@@ -133,6 +139,7 @@ struct Walker<'a> {
     remaining: usize,
     reads: usize,
     calls: Calls,
+    cargo: Vec<(String, String)>,
     index: Inventory,
     withheld: BTreeMap<&'static str, usize>,
 }
@@ -260,7 +267,11 @@ impl Walker<'_> {
             } else {
                 redact::filter(&text, language, true).text
             };
-            self.calls.index(&mut self.index, path, language, &product);
+            if path.rsplit('/').next() == Some("Cargo.toml") {
+                self.cargo.push((path.to_owned(), product));
+            } else {
+                self.calls.index(&mut self.index, path, language, &product);
+            }
         }
         self.index.files.push(SourceFile {
             path: path.to_owned(),
