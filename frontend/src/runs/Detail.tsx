@@ -7,7 +7,7 @@ import { Attempts } from './Attempts'
 import { Reports } from './Reports'
 import { SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
-import { count, projectPath, purposes } from './campaign'
+import { count, isProcedure, projectPath, purposes } from './campaign'
 import { active, fileUrl, needsRecovery, type Counts, type Run } from './run'
 import type { Observation, Outcome } from './results'
 import './detail.css'
@@ -17,7 +17,7 @@ const outcomes: Outcome[] = ['failed', 'blocked', 'incomplete', 'unverified', 's
 function Coverage({ counts }: { counts: Counts }) {
   return <section className="run-coverage">
     <h2>{count(counts.required_gaps, 'required gap')}</h2>
-    <p>{count(counts.cases, 'case')} · {count(counts.variants, 'variant')} · {count(counts.selected, 'target assignment')} · {count(counts.attempts, 'attempt')} · {count(counts.trials, 'generated trial')}</p>
+    <p>{count(counts.selected, 'target assignment')} · {count(counts.attempts, 'attempt')} · {count(counts.trials, 'generated trial')}</p>
     <div className="row">{outcomes.map(outcome => <span className="row" key={outcome}>
       <Status value={outcome} />{counts[outcome]}
     </span>)}</div>
@@ -87,16 +87,18 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
   const [target, setTarget] = useState('')
   const [drafts, setDrafts] = useState<string[]>([])
   const dirty = drafts.length > 0
+  const procedure = !!params.case_id && isProcedure(params.case_id)
+  const source = procedure ? run?.journey_sources?.[params.case_id] : undefined
   const query = new URLSearchParams({ case_id: params.case_id, variant: params.variant, revision: run?.test_revision || '' })
   const design = useResource<ResolvedCase>(params.case_id && params.variant && run?.test_revision
     ? projectPath(product.id) + '/resolve?' + query : null)
   useEffect(() => setDrafts([]), [params.case_id, params.variant, params.target])
   useRefresh(reload, !loading && run && active(run) ? 2000 : null)
   useEffect(() => {
-    setContext({ run: params.run, revision: run?.test_revision, case_id: params.case_id,
-      variant: params.variant, object_id: params.target, dirty, check_id: drafts.at(-1)?.split('/')[1],
+    setContext({ run: params.run, revision: run?.test_revision, case_id: procedure ? undefined : params.case_id,
+      variant: params.variant, object_id: source || params.target, dirty, check_id: drafts.at(-1)?.split('/')[1],
       filters: { search, status, target, attempt: drafts.at(-1)?.split('/')[0] || params.attempt || '' } })
-  }, [setContext, params.run, params.case_id, params.variant, params.target, params.attempt, run?.test_revision, search, status, target, drafts, dirty])
+  }, [setContext, params.run, params.case_id, params.variant, params.target, params.attempt, run?.test_revision, search, status, target, drafts, dirty, source, procedure])
 
   if (!run) return error ? <div className="page"><p className="error" role="alert">{error}</p>
     <button onClick={reload}>Refresh</button> <button onClick={() => navigate('runs')}>History</button></div>
@@ -107,7 +109,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     (!target || row.target === target) &&
     (!status || row.outcome === status || (status === 'manual' && row.attempts.some(attempt =>
       attempt.checks.some(check => check.manual_by && !check.manual)))) &&
-    (!search || [row.case_id, row.variant_id, row.native_id, row.reason].join(' ').toLowerCase().includes(search.toLowerCase().trim())),
+    (!search || [row.case_id, run.journey_sources?.[row.case_id], row.variant_id, row.native_id, row.reason].join(' ').toLowerCase().includes(search.toLowerCase().trim())),
   ) ?? []
 
   const observe = !active(run) && !needsRecovery(run) ? async (observation: Observation) => {
@@ -134,7 +136,9 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         <p><strong>Targets</strong> · {run.targets?.map(item => item.id + ' (' + item.build + ')').join(', ') || selection.targets.join(', ')}</p>
         <p><strong>Source</strong> · <code title={run.source_revision}>{run.source_revision?.slice(0, 12) || 'Unavailable'}</code>
           {' · '}<strong>Tests</strong> · <code title={run.test_revision}>{run.test_revision?.slice(0, 12)}</code></p>
-        <SelectionInfo selection={selection} />
+        <SelectionInfo selection={selection} sources={run.journey_sources} />
+        {selection.selected.some(item => isProcedure(item.case_id)) &&
+          <p className="muted">Procedure results apply only to the linked steps. Full source cases need separate evidence.</p>}
         {result && <p>Elapsed · {result.elapsed_ms} ms · Runner time · {result.runner_ms} ms</p>}
         {run.parser_revision && <p>Latest report parser · <code>{run.parser_revision}</code></p>}
       </div>
@@ -161,22 +165,26 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         <div>
           {executions.map(row => {
             const { target, case_id, variant_id: variant } = row
-            const open = params.case_id === case_id && params.variant === variant && params.target === target
+            const open = params.case_id === case_id && params.variant === variant && (params.target ?? '') === target
             const firstFailure = row.attempts.find(attempt => attempt.outcome === 'failed')
+            const journey = isProcedure(case_id)
+            const origin = journey ? run.journey_sources?.[case_id] : undefined
             return <section key={JSON.stringify([case_id, variant, target])} className="run-assignment">
               <button className="ghost" aria-expanded={open}
                 onClick={() => navigate('runs', open ? { run: run.id } : { run: run.id, case_id, variant, target })}>
                 {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                <span><strong>{case_id}</strong> / {variant}</span>
+                <span>{journey ? <strong>Procedure · {origin || case_id}</strong> : <><strong>{case_id}</strong> / {variant}</>}</span>
                 <span>{target || 'No matching target'}</span>
                 <span>{count(row.attempts.length, 'attempt')}{firstFailure && row.attempts.length > 1 && ' · First failure #' + firstFailure.attempt}</span>
                 <Status value={row.outcome} />
               </button>
               {open && <div className="stack">
                 <div className="row">
-                  {row.revision > 0 ? <button className="link" onClick={() => navigate('suites', { case_id, variant, revision: run.test_revision })}>
-                    Open case revision {row.revision}
-                  </button> : <span>Case revision unavailable</span>}
+                  {row.revision > 0 && (!journey || origin) ? <button className="link"
+                    onClick={() => navigate('suites', origin ? { procedure: origin, revision: run.test_revision } :
+                      { case_id, variant, revision: run.test_revision })}>
+                    Open {journey ? 'procedure' : 'case'} revision {row.revision}
+                  </button> : <span>{journey ? 'Procedure' : 'Case'} revision unavailable</span>}
                   {row.profile_id && <span>Profile · {row.profile_id}</span>}
                 </div>
                 {row.reason && <p>{row.reason}</p>}

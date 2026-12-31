@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { choiceId } from './Cases'
-import { count, type Selection } from './campaign'
+import { count, isProcedure, type Selection } from './campaign'
 import './overview.css'
 
 export function useRefresh(reload: () => void, delay: number | null) {
@@ -25,10 +25,17 @@ export function Timestamp({ value, zone }: { value: string; zone?: string }) {
   return <time dateTime={value} title={value}>{label}</time>
 }
 
-export function SelectionInfo({ selection }: { selection: Selection }) {
+export function SelectionInfo({ selection, sources }: { selection: Selection; sources?: Record<string, string> }) {
   const items = selection.selected
+  const ordinary = items.filter(item => !isProcedure(item.case_id))
+  const procedures = items.length - ordinary.length
   return <details className="run-selection">
-    <summary>{count(new Set(items.map(item => item.case_id)).size, 'case')} · {count(items.length, 'variant')}</summary>
-    <ul>{items.map(item => <li key={choiceId(item)}><code>{choiceId(item)}</code></li>)}</ul>
+    <summary>
+      {count(new Set(ordinary.map(item => item.case_id)).size, 'case')} · {count(ordinary.length, 'case variant')}
+      {procedures > 0 && ' · ' + count(procedures, 'procedure')}
+    </summary>
+    <ul>{items.map(item => <li key={choiceId(item)}>{isProcedure(item.case_id)
+      ? <>Procedure · <code>{sources?.[item.case_id] || item.case_id}</code></>
+      : <code>{choiceId(item)}</code>}</li>)}</ul>
   </details>
 }

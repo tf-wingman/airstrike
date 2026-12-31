@@ -31,3 +31,8 @@ export function projectPath(id: string) {
 export function count(value: number, label: string) {
   return value + ' ' + label + (value === 1 ? '' : 's')
 }
+
+/** Procedure execution IDs have a reserved namespace. Their suffix may be a hash. */
+export function isProcedure(id: string) {
+  return id.startsWith('journey.')
+}

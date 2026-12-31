@@ -144,3 +144,24 @@ it('runs a procedure as one independent selection and never imports source accep
     base: 'freeze', purpose: 'release', selected: [{ case_id: id, variant_id: 'default' }],
   }))
 })
+
+it('keeps a stale procedure visible when opening a saved schedule and requires explicit removal', async () => {
+  const props = page({ action: 'schedule', schedule: 'daily' })
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/targets')) return Response.json([{ id: 'host', build: '4', runners: ['pytest'] }])
+    if (path.endsWith('/tree')) return Response.json({
+      revision: 'now', profiles: [], bindings: [], suites: [], cases: [], journeys: [], accepted: {},
+      issues: ['Procedure pins an earlier revision.'],
+    })
+    return Response.json([{
+      id: 'daily', cron: '0 2 * * *', timezone: 'UTC', enabled: true, name: 'Daily',
+      selection: { ...selection, selected: [{ case_id: 'journey.stale', variant_id: 'default' }] },
+    }])
+  }))
+  render(<Setup {...props} />)
+  expect(await screen.findByText(/journey\.stale\/default/)).toBeTruthy()
+  expect(screen.getByText('Procedure pins an earlier revision.')).toBeTruthy()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save schedule' }).disabled).toBe(true)
+  await userEvent.click(screen.getByText('Remove unavailable items'))
+  expect(screen.queryByText(/journey\.stale\/default/)).toBeNull()
+})

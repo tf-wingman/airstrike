@@ -176,3 +176,23 @@ it('requests a new report from saved evidence without starting a test', async ()
     path: '/api/projects/sample/runs/r1/control', body: { action: 'reparse', generation: 7 },
   }])
 })
+
+it('links a hashed procedure to its original revision without counting any source case', async () => {
+  const choice = { case_id: 'journey.sha256.hash', variant_id: 'default' }
+  const props = page({ run: 'r1', case_id: choice.case_id, variant: 'default', target: 'host' })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/resolve?')
+    ? { case_id: choice.case_id, variant: { id: 'default' }, revision: 2, steps: [] }
+    : {
+        ...run, selection: { ...run.selection, selected: [choice] }, status: 'completed',
+        journey_sources: { [choice.case_id]: 'edit-and-read' },
+        result: {
+          issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
+          results: [{ ...choice, revision: 2, target: 'host', outcome: 'blocked', attempts: [] }],
+        },
+      })))
+  render(<Runs {...props} />)
+  expect(await screen.findByText('0 cases · 0 case variants · 1 procedure')).toBeTruthy()
+  expect(screen.queryByText(/Open case revision/)).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Open procedure revision 2' }))
+  expect(props.navigate).toHaveBeenCalledWith('suites', { procedure: 'edit-and-read', revision: 'frozen' })
+})

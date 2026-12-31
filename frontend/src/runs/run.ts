@@ -23,6 +23,7 @@ export interface Run {
   source_revision: string
   test_revision: string
   selection: Selection
+  journey_sources: Record<string, string>
   targets: { id: string; build: string }[]
   progress: Progress | null
   result?: {
