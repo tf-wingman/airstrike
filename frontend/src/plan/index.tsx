@@ -53,7 +53,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
   const history = useResource<Workflow[]>(workflow ? root + '/workflows' : null, refreshKey)
   const latest = history.data?.[0]
   const flow = params.workflow ? history.data?.find(item => item.id === params.workflow) : latest
-  const profile = useResource<Profile>(workflow && !latest ? '/api/profile' : null, refreshKey)
+  const profile = useResource<Profile>(workflow ? '/api/profile' : null, refreshKey)
   const catalog = useResource<CatalogData>(tab === 'methods' ? '/api/catalog' : null, refreshKey)
   const plan = useResource<PlanData>(workflow || tab === 'methods' ? null :
     root + '/plan' + (params.revision ? '?revision=' + encodeURIComponent(params.revision) : ''), refreshKey)
@@ -108,7 +108,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
           {!workflow && revision && <p className="muted">Test revision <code title={revision}>{revision.slice(0, 12)}</code></p>}
         </div>
         <div className="actions">
-          {workflow && history.data?.length ? (
+          {workflow && history.data && (history.data.length > 1 || missing) ? (
             <select aria-label="Assessment history" value={flow?.id ?? ''}
               onChange={event => navigate('plan', event.target.value === latest?.id ? {} : { workflow: event.target.value })}>
               {missing && <option value="" disabled>Unavailable assessment</option>}

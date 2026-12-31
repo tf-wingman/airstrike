@@ -103,3 +103,20 @@ it('displays historical stages without offering approval or retry', () => {
   expect(screen.queryByText('Approve and start')).toBeNull()
   expect(screen.queryByText('Retry stage')).toBeNull()
 })
+
+it('previews current limits and stage choices before replacing the latest workflow', async () => {
+  const user = userEvent.setup()
+  const profile = {
+    user: 'local', theme: 'material-light' as const,
+    workflow: { understand: true, inspect: true, scope: false, describe: true, implement: true, maintain: false },
+  }
+  render(<WorkflowView {...props} flow={flow} profile={profile} />)
+  const trigger = screen.getByRole('button', { name: 'New assessment' })
+  await user.click(trigger)
+  expect(screen.getByText(/previous workflow read-only/)).toBeTruthy()
+  expect(screen.getAllByText('Wait for me')).toHaveLength(2)
+  expect(screen.getByText('source-head')).toBeTruthy()
+  expect(screen.queryByText('source-saved')).toBeNull()
+  await user.click(screen.getByText('Cancel'))
+  expect(screen.getByText('source-saved')).toBeTruthy()
+})

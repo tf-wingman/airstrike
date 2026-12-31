@@ -7,6 +7,8 @@
 }
 
 .plan-inputs { overflow-wrap: anywhere; }
+.plan-settings { column-gap: 24px; }
+.plan-page .page-header select { flex: 1 1 160px; }
 .plan-inputs summary { font-size: 13px; font-weight: 560; }
 .plan-inputs > div { padding: 14px 0; }
 .plan-command { padding: 16px; border-radius: var(--radius); }
@@ -31,6 +33,16 @@
 .plan-timeline > li > div { padding: 12px 0; }
 .plan-timeline > li + li > div { border-top: 1px solid var(--line); }
 .plan-step-marker { margin: 17px auto 0; color: var(--primary); }
+.plan-sequence {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
 .plan-timeline [data-status="running"] .plan-step-marker { animation: plan-rotate 1.2s linear infinite; }
 .plan-timeline [data-status="completed"] .plan-step-marker { color: var(--pass); }
 .plan-timeline [data-status="failed"] .plan-step-marker { color: var(--fail); }

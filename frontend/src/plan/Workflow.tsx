@@ -1,4 +1,4 @@
-import { Check, Circle, CirclePause, CircleSlash, LoaderCircle, Minus, Square, X } from 'lucide-react'
+import { Check, Circle, CirclePause, CircleSlash, LoaderCircle, Square, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { api, message } from '../api'
 import type { Navigate, Product, Profile, Settings, Stage } from '../types'
@@ -160,13 +160,12 @@ function CommandForm({ path, command, stale, close, onDirty }: EditorProps) {
   return (
     <form className="plan-command panel stack" onSubmit={submit}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) close() }}>
-      {action === 'start' && <p>Agents can prepare draft tests. Start test execution separately in Runs.</p>}
       {action === 'changes' && <p>This request reopens the stage and its dependent work.</p>}
       {action === 'stop' && <p>Stop the current assignment? Saved results will remain available.</p>}
       {action === 'approve' && <p>This approval starts the selected stage. Release acceptance is separate.</p>}
       {command.action !== 'start' && action !== 'steer' && action !== 'stop' &&
         <p>Test input · <code>{command.base || 'Empty repository'}</code></p>}
-      {command.action === 'steer' && <p>Send this message to {command.assignment.active_turns.length} active agent turns.</p>}
+      {command.action === 'steer' && <p>Active agent turns that will receive this message · {command.assignment.active_turns.length}</p>}
       {action !== 'stop' && (
         <label className="field">
           {required ? 'Instructions' : 'Instructions (optional)'}
@@ -189,6 +188,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
   const trigger = useRef<HTMLButtonElement | null>(null)
   const path = `/api/projects/${product.id}/workflows`
   const busy = !!command
+  const preview = !flow || command?.action === 'start'
   const inputRevision = readOnly ? flow?.head ?? '' : product.head
   function begin(next: Command, button: HTMLButtonElement) {
     trigger.current = button
@@ -235,29 +235,30 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
     <section className="stack">
       <div className="plan-workflow-head">
         <div>
-          <h2>{flow ? 'Workflow' : 'Start a product assessment'}</h2>
-          <p className="muted">{flow
-            ? `${flow.turns} of ${flow.budget.max_agent_turns} agent turns used`
-            : 'Review the inputs and stage settings before you start.'}</p>
+          <h2>{preview ? (flow ? 'New assessment' : 'Product assessment') : 'Workflow'}</h2>
+          <p className="muted">{preview
+            ? 'Agents prepare draft tests. Start test runs separately in Runs.'
+            : `${flow.turns} of ${flow.budget.max_agent_turns} agent turns used`}</p>
         </div>
         {!readOnly && flow?.status !== 'running' && (
-          <button className="primary" hidden={command?.action === 'start'} disabled={busy}
+          <button className={flow ? undefined : 'primary'} hidden={command?.action === 'start'} disabled={busy}
             onClick={event => begin({ action: 'start' }, event.currentTarget)}>
             {flow ? 'New assessment' : 'Start assessment'}
           </button>
         )}
       </div>
+      {flow && preview && <p>Starting a new assessment makes the previous workflow read-only.</p>}
       {command?.action === 'start' && (
         <CommandForm path={path} command={command} stale={readOnly || flow?.status === 'running'}
           close={close} onDirty={onDirty} />
       )}
-      {(!flow || command?.action === 'start') && (
+      {preview && (
         <details className="plan-inputs">
           <summary>Current product inputs and limits</summary>
           <Inputs product={product} revision={product.source_revision} />
         </details>
       )}
-      {flow && (
+      {!preview && (
         <details className="plan-inputs">
           <summary>Assessment inputs and budget</summary>
           <div className="stack">
@@ -271,20 +272,25 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
         </details>
       )}
       <ol className="plan-timeline">
-        {(Object.keys(stageNames) as Stage[]).map(stage => {
-          const item = flow?.stages.find(entry => entry.stage === stage)
-          const [status, Icon] = item ? statusLabels[item.status] : ['', Minus]
+        {(Object.keys(stageNames) as Stage[]).map((stage, index) => {
+          const item = preview ? undefined : flow.stages.find(entry => entry.stage === stage)
+          const [status, Icon] = statusLabels[item?.status ?? 'pending']
           const active = command && command.action !== 'start' && command.assignment.stage === stage ? command : undefined
           return (
             <li key={stage} data-status={item?.status}>
-              <Icon className="plan-step-marker" aria-hidden size={20} />
+              {preview ? <span aria-hidden className="plan-step-marker plan-sequence">{index + 1}</span>
+                : <Icon className="plan-step-marker" aria-hidden size={20} />}
               <div>
                 <div className="plan-step">
                   <strong>{stageNames[stage]}</strong>
-                  <span>{item ? status : flow ? 'Unavailable' : !profile ? 'Settings unavailable'
+                  <span>{item ? status : !preview ? 'Unavailable' : !profile ? 'Settings unavailable'
                     : profile.workflow[stage] ? 'Automatic' : 'Wait for me'}</span>
                   {item && <div className="actions" hidden={!!active}>{actions(item)}</div>}
                 </div>
+                {preview && stage === 'inspect' && (!product.source || !product.inspect_tests) && (
+                  <p className="plan-stage-detail muted">Existing test access is {product.inspect_tests ? 'unavailable' : 'withheld'}.</p>
+                )}
+                {preview && stage === 'maintain' && <p className="plan-stage-detail muted">Requires a run report.</p>}
                 {item && (
                   <div className="plan-stage-detail">
                     {item.total > 0 && <div className="row">
@@ -306,7 +312,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                     )}
                     {item.instruction && <details><summary>Instructions</summary><p>{item.instruction}</p></details>}
                     {item.gaps.length > 0 && (
-                      <details><summary>{item.gaps.length} gaps and notes</summary>
+                      <details><summary>Gaps and notes · {item.gaps.length}</summary>
                         <ul>{item.gaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul>
                       </details>
                     )}
@@ -330,7 +336,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
           )
         })}
       </ol>
-      <div className="row">
+      <div className="row plan-settings">
         <button className="link" onClick={() => navigate('profile')}>Workflow settings in My Profile</button>
         <button className="link" onClick={() => navigate('projects', { action: 'edit', id: product.id })}>
           Edit settings for the next assessment
