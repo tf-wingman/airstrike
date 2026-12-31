@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '../api'
+import { WorkflowView, type Workflow } from './Workflow'
+import { product, flow } from './test/fixture'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const props = {
+  product, readOnly: false, onDirty: vi.fn(), open: vi.fn(), navigate: vi.fn(), onSaved: vi.fn(),
+}
+
+it('starts only after a user action and reuses the request ID on an uncertain response', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValueOnce(flow)
+  render(<WorkflowView {...props} />)
+  expect(post).not.toHaveBeenCalled()
+  const start = () => user.click(screen.getByRole('button', { name: 'Start assessment' }))
+  await start()
+  await user.type(screen.getByRole('textbox'), 'Review limits')
+  await start()
+  expect(screen.getByRole('alert').textContent).toBe('Disconnected')
+  await start()
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(post.mock.calls[1]).toEqual(post.mock.calls[0])
+  expect(post).toHaveBeenCalledWith('/api/projects/docs/workflows', {
+    instruction: 'Review limits', request_id: expect.any(String),
+  })
+})
+
+it('shows the saved inputs and approves only the current assignment', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  render(<WorkflowView {...props} flow={flow} />)
+  await user.click(screen.getByText('Assessment inputs and budget'))
+  expect(screen.getByText('source-saved')).toBeTruthy()
+  expect(screen.getByText('previous')).toBeTruthy()
+  await user.click(screen.getByText('Product behavior'))
+  expect(props.open).toHaveBeenCalledWith('operations', 'saved')
+  const approve = () => user.click(screen.getByRole('button', { name: 'Approve and start' }))
+  await approve()
+  await approve()
+  expect(post).toHaveBeenCalledOnce()
+  expect(post).toHaveBeenCalledWith('/api/projects/docs/workflows/first/control', {
+    action: 'approve', stage: 'scope', assignment_id: 'assignment', instruction: '',
+  })
+})
+
+function running(turns: string[]): Workflow {
+  return {
+    ...flow, status: 'running',
+    stages: [{ ...flow.stages[0], status: 'running', active_turns: turns }],
+  }
+}
+
+it('never redirects steering to a new turn and preserves the draft', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  const { rerender } = render(<WorkflowView {...props} flow={running(['first'])} />)
+  await user.click(screen.getByText('Send guidance'))
+  await user.type(screen.getByRole('textbox'), 'Keep a real reader')
+  rerender(<WorkflowView {...props} flow={running(['later'])} />)
+  expect(screen.getByRole('alert').textContent).toContain('assignment changed')
+  expect(screen.getByDisplayValue('Keep a real reader')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Send guidance' }))
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('sends all visible active turn IDs with the guidance', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  render(<WorkflowView {...props} flow={running(['one', 'two'])} />)
+  await user.click(screen.getByText('Send guidance'))
+  await user.type(screen.getByRole('textbox'), 'Record the overflow')
+  await user.click(screen.getByRole('button', { name: 'Send guidance' }))
+  expect(post).toHaveBeenCalledWith('/api/projects/docs/workflows/first/control', {
+    action: 'steer', stage: 'scope', assignment_id: 'assignment',
+    instruction: 'Record the overflow', active_turns: ['one', 'two'],
+  })
+})
+
+it('displays historical stages without offering approval or retry', () => {
+  render(<WorkflowView {...props} flow={flow} readOnly />)
+  expect(screen.getByText('Waiting for approval')).toBeTruthy()
+  expect(screen.queryByText('Approve and start')).toBeNull()
+  expect(screen.queryByText('Retry stage')).toBeNull()
+})

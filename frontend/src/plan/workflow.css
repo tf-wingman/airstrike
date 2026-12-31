@@ -1,0 +1,61 @@
+.plan-workflow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.plan-inputs { overflow-wrap: anywhere; }
+.plan-inputs summary { font-size: 13px; font-weight: 560; }
+.plan-inputs > div { padding: 14px 0; }
+.plan-command { padding: 16px; border-radius: var(--radius); }
+.plan-command textarea { width: 100%; min-height: 72px; }
+.plan-stage-detail + .plan-command { margin-top: 12px; }
+
+.plan-timeline { padding: 0; margin: 0; list-style: none; border-block: 1px solid var(--line); }
+.plan-timeline > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+}
+.plan-timeline > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 38px;
+  bottom: -15px;
+  left: 11px;
+  border-left: 1px solid var(--border);
+}
+.plan-timeline > li > div { padding: 12px 0; }
+.plan-timeline > li + li > div { border-top: 1px solid var(--line); }
+.plan-step-marker { margin: 17px auto 0; color: var(--primary); }
+.plan-timeline [data-status="running"] .plan-step-marker { animation: plan-rotate 1.2s linear infinite; }
+.plan-timeline [data-status="completed"] .plan-step-marker { color: var(--pass); }
+.plan-timeline [data-status="failed"] .plan-step-marker { color: var(--fail); }
+@keyframes plan-rotate { to { transform: rotate(1turn); } }
+.plan-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(136px, .8fr) minmax(200px, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+}
+.plan-step > span { font-size: 13px; }
+.plan-step > .actions { justify-content: end; }
+.plan-stage-detail { display: grid; font-size: 13px; overflow-wrap: anywhere; }
+.plan-stage-detail > *:not(:empty) { margin-top: 4px; }
+.plan-stage-detail p { white-space: pre-wrap; }
+.plan-stage-detail ul { margin: 6px 0; padding-left: 20px; }
+.plan-stage-detail .row:empty, .plan-step .actions:empty { display: none; }
+.plan-stage-detail progress { width: 140px; height: 8px; }
+@container workspace (max-width: 820px) {
+  .plan-step { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .plan-step > .actions { grid-column: 1 / -1; justify-content: start; }
+}
+@container workspace (max-width: 510px) {
+  .plan-step { grid-template-columns: minmax(0, 1fr); }
+  .plan-step > span { font-weight: 550; }
+  .plan-timeline > li { gap: 6px; }
+}

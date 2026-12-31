@@ -1,0 +1,333 @@
+import { Check, Circle, CirclePause, CircleSlash, LoaderCircle, Minus, Square, X } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { api, message } from '../api'
+import type { Navigate, Product, Profile, Settings, Stage } from '../types'
+import { Facts, list } from './Records'
+import './workflow.css'
+
+const stageNames: Record<Stage, string> = {
+  understand: 'Understand the product',
+  inspect: 'Inspect existing tests',
+  scope: 'Decide scope and methods',
+  describe: 'Describe cases',
+  implement: 'Implement tests',
+  maintain: 'Analyze results and propose maintenance',
+}
+
+const statusLabels = {
+  pending: ['Pending', Circle],
+  running: ['In progress', LoaderCircle],
+  waiting: ['Waiting for approval', CirclePause],
+  completed: ['Complete', Check],
+  failed: ['Failed', X],
+  stopped: ['Stopped', Square],
+  skipped: ['Skipped', CircleSlash],
+} as const
+
+interface Assignment {
+  id: string
+  stage: Stage
+  attempt: number
+  status: keyof typeof statusLabels
+  run_id: string | null
+  instruction: string
+  message: string
+  completed: number
+  total: number
+  base: string
+  revision: string
+  gaps: string[]
+  active_turns: string[]
+}
+
+export interface Workflow {
+  id: string
+  instruction: string
+  source_revision: string
+  base: string
+  head: string
+  status: string
+  created_at: string
+  updated_at: string
+  stages: Assignment[]
+  turns: number
+  budget: Settings['budget']
+  settings: Settings
+}
+
+const controls = {
+  start: 'Start assessment',
+  approve: 'Approve and start',
+  changes: 'Request changes',
+  retry: 'Retry stage',
+  stop: 'Stop stage',
+  steer: 'Send guidance',
+}
+
+type Command = { action: 'start' } | {
+  action: Exclude<keyof typeof controls, 'start'>
+  workflow: string
+  assignment: Assignment
+}
+
+interface Props {
+  product: Product
+  flow?: Workflow
+  profile?: Profile
+  readOnly: boolean
+  navigate: Navigate
+  open: (view: 'operations' | 'upstream' | 'scope' | 'maintenance', revision: string) => void
+  onSaved: (result: Workflow) => void
+  onDirty: (dirty: boolean) => void
+}
+
+function Budget({ budget }: { budget: Settings['budget'] }) {
+  return <Facts values={{
+    'Test budget': `${budget.max_cases} case families · ${budget.runner_secs} s of runner time`,
+    'Agent budget': `${budget.max_agent_turns} turns · ${budget.parallel} in parallel`,
+    Limits: `${budget.timeout_secs} s per run · ${budget.max_bytes.toLocaleString()} bytes per output file`,
+  }} />
+}
+
+function Inputs({ product, revision }: { product: Settings; revision: string }) {
+  return (
+    <div className="stack">
+      <Facts values={{
+        Source: <code>{product.source || 'No source checkout'}</code>,
+        Revision: <code>{revision || 'No source revision'}</code>,
+        ...(product.inputs.length && { Inputs: product.inputs.map((entry, index) => (
+          <div key={index}>{entry.kind} · {entry.location} · {entry.description}</div>
+        )) }),
+        Include: product.include.length ? list(product.include) : 'All permitted paths',
+        Exclude: list(product.exclude),
+        'Existing tests': product.inspect_tests ? 'Inspect separately' : 'Access withheld',
+        'Test repository': <code>{product.tests}</code>,
+        Targets: list(product.targets),
+        ...(product.notes && { Constraints: product.notes }),
+      }} />
+      <Budget budget={product.budget} />
+    </div>
+  )
+}
+
+interface EditorProps {
+  path: string
+  command: Command
+  stale: boolean
+  close: (result?: Workflow) => void
+  onDirty: Props['onDirty']
+}
+
+/** Keep the assignment and active turn IDs that the user saw when they opened the form. */
+function CommandForm({ path, command, stale, close, onDirty }: EditorProps) {
+  const [instruction, setInstruction] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const previous = useRef<{ request_id: string; instruction: string } | null>(null)
+  const { action } = command
+  const required = action === 'changes' || action === 'steer'
+  const disabled = stale || busy || (required && !instruction.trim())
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (disabled) return
+    setBusy(true)
+    setError('')
+    try {
+      const text = instruction.trim()
+      let result: Workflow
+      if (command.action === 'start') {
+        if (previous.current?.instruction !== text) {
+          previous.current = { request_id: crypto.randomUUID(), instruction: text }
+        }
+        result = await api.post<Workflow>(path, previous.current)
+      } else {
+        const item = command.assignment
+        result = await api.post<Workflow>(`${path}/${command.workflow}/control`, {
+          action, stage: item.stage, instruction: text, assignment_id: item.id,
+          ...(action === 'steer' && { active_turns: item.active_turns }),
+        })
+      }
+      close(result)
+    } catch (cause) {
+      setError(message(cause))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="plan-command panel stack" onSubmit={submit}
+      onKeyDown={event => { if (event.key === 'Escape' && !busy) close() }}>
+      {action === 'start' && <p>Agents can prepare draft tests. Start test execution separately in Runs.</p>}
+      {action === 'changes' && <p>This request reopens the stage and its dependent work.</p>}
+      {action === 'stop' && <p>Stop the current assignment? Saved results will remain available.</p>}
+      {action === 'approve' && <p>This approval starts the selected stage. Release acceptance is separate.</p>}
+      {command.action === 'steer' && <p>Send this message to {command.assignment.active_turns.length} active agent turns.</p>}
+      {action !== 'stop' && (
+        <label className="field">
+          {required ? 'Instructions' : 'Instructions (optional)'}
+          <textarea autoFocus rows={2} value={instruction} required={required} disabled={busy}
+            onChange={event => { setInstruction(event.target.value); onDirty(Boolean(event.target.value)) }} />
+        </label>
+      )}
+      {stale && <p className="error" role="alert">The assignment changed. Keep a copy of your text and reopen the action.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button className="primary" disabled={disabled}>{busy ? 'Sending…' : controls[action]}</button>
+        <button type="button" autoFocus={action === 'stop'} disabled={busy} onClick={() => close()}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+export function WorkflowView({ product, flow, profile, readOnly, navigate, open, onSaved, onDirty }: Props) {
+  const [command, setCommand] = useState<Command>()
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const path = `/api/projects/${product.id}/workflows`
+  const busy = !!command
+  function begin(next: Command, button: HTMLButtonElement) {
+    trigger.current = button
+    setCommand(next)
+  }
+
+  function close(result?: Workflow) {
+    setCommand(undefined)
+    onDirty(false)
+    if (result) onSaved(result)
+    requestAnimationFrame(() => trigger.current?.focus())
+  }
+
+  function results(item: Assignment) {
+    if (item.stage === 'describe' || item.stage === 'implement') {
+      navigate('suites', { revision: item.revision })
+      return
+    }
+    const view = item.stage === 'understand' ? 'operations' : item.stage === 'inspect' ? 'upstream'
+      : item.stage === 'scope' ? 'scope' : 'maintenance'
+    open(view, item.revision)
+  }
+
+  function actions(item: Assignment) {
+    if (!flow || readOnly) return null
+    const control = (action: Exclude<keyof typeof controls, 'start'>, disabled = false) => (
+      <button className={action === 'approve' ? 'small primary' : 'small'}
+        disabled={busy || disabled} onClick={event => begin({ action, workflow: flow.id, assignment: item }, event.currentTarget)}>
+        {controls[action]}
+      </button>
+    )
+    switch (item.status) {
+      case 'waiting': return control('approve')
+      case 'failed': case 'stopped': return control('retry')
+      case 'completed': return control('changes')
+      case 'running': return <>{control('steer', !item.active_turns.length)}{control('stop')}</>
+      default: return null
+    }
+  }
+
+  return (
+    <section className="stack">
+      <div className="plan-workflow-head">
+        <div>
+          <h2>{flow ? 'Workflow' : 'Start a product assessment'}</h2>
+          <p className="muted">{flow
+            ? `${flow.turns} of ${flow.budget.max_agent_turns} agent turns used`
+            : 'Review the inputs and stage settings before you start.'}</p>
+        </div>
+        {!readOnly && flow?.status !== 'running' && (
+          <button className="primary" hidden={command?.action === 'start'} disabled={busy}
+            onClick={event => begin({ action: 'start' }, event.currentTarget)}>
+            {flow ? 'New assessment' : 'Start assessment'}
+          </button>
+        )}
+      </div>
+      {command?.action === 'start' && (
+        <CommandForm path={path} command={command} stale={readOnly || flow?.status === 'running'}
+          close={close} onDirty={onDirty} />
+      )}
+      {(!flow || command?.action === 'start') && (
+        <details className="plan-inputs">
+          <summary>Current product inputs and limits</summary>
+          <Inputs product={product} revision={product.source_revision} />
+        </details>
+      )}
+      {flow && (
+        <details className="plan-inputs">
+          <summary>Assessment inputs and budget</summary>
+          <div className="stack">
+            <Inputs product={flow.settings} revision={flow.source_revision} />
+            <Facts values={{
+              ...(flow.instruction && { Instructions: flow.instruction }),
+              'Initial tests': <code>{flow.base || 'Empty repository'}</code>,
+              'Latest output': <code>{flow.head || 'No output yet'}</code>,
+            }} />
+          </div>
+        </details>
+      )}
+      <ol className="plan-timeline">
+        {(Object.keys(stageNames) as Stage[]).map(stage => {
+          const item = flow?.stages.find(entry => entry.stage === stage)
+          const [status, Icon] = item ? statusLabels[item.status] : ['', Minus]
+          const active = command && command.action !== 'start' && command.assignment.stage === stage ? command : undefined
+          return (
+            <li key={stage} data-status={item?.status}>
+              <Icon className="plan-step-marker" aria-hidden size={20} />
+              <div>
+                <div className="plan-step">
+                  <strong>{stageNames[stage]}</strong>
+                  <span>{item ? status : flow ? 'Unavailable' : !profile ? 'Settings unavailable'
+                    : profile.workflow[stage] ? 'Automatic' : 'Wait for me'}</span>
+                  {item && <div className="actions" hidden={!!active}>{actions(item)}</div>}
+                </div>
+                {item && (
+                  <div className="plan-stage-detail">
+                    {item.total > 0 && <div className="row">
+                      <progress aria-label={stageNames[stage]} value={item.completed} max={item.total} />
+                      {item.completed} of {item.total}
+                    </div>}
+                    {item.message && <p className="muted">{item.status === 'running' && 'Live update · '}{item.message}</p>}
+                    {flow && item.status === 'waiting' && (
+                      <div className="row">
+                        {stage === 'scope' && <>
+                          <button className="link" onClick={() => open('operations', flow.head)}>Product behavior</button>
+                          <button className="link" onClick={() => open('upstream', flow.head)}>Existing tests</button>
+                        </>}
+                        {stage === 'describe' && <button className="link" onClick={() => open('scope', flow.head)}>Scope decisions</button>}
+                        {stage === 'implement' && <button className="link" onClick={() => navigate('suites', { revision: flow.head })}>
+                          Case descriptions
+                        </button>}
+                      </div>
+                    )}
+                    {item.instruction && <details><summary>Instructions</summary><p>{item.instruction}</p></details>}
+                    {item.gaps.length > 0 && (
+                      <details><summary>{item.gaps.length} gaps and notes</summary>
+                        <ul>{item.gaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul>
+                      </details>
+                    )}
+                    <div className="row">
+                      {item.attempt > 1 && <span>Attempt {item.attempt}</span>}
+                      {item.revision && <button className="link" onClick={() => results(item)}>
+                        Saved output · {item.revision.slice(0, 10)}
+                      </button>}
+                      {item.run_id && <button className="link" onClick={() => navigate('runs', { run: item.run_id! })}>Run evidence</button>}
+                    </div>
+                  </div>
+                )}
+                {active && (
+                  <CommandForm path={path} command={active} close={close} onDirty={onDirty}
+                    stale={readOnly || item?.id !== active.assignment.id || item.status !== active.assignment.status
+                      || (active.action === 'steer' && item.active_turns.join() !== active.assignment.active_turns.join())} />
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      <div className="row">
+        <button className="link" onClick={() => navigate('profile')}>Workflow settings in My Profile</button>
+        <button className="link" onClick={() => navigate('projects', { action: 'edit', id: product.id })}>
+          Edit settings for the next assessment
+        </button>
+      </div>
+    </section>
+  )
+}
