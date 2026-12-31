@@ -476,3 +476,80 @@ fn worker_write_rejects_changed_inputs_but_keeps_unrelated_edits() -> Result<()>
     assert_eq!(repo.read(&saved, "tests/run.py")?, b"test");
     Ok(())
 }
+
+#[test]
+fn one_branch_update_publishes_each_changed_group_in_order() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let original = save(&repo, &base, "current")?;
+    let groups = [
+        (
+            "Create suite".into(),
+            vec![Change::write("suites/a.json", "suite")],
+        ),
+        (
+            "Unchanged case".into(),
+            vec![Change::write(CASE, "current")],
+        ),
+        (
+            "Implement suite".into(),
+            vec![
+                Change::write("tests/test.py", "test"),
+                Change::write("bindings/a.json", "binding"),
+            ],
+        ),
+    ];
+    let revision = repo.commit_groups_if(&original, "Writer", &groups, &["cases/".into()])?;
+    assert_eq!(repo.head()?, revision);
+    let history = repo.history("", 10)?;
+    assert_eq!(history.len(), 4);
+    assert_eq!(
+        history[0].message,
+        format!("Implement suite\n\nBase-Revision: {original}")
+    );
+    assert_eq!(
+        history[1].message,
+        format!("Create suite\n\nBase-Revision: {original}")
+    );
+    assert_eq!(
+        repo.diff_paths(&original, &history[1].revision)?,
+        ["suites/a.json"]
+    );
+    assert_eq!(
+        repo.diff_paths(&history[1].revision, &revision)?,
+        ["bindings/a.json", "tests/test.py"]
+    );
+    assert_eq!(
+        repo.commit_groups_if(&original, "Writer", &groups, &["cases".into()])?,
+        revision
+    );
+    assert_eq!(repo.history("", 10)?.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn conflict_in_last_group_publishes_nothing() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let newer = save(&repo, &base, "manual")?;
+    let groups = [
+        (
+            "Create suite".into(),
+            vec![Change::write("suites/a.json", "a")],
+        ),
+        ("Add case".into(), vec![Change::write(CASE, "stale")]),
+    ];
+    let result = repo.commit_groups_if(&base, "Writer", &groups, &[]);
+    assert!(result.unwrap_err().is::<Conflict>());
+    assert_eq!(repo.head()?, newer);
+    assert_eq!(repo.history("", 10)?.len(), 2);
+    assert!(!repo.tests().join("suites/a.json").exists());
+    let git = checkout(repo.tests())?;
+    assert!(
+        git.index()?
+            .get_path(Path::new("suites/a.json"), 0)
+            .is_none()
+    );
+    assert_eq!(fs::read(repo.tests().join(CASE))?, b"manual");
+    Ok(())
+}

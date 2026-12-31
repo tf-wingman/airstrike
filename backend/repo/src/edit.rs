@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use tempfile::TempPath;
 
 const IGNORE: &str = ".gitignore";
+type Group<'a> = (&'a str, &'a [Change]);
 
 /// One complete asset replacement or removal in an atomic change.
 #[derive(Debug, Clone)]
@@ -87,8 +88,10 @@ impl Repo {
             &git,
             base,
             "AirStrike",
-            "Keep local run output outside version control",
-            &[Change::write(IGNORE, ignore)],
+            &[(
+                "Keep local run output outside version control",
+                &[Change::write(IGNORE, ignore)],
+            )],
             &[],
         )
     }
@@ -115,7 +118,32 @@ impl Repo {
         changes: &[Change],
         protected: &[String],
     ) -> Result<String> {
-        ensure!(!changes.is_empty(), "no changes supplied");
+        self.submit(base, author, &[(reason, changes)], protected)
+    }
+
+    /// Publish a sequence of small commits with a single branch update. Use
+    /// distinct paths in each group. Groups without any edits create no commit.
+    pub fn commit_groups_if(
+        &self,
+        base: &str,
+        author: &str,
+        groups: &[(String, Vec<Change>)],
+        protected: &[String],
+    ) -> Result<String> {
+        let borrowed: Vec<_> = groups
+            .iter()
+            .map(|(reason, changes)| (reason.as_str(), changes.as_slice()))
+            .collect();
+        self.submit(base, author, &borrowed, protected)
+    }
+
+    fn submit(
+        &self,
+        base: &str,
+        author: &str,
+        groups: &[Group],
+        protected: &[String],
+    ) -> Result<String> {
         for path in protected {
             ensure!(
                 path.is_empty() || relative(path.strip_suffix('/').unwrap_or(path)),
@@ -123,13 +151,14 @@ impl Repo {
             );
         }
         let mut paths = BTreeSet::new();
-        for change in changes {
+        for change in groups.iter().flat_map(|(_, changes)| *changes) {
             ensure!(asset(&change.path), "invalid test asset path");
             ensure!(
                 paths.insert(Path::new(&change.path)),
                 "duplicate asset path"
             );
         }
+        ensure!(!paths.is_empty(), "no changes supplied");
         for path in &paths {
             ensure!(
                 !path.ancestors().skip(1).any(|p| paths.contains(p)),
@@ -139,7 +168,7 @@ impl Repo {
         let _writer = self.lock()?;
         let git = checkout(&self.tests)?;
         no_tracked_runs(&git)?;
-        save(&git, Some(oid(base)?), author, reason, changes, protected)
+        save(&git, Some(oid(base)?), author, groups, protected)
     }
 
     fn lock(&self) -> Result<fs::File> {
@@ -188,8 +217,7 @@ fn save(
     git: &Repository,
     base: Option<Oid>,
     author: &str,
-    reason: &str,
-    changes: &[Change],
+    groups: &[Group],
     protected: &[String],
 ) -> Result<String> {
     let root = git.workdir().context("no test checkout")?;
@@ -203,10 +231,12 @@ fn save(
             && !author.chars().any(char::is_control),
         "invalid author"
     );
-    ensure!(
-        !reason.trim().is_empty() && !reason.contains('\0'),
-        "missing or invalid change reason"
-    );
+    for (reason, _) in groups {
+        ensure!(
+            !reason.trim().is_empty() && !reason.contains('\0'),
+            "missing or invalid change reason"
+        );
+    }
     let signature = Signature::now(author, "author@airstrike.local")?;
     let mut transaction = git.transaction()?;
     transaction.lock_ref("HEAD")?;
@@ -238,7 +268,7 @@ fn save(
             bail!(Conflict);
         }
     }
-    let parent = current.map(|id| git.find_commit(id)).transpose()?;
+    let mut parent = current.map(|id| git.find_commit(id)).transpose()?;
     let tip = parent.as_ref().map(|c| c.tree()).transpose()?;
     let original = base.map(|id| git.find_commit(id)?.tree()).transpose()?;
     if current != base
@@ -258,91 +288,49 @@ fn save(
         tree.read_tree(tip)?;
     }
     let mut pending = Vec::new();
-    for edit in changes {
-        let path = &edit.path;
-        let name = Path::new(path);
-        let old = tree.get_path(name, 0);
-        let last = old.as_ref().map(|e| (e.id, e.mode as i32));
-        ensure!(
-            last.is_none_or(|(_, mode)| matches!(mode, 0o100644 | 0o100755)),
-            "expected a regular file"
-        );
-        let before = original
-            .as_ref()
-            .map(|t| snapshot::entry(t, path))
-            .transpose()?
-            .flatten();
-        let data = edit.bytes.as_deref();
-        let desired = data
-            .map(|b| Oid::hash_object(ObjectType::Blob, b))
-            .transpose()?;
-        let previous = last.map(|e| e.0);
-        let on_disk = unchanged(root, path, previous)?;
-        if staged.get_path(name, 0).map(|e| (e.id, e.mode as i32)) != last {
-            return Err(Conflict).context(format!("local edit in {path}"));
-        }
-        if desired == previous {
-            continue;
-        }
-        if last != before {
-            return Err(Conflict).context(format!("stale edit to {path}"));
-        }
-        if old.is_none() {
-            ensure!(!git.is_path_ignored(name)?, "cannot save an ignored asset");
-            // An index add can silently remove parent or child entries.
-            // Check both the staged state and HEAD before changing the file type.
-            for index in [&tree, &staged] {
-                if name
-                    .ancestors()
-                    .skip(1)
-                    .any(|p| !p.as_os_str().is_empty() && index.get_path(p, 0).is_some())
-                    || index.find_prefix(format!("{path}/")).is_ok()
-                {
-                    bail!(Conflict);
-                }
+    let mut revisions = Vec::new();
+    for &(reason, changes) in groups {
+        let start = pending.len();
+        for edit in changes {
+            if let Some(change) = stage(git, &mut tree, &mut staged, original.as_ref(), edit)? {
+                pending.push(change);
             }
         }
-        if let Some(bytes) = data {
-            let entry = record(path, git.blob(bytes)?, old.map_or(0o100644, |e| e.mode));
-            tree.add(&entry)?;
-            staged.add(&entry)?;
-        } else {
-            tree.remove_path(name)?;
-            staged.remove_path(name)?;
+        if start != pending.len() {
+            revisions.push((reason, tree.write_tree_to(git)?));
         }
-        let permissions = on_disk
-            .map(fs::metadata)
-            .transpose()?
-            .map(|m| m.permissions());
-        pending.push((edit, previous, desired, permissions));
     }
-    if pending.is_empty() {
+    let Some(&(last_reason, _)) = revisions.last() else {
         return Ok(current.context("empty initial commit")?.to_string());
-    }
-    staged.write()?;
-    let tree = git.find_tree(tree.write_tree_to(git)?)?;
-    let message = match base {
-        Some(id) => format!("{}\n\nBase-Revision: {id}", reason.trim()),
-        None => reason.to_owned(),
     };
-    let revision = git.commit(
-        None,
-        &signature,
-        &signature,
-        &message,
-        &tree,
-        &parent.iter().collect::<Vec<_>>(),
-    )?;
-    transaction.set_target(branch, revision, Some(&signature), reason)?;
+    // No ref or worktree updates occur until every group has passed validation.
+    staged.write()?;
+    for (reason, tree_id) in revisions {
+        let message = match base {
+            Some(id) => format!("{}\n\nBase-Revision: {id}", reason.trim()),
+            None => reason.to_owned(),
+        };
+        let id = git.commit(
+            None,
+            &signature,
+            &signature,
+            &message,
+            &git.find_tree(tree_id)?,
+            &parent.iter().collect::<Vec<_>>(),
+        )?;
+        parent = Some(git.find_commit(id)?);
+    }
+    let revision = parent.context("missing final revision")?.id();
+    transaction.set_target(branch, revision, Some(&signature), last_reason)?;
     let mut applied = 0;
     let update = (|| -> Result<()> {
-        for (edit, previous, _, permissions) in &pending {
+        for change in &pending {
             replace(
                 root,
-                &edit.path,
-                *previous,
-                edit.bytes.as_deref(),
-                permissions,
+                &change.edit.path,
+                change.previous,
+                change.edit.bytes.as_deref(),
+                &change.permissions,
             )?;
             applied += 1;
         }
@@ -350,14 +338,14 @@ fn save(
         Ok(())
     })();
     if let Err(error) = update {
-        for (edit, previous, desired, permissions) in pending[..applied].iter().rev() {
-            let old = previous.map(|id| git.find_blob(id)).transpose()?;
+        for change in pending[..applied].iter().rev() {
+            let old = change.previous.map(|id| git.find_blob(id)).transpose()?;
             replace(
                 root,
-                &edit.path,
-                *desired,
+                &change.edit.path,
+                change.desired,
                 old.as_ref().map(|b| b.content()),
-                permissions,
+                &change.permissions,
             )
             .context("restore checkout after failed commit")?;
         }
@@ -365,6 +353,84 @@ fn save(
     }
     lock.persist(git.path().join("index"))?;
     Ok(revision.to_string())
+}
+
+struct Pending<'a> {
+    edit: &'a Change,
+    previous: Option<Oid>,
+    desired: Option<Oid>,
+    permissions: Option<fs::Permissions>,
+}
+
+fn stage<'a>(
+    git: &Repository,
+    tree: &mut Index,
+    staged: &mut Index,
+    original: Option<&git2::Tree>,
+    edit: &'a Change,
+) -> Result<Option<Pending<'a>>> {
+    let root = git.workdir().context("no test checkout")?;
+    let path = &edit.path;
+    let name = Path::new(path);
+    let old = tree.get_path(name, 0);
+    let last = old.as_ref().map(|e| (e.id, e.mode as i32));
+    ensure!(
+        last.is_none_or(|(_, mode)| matches!(mode, 0o100644 | 0o100755)),
+        "expected a regular file"
+    );
+    let before = original
+        .map(|t| snapshot::entry(t, path))
+        .transpose()?
+        .flatten();
+    let data = edit.bytes.as_deref();
+    let desired = data
+        .map(|b| Oid::hash_object(ObjectType::Blob, b))
+        .transpose()?;
+    let previous = last.map(|e| e.0);
+    let on_disk = unchanged(root, path, previous)?;
+    if staged.get_path(name, 0).map(|e| (e.id, e.mode as i32)) != last {
+        return Err(Conflict).context(format!("local edit in {path}"));
+    }
+    if desired == previous {
+        return Ok(None);
+    }
+    if last != before {
+        return Err(Conflict).context(format!("stale edit to {path}"));
+    }
+    if old.is_none() {
+        ensure!(!git.is_path_ignored(name)?, "cannot save an ignored asset");
+        // An index add can silently remove parent or child entries.
+        // Check both the staged state and HEAD before changing the file type.
+        for index in [&*tree, &*staged] {
+            if name
+                .ancestors()
+                .skip(1)
+                .any(|p| !p.as_os_str().is_empty() && index.get_path(p, 0).is_some())
+                || index.find_prefix(format!("{path}/")).is_ok()
+            {
+                bail!(Conflict);
+            }
+        }
+    }
+    if let Some(bytes) = data {
+        let entry = record(path, git.blob(bytes)?, old.map_or(0o100644, |e| e.mode));
+        tree.add(&entry)?;
+        staged.add(&entry)?;
+    } else {
+        tree.remove_path(name)?;
+        staged.remove_path(name)?;
+    }
+    let permissions = on_disk
+        .map(fs::metadata)
+        .transpose()?
+        .map(|m| m.permissions());
+
+    Ok(Some(Pending {
+        edit,
+        previous,
+        desired,
+        permissions,
+    }))
 }
 
 fn unchanged(root: &Path, name: &str, expected: Option<Oid>) -> Result<Option<PathBuf>> {
