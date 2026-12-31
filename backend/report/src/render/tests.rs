@@ -83,6 +83,45 @@ fn both_formats_preserve_failure_retry_and_cleanup() {
 }
 
 #[test]
+fn large_lists_keep_each_link_and_put_failures_before_unverified_assignments() {
+    let (mut meta, plan, mut run) = sample();
+    meta.omissions = (0..24).map(|i| format!("Excluded area {i}")).collect();
+    run.results = (1..=24)
+        .map(|i| {
+            let mut row = run.results[0].clone();
+            row.target = format!("worker-{i}");
+            row.outcome = if i == 24 {
+                Outcome::Failed
+            } else {
+                Outcome::Unverified
+            };
+            row.reason = format!("Reason on worker {i}");
+            row
+        })
+        .collect();
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    for doc in [
+        &output.summary_md,
+        &output.summary_html,
+        &output.report_md,
+        &output.report_html,
+    ] {
+        assert!(doc.contains("<details><summary>Other gaps · 24</summary>"));
+        assert!(doc.contains("Excluded area 23"));
+        assert!(doc.contains("Unverified assignments · 23"));
+        assert_eq!(
+            doc.matches("<details>").count(),
+            doc.matches("</details>").count()
+        );
+        assert!(!doc.contains("<summary>Failed assignments"));
+        let start = doc.find("Assignments that need attention").unwrap();
+        let index = &doc[start..];
+        assert!(index.find("#case-24").unwrap() < index.find("#case-1").unwrap());
+        assert_eq!(index.matches("#case-").count(), 24);
+    }
+}
+
+#[test]
 fn null_manual_observation_and_missing_observation_are_distinct() {
     let (meta, mut plan, mut run) = sample();
     plan.cases[0].steps[0].checks[0].manual_by = "Editor".into();

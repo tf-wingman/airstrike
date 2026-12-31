@@ -124,6 +124,26 @@ impl Document {
         writeln!(self.md, "{}\n", markdown(value)).unwrap();
     }
 
+    /// Keep the summary readable when a plan has thousands of omissions.
+    /// Native disclosure controls need no scripts. Both files keep every row.
+    pub fn breakdown(
+        &mut self,
+        label: &str,
+        headings: &[&str],
+        rows: impl IntoIterator<Item = Vec<Cell>>,
+    ) {
+        let (md_start, html_start) = (self.md.len(), self.html.len());
+        let mut count = 0;
+        self.table(headings, rows.into_iter().inspect(|_| count += 1));
+        if count > 12 {
+            let start = format!("<details><summary>{} · {count}</summary>\n\n", html(label));
+            for (doc, position) in [(&mut self.md, md_start), (&mut self.html, html_start)] {
+                doc.insert_str(position, &start);
+                doc.push_str("</details>\n\n");
+            }
+        }
+    }
+
     pub fn table(&mut self, headings: &[&str], rows: impl IntoIterator<Item = Vec<Cell>>) {
         let mut rows = rows.into_iter().peekable();
         if rows.peek().is_none() {

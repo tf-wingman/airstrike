@@ -155,14 +155,16 @@ impl View<'_> {
             "Unverified",
         ];
         doc.table(&columns, [outcomes("Total", c)]);
-        doc.table(
+        doc.breakdown(
+            "Missing or failed evidence",
             &["Obligation", "Missing or failed evidence"],
             obligations
                 .iter()
                 .flat_map(|(id, gaps)| gaps.iter().map(move |gap| vec![text(id), text(gap)])),
         );
         if detail {
-            doc.table(
+            doc.breakdown(
+                "Requirements linked to cases",
                 &[
                     "Obligation",
                     "Case revision",
@@ -188,7 +190,8 @@ impl View<'_> {
             ("Unknown native ID", &run.unknown),
             ("Evidence unavailable", &meta.unavailable),
         ];
-        doc.table(
+        doc.breakdown(
+            "Other gaps",
             &["Other gaps", "Details"],
             issues.into_iter().flat_map(|(kind, items)| {
                 items.iter().map(move |item| vec![text(kind), text(item)])
@@ -242,28 +245,36 @@ impl View<'_> {
         }
         let label = format!("{by:?}");
         columns[0] = &label;
-        doc.table(
+        doc.breakdown(
+            &format!("Results by {}", label.to_lowercase()),
             &columns,
             groups.iter().map(|(name, counts)| outcomes(name, counts)),
         );
         if run.results.iter().any(|row| row.outcome != Outcome::Passed) {
             doc.heading("Assignments that need attention");
-            doc.table(
-                &["Case revision", "Variant", "Target", "Outcome", "Reason"],
-                run.results
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, row)| row.outcome != Outcome::Passed)
-                    .map(|(index, row)| {
-                        vec![
-                            detail_link(&format!("{} r{}", row.case_id, row.revision), index + 1),
-                            text(&row.variant_id),
-                            self.field(&row.target),
-                            verdict(row.outcome),
-                            self.field(&row.reason),
-                        ]
-                    }),
-            );
+            use Outcome::{Blocked, Failed, Incomplete, Skipped, Unverified};
+            for outcome in [Failed, Incomplete, Blocked, Unverified, Skipped] {
+                doc.breakdown(
+                    &format!("{outcome:?} assignments"),
+                    &["Case revision", "Variant", "Target", "Outcome", "Reason"],
+                    run.results
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, row)| row.outcome == outcome)
+                        .map(|(index, row)| {
+                            vec![
+                                detail_link(
+                                    &format!("{} r{}", row.case_id, row.revision),
+                                    index + 1,
+                                ),
+                                text(&row.variant_id),
+                                self.field(&row.target),
+                                verdict(row.outcome),
+                                self.field(&row.reason),
+                            ]
+                        }),
+                );
+            }
         }
         doc.heading("Run inputs");
         if let Some(event) = run.events.first() {
@@ -300,7 +311,8 @@ impl View<'_> {
         );
         if detail {
             let used: BTreeSet<_> = run.results.iter().map(|r| &r.profile_id).collect();
-            doc.table(
+            doc.breakdown(
+                "Runner profiles",
                 &["Profile", "Runner", "Profile schema"],
                 self.plan
                     .profiles
