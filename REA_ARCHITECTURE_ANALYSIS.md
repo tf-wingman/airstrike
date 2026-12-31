@@ -540,3 +540,185 @@ https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/src
 https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/src/contracts/promptContracts.ts
 
 https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/THIRD_PARTY_NOTICES.md
+
+## 10. Tool collection
+
+This inventory lists each of the 305 advertised MCP operations once,
+grouped by the engine, input or service behind it. The native rows list
+the providers that declare support for that operation at this revision.
+A slash separates alternatives. Other rows name a library, input format
+or group of records consumed by REA. The registration count includes
+session controls and discovery. A single installation may expose a subset.
+
+### External engine or API (132)
+
+| Engine, input or service | MCP operations |
+| --- | --- |
+| Android Debug Bridge (ADB) | `capture_adb_screen`, `collect_adb_bugreport`, `inspect_adb_client`, `inspect_adb_device`, `inspect_adb_display`, `inspect_adb_package` |
+| Android Debug Bridge (ADB) | `inspect_adb_window`, `install_adb_package`, `list_adb_devices`, `list_adb_directory`, `list_adb_features`, `list_adb_packages` |
+| Android Debug Bridge (ADB) | `list_adb_processes`, `list_adb_services`, `pull_adb_file`, `pull_adb_package`, `push_adb_file`, `read_adb_logcat` |
+| Android Debug Bridge (ADB) | `read_adb_setting`, `resolve_adb_packages`, `start_adb_activity`, `start_adb_app`, `stop_adb_app`, `uninstall_adb_package` |
+| Apktool | `decode_android_resources`, `inspect_apktool_client` |
+| Apple codesign | `inspect_signature` |
+| Apple lipo | `list_architectures` |
+| Apple otool and platform utilities | `inspect_macho` |
+| Apple plutil | `inspect_plist` |
+| Apple swift-demangle | `demangle_swift` |
+| Binwalk | `inspect_firmware_regions` |
+| Browser or Electron DevTools Protocol | `capture_web_screenshot`, `discover_webmcp_tools`, `inspect_electron_page`, `inspect_web_event_listeners`, `inspect_web_page`, `list_browser_targets` |
+| Browser or Electron DevTools Protocol | `list_electron_targets`, `observe_web_execution`, `observe_web_session` |
+| Cutter with the REA bridge | `cutter_command`, `list_cutter_sessions` |
+| evmole npm dependency | `inspect_evm_interface` |
+| Frida | `close_frida_session`, `frida_session_status`, `instrument_with_frida`, `list_frida_devices`, `list_frida_processes`, `load_frida_script` |
+| Frida | `resume_frida_session`, `start_frida_session`, `unload_frida_script` |
+| Ghidra | `annotate_native_function`, `define_native_data_types`, `inspect_native_data_type`, `inspect_native_instruction`, `inspect_native_load_image`, `resolve_native_call_targets` |
+| Ghidra | `search_bytes`, `search_instructions` |
+| Ghidra / Hopper | `address_to_file_offset`, `list_segments`, `procedure_info`, `procedure_references`, `set_address_name`, `set_addresses_names` |
+| Ghidra / Hopper / Binary Ninja via MCP | `list_names` |
+| GNU GDB | `close_gdb_session`, `gdb_console`, `gdb_session_status`, `start_gdb_session` |
+| GNU-style objdump | `inspect_with_objdump` |
+| Hopper | `comment`, `current_address`, `current_document`, `current_procedure`, `goto_address`, `inline_comment` |
+| Hopper | `list_bookmarks`, `next_address`, `prev_address`, `set_bookmark`, `set_comment`, `set_inline_comment` |
+| Hopper | `unset_bookmark` |
+| IDA via MCP / Ghidra / Hopper | `resolve_containing_procedure` |
+| IDA via MCP / Ghidra / Hopper / Binary Ninja via MCP | `read_function_instructions` |
+| JADX and jadx-headless-mcp | `inspect_android_class`, `inspect_android_method`, `inspect_android_package`, `search_android_classes`, `trace_android_references` |
+| JEB | `decompile_jeb_item`, `inspect_jeb_client`, `list_jeb_units`, `open_jeb_project` |
+| Kuna / Ghidra / Hopper | `address_name`, `read_bytes` |
+| Kuna / IDA via MCP / Ghidra / Hopper / Binary Ninja via MCP | `list_documents`, `list_procedures`, `list_strings`, `procedure_address`, `procedure_assembly`, `procedure_callees` |
+| Kuna / IDA via MCP / Ghidra / Hopper / Binary Ninja via MCP | `procedure_callers`, `procedure_pseudo_code`, `search_procedures`, `search_strings`, `xrefs` |
+| LLDB and REA tracing bridge | `observe_native_calls` |
+| pwntools and supporting Python analysis tools | `inspect_binary_layout`, `inspect_recorded_crash` |
+| Rizin | `close_rizin_debug_session`, `execute_rizin_command`, `rizin_debug_command`, `rizin_debug_session_status`, `start_rizin_debug_session` |
+| sigrok decoder ecosystem | `decode_signal_recording`, `inspect_signal_decoders` |
+| Unblob | `extract_firmware` |
+| V8 Inspector protocol | `list_javascript_runtime_targets`, `observe_javascript_runtime` |
+| Vineflower | `decompile_jvm_artifact`, `inspect_jvm_decompiler` |
+| WABT | `inspect_wasm_artifact` |
+| Wakaru | `recover_javascript_sources` |
+| Wireshark TShark and, for PCAP summaries, capinfos | `inspect_packet_capture`, `inspect_packet_fields`, `inspect_pcap_capture`, `inspect_pcap_client` |
+| YARA or YARA-X | `inspect_yara_matches` |
+
+### Local reader or calculation (81)
+
+| Engine, input or service | MCP operations |
+| --- | --- |
+| .NET NetTrace events | `inspect_nettrace` |
+| Android package signing structures | `inspect_apk_signature` |
+| Apple IPS reports | `inspect_apple_ips` |
+| Apple manifest and profile encodings | `inspect_privacy_manifests`, `inspect_provisioning_profile` |
+| Apple resource formats, keyed archives and Mach-O records | `decode_interface_builder`, `inspect_asset_catalog`, `inspect_keyed_archive`, `trace_dylib_resolution` |
+| Cargo metadata and smol-toml | `inspect_cargo_manifest` |
+| CLI and .NET managed metadata | `inspect_managed_artifact`, `inspect_managed_members`, `inspect_managed_native_boundaries` |
+| Compiler and linker markers in native file formats | `identify_native_toolchain` |
+| CPython PYC and marshal data | `inspect_python_pyc` |
+| Debian package archives | `inspect_deb_package` |
+| Delphi MAP debug records | `inspect_delphi_map` |
+| Directory, file-header and runtime-marker readers | `inspect_desktop_application` |
+| Electron fuse encoding | `inspect_electron_fuses` |
+| Erlang BEAM module format | `inspect_erlang_beam` |
+| Espressif NVS | `inspect_esp_nvs` |
+| File bytes and standard byte, entropy or string operations | `inspect_byte_entropy`, `inspect_file_strings`, `read_file_bytes` |
+| Firmware headers, region facts and architecture conventions | `inspect_firmware_architecture_candidates`, `inspect_firmware_mmio`, `inspect_firmware_vector_table` |
+| Flattened device tree format | `inspect_devicetree` |
+| Flutter build markers, Dart snapshots and ELF | `identify_flutter_build`, `inspect_dart_aot` |
+| Go binary build information | `inspect_go_binary` |
+| GPU code-object formats | `inspect_gpu_code_objects` |
+| HAR, SAZ, mitmproxy and qlog records | `inspect_web_network_capture` |
+| JVM class file records | `inspect_jvm_members` |
+| JVM debug attributes | `inspect_jvm_debug_metadata` |
+| Kernel configuration data | `inspect_kernel_build_config` |
+| Kernel module metadata | `inspect_kernel_module` |
+| LabVIEW RSRC | `inspect_labview_artifact` |
+| Managed assemblies and @bufbuild/protobuf | `recover_protobuf_descriptors` |
+| Maven POM and Gradle module metadata | `inspect_maven_gradle_metadata` |
+| Model headers and container metadata | `inspect_model_artifact` |
+| Native executable and debugging format specifications | `inspect_binary_hardening`, `inspect_cpp_classes`, `inspect_dwarf_units`, `inspect_elf_debug_link`, `inspect_elf_dependencies`, `inspect_elf_notes` |
+| Native executable and debugging format specifications | `inspect_elf_unwind_ranges`, `inspect_macho_function_starts`, `inspect_native_dispatch_metadata`, `inspect_native_exports`, `inspect_native_initializers`, `inspect_pe_certificates` |
+| Native executable and debugging format specifications | `inspect_pe_load_config`, `inspect_pe_overlay`, `inspect_pe_resources`, `inspect_pe_unwind_ranges` |
+| NTFS USN records and MFT references | `inspect_ntfs_journal` |
+| NuGet NUPKG | `inspect_nuget_nupkg` |
+| OCI layout and manifests | `inspect_oci_image_layout` |
+| OpenAPI JSON/YAML and GraphQL SDL, using schema and document parsers | `inspect_api_contract` |
+| PE imports and credited pefile ordinal data | `inspect_pe_imports` |
+| Playwright trace ZIP and event records | `inspect_playwright_trace` |
+| Python wheel archive and metadata | `inspect_python_wheel` |
+| REA format readers with archive and compression libraries | `extract_artifact`, `inspect_artifact` |
+| Rust build and dependency metadata | `inspect_rust_binary` |
+| Solidity ABI, source maps and compiler metadata | `decode_solidity_abi_payload`, `map_solidity_source`, `verify_solidity_metadata` |
+| UEFI layouts, decompression libraries and a credited BCJ adaptation | `extract_uefi_firmware`, `inspect_uefi_firmware`, `inspect_uefi_nvram` |
+| UniFFI library metadata | `inspect_uniffi_library` |
+| Unity IL2CPP global metadata | `inspect_il2cpp_metadata` |
+| V8 cache headers | `inspect_v8_code_cache` |
+| VSIX metadata | `inspect_vsix_package` |
+| Windows EVTX records and event XML | `inspect_evtx_archive` |
+| Windows minidump | `inspect_windows_minidump` |
+| Windows shell link | `inspect_windows_shortcut` |
+| WPF BAML and generated upstream WPF ID tables | `inspect_baml` |
+
+### REA workflow (45)
+
+| Engine, input or service | MCP operations |
+| --- | --- |
+| AgentEnv computer runtime, Linux desktop and REA bridges | `act_on_build_computer`, `check_build_task`, `close_build_computer`, `export_build_environment`, `mark_build_checkpoint`, `measure_build_task` |
+| AgentEnv computer runtime, Linux desktop and REA bridges | `record_build_consent`, `start_build_capture`, `start_build_computer`, `stop_build_capture` |
+| Artifact inventories and content identifiers | `cluster_artifacts`, `compare_artifacts` |
+| Caller-supplied reconstruction, optionally from ILSpy | `import_managed_reconstruction` |
+| Captured scripts, module references and source mappings | `export_web_scripts`, `trace_web_module_imports`, `trace_web_source_location` |
+| Evidence bundles, claims and verification rules | `build_reconstruction_obligation_ledger`, `evaluate_reconstruction_coverage`, `verify_reconstruction` |
+| Function and inventory evidence | `build_call_path`, `compare_functions`, `match_native_functions` |
+| Managed metadata or supplied native evidence | `compare_managed_members`, `inventory_managed_features`, `project_managed_application_graph`, `verify_managed_native_boundaries` |
+| REA environment manifest and AgentEnv bundle format | `export_environment_bundle` |
+| REA JavaScript application and semantic graphs, source or runtime observations | `compare_application_versions`, `compare_javascript_export_shapes`, `compare_source_to_bundle`, `reconcile_javascript_runtime`, `trace_application_feature`, `trace_javascript_semantics` |
+| Recorded Android, Apple or HarmonyOS artifact inventories | `project_android_application_graph`, `project_apple_application_graph`, `project_harmony_application_graph` |
+| Recorded WebAssembly interface facts | `compare_wasm_interfaces` |
+| Release artifacts and REA inspection results | `audit_release_exposure` |
+| Saved bundles, process, web or static observations | `compare_bundles`, `compare_process_captures`, `compare_static_and_observed_endpoints`, `compare_web_captures`, `compare_web_screenshots`, `correlate_static_and_runtime` |
+| Saved bundles, process, web or static observations | `find_changed_behavior` |
+
+### Hybrid analysis (27)
+
+| Engine, input or service | MCP operations |
+| --- | --- |
+| Android DEX and native export facts, JADX provider family | `inspect_android_jni_bindings` |
+| Apple UI archive facts and native analysis results | `trace_native_ui_action` |
+| Babel and browser assets captured over CDP | `analyze_web_bundle` |
+| Babel parser and types, JavaScript files or web assets | `analyze_javascript_application` |
+| Ghidra high p-code and native call facts | `trace_native_values` |
+| Ghidra-backed instruction and byte facts | `derive_byte_signature` |
+| macOS accessibility and screen APIs or Windows UI Automation and WIC | `capture_native_ui_scenario`, `observe_native_ui` |
+| Native provider records and engine queries | `analyze_function`, `batch_decompile`, `binary_overview`, `decompile_all`, `find_xrefs_to_name`, `get_call_graph` |
+| Native provider records and engine queries | `inspect_address_context`, `inspect_native_api`, `inspect_procedure_hardware_instructions`, `trace_call_path`, `trace_feature` |
+| Native symbol and metadata inventories | `analyze_swift_types`, `get_objc_classes`, `get_objc_protocols` |
+| Node built-in SQLite engine | `inspect_sqlite_database` |
+| Node PTY, host process and filesystem facilities | `capture_process_scenario` |
+| Playwright and Chromium or Electron | `capture_browser_scenario`, `capture_electron_scenario` |
+| Windows process APIs and REA native addon | `sample_windows_process` |
+
+### Platform service (20)
+
+| Engine, input or service | MCP operations |
+| --- | --- |
+| REA evidence ledger and unresolved-question records | `export_evidence_bundle`, `get_evidence_bundle`, `import_evidence_bundle`, `list_unknowns`, `record_unknown`, `update_unknown` |
+| REA evidence ledger and unresolved-question records | `verify_unknown_resolution` |
+| REA runtime, contracts and session state | `binary_session`, `close_binary`, `discover_tools`, `get_navigation_context`, `guided_workflows`, `inspect_analysis_settings` |
+| REA runtime, contracts and session state | `inspect_analysis_view`, `open_binary`, `open_bundle_resources`, `read_guidance_section`, `reset_investigation`, `search_guidance` |
+| REA runtime, contracts and session state | `update_analysis_settings` |
+
+### Additional named CLI routes
+
+The CLI derives other command names from MCP contracts. These 34 names
+are the explicit entries in `src/contracts/cliCommandNames.ts`. Several
+are aliases or entry points to the same analysis services.
+
+| Role | CLI commands |
+| --- | --- |
+| Native and application analysis | `analyze`, `inspect`, `decompile`, `trace`, `function`, `instructions`, `search` |
+| Multiple calls and reference inputs | `batch`, `import-reference-source` |
+| Setup and diagnostics | `setup`, `config`, `doctor`, `uninstall`, `update` |
+| Discovery and guidance | `capabilities`, `providers`, `guidance` |
+| External engine access | `list-objdump-architectures`, `debug-with-gdb`, `debug-with-rizin` |
+| Evidence transfer and comparison | `inspect-evidence-bundle`, `evidence-import`, `evidence-export`, `compare` |
+| Environment operations | `environment-serve`, `environment-export`, `environment-compare`, `environment-build` |
+| Process and desktop operations | `capture-process`, `capture-desktop-application`, `inspect-desktop-application-state`, `export-desktop-application`, `describe-desktop-application-task` |
+| Scenario validation | `validate-browser-scenario` |
