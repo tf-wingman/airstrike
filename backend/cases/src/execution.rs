@@ -130,7 +130,7 @@ impl Procedure {
                     "obligation_ids":case.obligation_ids, "boundary":case.boundary,
                     "method":case.method, "method_version":case.method_version,
                     "implementation":case.implementation, "implementation_version":case.implementation_version,
-                    "parameters":case.parameters, "variant_setup":variant.setup
+                    "parameters":case.parameters, "case_setup":case.setup, "variant_setup":variant.setup
                 }));
             }
 
@@ -189,8 +189,11 @@ mod tests {
         source.fixtures.insert("record".into(), "v2".into());
         source.steps[1].timeout_ms = 500;
         source.steps[1].after = "Reply received".into();
+        source.setup = "Seed with the exact UTF-8 text Draft\n".into();
+        source.variants[0].setup = "Grant edit access.".into();
         let mut current = source.clone();
         current.revision += 1;
+        current.setup = "Use a different document.".into();
         current.variants[0]
             .expected
             .insert("status".into(), json!(202));
@@ -213,7 +216,10 @@ mod tests {
 
         let row = run.resolve("default").unwrap();
         assert_eq!(row.variant.inputs["journey"], json!(plan));
-        assert_eq!(row.variant.inputs["journey_sources"][0]["revision"], 3);
+        let context = &row.variant.inputs["journey_sources"][0];
+        assert_eq!(context["revision"], 3);
+        assert_eq!(context["case_setup"], source.setup);
+        assert_eq!(context["variant_setup"], source.variants[0].setup);
         assert_eq!(row.steps.len(), 3);
         assert_eq!(row.steps[1].id, "2");
         assert_eq!(row.steps[1].after, "Reply received");
