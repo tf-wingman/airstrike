@@ -119,20 +119,29 @@ fn observations(
             } else if !binding.is_some_and(|b| b.check_ids.contains(&result.check_id)) {
                 result.reason = "Check has no executable binding".into();
             } else if let Some(record) = native {
-                let mut matching = record
-                    .observations
-                    .iter()
-                    .filter(|o| o.check_id == result.check_id && o.step_id == result.step_id);
-                if let Some(event) = matching.next() {
-                    if matching.next().is_some() {
-                        result.reason = "Ambiguous repeated observation".into();
-                    } else if event.outcome == Passed {
+                let mut seen = false;
+                for event in &record.observations {
+                    if event.check_id != result.check_id || event.step_id != result.step_id {
+                        continue;
+                    }
+                    if event.outcome == Passed {
                         result.evaluate(event.actual.clone(), check.tolerance, None);
                     } else {
                         result.actual = Some(event.actual.clone());
                         result.outcome = event.outcome;
                         result.reason.clone_from(&event.reason);
                     }
+                    // No later event may erase a witnessed violation. Repeated
+                    // non-failures do not prove which observation was intended.
+                    if result.outcome == Failed {
+                        break;
+                    }
+                    if seen {
+                        result.actual = None;
+                        result.outcome = Unverified;
+                        result.reason = "Ambiguous repeated observation".into();
+                    }
+                    seen = true;
                 }
             }
             checks.push(result);
@@ -349,6 +358,27 @@ mod tests {
             captures: Default::default(),
         };
         (campaign.cases.pop().unwrap(), binding, row, native)
+    }
+
+    #[test]
+    fn repeated_observations_cannot_hide_a_violation_or_supply_a_pass() {
+        let (case, binding, mut row, mut native) = sample();
+        native.observations.push(native.observations[0].clone());
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        native.outcome = Incomplete;
+        native.observations[0].outcome = Failed;
+        native.observations[0].actual = json!(200);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[1].outcome, Failed);
+        assert_eq!(row.attempts[1].checks[0].actual, Some(json!(200)));
+        native.observations.reverse();
+        native.observations[1].outcome = Passed;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[2].outcome, Failed);
     }
 
     #[test]
