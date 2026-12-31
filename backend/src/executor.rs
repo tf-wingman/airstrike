@@ -13,6 +13,8 @@ pub struct Observation {
     pub summary: String,
     pub evidence: String,
     pub revision: String,
+    #[serde(default)]
+    pub facts: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
 }
 
 impl Observation {
@@ -22,6 +24,7 @@ impl Observation {
             summary: summary.into(),
             evidence: String::new(),
             revision: String::new(),
+            facts: Default::default(),
         }
     }
 
@@ -31,6 +34,11 @@ impl Observation {
             && !self.summary.contains('\0')
             && !self.evidence.contains('\0')
             && !self.revision.contains('\0')
+            && self
+                .facts
+                .values()
+                .flat_map(|row| row.values())
+                .all(|v| v.len() <= 512 && !v.chars().any(char::is_control))
     }
 }
 

@@ -378,5 +378,110 @@
         "desktop"
       ]
     }
+  ],
+  "tools": [
+    {
+      "key": "passphrase",
+      "name": "Request passphrase length",
+      "description": "Length in characters. Valid range 1 through 4096 gives exit 0 and that length. Outside it expect exit 1, length 0 and rangeError true. No secret output.",
+      "methods": [
+        "example",
+        "boundary",
+        "property"
+      ],
+      "resources": [
+        "cli"
+      ],
+      "fields": [
+        "exit",
+        "length",
+        "rangeError"
+      ],
+      "choices": [],
+      "maximum": 4097,
+      "timeout": 40
+    },
+    {
+      "key": "help",
+      "name": "Compare CLI help",
+      "description": "Compare nonempty help for each action via --help, -h and help subcommand. The long, short and subcommand fields are output fingerprints. usage contains the first usage line. Expect exit 0.",
+      "methods": [
+        "example",
+        "metamorphic",
+        "property"
+      ],
+      "resources": [
+        "cli"
+      ],
+      "fields": [
+        "exit",
+        "long",
+        "short",
+        "subcommand",
+        "usage"
+      ],
+      "choices": [
+        "create",
+        "open",
+        "close",
+        "encrypt",
+        "decrypt"
+      ],
+      "maximum": null,
+      "timeout": 40
+    },
+    {
+      "key": "file",
+      "name": "Encrypt and decrypt bytes",
+      "description": "Disposable age file. Input is the size in bytes. Expect recovered equal to input, matches true and format age. Full content comparison and cleanup always required.",
+      "methods": [
+        "example",
+        "property",
+        "boundary"
+      ],
+      "resources": [
+        "cli"
+      ],
+      "fields": [
+        "recovered",
+        "matches",
+        "format"
+      ],
+      "choices": [],
+      "maximum": 65536,
+      "timeout": 100
+    },
+    {
+      "key": "vault",
+      "name": "Create, write, close and reopen",
+      "description": "One 512 MiB disposable vault cycle. The input is the stage to assert. Every cycle always verifies every stage, 8192 persisted bytes and cleanup. Fields for each input are completed (true), bytes (8192), method (luks2 for Linux or cgd for NetBSD), filesystem (ext4, btrfs or native for NetBSD). Use resource-specific when for profile checks.",
+      "methods": [
+        "example"
+      ],
+      "resources": [
+        "luks-btrfs",
+        "luks-ext4",
+        "cgd"
+      ],
+      "fields": [
+        "completed",
+        "bytes",
+        "method",
+        "filesystem"
+      ],
+      "choices": [
+        "create",
+        "open",
+        "write",
+        "read",
+        "close",
+        "reopen",
+        "persistence",
+        "release",
+        "cleanup"
+      ],
+      "maximum": null,
+      "timeout": 1150
+    }
   ]
 }

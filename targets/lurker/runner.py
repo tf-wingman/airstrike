@@ -254,7 +254,7 @@ def ssh(root, key, host, resource=None):
         key,
         host,
         input=source,
-        timeout=1100 if vault else 37,
+        timeout=1100 if vault else 95 if key.startswith("observe-file-") else 37,
     )
     if vault:
         return vault_verdict(process, resource)
@@ -285,10 +285,10 @@ def cli(*args, cwd=None):
     return run("lurker", *args, cwd=cwd, stdin=subprocess.DEVNULL, timeout=6)
 
 
-def age_roundtrip(evidence):
+def age_roundtrip(evidence, size=4096):
     with tempfile.TemporaryDirectory(prefix="airstrike-", dir="/tmp") as directory:
         work = Path(directory)
-        data = bytes(range(256)) * 16
+        data = (bytes(range(256)) * (size // 256 + 1))[:size]
         (work / "input").write_bytes(data)
         for action, args in [
             ("generateKeyPair", ["--output", "identity"]),
@@ -312,7 +312,7 @@ def age_roundtrip(evidence):
             "The recovered file did not match the original.",
         )
     evidence.append("Temporary directory removed")
-    return "Decryption restored all 4,096 bytes."
+    return f"Decryption restored all {len(data):,} bytes."
 
 
 def length_limits(evidence):
@@ -387,6 +387,37 @@ PROBES = {
 }
 
 
+def observe(tool, value):
+    # These are data sources for declarative checks. Never forward credentials
+    # or unreviewed arguments from the web application to the installed CLI.
+    if tool == "passphrase" and value.isdecimal() and int(value) <= 4097:
+        proc = cli("generatePassphrase", "--length", value)
+        return {
+            "exit": str(proc.returncode),
+            "length": str(len(proc.stdout.removesuffix(b"\n"))),
+            "rangeError": str(b"1 to 4096 characters" in proc.stderr).lower(),
+        }
+    if tool == "help" and value in ("create", "open", "close", "encrypt", "decrypt"):
+        responses = [cli(value, "--help"), cli(value, "-h"), cli("help", value)]
+        require(
+            all(p.stdout.startswith(f"lurker {value} ".encode()) for p in responses),
+            "Missing usage output.",
+        )
+        facts = {
+            name: hashlib.sha256(p.stdout).hexdigest()
+            for name, p in zip(("long", "short", "subcommand"), responses, strict=True)
+        }
+        facts["exit"] = str(next((p.returncode for p in responses if p.returncode), 0))
+        facts["usage"] = (
+            responses[0].stdout.splitlines()[0].decode(errors="replace")[:256]
+        )
+        return facts
+    if tool == "file" and value.isdecimal() and int(value) <= 65536:
+        age_roundtrip([], int(value))
+        return {"recovered": value, "matches": "true", "format": "age"}
+    raise ValueError("Unsupported observation")
+
+
 def probe(key, host):
     system = platform.system()
     platform_id = (
@@ -407,6 +438,13 @@ def probe(key, host):
     revision = version.stdout.decode().strip()
     evidence = [f"{platform_id} · {platform.machine()}"]
     try:
+        if key.startswith("observe-"):
+            _, tool, inputs = key.split("-", 2)
+            facts = {v: observe(tool, v) for v in inputs.split(",")}
+            return dict(
+                result("passed", "Collected observations.", evidence[0], revision),
+                facts=facts,
+            )
         summary = PROBES[key](evidence)
     except Mismatch as error:
         return result("failed", str(error), "\n".join(evidence), revision)
@@ -422,7 +460,51 @@ def execute(key, host):
     key, _, resource = key.partition("@")
     case = next((c for c in catalog["cases"] if c["key"] == key), None)
     allowed = next((h["resources"] for h in catalog["hosts"] if h["key"] == host), [])
-    if not case or not set(allowed).intersection(case["resources"]):
+    if key == "observe":
+        resource, tool, raw = resource.split("@")
+        inputs = raw.split(",")
+        spec = next((t for t in catalog["tools"] if t["key"] == tool), None)
+        if (
+            not spec
+            or resource not in allowed
+            or resource not in spec["resources"]
+            or not 1 <= len(inputs) <= 12
+            or not re.fullmatch(r"[a-z0-9,]+", raw)
+            or not all(
+                v in spec["choices"]
+                or (
+                    spec["maximum"] is not None
+                    and v.isdecimal()
+                    and int(v) <= spec["maximum"]
+                )
+                for v in inputs
+            )
+        ):
+            return result("blocked", "Unsupported operation, resource or input.")
+        if tool == "vault":
+            out = ssh(root, "vault-cycle", host, resource)
+            if out["status"] == "passed":
+                method, fs = (
+                    ("cgd", "native")
+                    if resource == "cgd"
+                    else ("luks2", resource.split("-")[1])
+                )
+                out["facts"] = {
+                    v: {
+                        "completed": "true",
+                        "bytes": "8192",
+                        "method": method,
+                        "filesystem": fs,
+                    }
+                    for v in inputs
+                }
+            return out
+        return ssh(root, "observe-" + tool + "-" + raw, host)
+    if (
+        not case
+        or not set(allowed).intersection(case["resources"])
+        or (resource and (resource not in allowed or resource not in case["resources"]))
+    ):
         return result("blocked", "This case and host are not in the target inventory.")
     if key == "vault-cycle":
         if resource not in allowed or resource not in PROFILES:

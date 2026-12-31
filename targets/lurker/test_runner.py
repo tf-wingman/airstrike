@@ -82,6 +82,27 @@ class RunnerTests(unittest.TestCase):
             runner.character_sets(evidence)
         self.assertEqual(len(set(evidence)), 30)
 
+    def test_observations_exclude_secrets_and_reject_commands(self):
+        with patch.object(
+            runner, "cli", return_value=CompletedProcess([], 0, b"secret\n", b"")
+        ) as call:
+            self.assertEqual(
+                runner.observe("passphrase", "6"),
+                {"length": "6", "exit": "0", "rangeError": "false"},
+            )
+            with self.assertRaises(ValueError):
+                runner.observe("help", "other")
+            call.assert_called_once()
+        with patch.object(runner, "ssh") as ssh:
+            for key in [
+                "observe@cli@file@1;id",
+                "observe@cli@help@delete",
+                "observe@cli@file@99999",
+                "observe@core@file@1",
+            ]:
+                self.assertEqual(runner.execute(key, "fedora")["status"], "blocked")
+            ssh.assert_not_called()
+
     def test_bad_generator_does_not_leak_passphrase(self):
         value = b"0123456789secret"
         evidence = []

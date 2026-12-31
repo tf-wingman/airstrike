@@ -1,3 +1,4 @@
+use super::program::{Program, Tool};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -71,6 +72,10 @@ pub struct Operation {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
+    #[serde(skip_deserializing)]
+    pub version: i32,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub program: Option<Program>,
     pub key: String,
     pub name: String,
     pub category: String,
@@ -100,6 +105,8 @@ pub struct Inventory {
     pub cases: Vec<Case>,
     pub hosts: Vec<Host>,
     pub resources: Vec<Resource>,
+    #[serde(default)]
+    pub tools: Vec<Tool>,
     #[serde(skip_deserializing)]
     pub methods: Vec<Method>,
 }
@@ -156,6 +163,19 @@ impl Catalog {
                 m.enabled = enabled;
             }
         }
+        let programs: Vec<(String, i32, sqlx::types::Json<Program>)> = sqlx::query_as(
+            "SELECT DISTINCT ON (case_key) case_key,version,program FROM testing.case_revision
+             WHERE target_key=$1 ORDER BY case_key,version DESC",
+        )
+        .bind(&view.key)
+        .fetch_all(pool)
+        .await?;
+        for (key, version, program) in programs {
+            let case = program
+                .compile(&view, key, version)
+                .map_err(|e| sqlx::Error::Protocol(e.into()))?;
+            view.cases.push(case);
+        }
         let cases: Vec<(String, bool)> = sqlx::query_as(
             "SELECT case_key, active FROM testing.case_setting WHERE target_key = $1",
         )
@@ -181,7 +201,7 @@ impl Catalog {
     }
 }
 
-fn compatible(hosts: &[Host], test: &Case) -> Vec<String> {
+pub fn compatible(hosts: &[Host], test: &Case) -> Vec<String> {
     hosts
         .iter()
         .filter(|h| {
@@ -219,6 +239,25 @@ impl Inventory {
                 slug(&host.key) && hosts.insert(&host.key) && !host.name.trim().is_empty(),
                 "Invalid or duplicate host {}",
                 host.key
+            );
+        }
+        let mut tools = HashSet::new();
+        for t in &self.tools {
+            ensure!(
+                slug(&t.key)
+                    && tools.insert(&t.key)
+                    && unique(&t.resources)
+                    && t.resources.iter().all(|k| resources.contains(k))
+                    && unique(&t.fields)
+                    && unique(&t.methods)
+                    && t.methods
+                        .iter()
+                        .all(|k| methods().iter().any(|m| m.key == k))
+                    && (1..=1200).contains(&t.timeout)
+                    && (!t.choices.is_empty() || t.maximum.is_some())
+                    && t.choices.iter().all(|c| slug(c)),
+                "Invalid tool {}",
+                t.key
             );
         }
         let mut keys = HashSet::new();
@@ -266,13 +305,19 @@ impl Inventory {
             );
             test.active = !test.optional;
         }
-        self.methods
-            .retain(|m| self.cases.iter().any(|c| c.method == m.key));
+        self.methods.retain(|m| {
+            self.cases.iter().any(|c| c.method == m.key)
+                || self
+                    .tools
+                    .iter()
+                    .any(|t| t.methods.iter().any(|k| k == m.key))
+        });
         Ok(())
     }
 
     pub fn runnable(&self, case: &Case) -> bool {
         case.active
+            && !case.hosts.is_empty()
             && self
                 .methods
                 .iter()

@@ -13,6 +13,7 @@ use uuid::Uuid;
 pub struct Answer {
     pub message: String,
     pub action: Option<Action>,
+    pub proposal: Option<super::program::Program>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -33,13 +34,36 @@ Use exact keys from the context, once each, in the action only.
 run = active cases whose methods are enabled.
 add = inactive cases from the available catalog.
 enable = disabled methods. If a prerequisite is missing, propose it first.
-Use null when answering a question without a suitable action. Never invent
-cases, methods, results or hosts, or recommend weakening a failed assertion."#;
+When asked to create/design a test, author a new executable proposal instead of selecting cases.
+For advice set both action and proposal to null. For a proposal, set action=null.
+Use only a listed tool, one of its enabled methods, and compatible resource keys.
+Use edit="" for a new case or the exact key of a case with a program when explicitly revising it.
+A built-in case without a program cannot be revised. Offer a separate test.
+Use 1 to 12 distinct string inputs chosen from choices or integers 0 through maximum as strings.
+Checks use only listed fields. when="" applies to all, otherwise use the specific input or resource key.
+equals and contains compare to a literal or "$input". same compares two different output fields.
+Cover each resource and input. Boundary and property require multiple inputs, property requires a common rule,
+metamorphic requires an unconditional same comparison. Use a concise case name, category, and expected outcome.
+Base assertions on tool contracts, selected evidence or user requirements. Explain any assumption.
+Never invent methods, tools, resources, results or hosts. Never weaken an assertion to obtain a pass.
+If selectedEvidence is present, use that particular observation when diagnosing a result."#;
 
 const SCHEMA: &str = r#"{
-  "type":"object", "additionalProperties":false, "required":["message","action"],
+  "type":"object", "additionalProperties":false, "required":["message","action","proposal"],
   "properties":{
     "message":{"type":"string"},
+    "proposal":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,
+       "required":["edit","name","category","method","expected","tool","resources","inputs","checks"],
+       "properties":{
+         "edit":{"type":"string"},"name":{"type":"string"},"category":{"type":"string"},
+         "method":{"type":"string"},"expected":{"type":"string"},"tool":{"type":"string"},
+         "resources":{"type":"array","items":{"type":"string"}},
+         "inputs":{"type":"array","items":{"type":"string"}},
+         "checks":{"type":"array","items":{"type":"object","additionalProperties":false,
+           "required":["field","operator","value","when"],
+           "properties":{"field":{"type":"string"},"operator":{"type":"string","enum":["equals","contains","same"]},
+             "value":{"type":"string"},"when":{"type":"string"}}}}
+       }}]},
     "action":{"anyOf":[{"type":"null"},{
       "type":"object", "additionalProperties":false, "required":["kind","keys"],
       "properties":{
@@ -167,6 +191,7 @@ async fn request(input: String) -> Result<Answer, String> {
 fn parse(reply: &[u8]) -> Result<Answer, String> {
     let answer: Answer = serde_json::from_slice(reply).map_err(|_| INVALID)?;
     if answer.message.trim().is_empty()
+        || (answer.action.is_some() && answer.proposal.is_some())
         || answer.action.as_ref().is_some_and(|action| {
             !matches!(action.kind.as_str(), "run" | "add" | "enable")
                 || action.keys.is_empty()

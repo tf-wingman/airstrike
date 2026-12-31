@@ -1,6 +1,7 @@
 mod assistant;
 mod catalog;
 mod executor;
+mod program;
 mod runs;
 
 use axum::{
@@ -31,6 +32,7 @@ struct Server {
     // Serialize changes to scope and planning, never the tests themselves.
     planning: Mutex<()>,
     conversations: Semaphore,
+    drafts: Mutex<std::collections::VecDeque<(uuid::Uuid, catalog::Case)>>,
 }
 type App = Arc<Server>;
 
@@ -85,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
         catalog,
         planning: Mutex::new(()),
         conversations: Semaphore::new(1),
+        drafts: Default::default(),
     });
     let router = Router::new()
         .route("/api/workspace", get(workspace))
@@ -92,6 +95,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/runs", post(runs::launch))
         .route("/api/runs/{id}", get(runs::detail))
         .route("/api/reviews", post(runs::review))
+        .route("/api/drafts/{id}/approve", post(program::approve))
         .route("/api/chat", post(chat))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(app)
@@ -208,7 +212,7 @@ struct Chat {
     #[serde(default)]
     messages: Vec<String>,
 }
-async fn chat(State(app): State<App>, Json(input): Json<Chat>) -> Result<Json<assistant::Answer>> {
+async fn chat(State(app): State<App>, Json(input): Json<Chat>) -> Result<Json<Value>> {
     let _permit = app.conversations.try_acquire().map_err(|_| {
         Error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -225,14 +229,14 @@ async fn chat(State(app): State<App>, Json(input): Json<Chat>) -> Result<Json<as
         .map(|c| {
             json!({
                 "key":c.key,"name":c.name,"method":c.method,"category":c.category,
-                "expected":c.expected,"active":c.active,"hosts":c.hosts,
+                "expected":c.expected,"active":c.active,"hosts":c.hosts,"resources":c.resources,"program":c.program,
             })
         })
         .collect();
     let hosts: Vec<_> = inventory
         .hosts
         .iter()
-        .map(|h| json!({"key":h.key,"name":h.name}))
+        .map(|h| json!({"key":h.key,"name":h.name,"resources":h.resources,"disabled":h.disabled}))
         .collect();
     let mut recent = runs::list(&app).await?;
     recent.truncate(3);
@@ -243,7 +247,7 @@ async fn chat(State(app): State<App>, Json(input): Json<Chat>) -> Result<Json<as
         Some(id) => runs::evidence(&app, id).await?,
         None => Value::Null,
     };
-    let context = json!({"selectedEvidence":evidence,"target":inventory.name,"methods":inventory.methods,"cases":cases,
+    let context = json!({"tools":inventory.tools,"resources":inventory.resources,"selectedEvidence":evidence,"target":inventory.name,"methods":inventory.methods,"cases":cases,
         "hosts":hosts,"recentRuns":recent,"messages":input.messages});
     let mut answer = assistant::ask(context, input.question.trim())
         .await
@@ -267,5 +271,29 @@ async fn chat(State(app): State<App>, Json(input): Json<Chat>) -> Result<Json<as
                 _ => false,
             })
     });
-    Ok(Json(answer))
+    if let Some(program) = answer.proposal.take() {
+        let old = inventory
+            .cases
+            .iter()
+            .find(|c| c.key == program.edit && c.program.is_some() && c.active);
+        let (key, version) = if program.edit.is_empty() {
+            (format!("case-{}", uuid::Uuid::new_v4()), 1)
+        } else if let Some(c) = old {
+            (c.key.clone(), c.version + 1)
+        } else {
+            return Err(invalid(
+                "Only active assistant cases can be revised. Create a separate case instead.",
+            ));
+        };
+        let preview = program.compile(&inventory, key, version).map_err(invalid)?;
+        program::validate_revision(&inventory, &preview).map_err(invalid)?;
+        let token = uuid::Uuid::new_v4();
+        let mut drafts = app.drafts.lock().await;
+        drafts.push_front((token, preview.clone()));
+        drafts.truncate(32);
+        return Ok(Json(
+            json!({"message":answer.message,"action":{"kind":"draft","keys":[],"token":token,"preview":preview}}),
+        ));
+    }
+    Ok(Json(json!(answer)))
 }

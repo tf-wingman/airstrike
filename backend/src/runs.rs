@@ -16,6 +16,8 @@ pub struct Selection {
     request_id: Uuid,
     cases: Vec<String>,
     assignments: Vec<String>,
+    #[serde(default)]
+    versions: std::collections::BTreeMap<String, i32>,
 }
 
 pub async fn launch(
@@ -24,7 +26,7 @@ pub async fn launch(
 ) -> Result<Json<Value>> {
     let _lock = app.planning.lock().await;
     let inventory = app.catalog.inventory(&app.db).await?;
-    let params = json!({"cases":selection.cases,"assignments":selection.assignments});
+    let params = json!({"cases":selection.cases,"assignments":selection.assignments,"versions":selection.versions});
     let previous: Option<(Uuid, Value)> = sqlx::query_as(
         "SELECT id,selection FROM testing.run WHERE target_key=$1 AND request_id=$2",
     )
@@ -43,6 +45,14 @@ pub async fn launch(
     let plan = inventory
         .plan(&selection.cases, &selection.assignments)
         .map_err(invalid)?;
+    if plan
+        .iter()
+        .any(|(c, _)| selection.versions.get(&c.key).copied().unwrap_or(0) != c.version)
+    {
+        return Err(invalid(
+            "A selected case was revised. Refresh and review the run again.",
+        ));
+    }
     let mut tx = app.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO testing.run (target_key,request_id,selection) VALUES ($1,$2,$3)
@@ -91,8 +101,20 @@ async fn check(app: &App, id: Uuid, test: Case, host: String) -> sqlx::Result<()
     let start = Instant::now();
     let observed = if app.catalog.unchanged() {
         let resource = test.resource.as_ref().expect("planned resource");
-        let binding = format!("{}@{}", test.key, resource.key);
-        executor::execute(&app.catalog.directory, &binding, &host, test.timeout).await
+        if let Some(program) = test.program.as_ref() {
+            let binding = format!(
+                "observe@{}@{}@{}",
+                resource.key,
+                program.tool,
+                program.inputs.join(",")
+            );
+            let out =
+                executor::execute(&app.catalog.directory, &binding, &host, test.timeout).await;
+            program.evaluate(&resource.key, out)
+        } else {
+            let binding = format!("{}@{}", test.key, resource.key);
+            executor::execute(&app.catalog.directory, &binding, &host, test.timeout).await
+        }
     } else {
         executor::Observation::blocked("The target files changed. Restart AirStrike to load them.")
     };
@@ -134,7 +156,7 @@ async fn finish(db: &PgPool, id: Option<Uuid>) -> sqlx::Result<()> {
 pub async fn list(app: &App) -> sqlx::Result<Vec<Value>> {
     sqlx::query_scalar("SELECT jsonb_build_object('id',r.id,'startedAt',r.started_at,'finishedAt',r.finished_at,
         'results', (SELECT jsonb_agg(jsonb_build_object(
-             'key',test->>'key','name',test->>'name','host',host->>'name','resource',test->'resource'->>'name','status',status,'summary',summary,
+             'key',test->>'key','version',test->'version','name',test->>'name','host',host->>'name','resource',test->'resource'->>'name','status',status,'summary',summary,
              'review',(SELECT jsonb_build_object('decision',decision,'at',created_at) FROM testing.review WHERE result_id=x.id ORDER BY id DESC LIMIT 1))
              ORDER BY id) FROM testing.result x WHERE run_id=r.id))
         FROM testing.run r WHERE target_key=$1 ORDER BY started_at DESC LIMIT 30")
