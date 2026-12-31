@@ -30,7 +30,7 @@ export async function deployment() {
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   })
-  if (response.status === 404) return origin
+  if (response.status === 404) return { origin, openAccess: false }
   if (!response.ok) throw new Error(`Could not load airstrike.json (HTTP ${response.status}).`)
   const config: unknown = await response.json()
   if (
@@ -41,7 +41,11 @@ export async function deployment() {
   ) {
     throw new Error('Set apiOrigin in airstrike.json. Use an empty string for this site.')
   }
-  return config.apiOrigin ? trustedOrigin(config.apiOrigin) : origin
+  const server = config.apiOrigin ? trustedOrigin(config.apiOrigin) : origin
+  return {
+    origin: server,
+    openAccess: server === origin && response.headers.get('x-airstrike-access') === 'open',
+  }
 }
 
 const pending = (origin: string) => 'airstrike.pending:' + origin
@@ -96,12 +100,12 @@ async function fingerprint(method: string, path: string, body: string | undefine
 // dropped response can recover the original receipt even after switching Targets.
 export class Connection {
   readonly origin: string
-  readonly #token: string
+  readonly #token: string | null
   readonly #onExpired: () => void
   readonly #lifetime = new AbortController()
   readonly #uncertain = new Map<string, string>()
 
-  constructor(origin: string, token: string, onExpired: () => void = () => {}) {
+  constructor(origin: string, token: string | null, onExpired: () => void = () => {}) {
     this.origin = trustedOrigin(origin)
     this.#token = token
     this.#onExpired = onExpired
@@ -150,7 +154,8 @@ export class Connection {
       AbortSignal.timeout(60_000),
       ...(signal ? [signal] : []),
     ])
-    const headers = new Headers({ Authorization: 'Bearer ' + this.#token })
+    const headers = new Headers()
+    if (this.#token !== null) headers.set('Authorization', 'Bearer ' + this.#token)
     const body = data === undefined ? undefined : JSON.stringify(data)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
     const identity = method === 'GET' || readOnly ? null : await fingerprint(method, path, body)
@@ -176,7 +181,7 @@ export class Connection {
         credentials: 'omit',
         redirect: 'error',
         cache: 'no-store',
-        referrerPolicy: 'no-referrer',
+        referrerPolicy: this.#token === null ? 'same-origin' : 'no-referrer',
       })
       if (!response.ok) {
         if (response.status < 500 && response.status !== 408) forgetKey()

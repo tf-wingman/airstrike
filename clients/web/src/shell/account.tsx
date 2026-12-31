@@ -34,15 +34,18 @@ export function AccountButton({ session }: { session: Session }) {
           title="Account"
           onClose={() => setOpen(false)}
           footer={
-            <Button icon={LogOut} onClick={signOut}>
-              Sign out
-            </Button>
+            signOut && (
+              <Button icon={LogOut} onClick={signOut}>
+                Sign out
+              </Button>
+            )
           }
         >
           <div className="stack">
             <div>
               <h3>{me.name}</h3>
               <p className="muted small-text">
+                {!signOut && 'Shared access · '}
                 {me.admin && 'Administrator · '}
                 {api.origin}
               </p>

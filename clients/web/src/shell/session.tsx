@@ -11,7 +11,7 @@ export type Session = {
   api: Api
   me: Me
   catalog: Catalog
-  signOut: () => void
+  signOut?: () => void
 }
 
 export function Loading({ label }: { label: string }) {
@@ -27,11 +27,12 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
   const [session, setSession] = useState<Session>()
   const [attempt, setAttempt] = useState(0)
   const [origin, setOrigin] = useState('')
+  const [openAccess, setOpenAccess] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const connected = useRef<Api | null>(null)
 
-  const connect = useCallback(async (server: string, token: string) => {
+  const connect = useCallback(async (server: string, token: string | null) => {
     setError('')
     setBusy(true)
     connected.current?.close()
@@ -46,14 +47,18 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
       if (!message) location.hash = '#/targets'
     }
     const api = new Api(server, token, () =>
-      disconnect('The server rejected this token. Enter a valid access token.'),
+      disconnect(
+        token === null
+          ? 'Shared access has changed. Reconnect to load the current settings.'
+          : 'The server rejected this token. Enter a valid access token.',
+      ),
     )
     connected.current = api
     try {
       const [me, catalog] = await Promise.all([api.me(), api.catalog()])
       if (connected.current !== api) return
-      sessionToken(server, token)
-      setSession({ api, me, catalog, signOut: () => disconnect() })
+      if (token !== null) sessionToken(server, token)
+      setSession({ api, me, catalog, signOut: token === null ? undefined : () => disconnect() })
       setBusy(false)
     } catch (reason) {
       disconnect(errorMessage(reason), false)
@@ -64,11 +69,15 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
     let active = true
     setError('')
     deployment()
-      .then((server) => {
+      .then(({ origin: server, openAccess }) => {
         if (!active) return
         setOrigin(server)
+        setOpenAccess(openAccess)
         const token = sessionToken(server)
-        if (token) void connect(server, token)
+        if (openAccess) {
+          if (token !== null) sessionToken(server, null)
+          void connect(server, null)
+        } else if (token) void connect(server, token)
       })
       .catch((reason) => {
         if (active) setError(errorMessage(reason))
@@ -81,15 +90,17 @@ export function SessionGate({ children }: { children: (session: Session) => Reac
   }, [attempt, connect])
 
   if (session) return children(session)
-  if (!origin) {
+  if (!origin || openAccess) {
     return error ? (
       <Empty
-        title="Could not load the server configuration"
+        title={
+          openAccess ? 'Could not connect to AirStrike' : 'Could not load the server configuration'
+        }
         description={error}
         action={<Button onClick={() => setAttempt((value) => value + 1)}>Try again</Button>}
       />
     ) : (
-      <Loading label="Loading server settings" />
+      <Loading label={openAccess ? 'Connecting to AirStrike' : 'Loading server settings'} />
     )
   }
   const remembered = sessionToken(origin)

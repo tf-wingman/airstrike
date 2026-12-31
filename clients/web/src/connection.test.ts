@@ -10,10 +10,19 @@ it('allows only same-site config with an HTTPS or local backend origin', async (
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ apiOrigin: '' }))
-    .mockResolvedValueOnce(Response.json({ apiOrigin: 'http://127.0.0.1:8484' }))
+    .mockResolvedValueOnce(
+      Response.json(
+        { apiOrigin: 'http://127.0.0.1:8484' },
+        {
+          headers: { 'x-airstrike-access': 'open' },
+        },
+      ),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
   vi.stubGlobal('fetch', fetch)
-  expect(await deployment()).toBe(origin)
-  expect(await deployment()).toBe('http://127.0.0.1:8484')
+  expect(await deployment()).toEqual({ origin, openAccess: false })
+  expect(await deployment()).toEqual({ origin: 'http://127.0.0.1:8484', openAccess: false })
+  expect(await deployment()).toEqual({ origin, openAccess: false })
   for (const invalid of [
     'http://test.example',
     'https://user@host.example',
@@ -21,6 +30,24 @@ it('allows only same-site config with an HTTPS or local backend origin', async (
   ]) {
     expect(() => new Connection(invalid, 'test')).toThrow()
   }
+})
+
+it('sends open writes without credentials and keeps the same receipt on retry', async () => {
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({}))
+  vi.stubGlobal('fetch', fetch)
+  const client = new Connection(origin, null)
+  const send = () => client.request('/targets', { method: 'POST', data: { name: 'Example' } })
+  await expect(send()).rejects.toMatchObject({ code: 'uncertain' })
+  await send()
+  const first = fetch.mock.calls[0][1]
+  const second = fetch.mock.calls[1][1]
+  expect(first.headers.has('Authorization')).toBe(false)
+  expect(first.credentials).toBe('omit')
+  expect(first.headers.get('Idempotency-Key')).toBeTruthy()
+  expect(second.headers.get('Idempotency-Key')).toBe(first.headers.get('Idempotency-Key'))
 })
 
 it('uses a bearer header, disallows redirects, cookies and credential caching', async () => {
