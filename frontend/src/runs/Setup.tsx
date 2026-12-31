@@ -50,9 +50,11 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const base = projectPath(product.id)
   const [hosts, setHosts] = useState(existing?.selection.targets ?? [])
   const rows = useMemo(() => choices(tree, hosts), [tree, hosts])
-  const [selected, setSelected] = useState<Choice[]>(() => existing?.selection.selected ??
-    rows.filter(row => row.choice.case_id === params.case_id && (!params.variant || row.choice.variant_id === params.variant))
-      .map(row => row.choice))
+  const [selected, setSelected] = useState<Choice[]>(() => {
+    if (existing) return existing.selection.selected
+    if (params.case_id && params.variant) return [{ case_id: params.case_id, variant_id: params.variant }]
+    return rows.filter(row => row.choice.case_id === params.case_id).map(row => row.choice)
+  })
   const [purpose, setPurpose] = useState<Selection['purpose'] | ''>(existing?.selection.purpose ?? '')
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [dirty, setDirty] = useState(false)
@@ -69,11 +71,12 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const absent = hosts.filter(id => !available.some(target => target.id === id))
   const hasMissing = missing.length + absent.length > 0
   const selectedIds = new Set(selected.map(choiceId))
-  const draft = rows.some(row => selectedIds.has(row.id) && !row.accepted)
+  const draft = rows.some(row => selectedIds.has(row.id) && !row.procedure && !row.accepted)
+  const procedures = rows.filter(row => selectedIds.has(row.id) && row.procedure).length
   const caseCount = new Set(selected.map(item => item.case_id)).size
   const overBudget = caseCount > product.budget.max_cases
   const ready = !busy && !stale && !hasMissing && !overBudget && hosts.length && selected.length && purpose
-  const single = selected.length === 1 ? selected[0] : undefined
+  const single = selected.length === 1 ? rows.find(row => selectedIds.has(row.id)) : undefined
 
   useEffect(() => {
     request.current = ''
@@ -82,8 +85,9 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   }, [tree.revision])
 
   useEffect(() => {
-    setContext({ object_id: existing?.id, revision: tree.revision, case_id: single?.case_id,
-      variant: single?.variant_id, filters, dirty: scheduled && dirty })
+    setContext({ object_id: single?.source || existing?.id, revision: tree.revision,
+      case_id: single?.procedure ? undefined : single?.choice.case_id,
+      variant: single?.choice.variant_id, filters, dirty: scheduled && dirty })
   }, [setContext, existing?.id, tree.revision, single, filters, scheduled, dirty])
 
   function changed() {
@@ -184,7 +188,10 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
           setHosts(hosts.filter(id => !absent.includes(id)))
         }}>Remove unavailable items</button>
       </div>}
-      {tree.issues?.map(issue => <p className="notice" key={issue}>{issue}</p>)}
+      {!!tree.issues?.length && <div className="notice">
+        <strong>Repository issues</strong>
+        {tree.issues.map((issue, index) => <p key={index}>{issue}</p>)}
+      </div>}
       <Cases tree={tree} rows={rows} selected={selected} onChange={items => { changed(); setSelected(items) }} onFilters={setFilters} />
     </fieldset>
     {error && <p className="error" role="alert">{error}{' '}
@@ -192,7 +199,8 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
     </p>}
     <footer className="run-submit">
       <div>
-        <strong>{product.name}</strong> · Cases {caseCount}/{product.budget.max_cases} · {count(selected.length, 'variant')} ·{' '}
+        <strong>{product.name}</strong> · Test IDs {caseCount}/{product.budget.max_cases} · {count(selected.length - procedures, 'variant')}
+        {procedures > 0 && ' · ' + count(procedures, 'procedure')} ·{' '}
         <span title={hosts.join(', ')}>{hosts.length > 2 ? count(hosts.length, 'target') : hosts.join(', ') || 'Select a target'}</span>
         {scheduled && dirty && <span> · Unsaved</span>}
         {overBudget ? <p role="alert">The selection exceeds the case limit.</p> :

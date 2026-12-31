@@ -111,3 +111,36 @@ it('counts one case for multiple variants and applies the budget across authoriz
   await user.click(screen.getByLabelText('read/owner'))
   expect(start.disabled).toBe(false)
 })
+
+it('runs a procedure as one independent selection and never imports source acceptance', async () => {
+  const user = userEvent.setup()
+  const props = page({ action: 'new' })
+  props.product.budget.max_cases = 1
+  const start = vi.fn()
+  const id = 'journey.sha256.hash'
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/targets')) return Response.json([{ id: 'host', build: '4', runners: ['pytest'] }])
+    if (path.endsWith('/tree')) return Response.json({
+      revision: 'freeze', profiles: [], bindings: [], suites: [], accepted: { edit: 2, [id]: 3 },
+      cases: [{ id: 'edit', revision: 2, title: 'Edit', variants: [{ id: 'owner' }] }],
+      journeys: [{ id, revision: 3, title: 'Edit then read', variants: [{ id: 'default' }] }],
+      journey_sources: { [id]: 'edit-and-read' }, issues: ['A stale procedure pins a missing case revision.'],
+    })
+    start(JSON.parse(String(init.body)))
+    return Response.json({ id: 'run' })
+  }))
+  render(<Setup {...props} />)
+  expect(await screen.findByText(/stale procedure/)).toBeTruthy()
+  await user.click(screen.getByLabelText(/host/))
+  await user.selectOptions(screen.getByLabelText('Run purpose'), 'release')
+  await user.selectOptions(screen.getByLabelText('Test type'), 'procedures')
+  expect(screen.queryByLabelText('edit/owner')).toBeNull()
+  expect(screen.queryByText('Accepted')).toBeNull()
+  expect(screen.getByText('Linked steps')).toBeTruthy()
+  await user.click(screen.getByLabelText(id + '/default'))
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({ object_id: 'edit-and-read', case_id: undefined }))
+  await user.click(screen.getByText('Run now'))
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({
+    base: 'freeze', purpose: 'release', selected: [{ case_id: id, variant_id: 'default' }],
+  }))
+})

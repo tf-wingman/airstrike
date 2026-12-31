@@ -3,10 +3,13 @@ import type { Binding, CaseRecord, RunProfile, Suite } from '../suites/records'
 import './cases.css'
 
 export type Choice = Pick<Binding, 'case_id' | 'variant_id'>
+type RecordFields = Pick<CaseRecord, 'id' | 'title' | 'revision' | 'suite_id' | 'variants' | 'steps'>
 export interface Tree {
   revision: string
   suites: Pick<Suite, 'id' | 'title' | 'case_ids'>[]
-  cases: Pick<CaseRecord, 'id' | 'title' | 'revision' | 'suite_id' | 'variants' | 'steps'>[]
+  cases: RecordFields[]
+  journeys?: RecordFields[]
+  journey_sources?: Record<string, string>
   bindings: Pick<Binding, 'case_id' | 'variant_id' | 'revision' | 'profile_id'>[]
   profiles: Pick<RunProfile, 'id' | 'runner' | 'targets'>[]
   accepted: Record<string, number>
@@ -37,7 +40,9 @@ export function choices(tree: Tree, targets: string[] = []) {
     }
     runners.set(key, names)
   }
-  return tree.cases.flatMap(record => {
+  const journeys = new Set(tree.journeys)
+  return [...tree.cases, ...journeys].flatMap(record => {
+    const procedure = journeys.has(record)
     const manual = record.steps?.some(step => step.checks?.some(check => check.manual_by))
     return (record.variants ?? []).map(variant => {
       const choice = { case_id: record.id, variant_id: variant.id }
@@ -49,7 +54,8 @@ export function choices(tree: Tree, targets: string[] = []) {
       if (!names.length) names.push('No binding')
       return {
         id, choice, title: record.title, revision: record.revision, suite: record.suite_id,
-        accepted: tree.accepted[record.id] === record.revision,
+        procedure, source: procedure ? tree.journey_sources?.[record.id] : undefined,
+        accepted: !procedure && tree.accepted[record.id] === record.revision,
         runners: names,
       }
     })
@@ -65,13 +71,15 @@ interface Props {
 }
 
 export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
-  const [filters, setFilters] = useState({ search: '', suite: '', runner: '', selection: '' })
+  const [filters, setFilters] = useState({ search: '', suite: '', runner: '', selection: '', kind: '' })
+  const hasProcedures = !!tree.journeys?.length
   const selectedIds = new Set(selected.map(choiceId))
   const members = useMemo(() => new Set(tree.suites.find(suite => suite.id === filters.suite)?.case_ids), [tree.suites, filters.suite])
   const search = filters.search.toLowerCase().trim()
   const visible = rows.filter(row =>
-    (!search || (row.id + ' ' + row.title).toLowerCase().includes(search)) &&
-    (!filters.suite || filters.suite === row.suite || members.has(row.choice.case_id)) &&
+    (!search || [row.id, row.title, row.source].join(' ').toLowerCase().includes(search)) &&
+    (!filters.kind || row.procedure === (filters.kind === 'procedures')) &&
+    (!filters.suite || (!row.procedure && (filters.suite === row.suite || members.has(row.choice.case_id)))) &&
     (!filters.runner || row.runners.includes(filters.runner)) &&
     (!filters.selection || selectedIds.has(row.id)),
   )
@@ -80,6 +88,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
 
   function filter(key: keyof typeof filters, value: string) {
     const next = { ...filters, [key]: value }
+    if (next.kind === 'procedures') next.suite = ''
     setFilters(next)
     onFilters?.(next)
   }
@@ -96,14 +105,20 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
   if (!rows.length) return <p className="notice">No variants are available. Add a case with at least one variant in Suites.</p>
   return <div className="run-picker">
     <div className="row">
-      <h2>Cases and variants</h2>
-      <span className="muted">{selected.length} of {rows.length} variants selected</span>
+      <h2>{hasProcedures ? 'Case variants and procedures' : 'Cases and variants'}</h2>
+      <span className="muted">{selected.length} of {rows.length} {hasProcedures ? 'tests' : 'variants'} selected</span>
     </div>
+    {hasProcedures && <p className="muted">Each end-to-end procedure runs only its linked steps. Its source cases still need their own evidence.</p>}
     <div className="run-filters">
-      <input aria-label="Find a case or variant" type="search" value={filters.search} placeholder="Find a case or variant"
+      <input aria-label="Find a case, variant or procedure" type="search" value={filters.search} placeholder="Find a test"
         onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
         onChange={event => filter('search', event.target.value)} />
-      <select aria-label="Suite" value={filters.suite} onChange={event => filter('suite', event.target.value)}>
+      {hasProcedures && <select aria-label="Test type" value={filters.kind} onChange={event => filter('kind', event.target.value)}>
+        <option value="">All test types</option>
+        <option value="cases">Case variants</option>
+        <option value="procedures">End-to-end procedures</option>
+      </select>}
+      <select aria-label="Suite" disabled={filters.kind === 'procedures'} value={filters.suite} onChange={event => filter('suite', event.target.value)}>
         <option value="">All suites</option>
         {tree.suites.map(suite => <option key={suite.id} value={suite.id}>{suite.title}</option>)}
       </select>
@@ -119,10 +134,10 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
         <table>
           <thead><tr>
             <th scope="col"><label className="row">
-              <input type="checkbox" aria-label={'Select all ' + visible.length + ' visible variants'} checked={all}
+              <input type="checkbox" aria-label={'Select all ' + visible.length + (hasProcedures ? ' visible tests' : ' visible variants')} checked={all}
                 ref={node => { if (node) node.indeterminate = !all && visible.some(row => selectedIds.has(row.id)) }}
                 onChange={event => toggle(visible, event.target.checked)} />
-              Case · {visible.length} visible {visible.length === 1 ? 'variant' : 'variants'}
+              {hasProcedures ? 'Test' : 'Case'} · {visible.length} visible
             </label></th>
             <th scope="col">Variant</th>
             <th scope="col">Runner</th>
@@ -133,11 +148,13 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
               <td><label>
                 <input type="checkbox" aria-label={row.id} checked={selectedIds.has(row.id)}
                   onChange={event => toggle([row], event.target.checked)} />
-                <span>{row.title}<small>{row.choice.case_id} · r{row.revision}</small></span>
+                <span>{row.procedure && <strong>Procedure · </strong>}{row.title}
+                  <small>{row.source || row.choice.case_id} · r{row.revision}</small>
+                </span>
               </label></td>
               <td><code>{row.choice.variant_id}</code></td>
               <td>{row.runners.join(' · ')}</td>
-              <td>{row.accepted ? 'Accepted' : 'Draft'}</td>
+              <td>{row.procedure ? 'Linked steps' : row.accepted ? 'Accepted' : 'Draft'}</td>
             </tr>)}
           </tbody>
         </table>
