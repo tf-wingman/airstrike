@@ -164,7 +164,14 @@ pub(super) async fn control(
                             None,
                             product.repo.output_dir(&id.to_string())?,
                         );
-                        ensure_current(&saved, &read_checkpoint(&frozen.campaign, &workspace)?)
+                        let (original, eligible) = frozen.campaign.read_retry_checkpoint(&workspace)?;
+                        ensure_current(&saved, &original)?;
+                        if !eligible {
+                            return Err(Error::conflict(
+                                "No work is eligible for retry. Check the latest attempts, pending observations, cleanup and remaining budget.",
+                            ));
+                        }
+                        Ok(())
                     })
                     .await??;
                     Start::Retry

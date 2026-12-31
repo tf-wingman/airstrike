@@ -333,6 +333,17 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     let before = f.done(&path).await;
     assert_eq!(before["generation"], 1);
     assert_eq!(before["counts"]["unverified"], 1, "{before}");
+    let retry = format!("{}{path}/control", f.root);
+    // A pending manual sheet has no completed attempt to repeat.
+    let (status, _) = send(
+        &f.router,
+        "POST",
+        &retry,
+        json!({"action":"retry","generation":1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(f.get(&path).await["generation"], 1);
     assert_eq!(f.post("/runs", body.clone()).await["id"], id);
     let mut changed = body.clone();
     changed["purpose"] = json!("release");
@@ -349,6 +360,15 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     let saved = f.post(&observe, input.clone()).await;
     assert_eq!(saved["generation"], 2);
     assert_eq!(saved["counts"]["passed"], 1);
+    let (status, _) = send(
+        &f.router,
+        "POST",
+        &retry,
+        json!({"action":"retry","generation":2}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(f.get(&path).await["generation"], 2);
     let check = &saved["result"]["results"][0]["attempts"][0]["checks"][0];
     assert_eq!(check["manual"]["observer"], f.app.user);
     assert_eq!(
