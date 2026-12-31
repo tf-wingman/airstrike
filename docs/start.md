@@ -54,8 +54,11 @@ airstrike-server check
 airstrike-server serve
 ```
 
-Open http://127.0.0.1:8484 and paste the token from the private file
-`$AIRSTRIKE_HOME/config/token`. Keep the server running and use a second
+Open http://127.0.0.1:8484. The default setup asks for the token in
+`$AIRSTRIKE_HOME/config/token`. To skip sign-in on a trusted installation,
+configure [shared access](../backend/server/README.md#open-a-workspace-without-sign-in)
+and omit the token export below. Anyone who can reach that service shares
+the configured user's permissions. Keep the server running and use a second
 terminal for the viewer Campaign.
 
 ## Run the viewer Campaign
@@ -105,7 +108,7 @@ a Coordinator in **Automation → Agents**.
 
 The [web](../clients/web/README.md), [terminal](../clients/tui/README.md)
 and [desktop](../clients/desktop/README.md) clients share the same server.
-With the token file exported above, launch either native client in its own terminal.
+Launch either native client in its own terminal. Both open shared workspaces directly.
 
 ```bash
 cargo run --locked -p airstrike-tui

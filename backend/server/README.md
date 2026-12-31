@@ -45,6 +45,33 @@ file with mode `0600`. Set `AIRSTRIKE_TOKEN_FILE` to its path in the CLI
 shell. Keep database credentials out of client environments. A principal
 UUID ties a login to its memberships. Keep a configured owner per Target.
 
+## Open a workspace without sign-in
+
+By default, AirStrike requires a token. For a trusted installation, add
+`open_access` inside **one existing** `[[principals]]` entry in the private
+`server.toml`. Keep its UUID, token digest and Target memberships intact.
+
+```toml
+open_access = ["http://127.0.0.1:8484", "http://localhost:8484"]
+```
+
+**Anyone who can reach the service can act as this principal.** An operator
+can run jobs on its Hosts. An owner can change definitions and memberships.
+The audit trail records one shared identity. Limit network access to people
+you trust with those permissions. Use individual tokens when attribution matters.
+
+- List the exact origins used to reach AirStrike, without paths or trailing
+  slashes. For a LAN deployment, include the public HTTPS origin, such as
+  https://airstrike.example.org:8484. HTTP is limited to loopback.
+- Serve the web build from the same origin with `web_dir`. Forward the
+  original Host including its port through any reverse proxy. AirStrike checks
+  the Host, Origin and browser fetch metadata. Network clients can set these
+  headers themselves. The separate `origins` setting only configures CORS.
+- Run `airstrike-server check`, restart AirStrike, then reload the page.
+  With both token variables unset, `airstrike me` should show the shared user.
+  Sending explicit credentials still selects that identity or fails if invalid.
+- To require sign-in again, remove `open_access` and restart the service.
+
 ## Give a reviewer access
 
 Run `airstrike-server issue-token "Review team"` with the same private
