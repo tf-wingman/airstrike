@@ -26,6 +26,9 @@ pub(super) struct Frozen {
     pub campaign: Campaign,
     pub meta: ReportMeta,
     pub template: Template,
+    // A suite or fixture edit can change the design without changing a case number.
+    #[serde(default)]
+    design_digests: BTreeMap<String, String>,
     version: String,
     package_sha256: Option<String>,
     routes: BTreeMap<String, AuthorizedRemote>,
@@ -225,6 +228,7 @@ impl Frozen {
         let theme = app.profile().await?.theme;
         let mut frozen = Self {
             routes: routes(app, &targets),
+            design_digests: tree.design_digests,
             campaign: Campaign {
                 run_id: id.to_string(),
                 test_revision: tree.revision,
@@ -430,6 +434,7 @@ mod tests {
             campaign,
             meta,
             template,
+            design_digests: BTreeMap::from([("read".into(), "digest".into())]),
             include: vec![],
             exclude: vec!["docs".into()],
             inspect_tests: false,
@@ -437,6 +442,11 @@ mod tests {
             package_sha256: None,
             version: env!("CARGO_PKG_VERSION").into(),
         };
+        let mut serialized = serde_json::to_value(&frozen)?;
+        assert_eq!(serialized["design_digests"]["read"], "digest");
+        serialized.as_object_mut().unwrap().remove("design_digests");
+        let legacy: Frozen = serde_json::from_value(serialized)?;
+        assert!(legacy.design_digests.is_empty());
         let (guard, workspace) = frozen.workspace(&repo, root, None)?;
         assert_eq!(
             std::fs::read_to_string(workspace.tests.join("tests/test_run.py"))?,
