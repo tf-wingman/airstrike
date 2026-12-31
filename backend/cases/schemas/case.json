@@ -15,7 +15,10 @@
     "guarantee": {"type": "string"},
     "basis": {"type": "string"},
     "risk": {"type": "string"},
-    "failure_check": {"type": "string"},
+    "failure_check": {
+      "description": "Use one exact ID of a required non-cleanup check that exposes the stated risk. Leave empty only for a draft.",
+      "anyOf": [{"$ref": "#/$defs/id"}, {"const": ""}]
+    },
     "open_questions": {"$ref": "#/$defs/notes"},
     "actor": {"type": "string"},
     "operation": {"type": "string"},
@@ -73,7 +76,10 @@
         "action": {"type": "string"},
         "actor": {"type": "string"},
         "operation": {"type": "string"},
-        "inputs": {"$ref": "#/$defs/ids"},
+        "inputs": {
+          "description": "Use names present in every variant.inputs map. Never list setup resources or captures.",
+          "$ref": "#/$defs/ids"
+        },
         "captures": {"$ref": "#/$defs/ids"},
         "after": {"type": "string"},
         "timeout_ms": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
