@@ -1,3 +1,4 @@
+mod catalog;
 use anyhow::Result;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
