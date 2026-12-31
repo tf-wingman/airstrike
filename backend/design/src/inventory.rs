@@ -10,8 +10,8 @@ use crate::{Assignment, Link};
 
 pub const DESIGN_PATH: &str = "inventories/design.json";
 
-/// The index records the last machine-written version, not review status.
-/// Never overwrite a case the reviewer has changed since then.
+/// Index validated design links separately from review status. Protect a
+/// reviewer's edits, including when a rename leaves the links valid.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Design {
@@ -28,12 +28,25 @@ pub struct Design {
 struct Family {
     revision: u32,
     case_digest: String,
+    #[serde(default)]
+    behavior_digest: String,
+    #[serde(default)]
+    user_managed: bool,
     input_digest: String,
     links: Vec<Link>,
 }
 
 pub(crate) fn digest(record: &impl Serialize) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(record)?)))
+}
+
+// A title change does not change any action. Keep every other field,
+// including variant and check IDs, ordering, references and expected values.
+fn behavior(case: &Case) -> Result<String> {
+    let mut record = case.clone();
+    record.title.clear();
+    record.revision = 0;
+    digest(&record)
 }
 
 fn inputs(obligations: &[Obligation]) -> Result<String> {
@@ -168,7 +181,7 @@ impl Design {
     }
 
     fn existing(
-        &self,
+        &mut self,
         work: &mut Assignment,
         cases: &BTreeMap<String, Case>,
         revise: bool,
@@ -192,13 +205,34 @@ impl Design {
         work.suite_id.clone_from(&case.suite_id);
         let saved = self
             .families
-            .get(&case.id)
+            .get_mut(&case.id)
             .context("Existing case is user-managed. Confirm its check links.")?;
-        ensure!(
-            saved.case_digest == digest(case)?,
-            "Case changed outside this stage. Confirm its check links."
-        );
-        if !revise && saved.input_digest == inputs(&work.obligations)? {
+        let same_plan = saved.input_digest == inputs(&work.obligations)?;
+        let current = digest(case)?;
+        if saved.case_digest != current {
+            ensure!(
+                same_plan
+                    && case.revision > saved.revision
+                    && saved.behavior_digest == behavior(case)?,
+                "Case changed outside this stage. Confirm its check links."
+            );
+            work.revision = case.revision;
+            work.validate_case(case, &saved.links)?;
+            // Refresh the derived links only. A new revision still needs new
+            // executable bindings and separate user acceptance.
+            saved.revision = case.revision;
+            saved.case_digest = current;
+            saved.user_managed = true;
+            return Ok(false);
+        }
+        if saved.user_managed {
+            ensure!(
+                same_plan,
+                "Scope changed for a user-managed case. Confirm its check links."
+            );
+            return Ok(false);
+        }
+        if !revise && same_plan {
             return Ok(false);
         }
         work.revision = case
@@ -259,6 +293,8 @@ impl Design {
             Family {
                 revision: case.revision,
                 case_digest: digest(case)?,
+                behavior_digest: behavior(case)?,
+                user_managed: false,
                 input_digest: inputs(&work.obligations)?,
                 links,
             },
@@ -348,6 +384,55 @@ mod tests {
         assert!(index.verified_links(&case, &changed).is_err());
         let family = index.families.get_mut(&case.id).unwrap();
         family.links[0].check_ids = vec!["removed".into()];
+        assert!(index.verified_links(&case, &plan).is_err());
+    }
+
+    #[test]
+    fn revalidate_renames_but_await_review_for_behavior_changes() {
+        let (mut job, record, mut link) = crate::family::tests::fixture();
+        let mut case = Case::parse(&record.to_string()).unwrap();
+        let plan = select(
+            "s",
+            "r",
+            1,
+            10,
+            vec![Obligation {
+                suite: "Files".into(),
+                implementation: "cli".into(),
+                observations: vec!["output".into()],
+                ..item("viewer")
+            }],
+            vec![],
+        );
+        job.obligations.clone_from(&plan.obligations);
+        case.obligation_ids.clone_from(&plan.selected);
+        link.obligation_id.clone_from(&plan.selected[0]);
+        let mut index = Design::new("s".into());
+        index.record(&job, &case, vec![link]).unwrap();
+        case.title = "User title".into();
+        case.revision += 1;
+        assert!(index.verified_links(&case, &plan).is_err());
+        for revise in [false, true] {
+            let cases = BTreeMap::from([(case.id.clone(), case.clone())]);
+            assert!(
+                index
+                    .pending(&plan, &cases, &BTreeMap::new(), revise)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(index.gaps.is_empty());
+            index.verified_links(&case, &plan).unwrap();
+        }
+        case.steps[1].checks[0].expected = Some(serde_json::json!("changed"));
+        case.revision += 1;
+        let cases = BTreeMap::from([(case.id.clone(), case.clone())]);
+        assert!(
+            index
+                .pending(&plan, &cases, &BTreeMap::new(), true)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(index.gaps.len(), 1);
         assert!(index.verified_links(&case, &plan).is_err());
     }
 
