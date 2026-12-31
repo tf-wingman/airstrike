@@ -61,5 +61,9 @@ pub struct Answer {
     pub answer: String,
     pub status: String,
     pub evidence: Vec<String>,
+    /// Preserve which files a worker linked in a shared area answer.
+    /// Older records and unmerged answers use the flat evidence list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub citation_groups: Vec<Vec<String>>,
     pub unresolved: String,
 }

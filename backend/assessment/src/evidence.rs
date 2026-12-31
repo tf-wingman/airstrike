@@ -101,7 +101,7 @@ fn location<'a>(index: &'a Inventory, citation: &str) -> Option<(&'a str, usize)
 
 /// Prefer task answers, then follow an area citation to a new file only
 /// when the task shares its question and at least one cited source file.
-/// Take at most one new location per answer within the caller's byte budget.
+/// Take at most one new location per contributing answer within the byte budget.
 pub fn add_task_sources<'a, 'b>(
     index: &'a Inventory,
     assessment: &Assessment,
@@ -124,35 +124,44 @@ pub fn add_task_sources<'a, 'b>(
             {
                 continue;
             }
-            let sources = || answer.evidence.iter().filter_map(|c| location(index, c));
-            let relevant = assigned.iter().any(|op| {
-                if !op.questions.contains(&answer.question_id) {
-                    return false;
+            // Combining area answers for display cannot create a link between
+            // files that came from independent workers.
+            let groups = if area && !answer.citation_groups.is_empty() {
+                answer.citation_groups.as_slice()
+            } else {
+                std::slice::from_ref(&answer.evidence)
+            };
+            for citations in groups {
+                let sources = || citations.iter().filter_map(|c| location(index, c));
+                let relevant = assigned.iter().any(|op| {
+                    if !op.questions.contains(&answer.question_id) {
+                        return false;
+                    }
+                    if !area {
+                        return answer.subject == op.id;
+                    }
+                    answer.subject == op.area
+                        && op
+                            .evidence
+                            .iter()
+                            .filter_map(|c| location(index, c))
+                            .any(|(file, _)| sources().any(|(path, _)| path == file))
+                });
+                if !relevant {
+                    continue;
                 }
-                if !area {
-                    return answer.subject == op.id;
-                }
-                answer.subject == op.area
-                    && op
-                        .evidence
-                        .iter()
-                        .filter_map(|c| location(index, c))
-                        .any(|(file, _)| sources().any(|(path, _)| path == file))
-            });
-            if !relevant {
-                continue;
-            }
-            let candidate = sources()
-                .filter(|(path, line)| match anchors.get(path) {
-                    Some(lines) => !area && !lines.contains(line),
-                    None => anchors.len() < max_paths,
-                })
-                .min_by_key(|(path, _)| anchors.contains_key(path));
-            if let Some((path, line)) = candidate {
-                anchors.entry(path).or_default().insert(line);
-                extra_lines -= 1;
-                if extra_lines == 0 {
-                    return;
+                let candidate = sources()
+                    .filter(|(path, line)| match anchors.get(path) {
+                        Some(lines) => !area && !lines.contains(line),
+                        None => anchors.len() < max_paths,
+                    })
+                    .min_by_key(|(path, _)| anchors.contains_key(path));
+                if let Some((path, line)) = candidate {
+                    anchors.entry(path).or_default().insert(line);
+                    extra_lines -= 1;
+                    if extra_lines == 0 {
+                        return;
+                    }
                 }
             }
         }

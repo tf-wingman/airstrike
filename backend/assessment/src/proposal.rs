@@ -228,6 +228,8 @@ impl Proposal {
         }
         let mut answered = BTreeSet::new();
         for mut row in self.answers {
+            // Only the backend can group validated citations from separate workers.
+            row.citation_groups.clear();
             if let Some(id) = aliases.get(&row.subject) {
                 row.subject = id.clone();
             }
@@ -286,6 +288,7 @@ impl Proposal {
                 question_id: "Q1".into(),
                 status,
                 evidence: op.evidence.clone(),
+                citation_groups: Vec::new(),
                 answer: format!(
                     "{}. {} {} {} Expected {} Prohibited {} Observe {}",
                     op.actor,

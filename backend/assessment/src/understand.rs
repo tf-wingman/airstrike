@@ -184,6 +184,17 @@ fn merge_answer(current: &mut Answer, additional: Answer) {
             text.push_str(&extra);
         }
     }
+    if current.evidence != additional.evidence
+        && !current.evidence.is_empty()
+        && !additional.evidence.is_empty()
+    {
+        if current.citation_groups.is_empty() {
+            current.citation_groups.push(current.evidence.clone());
+        }
+        if !current.citation_groups.contains(&additional.evidence) {
+            current.citation_groups.push(additional.evidence.clone());
+        }
+    }
     extend_unique(&mut current.evidence, additional.evidence);
     if current.status != additional.status {
         current.status = match (current.status.as_str(), additional.status.as_str()) {
@@ -490,6 +501,48 @@ mod tests {
         assert!(conflicting_effects(&views));
         views[0].basis = "conflicting".into();
         assert!(conflicting_effects(&views[..2]));
+    }
+
+    #[test]
+    fn merged_area_sources_follow_the_assigned_task_across_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut parts = vec![];
+        for platform in ["first", "second"] {
+            let write = format!("{platform}_write.py");
+            let read = format!("{platform}_read.py");
+            for name in [&write, &read] {
+                fs::write(dir.path().join(name), "pass\n").unwrap();
+            }
+            let part = Assessment {
+                operations: vec![Operation {
+                    id: platform.into(),
+                    area: "Storage".into(),
+                    evidence: vec![format!("{write}:1")],
+                    questions: vec!["Q5".into()],
+                    ..Default::default()
+                }],
+                answers: vec![Answer {
+                    subject: "Storage".into(),
+                    question_id: "Q5".into(),
+                    evidence: vec![format!("{write}:1"), format!("{read}:1")],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            parts.push((part, vec![]));
+        }
+        let mut index = airstrike_discovery::scan(dir.path(), &Default::default()).unwrap();
+        let merged = combine(&mut index, "v1", parts, vec![]);
+        assert_eq!(merged.answers.len(), 1);
+        assert_eq!(merged.answers[0].evidence.len(), 4);
+        let stored = serde_json::to_vec(&merged).unwrap();
+        let saved = serde_json::from_slice(&stored).unwrap();
+        let mut anchors = BTreeMap::from([("second_write.py", BTreeSet::from([1]))]);
+        crate::evidence::add_task_sources(&index, &saved, ["second"].into_iter(), &mut anchors);
+        assert_eq!(
+            anchors.into_keys().collect::<Vec<_>>(),
+            ["second_read.py", "second_write.py"]
+        );
     }
 
     #[test]
