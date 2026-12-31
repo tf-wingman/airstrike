@@ -18,6 +18,8 @@ pub struct Design {
     pub schema_version: u32,
     pub source_revision: String,
     families: BTreeMap<String, Family>,
+    #[serde(default)]
+    pub(crate) procedures: BTreeMap<String, String>,
     pub gaps: Vec<String>,
 }
 
@@ -30,7 +32,7 @@ struct Family {
     links: Vec<Link>,
 }
 
-fn digest(record: &impl Serialize) -> Result<String> {
+pub(crate) fn digest(record: &impl Serialize) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(record)?)))
 }
 
@@ -92,6 +94,7 @@ impl Design {
             schema_version: 1,
             source_revision,
             families: BTreeMap::new(),
+            procedures: BTreeMap::new(),
             gaps: vec![],
         }
     }

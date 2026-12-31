@@ -5,4 +5,7 @@ mod family;
 pub use family::{Assignment, Link};
 mod inventory;
 pub use inventory::{DESIGN_PATH, Design};
-pub mod prompt;
+mod delivery;
+mod prompt;
+mod stage;
+pub use stage::describe;
