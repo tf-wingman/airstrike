@@ -191,6 +191,109 @@ test('outside',async()=>{throw Error('not selected')});
 }
 
 #[tokio::test]
+#[ignore = "needs the Linux worker with Playwright Test and system Chromium"]
+async fn screenshot_belongs_to_one_failed_native_attempt_across_replay() {
+    let (_root, ws, mut c) = workspace();
+    file(
+        &ws.tests,
+        "ui/playwright.config.js",
+        "module.exports={testDir:'.',projects:[{name:'browser'}]};",
+    );
+    file(
+        &ws.tests,
+        "ui/page.spec.js",
+        r#"
+const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+test.use({launchOptions:{executablePath:'/usr/bin/chromium'}});
+function record(name, info, value) {
+    fs.appendFileSync(process.env.AIRSTRIKE_EVENTS, JSON.stringify({
+        native_id:'[browser] › page.spec.js › ' + name, attempt:info.retry+1,
+        step_id:'read', check_id:'value', actual:value, outcome:value===42?'passed':'failed'
+    }) + '\n');
+}
+test('retry', async ({page}, info) => {
+    const value = info.retry ? 42 : 43;
+    record('retry', info, value);
+    if (!info.retry) {
+        await page.setContent('<h1>Synthetic mismatch</h1>');
+        const png = await page.screenshot();
+        // The failure owns row 2, attempt 1. No other slot can claim it.
+        for (const slot of ['2-1', '2-2', '1-1']) {
+            fs.writeFileSync(process.env.AIRSTRIKE_OUTPUT+'/screenshot-'+slot+'.png', png);
+        }
+        await info.attach('example', {body:'synthetic note', contentType:'text/plain'});
+    }
+    expect(value).toBe(42);
+});
+test('pass', async ({}, info) => {record('pass', info, 42)});
+"#,
+    );
+    add(
+        &mut c,
+        "pass",
+        "[browser] › page.spec.js › pass",
+        json!({"runner":"playwright","args":["--config","ui/playwright.config.js"],
+               "env":{"TEST_CAPTURE_SCREENSHOTS":"1"},"retries":1}),
+    );
+    add(
+        &mut c,
+        "retry",
+        "[browser] › page.spec.js › retry",
+        json!({"runner":"playwright"}),
+    );
+    c.bindings[1].profile_id = "pass".into();
+    c.profiles.pop();
+    let (result, _) = run(&c, &ws, Start::New).await;
+    let failed = &result.results[1].attempts;
+    assert_eq!(failed.len(), 2, "{result:#?}");
+    assert_eq!(failed[0].outcome, Failed);
+    assert_eq!(failed[1].outcome, Passed);
+    let png = "invocation-2/screenshot-2-1.png";
+    assert!(failed[0].evidence.iter().any(|path| path == png));
+    assert_eq!(result.results[0].attempts[0].evidence, failed[1].evidence);
+    assert!(
+        failed[1]
+            .evidence
+            .iter()
+            .all(|path| !path.ends_with(".png"))
+    );
+    assert!(
+        fs::read(ws.output.join(png))
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n")
+    );
+    assert!(!ws.output.join("invocation-2/screenshot-2-2.png").exists());
+    assert!(!ws.output.join("invocation-2/screenshot-1-1.png").exists());
+    assert!(
+        result
+            .issues
+            .iter()
+            .any(|issue| issue.contains("unavailable") && issue.contains("example"))
+    );
+    assert!(
+        !serde_json::to_string(&result)
+            .unwrap()
+            .contains("iVBORw0KGgo")
+    );
+    let mut moved = result.clone();
+    moved.results[0].attempts[0].evidence.push(png.into());
+    assert!(
+        airstrike_executor::reinterpret(&c, &moved, |path| Ok(fs::read(ws.output.join(path))?))
+            .is_err()
+    );
+    assert!(
+        airstrike_executor::reinterpret(&c, &result, |path| {
+            if path == png {
+                return Ok(b"invalid".to_vec());
+            }
+            Ok(fs::read(ws.output.join(path))?)
+        })
+        .is_err()
+    );
+}
+
+#[tokio::test]
 #[ignore = "needs the Linux worker with pytest"]
 async fn user_retry_keeps_first_failure_and_does_not_repeat_passing_work() {
     let (_root, ws, mut c) = workspace();

@@ -1,7 +1,8 @@
 //! Reinterpret authenticated native output without dispatch, leases or a writable
 //! checkpoint. The server stores the returned generation alongside the original.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use airstrike_sandbox::{encode_screenshot, is_screenshot};
 use anyhow::{Context, Result, ensure};
 
 use crate::{
@@ -12,12 +13,13 @@ use crate::{
 };
 
 /// Bump when a native parser or its interpretation of recorded evidence changes.
-pub const PARSER_REVISION: &str = "native-v1";
+pub const PARSER_REVISION: &str = "native-v2";
 
 struct Invocation<'a> {
     batch: usize,
     members: Vec<Member>,
     files: &'a [String],
+    images: BTreeSet<&'a str>,
 }
 
 fn identity(row: &VariantResult) -> (&str, u32, &str, &str, &str, &str, &str) {
@@ -35,6 +37,7 @@ fn identity(row: &VariantResult) -> (&str, u32, &str, &str, &str, &str, &str) {
 fn receipt(
     serial: u64,
     files: &[String],
+    images: &BTreeSet<&str>,
     max_bytes: usize,
     read: &mut impl FnMut(&str) -> Result<Vec<u8>>,
 ) -> Result<Receipt> {
@@ -50,23 +53,30 @@ fn receipt(
         process.stdout.is_empty()
             && process.stderr.is_empty()
             && process.files.iter().all(|(name, text)| {
-                matches!(name.as_str(), "junit.xml" | "events.jsonl") && text.is_empty()
+                (matches!(name.as_str(), "junit.xml" | "events.jsonl")
+                    || images.contains(name.as_str()))
+                    && text.is_empty()
             })
+            && images.iter().all(|name| process.files.contains_key(*name))
             && receipt.paths(serial) == files,
         "Native evidence differs from the recorded manifest"
     );
-    let mut text = |name: &str| -> Result<String> {
+    let mut content = |name: &str| -> Result<String> {
         let bytes = read(&path(name))?;
         ensure!(
             bytes.len() <= max_bytes,
             "Evidence exceeds the frozen output limit"
         );
-        Ok(String::from_utf8(bytes)?)
+        if is_screenshot(name) {
+            encode_screenshot(&bytes, max_bytes)
+        } else {
+            Ok(String::from_utf8(bytes)?)
+        }
     };
-    receipt.process.stdout = text("stdout.log")?;
-    receipt.process.stderr = text("stderr.log")?;
+    receipt.process.stdout = content("stdout.log")?;
+    receipt.process.stderr = content("stderr.log")?;
     for (name, bytes) in &mut receipt.process.files {
-        *bytes = text(name)?;
+        *bytes = content(name)?;
     }
     Ok(receipt)
 }
@@ -183,18 +193,40 @@ pub fn reinterpret(
                     && attempt.evidence[0] == format!("invocation-{serial}/process.json"),
                 "Invalid invocation or attempt order"
             );
+            let (files, image) = match attempt.evidence.split_last() {
+                Some((last, files)) if last.ends_with(".png") => (files, Some(last)),
+                _ => (attempt.evidence.as_slice(), None),
+            };
             let group = invocations.entry(serial).or_insert_with(|| Invocation {
                 batch,
                 members: Vec::new(),
-                files: &attempt.evidence,
+                files,
+                images: BTreeSet::new(),
             });
             ensure!(
-                group.batch == batch && group.files == attempt.evidence,
+                group.batch == batch && group.files == files,
                 "An invocation cannot span different profiles, targets or files"
             );
             if last != serial {
                 group.members.push(member);
                 last = serial;
+            }
+            if let Some(image) = image {
+                let name = image
+                    .strip_prefix(&format!("invocation-{serial}/"))
+                    .context("Screenshot belongs to another invocation")?;
+                ensure!(
+                    attempt.native_outcome == Some(Outcome::Failed)
+                        && is_screenshot(name)
+                        && name
+                            == format!(
+                                "screenshot-{}-{}.png",
+                                group.members.len(),
+                                attempt.native_attempt
+                            )
+                        && group.images.insert(name),
+                    "Screenshot does not belong to this failed attempt"
+                );
             }
         }
         if last != 0 {
@@ -219,7 +251,22 @@ pub fn reinterpret(
         batch.active = Some(serial);
         batch.phase = Phase::Execute;
         batch.remaining = inv.members;
-        let receipt = receipt(serial, inv.files, campaign.limits.max_bytes, &mut read)?;
+        if !inv.images.is_empty() {
+            let allowed = campaign.profiles[batch.profile].screenshots(&batch.ids(campaign));
+            ensure!(
+                inv.images
+                    .iter()
+                    .all(|name| allowed.iter().any(|slot| slot == name)),
+                "Screenshot outside the authorized selection"
+            );
+        }
+        let receipt = receipt(
+            serial,
+            inv.files,
+            &inv.images,
+            campaign.limits.max_bytes,
+            &mut read,
+        )?;
         state.receive(campaign, inv.batch, receipt)?;
     }
     // Collection, time, events and the actual number of dispatches stay fixed.
@@ -261,7 +308,7 @@ mod tests {
             let serial = 2 * (i as u64 + 1);
             let event = json!({"native_id":"test_api.py::test_rename", "step_id":"request",
                 "check_id":"status", "actual":reply, "outcome":"passed"});
-            let receipt = Receipt {
+            let mut receipt = Receipt {
                 elapsed_ms: 10,
                 process: airstrike_sandbox::Outcome {
                     code: Some(0),
@@ -272,7 +319,7 @@ mod tests {
                     ..Default::default()
                 },
             };
-            receipt.persist(&ws, serial)?;
+            receipt.persist(&ws, serial, c, &batches[0])?;
             let paths = receipt.paths(serial);
             for file in &paths {
                 saved.insert(file.clone(), fs::read(ws.output.join(file))?);

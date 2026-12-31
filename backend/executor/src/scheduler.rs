@@ -399,8 +399,9 @@ pub async fn execute(
                         let (index, _) = active.remove(&id).unwrap();
                         let serial = state.batches[index].active.unwrap();
                         match result {
-                            Ok(receipt) => {
-                                if let Err(error) = receipt.persist(ws, serial) {
+                            Ok(mut receipt) => {
+                                if let Err(error) = receipt.persist(ws, serial, c, &state.batches[index]) {
+                                    receipt.process.files.retain(|name, _| !crate::is_screenshot(name));
                                     state.run.issues.push(format!("Cannot save evidence for invocation {serial}. {error}"));
                                 }
                                 state.receive(c, index, receipt)?;
@@ -563,7 +564,7 @@ mod tests {
             r#"<testsuite><testcase classname="test_api" name="test_rename"/></testsuite>"#.into(),
         );
         receipt.process.files.insert("events.jsonl".into(),r#"{"native_id":"test_api.py::test_rename","step_id":"request","check_id":"status","actual":403,"outcome":"passed"}"#.into());
-        receipt.persist(&ws, 1).unwrap();
+        receipt.persist(&ws, 1, &c, &state.batches[0]).unwrap();
         let result = run(c.clone(), ws.clone(), Start::Recover, Control::Run).await;
         assert_eq!(result.results[0].outcome, Passed);
         assert_eq!(result.results[0].attempts.len(), 1);

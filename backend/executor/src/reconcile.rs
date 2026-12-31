@@ -100,7 +100,8 @@ impl State {
         let mut missing = BTreeSet::new();
         let mut observations = Vec::new();
         let mut verdicts = Vec::new();
-        for member in &batch.remaining {
+        let slots = profile.screenshots(&ids);
+        for (position, member) in batch.remaining.iter().enumerate() {
             let binding = &campaign.bindings[member.binding];
             let case = &campaign.cases[member.case];
             let mut found = false;
@@ -121,6 +122,20 @@ impl State {
                 let offset = row.attempts.len();
                 row.record(case, Some(binding), Some(native), &paths)?;
                 let attempt = &mut row.attempts[offset];
+                if !slots.is_empty() && native.outcome == Failed {
+                    let image = format!("screenshot-{}-{}.png", position + 1, native.attempt);
+                    if slots.contains(&image) && p.files.contains_key(&image) {
+                        attempt
+                            .evidence
+                            .push(format!("invocation-{serial}/{image}"));
+                    }
+                }
+                if let Some(label) = native.attachments.first() {
+                    run.issues.push(format!(
+                        "{context}. {} attempt {}. {} reporter attachment(s) unavailable. First label {label}.",
+                        binding.native_id, attempt.attempt, native.attachments.len(),
+                    ));
+                }
                 if p.cleanup_error.is_some() {
                     attempt.missing_cleanup();
                 }

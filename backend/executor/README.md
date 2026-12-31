@@ -44,6 +44,8 @@ Event times show when the controller received or parsed evidence. Within each in
 
 The run's ignored output directory contains a private `.executor` checkpoint and one `invocation-N` directory per command. Keep these files out of Git. Use `read_checkpoint` to restore a saved result. Use `reinterpret` with verified original files to apply a parser correction. Neither operation starts a runner.
 
+[Playwright failure screenshots](../runner/README.md#playwright-failure-screenshots) require explicit opt-in. The executor retains a validated PNG only for its selected native ID and failed attempt. Use synthetic pages without sensitive data. A missing screenshot leaves the native verdict intact. The executor never follows attachment paths from a reporter.
+
 ## Verification
 
-Run `cargo test -p airstrike-executor` for unit tests. On a prepared Linux worker, run `cargo test -p airstrike-executor --test native -- --ignored` for isolated pytest, Cargo and Playwright Test campaigns with disposable fixtures.
+Run `cargo test -p airstrike-executor` for unit tests. On a prepared Linux worker with system Chromium, run `cargo test -p airstrike-executor --test native -- --ignored` for isolated pytest, Cargo and Playwright Test campaigns with disposable fixtures.
