@@ -45,6 +45,25 @@ impl VariantResult {
                 c.manual_by.is_empty() && (c.outcome == Failed || c.required && c.outcome != Passed)
             })
     }
+
+    fn retry_manual(&self) -> bool {
+        self.native_id.is_empty()
+            && self.attempts.last().is_some_and(|a| {
+                a.started && a.outcome != Passed && a.checks.iter().all(|c| c.manual.is_some())
+            })
+    }
+}
+
+impl Campaign {
+    /// Read the original result and check retry eligibility under the same
+    /// lock. Discard the proposed queue without dispatching or saving it.
+    pub fn read_retry_checkpoint(&self, workspace: &Workspace) -> Result<(RunResult, bool)> {
+        let (_store, mut state) = Store::open(self, workspace)?;
+        let eligible = state.run.terminal()
+            && (state.queue_native_retries(self) > 0
+                || state.run.results.iter().any(VariantResult::retry_manual));
+        Ok((state.run, eligible))
+    }
 }
 
 impl State {
@@ -64,8 +83,11 @@ impl State {
         Ok(interrupted)
     }
 
-    fn retry(&mut self, campaign: &Campaign) -> Result<bool> {
-        ensure!(self.run.terminal(), "Recover pending work before retrying");
+    fn queue_native_retries(&mut self, campaign: &Campaign) -> usize {
+        let (wall, runner) = remaining(campaign, &self.run, &BTreeMap::new());
+        if wall.is_zero() || runner.is_zero() {
+            return 0;
+        }
         let mut count = 0;
         for batch in self.batches.iter_mut().filter(|b| !b.held) {
             batch.remaining = batch
@@ -79,16 +101,17 @@ impl State {
                 batch.phase = Phase::Collect;
             }
         }
+        count
+    }
+
+    fn retry(&mut self, campaign: &Campaign) -> Result<bool> {
+        ensure!(self.run.terminal(), "Recover pending work before retrying");
+        let mut count = self.queue_native_retries(campaign);
         count += self.retry_fixtures(campaign);
         // A completed manual observation belongs to its attempt. A retry
         // opens a fresh sheet without launching a native process.
         for row in &mut self.run.results {
-            if row.native_id.is_empty()
-                && row.attempts.last().is_some_and(|a| {
-                    a.started
-                        && a.outcome != Passed
-                        && a.checks.iter().all(|check| check.manual.is_some())
-                })
+            if row.retry_manual()
                 && let Some(case) = campaign.cases.iter().find(|c| c.id == row.case_id)
             {
                 row.record(case, None, None, &[])?;
@@ -555,11 +578,15 @@ mod tests {
             let (_root, ws) = sandbox();
             let mut c = campaign();
             c.limits.runner_secs = limit;
-            let result = run(c, ws.clone(), Start::New, request).await;
+            let result = run(c.clone(), ws.clone(), Start::New, request).await;
             assert_eq!(result.state, status);
             assert_eq!(result.results[0].outcome, outcome);
             assert!(result.results[0].attempts.is_empty());
             assert!(!ws.output.join("invocation-1").exists());
+            let (checkpoint, eligible) = c.read_retry_checkpoint(&ws).unwrap();
+            assert_eq!(checkpoint, result);
+            assert_eq!(eligible, limit > 0);
+            assert_eq!(crate::read_checkpoint(&c, &ws).unwrap(), result);
         }
     }
 
@@ -571,6 +598,7 @@ mod tests {
         let pending = run(c.clone(), ws.clone(), Start::New, Control::Suspend).await;
         assert_eq!(pending.state, "paused");
         assert!(!pending.terminal());
+        assert!(!c.read_retry_checkpoint(&ws).unwrap().1);
         assert!(!ws.output.join("invocation-1").exists());
         let recovered = run(c, ws, Start::Recover, Control::Run).await;
         assert_eq!(recovered.state, "completed");
@@ -708,15 +736,18 @@ mod tests {
         c.bindings.clear();
         c.cases[0].steps[1].checks[0].manual_by = "reviewer".into();
         let mut result = run(c.clone(), ws.clone(), Start::New, Control::Run).await;
+        assert!(!c.read_retry_checkpoint(&ws).unwrap().1);
         let mut observation = crate::fixture::observation();
         observation.actual = serde_json::json!(200);
         crate::observe(&c, &ws, &mut result, observation).unwrap();
+        assert!(c.read_retry_checkpoint(&ws).unwrap().1);
         let retry = run(c.clone(), ws.clone(), Start::Retry, Control::Run).await;
         let attempts = &retry.results[0].attempts;
         assert_eq!(attempts[0].outcome, Failed);
         assert_eq!(attempts[0], result.results[0].attempts[0]);
         assert_eq!(attempts[1].outcome, Unverified);
         assert!(attempts[1].checks[0].manual.is_none());
+        assert!(!c.read_retry_checkpoint(&ws).unwrap().1);
         let waiting = run(c, ws.clone(), Start::Retry, Control::Run).await;
         assert_eq!(waiting.results, retry.results);
         assert!(!ws.output.join("invocation-1").exists());
@@ -800,6 +831,7 @@ mod tests {
         assert_eq!(result.state, "interrupted");
         assert_eq!(result.results[0].outcome, Unverified);
         assert!(resource.exists());
+        assert!(!c.read_retry_checkpoint(&ws).unwrap().1);
         let retry = run(c, ws.clone(), Start::Retry, Control::Run).await;
         assert_eq!(retry.results, result.results);
         assert_eq!(retry.state, "interrupted");
