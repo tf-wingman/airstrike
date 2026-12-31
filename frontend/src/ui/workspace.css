@@ -87,3 +87,5 @@
   .as-chat-trigger span { display: none; }
   .as-chat-trigger { padding-inline: 8px; }
 }
+
+.as-warning { margin: 12px var(--gutter); justify-content: space-between; }
