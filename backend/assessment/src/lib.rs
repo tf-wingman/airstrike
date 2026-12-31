@@ -4,6 +4,7 @@
 pub mod evidence;
 mod existing;
 mod inspect;
+pub mod interfaces;
 mod links;
 pub use inspect::inspect;
 pub mod proposal;
