@@ -94,7 +94,8 @@ fn observations(
                     .expected
                     .get(&check.id)
             });
-            if let Some(name) = reference.and_then(|v| v["$output"].as_str()) {
+            let capture = reference.and_then(|v| v["$output"].as_str());
+            if let Some(name) = capture {
                 expected = native.and_then(|n| n.captures.get(name)).cloned();
             }
             if reference.is_some_and(|v| v.get("$rule").is_some()) {
@@ -120,9 +121,19 @@ fn observations(
                 result.reason = "Check has no executable binding".into();
             } else if let Some(record) = native {
                 let mut seen = false;
-                for event in &record.observations {
+                for (offset, event) in record.observations.iter().enumerate() {
                     if event.check_id != result.check_id || event.step_id != result.step_id {
                         continue;
+                    }
+                    // A value emitted after the assertion cannot establish an
+                    // independent expectation for that earlier checkpoint.
+                    if let Some(name) = capture {
+                        result.expected = record
+                            .capture_offsets
+                            .get(name)
+                            .filter(|&&prior| prior <= offset)
+                            .and_then(|_| record.captures.get(name))
+                            .cloned();
                     }
                     if event.outcome == Passed {
                         result.evaluate(event.actual.clone(), check.tolerance, None);
@@ -356,6 +367,7 @@ mod tests {
             started: true,
             trials: 0,
             captures: Default::default(),
+            capture_offsets: Default::default(),
         };
         (campaign.cases.pop().unwrap(), binding, row, native)
     }
@@ -451,9 +463,15 @@ mod tests {
         let (mut case, binding, mut row, mut native) = sample();
         case.steps[1].checks[0].expected = Some(json!({"$output":"read.key"}));
         native.captures.insert("read.key".into(), json!(403));
+        native.capture_offsets.insert("read.key".into(), 0);
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Passed);
+        native.capture_offsets.insert("read.key".into(), 1);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert_eq!(row.attempts[1].checks[0].expected, None);
         native.captures.clear();
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
