@@ -280,7 +280,16 @@ impl Proposal {
                         question_id: id.clone(),
                         status,
                         evidence: op.evidence.clone(),
-                        answer: format!("{} {} {}", op.expected, op.prohibited, op.observation),
+                        answer: format!(
+                            "{}. {} {} {} Expected {} Prohibited {} Observe {}",
+                            op.actor,
+                            op.preconditions,
+                            op.action,
+                            op.configurations.join(", "),
+                            op.expected,
+                            op.prohibited,
+                            op.observation
+                        ),
                         unresolved: if op.expected.trim().is_empty() {
                             "What result must this operation produce?".into()
                         } else {

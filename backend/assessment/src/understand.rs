@@ -195,6 +195,26 @@ fn merge_answer(current: &mut Answer, additional: Answer) {
     }
 }
 
+/// Several workers can trace the same entry point through different branches.
+/// Compare effects only at the same observation, including later pairs of
+/// workers. Leave semantic differences between descriptions to scope review.
+fn conflicting_effects(views: &[Operation]) -> bool {
+    let mut effects = BTreeMap::new();
+    views.iter().any(|op| {
+        let choices: BTreeSet<_> = op.configurations.iter().collect();
+        let at = (
+            &op.actor,
+            &op.resource,
+            &op.preconditions,
+            &op.action,
+            choices,
+            &op.observation,
+        );
+        let effect = (&op.expected, &op.prohibited);
+        op.basis == "conflicting" || effects.insert(at, effect).is_some_and(|old| old != effect)
+    })
+}
+
 /// Keep a stable order even when independent Codex turns finish out of order.
 fn combine(
     index: &mut Inventory,
@@ -203,7 +223,7 @@ fn combine(
     mut gaps: Vec<String>,
 ) -> Assessment {
     let mut summary = String::new();
-    let mut operations = BTreeMap::<String, Operation>::new();
+    let mut views = BTreeMap::<String, Vec<Operation>>::new();
     let mut answers = BTreeMap::new();
     let mut surfaces: BTreeSet<_> = index.surfaces.iter().map(|s| s.id.clone()).collect();
     for (part, extra) in parts {
@@ -212,21 +232,7 @@ fn combine(
         }
         gaps.extend(part.gaps);
         for op in part.operations {
-            if let Some(original) = operations.get_mut(&op.id) {
-                extend_unique(&mut original.evidence, op.evidence);
-                extend_unique(&mut original.surface_ids, op.surface_ids);
-                extend_unique(&mut original.questions, op.questions);
-                extend_unique(&mut original.configurations, op.configurations);
-                if original.expected != op.expected || original.prohibited != op.prohibited {
-                    original.basis = "conflicting".into();
-                    gaps.push(format!(
-                        "Reconcile the expected effects for {} before specifying a check.",
-                        op.id
-                    ));
-                }
-            } else {
-                operations.insert(op.id.clone(), op);
-            }
+            views.entry(op.id.clone()).or_default().push(op);
         }
         for answer in part.answers {
             let key = (answer.subject.clone(), answer.question_id.clone());
@@ -242,7 +248,30 @@ fn combine(
             }
         }
     }
-    for op in operations.values().filter(|op| op.basis == "conflicting") {
+    let mut operations = Vec::with_capacity(views.len());
+    for (_, mut group) in views {
+        let conflict = conflicting_effects(&group);
+        // Lead with a supported observation. Keep other views, including
+        // unknowns and their conditions, in the shared Q1 answer.
+        group.sort_by_key(|op| op.basis == "unknown");
+        let mut group = group.into_iter();
+        let mut op = group.next().unwrap();
+        for other in group {
+            extend_unique(&mut op.evidence, other.evidence);
+            extend_unique(&mut op.surface_ids, other.surface_ids);
+            extend_unique(&mut op.questions, other.questions);
+            extend_unique(&mut op.configurations, other.configurations);
+        }
+        if conflict {
+            op.basis = "conflicting".into();
+            gaps.push(format!(
+                "Reconcile the expected effects for {} before specifying a check.",
+                op.id
+            ));
+        }
+        operations.push(op);
+    }
+    for op in operations.iter().filter(|op| op.basis == "conflicting") {
         if let Some(row) = answers.get_mut(&(op.id.clone(), "Q1".into())) {
             row.status = "conflicting".into();
             if row.unresolved.is_empty() {
@@ -260,7 +289,7 @@ fn combine(
         }
     }
     let examined = operations
-        .values()
+        .iter()
         .flat_map(|op| &op.surface_ids)
         .collect::<BTreeSet<_>>();
     for s in &index.surfaces {
@@ -278,7 +307,7 @@ fn combine(
         schema_version: 1,
         source_revision: revision.into(),
         summary,
-        operations: operations.into_values().collect(),
+        operations,
         answers,
         gaps,
     }
@@ -386,6 +415,33 @@ mod tests {
     use airstrike_harness::Project;
     use std::fs;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn separate_observations_are_not_competing_effects() {
+        let view = |where_: &str, effect: &str| Operation {
+            id: "save".into(),
+            actor: "Editor".into(),
+            action: "Save".into(),
+            expected: effect.into(),
+            observation: where_.into(),
+            basis: "current behavior".into(),
+            ..Default::default()
+        };
+        let request = view("Reply", "Accepted");
+        let saved = view("Next session", "New title");
+        let mut refused = view("Reply", "Refused");
+        refused.actor = "Reader".into();
+        let mut views = vec![request, saved, refused];
+        assert!(!conflicting_effects(&views));
+        let mut offline = view("Next session", "Previous title");
+        offline.configurations.push("offline".into());
+        views.push(offline);
+        assert!(!conflicting_effects(&views));
+        views.push(view("Next session", "Previous title"));
+        assert!(conflicting_effects(&views));
+        views[0].basis = "conflicting".into();
+        assert!(conflicting_effects(&views[..2]));
+    }
 
     #[test]
     fn competing_effects_have_one_review_address_with_both_sources() {
