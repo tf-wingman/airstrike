@@ -255,6 +255,22 @@ mod tests {
     }
 
     #[test]
+    fn pytest_preserves_a_failed_call_while_teardown_is_pending() {
+        let ids = ["tests/test_hang.py::test_fail".into()];
+        let stdout =
+            "collecting ... collected 1 item\n\ntests/test_hang.py::test_fail FAILED [100%]";
+        let p = profile(Runner::Pytest);
+        let pending = p.parse(&ids, stdout, None, None);
+        assert_eq!(pending.attempts[0].outcome, Failed);
+        assert_eq!(pending.attempts[0].cleanup, Some(Unverified));
+        let stdout = format!("{stdout}\n{} ERROR [100%]", ids[0]);
+        let error = p.parse(&ids, &stdout, None, None);
+        assert_eq!(error.attempts.len(), 1);
+        assert_eq!(error.attempts[0].outcome, Failed);
+        assert_eq!(error.attempts[0].cleanup, Some(Failed));
+    }
+
+    #[test]
     fn libtest_keeps_failures_ignores_and_panic_diagnostics_apart() {
         let ids = ["fail", "panic_expected", "pass", "skip"].map(String::from);
         let stdout = r#"

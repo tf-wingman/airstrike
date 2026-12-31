@@ -219,6 +219,7 @@ pub(crate) fn pytest(selected: &[String], report: Option<&str>, result: &mut Par
 /// Pytest emits verbose start and verdict lines before flushing JUnit.
 pub(crate) fn pytest_interrupted(selected: &[String], stdout: &str, result: &mut Parsed) {
     let mut in_tests = false;
+    let mut pending_cleanup = None;
     for line in stdout.lines() {
         if line.contains("collected ") && line.contains(" item") {
             in_tests = true;
@@ -237,7 +238,13 @@ pub(crate) fn pytest_interrupted(selected: &[String], stdout: &str, result: &mut
             continue;
         };
         let status = line[id.len()..].split_whitespace().next();
-        if result.attempts.iter().any(|a| &a.native_id == id) {
+        if let Some(previous) = result.attempts.last_mut()
+            && &previous.native_id == id
+        {
+            if status == Some("ERROR") && pending_cleanup.is_some() {
+                previous.cleanup = Some(Outcome::Failed);
+                pending_cleanup = None;
+            }
             continue;
         }
         let (outcome, reason) = match status {
@@ -251,6 +258,13 @@ pub(crate) fn pytest_interrupted(selected: &[String], stdout: &str, result: &mut
                 "pytest started the test without a complete report",
             ),
         };
+        // Pytest reports the call before starting fixture teardown. Only
+        // the final call may still be waiting for teardown when output ends.
+        pending_cleanup =
+            matches!(status, Some("PASSED" | "FAILED")).then_some(result.attempts.len());
         result.attempts.push(Attempt::new(id, outcome, reason));
+    }
+    if let Some(index) = pending_cleanup {
+        result.attempts[index].cleanup = Some(Outcome::Unverified);
     }
 }
