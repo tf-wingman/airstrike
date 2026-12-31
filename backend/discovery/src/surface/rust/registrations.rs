@@ -1,7 +1,7 @@
 //! Static registration sites are stronger evidence than a function name.
 
 use super::{Rust, literal, name};
-use syn::{Expr, ExprMethodCall, Stmt};
+use syn::{Expr, ExprMethodCall, Lit, Pat, Stmt, spanned::Spanned};
 
 fn target(expr: &Expr) -> Option<String> {
     match expr {
@@ -17,7 +17,62 @@ fn target(expr: &Expr) -> Option<String> {
     }
 }
 
+fn cli_input(expr: &Expr) -> bool {
+    let named = |name: &str| {
+        matches!(
+            name,
+            "arg" | "args" | "argv" | "flag" | "cmd" | "command" | "subcommand"
+        )
+    };
+    match expr {
+        Expr::Path(p) => p
+            .path
+            .segments
+            .last()
+            .is_some_and(|p| named(&p.ident.to_string())),
+        Expr::Index(index) => cli_input(&index.expr),
+        Expr::MethodCall(m) => cli_input(&m.receiver),
+        Expr::Reference(r) => cli_input(&r.expr),
+        Expr::Field(f) => matches!(&f.member, syn::Member::Named(n) if named(&n.to_string())),
+        _ => false,
+    }
+}
+
 impl Rust<'_, '_> {
+    pub(super) fn dispatch(&mut self, node: &syn::ExprMatch) {
+        if !cli_input(&node.expr) {
+            return;
+        }
+        for arm in &node.arms {
+            let patterns = match &arm.pat {
+                Pat::Or(p) => p.cases.iter().collect::<Vec<_>>(),
+                other => vec![other],
+            };
+            let mut labels = patterns.into_iter().filter_map(|pattern| match pattern {
+                Pat::Lit(lit) => match &lit.lit {
+                    Lit::Str(text) => Some(text.value()),
+                    _ => None,
+                },
+                _ => None,
+            });
+            if let Some(label) = labels.next() {
+                let kind = if label.starts_with('-') {
+                    "option"
+                } else {
+                    "command"
+                };
+                let handler = target(&arm.body).unwrap_or_else(|| self.caller.clone());
+                self.source.op(
+                    arm.pat.span().start().line,
+                    kind,
+                    &label,
+                    &handler,
+                    labels.collect(),
+                );
+            }
+        }
+    }
+
     pub(super) fn call_registration(&mut self, line: usize, callee: &str, argument: Option<&Expr>) {
         let Some(argument) = argument else {
             return;
@@ -96,11 +151,21 @@ impl Rust<'_, '_> {
                 }
             }
             "subcommand" => {
-                if let Expr::Call(command) = argument
+                let mut builder = argument;
+                let mut aliases = Vec::new();
+                while let Expr::MethodCall(m) = builder {
+                    if matches!(m.method.to_string().as_str(), "alias" | "visible_alias") {
+                        aliases.extend(m.args.first().and_then(literal));
+                    }
+                    builder = &m.receiver;
+                }
+                if let Expr::Call(command) = builder
                     && let Some(label) = command.args.first().and_then(literal)
                 {
                     self.source
-                        .op(line, "command", &label, &self.caller, vec![]);
+                        .op(line, "command", &label, &self.caller, aliases);
+                } else {
+                    self.source.gap(line, "dynamic command registration");
                 }
             }
             _ => {}
@@ -160,6 +225,31 @@ impl Rust<'_, '_> {
 #[cfg(test)]
 mod tests {
     use crate::{Inventory, surface::Calls};
+    #[test]
+    fn literal_cli_branches_and_builder_chains_link_aliases_to_commands() {
+        let text = r#"
+fn main() {
+    Command::new("app").subcommand(Command::new("import").visible_alias("load").about("Read a file"));
+    match args[1].as_str() {
+        "show" | "ls" => list(),
+        "--version" | "-V" => print_version(),
+        _ => usage(),
+    }
+    match unrelated { "ignore" => run(), _ => return }
+}
+"#;
+        let mut calls = Calls::default();
+        let mut index = Inventory::default();
+        calls.index(&mut index, "src/main.rs", "rust", text);
+        calls.finish(&mut index);
+        let op = |name: &str| index.surfaces.iter().find(|s| s.name == name).unwrap();
+        assert_eq!(op("import").aliases, ["load"]);
+        assert_eq!(op("show").aliases, ["ls"]);
+        assert_eq!(op("show").symbol, "list");
+        assert_eq!(op("--version").kind, "option");
+        assert!(!index.surfaces.iter().any(|s| s.name == "ignore"));
+    }
+
     #[test]
     fn records_chained_routes_and_callbacks_from_multiple_clients() {
         let text = r#"

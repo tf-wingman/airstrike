@@ -341,7 +341,7 @@ impl<'ast> Visit<'ast> for Rust<'_, '_> {
             let line = variant.ident.span().start().line;
             self.source.symbol(line, "variant", &qualified);
             if let Some(kind) = category {
-                let name = values(&variant.attrs, &["name"])
+                let name = values(&variant.attrs, &["name", "rename"])
                     .into_iter()
                     .next()
                     .unwrap_or_else(|| {
@@ -388,6 +388,11 @@ impl<'ast> Visit<'ast> for Rust<'_, '_> {
             self.source.call(&self.caller, &name(&path.path));
         }
         visit::visit_expr_path(self, path);
+    }
+
+    fn visit_expr_match(&mut self, node: &'ast syn::ExprMatch) {
+        self.dispatch(node);
+        visit::visit_expr_match(self, node);
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
