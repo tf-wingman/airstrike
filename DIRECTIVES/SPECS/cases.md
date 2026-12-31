@@ -1,0 +1,85 @@
+# The shared test description
+
+A case description is the contract between the reviewer and the test writer. It must contain enough information to rebuild the executable test after its code is lost. It must also tell the user what a pass proves.
+
+Use **one structured record** with short, descriptive sentences and named fields. Save it in the product test repository. The domain language is the set of fields, their relationships and their meaning. The file syntax remains open.
+
+## What a user sees
+
+Group suites by task or purpose. Open a suite to see its cases. Open a case to see the review sheet below. The example is a fictional document service.
+
+### Documents / Rename a shared document / Revision 3 · Draft
+
+**Guarantee** — An editor can rename a document. A viewer cannot change its name.
+
+**Basis** — The product's document permissions rule, revision 2.
+
+**Method** — Use a decision table and an HTTP integration test.
+
+**Scope** — Use three signed-in users and the real document service. Check the saved record through a fresh read. Email delivery is outside this case.
+
+**Setup** — As the owner, create a disposable document named `Draft`. Give the selected actor the stated role. Record the document ID. Repeat for each variant.
+
+| Variant | Actor | New name | Expected reply | Saved name |
+| --- | --- | --- | --- | --- |
+| V1 | Editor | Final | HTTP 200 | Final |
+| V2 | Viewer | Final | HTTP 403 | Draft |
+
+| Step | Action | Required check at this step |
+| --- | --- | --- |
+| 1 | As the selected actor, request the new name for the recorded ID. | C1. Compare the reply with the expected reply for the variant. Record the response status. |
+| 2 | As the owner, open a fresh session and read the recorded ID. | C2. The returned ID matches the setup ID. C3. The name equals the expected saved name. Record both fields. |
+| 3 | Remove the disposable document as its owner. | C4. A fresh owner read returns HTTP 404. Record any cleanup failure. |
+
+**Interpretation** — V2 must run. A refusal with a changed name fails C3. A check of the response alone cannot satisfy this case.
+
+## Meaning of the fields
+
+| Field group | Rules |
+| --- | --- |
+| Identity | Stable suite and case IDs, revision, title and review state. A name change must preserve identity. |
+| Intent | Linked obligations, reason, expected behavior, evidence source and any open question. |
+| Scope | Actor, operation, test boundary, real components, replacements and exclusions. |
+| Method | Testing method, implementation method and their versions. Include method-specific parameters. |
+| Setup | Initial state, available resources, isolated fixtures, versions and prerequisites. Say when a variant needs a reset. |
+| Variants | Stable variant IDs, named inputs, applicable combinations and expected differences. One default variant is sufficient for a case without options. |
+| Steps | Ordered actions and the checks required at that point. Identify who acts and when to observe. |
+| Checks | Stable check ID, observed field, comparison, expected value or rule, prohibited effect when relevant and required evidence. Specify units and tolerances. |
+| Cleanup | What to release, restore or verify on success and failure. State when no cleanup is required. |
+
+An expected value can refer to a literal, a named variant input, an earlier recorded value or a versioned reference rule. An observation from the operation under test cannot serve as its own independent expectation.
+
+## Choose the view that fits the behavior
+
+- **Ordered steps** show the normal case. Place the check beside the action. A later check cannot replace an earlier observation.
+- **Variant table** shows only the inputs and results that vary. Use one shared procedure when the steps are the same.
+- **Matrix** shows two dimensions at a time. For example, show Resource by Operation and filter by Host. Display the active filters. Open a cell to see the complete variant and expected result.
+- **Controlled sequence** adds actor and pause or resume points to the steps. Use it when the order of events matters.
+- **Generated inputs** show the domain, generator, property, trial limit and replay data. The user can inspect an example and a failing input. Each trial belongs to the same case.
+
+A view must never hide a required check from the detail sheet. If a cell groups several variants, show their count and separate outcomes. Do not assign one variant's result to the others.
+
+## Configurations and coverage
+
+Keep these questions independent.
+
+1. **Can the operation be invoked?** Mark impossible combinations inapplicable and give the constraint. A request that should be refused is an executable negative case.
+2. **Which combinations are in scope?** Record the coverage rule and the permitted values. A matrix does not require execution of every combination.
+3. **Which variants did this run select?** Record the selected IDs, omissions and reasons. An unavailable prerequisite blocks a selected variant.
+4. **What did the runner verify?** Link each result to its build, case revision, variant, check and attempt.
+
+For a generated selection, save the factors, constraints, selection rule, version and reproducible inputs. Validate the claimed coverage independently. Do not expand unrelated dimensions into a global product matrix.
+
+## From description to implementation
+
+1. Read the same saved revision into the user view and the writer's assignment. Include every referenced rule, fixture identity and variant binding. A chat summary or screenshot cannot replace the record.
+2. Resolve references by ID and version. Reject missing or duplicate IDs, unbound inputs, conflicting outcomes and references to observations that do not yet exist.
+3. Allow incomplete drafts for review. Identify precisely which checks lack an expectation. A writer can implement independent, complete parts. It must return unresolved checks to the designer.
+4. Bind each implemented check to its case revision, variant and native test ID. A native test can satisfy multiple checks only when the evidence distinguishes them.
+5. Show a review diff for changes to behavior, fixtures, variants and checks. An edit to an accepted design starts a draft. Preserve the accepted version and its earlier evidence.
+
+A user can accept a specific design revision after inspection. An agent cannot accept its own work. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
+
+## Reconstruction test
+
+Give a fresh writer only the case record, its references, the target interface and the implementation method. Withhold the prior implementation. Verify that the new tests cover the same variants, actions, checkpoints, forbidden effects and cleanup. Different code is acceptable. Losing C3 in the example is a failure.

@@ -12,6 +12,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
 | [Inventories](inventories.md) | Which questions, testing methods and implementation methods an agent can select. |
 | [Storage and configuration](storage.md) | How Git, local PostgreSQL and centralized TOML configuration work together. |
+| [Test descriptions](cases.md) | The shared case language, review sheet, variants and executable bindings. |
 
 ## Product boundary
 
