@@ -5,6 +5,8 @@
 
 mod discovery;
 mod invocation;
+mod native;
+mod parse;
 
 use std::collections::BTreeMap;
 
@@ -85,6 +87,7 @@ pub struct Invocation {
 
 /// A test-supplied observation. The worker reconciles it against the frozen check.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Observation {
     pub step_id: String,
     pub check_id: String,
@@ -103,6 +106,7 @@ pub struct Attempt {
     pub outcome: Outcome,
     pub reason: String,
     pub observations: Vec<Observation>,
+    pub captures: BTreeMap<String, Value>,
     pub attachments: Vec<String>,
     pub duration_ms: Option<u64>,
     pub cleanup: Option<Outcome>,
