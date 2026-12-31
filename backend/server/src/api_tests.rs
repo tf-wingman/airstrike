@@ -86,6 +86,15 @@ async fn registration_review_and_edit(db: sqlx::PgPool) {
     let tree = format!("{prefix}/tree");
     let accepted = ok(&app, "GET", &tree, Value::Null).await;
     assert_eq!(accepted["accepted"]["rename"], 1);
+    let runs = format!("{prefix}/runs");
+    let stale = json!({"base":saved["revision"],"expected_source_revision":"outdated",
+        "purpose":"pr","targets":["local"],"selected":[{"case_id":"rename",
+        "variant_id":case["variants"][0]["id"]}]});
+    assert_eq!(
+        send(&app, "POST", &runs, stale).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(ok(&app, "GET", &runs, Value::Null).await, json!([]));
     case["title"] = json!("Rename as viewer and editor");
     let mut edit = json!({"path":"cases/rename.json","base":saved["revision"],"reason":"Make both roles clear","value":case});
     let updated = ok(&app, "POST", &asset_path, edit.clone()).await;

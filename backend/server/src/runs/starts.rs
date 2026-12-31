@@ -22,6 +22,8 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields)]
 pub(super) struct Manual {
     base: String,
+    // A precondition on the server's snapshot. Never a revision to check out.
+    expected_source_revision: Option<String>,
     request_id: Option<Uuid>,
     purpose: String,
     targets: Vec<String>,
@@ -32,6 +34,7 @@ enum Origin<'a> {
     User {
         request_id: Option<Uuid>,
         base: &'a str,
+        expected_source: Option<&'a str>,
     },
     Schedule {
         id: Uuid,
@@ -48,6 +51,7 @@ pub(super) async fn manual(
     let origin = Origin::User {
         request_id: body.request_id,
         base: &body.base,
+        expected_source: body.expected_source_revision.as_deref(),
     };
     let selection = Selection {
         purpose: body.purpose,
@@ -81,9 +85,21 @@ async fn enqueue(
     selection: &Selection,
     origin: Origin<'_>,
 ) -> Result<Uuid> {
-    let (request, base, schedule, due, trigger) = match origin {
-        Origin::User { request_id, base } => (request_id, Some(base), None, None, app.user.clone()),
+    let (request, base, expected_source, schedule, due, trigger) = match origin {
+        Origin::User {
+            request_id,
+            base,
+            expected_source,
+        } => (
+            request_id,
+            Some(base),
+            expected_source,
+            None,
+            None,
+            app.user.clone(),
+        ),
         Origin::Schedule { id, name, due } => (
+            None,
             None,
             None,
             Some(id),
@@ -95,13 +111,16 @@ async fn enqueue(
     // A replay can occur after the test repository has advanced. Match it to
     // the original accepted inputs before looking at the new HEAD.
     let existing = || async {
-        let row = sqlx::query_as::<_, (Uuid, String, DbJson<Selection>)>(
-            "SELECT id,test_revision,selection FROM execution.run
+        let row = sqlx::query_as::<_, (Uuid, String, String, DbJson<Selection>)>(
+            "SELECT id,test_revision,source_revision,selection FROM execution.run
              WHERE account_id=$1 AND project_id=$2 AND (request_id=$3 OR (schedule_id=$4 AND due_at=$5))",
         ).bind(app.account_id).bind(project).bind(request).bind(schedule).bind(due)
         .fetch_optional(&app.db).await?;
-        if let Some((id, revision, saved)) = row {
-            if saved.0 != *selection || base.is_some_and(|b| b != revision) {
+        if let Some((id, revision, source, saved)) = row {
+            if saved.0 != *selection
+                || base.is_some_and(|b| b != revision)
+                || expected_source.is_some_and(|s| s != source)
+            {
                 return Err(Error::conflict(
                     "This start request already has a different selection or revision.",
                 ));
@@ -117,6 +136,11 @@ async fn enqueue(
     let product = app.project(project).await?;
     let id = Uuid::now_v7();
     let frozen = Frozen::capture(app, &product, id, selection, base, trigger).await?;
+    if expected_source.is_some_and(|s| s != frozen.campaign.source_revision) {
+        return Err(Error::conflict(
+            "The product source changed. Reload and review the new revision before starting a run.",
+        ));
+    }
 
     let mut tx = app.db.begin().await?;
     if let (Some(schedule), Some(due)) = (schedule, due) {
