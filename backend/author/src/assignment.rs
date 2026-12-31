@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_cases::{Case, Mode, ResolvedCase, Suite};
+use airstrike_cases::{Case, MANUAL_COMPARISONS, Mode, ResolvedCase, Suite};
 use airstrike_discovery::{credential_path, redact};
 use airstrike_runner::Binding;
 use anyhow::{Context, Result, ensure};
@@ -96,6 +96,17 @@ impl Assignment {
         let mut automated = BTreeMap::new();
         let mut preserved = 0;
         let mut manual = 0;
+        // The executor rejects the entire binding if any claimed ID is
+        // unknown or manual, even when all automated checks are present.
+        let native_ids: BTreeSet<_> = case
+            .checks()
+            .filter(|c| {
+                case.implementation != "manual"
+                    && c.manual_by.is_empty()
+                    && !MANUAL_COMPARISONS.contains(&c.comparison.as_str())
+            })
+            .map(|c| &c.id)
+            .collect();
         for row in &resolved {
             let id = &row.variant.id;
             let mut checks = vec![];
@@ -115,24 +126,30 @@ impl Assignment {
                     }
                 }
             }
-            if checks.is_empty() {
-                continue;
-            }
             let existing: Vec<_> = bindings
                 .iter()
                 .filter(|b| {
                     b.case_id == case.id && b.revision == case.revision && &b.variant_id == id
                 })
                 .collect();
-            if existing.is_empty() {
+            if existing.is_empty() && !checks.is_empty() {
                 automated.insert(id.clone(), checks);
                 continue;
             }
             // Each target runs one binding. A different profile's checks
             // cannot supply the observations missing from this one.
             for binding in existing {
-                preserved += 1;
                 let bound: BTreeSet<_> = binding.check_ids.iter().collect();
+                if !bound.is_subset(&native_ids) {
+                    for c in bound.difference(&native_ids) {
+                        gaps.push(format!(
+                            "{} / {id} / {c} is unknown or manual. Review the binding in profile {}.",
+                            case.id, binding.profile_id
+                        ));
+                    }
+                } else if !checks.is_empty() {
+                    preserved += 1;
+                }
                 for c in checks.iter().filter(|c| !bound.contains(*c)) {
                     gaps.push(format!(
                         "{} / {id} / {c} is absent from profile {}. Review the native test.",
@@ -243,6 +260,44 @@ pub(crate) mod tests {
         assert_eq!(job.gaps.len(), 2);
         assert!(job.gaps[0].contains("save / named / state is absent from profile linux"));
         assert!(job.gaps[1].contains("save / named / title is absent from profile macos"));
+    }
+
+    #[test]
+    fn hold_bindings_that_also_claim_a_manual_or_unknown_check() {
+        let mut case = sample();
+        case.steps[0].checks.truncate(2);
+        let binding = |profile: &str, ids: &[&str]| Binding {
+            profile_id: profile.into(),
+            case_id: "save".into(),
+            revision: 3,
+            variant_id: "named".into(),
+            native_id: "save_title".into(),
+            check_ids: ids.iter().map(|id| (*id).into()).collect(),
+        };
+        let bound = [
+            binding("linux", &["title", "icon"]),
+            binding("macos", &["title", "removed"]),
+            binding("windows", &["title"]),
+        ];
+        let job = Assignment::prepare(case.clone(), &bound, |_| unreachable!()).unwrap();
+        assert_eq!(job.preserved, 1);
+        assert_eq!(job.manual, 2);
+        assert_eq!(job.gaps.len(), 2);
+        assert!(job.gaps[0].contains("save / named / icon") && job.gaps[0].contains("linux"));
+        assert!(job.gaps[1].contains("save / named / removed") && job.gaps[1].contains("macos"));
+
+        // A bad binding still owns the variant. A second one would conflict.
+        let job = Assignment::prepare(case.clone(), &bound[..1], |_| unreachable!()).unwrap();
+        assert_eq!(job.preserved, 0);
+        assert!(!job.automated.contains_key("named"));
+        assert_eq!(job.automated["empty"], ["title"]);
+
+        case.steps[0].checks[0].manual_by = "editor".into();
+        let job = Assignment::prepare(case, &bound[2..], |_| unreachable!()).unwrap();
+        assert_eq!(job.preserved, 0);
+        assert!(job.automated.is_empty());
+        assert_eq!(job.gaps.len(), 1);
+        assert!(job.gaps[0].contains("save / named / title") && job.gaps[0].contains("windows"));
     }
 
     #[test]
