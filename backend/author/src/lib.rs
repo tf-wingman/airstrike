@@ -3,6 +3,7 @@
 mod assignment;
 mod cargo;
 mod playwright;
+mod prior;
 mod prompt;
 mod proposal;
 mod render;

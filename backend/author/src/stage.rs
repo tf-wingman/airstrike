@@ -6,7 +6,6 @@ use airstrike_cases::Case;
 use airstrike_discovery::{Inventory, redact};
 use airstrike_harness::{Output, Stage};
 use airstrike_planner::{Plan, SCOPE_PATH};
-use airstrike_runner::{Binding, RunProfile};
 use anyhow::{Context, Result, ensure};
 use futures_util::{StreamExt, stream};
 use serde_json::Value;
@@ -35,29 +34,7 @@ impl Drafts {
         for dir in ["tests", "fixtures", "bindings", "profiles"] {
             self.paths.extend(ctx.list(dir)?);
         }
-        let mut bindings = vec![];
-        for path in self
-            .paths
-            .iter()
-            .filter(|p| p.starts_with("bindings/") && p.ends_with(".json"))
-        {
-            let prior: Vec<Binding> = ctx.json(path)?;
-            for binding in prior {
-                let profile = format!("profiles/{}.json", binding.profile_id);
-                if binding.validate().is_err()
-                    || !ctx.json::<RunProfile>(&profile).is_ok_and(|p| {
-                        p.id == binding.profile_id
-                            && p.execution(std::slice::from_ref(&binding.native_id))
-                                .is_ok()
-                    })
-                {
-                    self.out.gaps.push(format!(
-                        "{path} contains a binding that requires review. The record was preserved."
-                    ));
-                }
-                bindings.push(binding);
-            }
-        }
+        let mut prior = crate::prior::Prior::load(ctx, &self.paths, &mut self.out.gaps)?;
         let priorities: BTreeMap<_, _> = plan
             .selected
             .iter()
@@ -89,8 +66,9 @@ impl Drafts {
                 continue;
             };
             covered.extend(case.obligation_ids.iter().cloned());
-            match Assignment::prepare(case, &bindings, |p| ctx.json(p)) {
+            match Assignment::prepare(case, &prior.ready, |p| ctx.json(p)) {
                 Ok(mut job) => {
+                    prior.restrict(&mut job);
                     self.preserved += job.preserved;
                     self.manual += job.manual;
                     self.out.gaps.append(&mut job.gaps);
@@ -140,6 +118,9 @@ impl Drafts {
             .filter_map(|t| t["id"].as_str().or_else(|| t.as_str()))
             .collect();
         let result = render::render(job, &proposal, &targets)?;
+        if proposal.runner.is_some() {
+            crate::prior::check_repairs(job, &result)?;
+        }
         for (path, data) in &result.files {
             if self.paths.contains(path) {
                 ensure!(
@@ -448,5 +429,46 @@ mod tests {
         assert!(again.deliver(&ctx, &job, &[proposal()]).is_err());
         assert!(again.out.files.is_empty());
         assert_eq!(fs::read_to_string(&path).unwrap(), "human edit");
+    }
+
+    #[test]
+    fn rebuild_missing_generated_code_but_never_guess_a_missing_profile() {
+        let (root, ctx, plan) = snapshot();
+        let mut state = Drafts::default();
+        let job = state.load(&ctx, &plan).unwrap().remove(0);
+        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        let mut profile = String::new();
+        for (path, data) in state.out.files {
+            if path.contains("/test_") {
+                continue;
+            }
+            if path.starts_with("profiles/") {
+                profile = path.clone();
+            }
+            let asset = root.path().join(path);
+            fs::create_dir_all(asset.parent().unwrap()).unwrap();
+            fs::write(asset, data).unwrap();
+        }
+        let mut restore = Drafts::default();
+        let job = restore.load(&ctx, &plan).unwrap().remove(0);
+        assert!(job.restore.contains_key("empty"));
+        assert_eq!(restore.preserved, 0);
+        let mut changed = proposal();
+        changed["rows"][0]["targets"] = json!([]);
+        assert!(restore.deliver(&ctx, &job, &[changed]).is_err());
+        restore.deliver(&ctx, &job, &[proposal()]).unwrap();
+        assert_eq!(restore.out.files.len(), 1);
+        assert!(restore.out.files.keys().next().unwrap().contains("/test_"));
+        fs::remove_file(root.path().join(profile)).unwrap();
+        let mut held = Drafts::default();
+        let job = held.load(&ctx, &plan).unwrap().remove(0);
+        assert_eq!(held.preserved, 0);
+        assert!(!job.automated.contains_key("empty"));
+        assert!(
+            held.out
+                .gaps
+                .iter()
+                .any(|s| s.contains("Review the original binding"))
+        );
     }
 }

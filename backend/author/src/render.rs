@@ -81,13 +81,17 @@ pub fn render(job: &Assignment, proposal: &Proposal, targets: &[&str]) -> Result
     let Some(runner) = proposal.runner else {
         return Ok(out);
     };
-    let mut groups: BTreeMap<Vec<String>, Vec<&Row>> = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for row in &proposal.rows {
         let mut targets = row.targets.clone();
         targets.sort();
-        groups.entry(targets).or_default().push(row);
+        let prior = job.restore.get(&row.variant_id).map(|pin| &pin.profile_id);
+        groups
+            .entry((targets, prior))
+            .or_insert_with(Vec::new)
+            .push(row);
     }
-    for (targets, mut rows) in groups {
+    for ((targets, _), mut rows) in groups {
         rows.sort_by_key(|r| &r.variant_id);
         let id = family_id(job, &rows)?;
         let folder = format!("tests/{id}");
