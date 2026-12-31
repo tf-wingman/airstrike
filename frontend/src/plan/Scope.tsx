@@ -1,0 +1,137 @@
+import type { CatalogKind } from './Catalog'
+import { References, type InventoryKind } from './Inventory'
+import { Facts, list, Records, type Review } from './Records'
+
+interface Obligation {
+  id: string
+  operation_id: string
+  surface_ids: string[]
+  suite: string
+  actor: string
+  variant: string
+  initial_state: string
+  event: string
+  observation: string
+  expected: string
+  prohibited: string
+  risk: string
+  boundary: string
+  method: string
+  implementation: string
+  observations: string[]
+  purpose: string
+  evidence: string[]
+  existing_tests: string[]
+  decision: 'include' | 'exclude' | 'defer' | 'needs_decision'
+  required: boolean
+  consequence: number
+  direct_impact: boolean
+  estimate_secs: number | null
+  reason: string
+  activate_when: string
+  selected: boolean
+  selection_reason: string
+}
+
+export interface ScopeData {
+  source_revision: string
+  test_revision: string
+  catalog_version: number
+  budget: { max_cases: number; runner_secs: number; estimated_secs: number; unpriced: number }
+  obligations: Obligation[]
+  selected: string[]
+  required_obligations: string[]
+  gaps: string[]
+}
+
+export interface CaseInfo {
+  id: string
+  title: string
+  revision: number
+  obligation_ids: string[]
+}
+
+interface Props {
+  scope: ScopeData | null
+  review: Review
+  cases?: CaseInfo[]
+  openCase: (id: string) => void
+  open: (kind: InventoryKind | CatalogKind, id?: string) => void
+}
+
+const decisions = {
+  exclude: 'Excluded',
+  defer: 'Deferred',
+  needs_decision: 'Needs a decision',
+  include: 'Included',
+}
+
+function selection(item: Obligation) {
+  if (item.decision !== 'include') return decisions[item.decision]
+  return (item.required ? 'Required' : 'Optional') + (item.selected ? ' · selected' : ' · omitted')
+}
+
+export function Scope({ scope, review, cases, openCase, open }: Props) {
+  if (!scope) return <p className="notice">No scope decisions saved at this revision.</p>
+  const { budget, obligations, selected, required_obligations: required } = scope
+  const order = new Map(selected.map((id, index) => [id, index]))
+  const missing = required.filter(id => !order.has(id))
+  // Display the backend's selection order. Never recalculate selection in the browser.
+  const rows = [...obligations].sort((a, b) => (order.get(a.id) ?? selected.length) - (order.get(b.id) ?? selected.length))
+
+  function detail(row: Obligation) {
+    const matches = cases?.filter(item => item.obligation_ids.includes(row.id))
+    return (
+      <Facts values={{
+        Obligation: <code>{row.id}</code>,
+        Operation: <button className="link" onClick={() => open('operations', row.operation_id)}>{row.operation_id}</button>,
+        Decision: decisions[row.decision], Reason: row.reason,
+        'Budget decision': row.selection_reason || 'No selection recorded',
+        ...(row.activate_when && { 'Revisit when': row.activate_when }),
+        Priority: [row.required ? 'Required' : 'Optional', `Consequence ${row.consequence} of 5`,
+          row.direct_impact ? 'Direct impact' : 'Indirect impact'].join(' · '),
+        'Estimated cost': row.estimate_secs == null ? 'Unpriced' : row.estimate_secs + ' s per family, including setup and cleanup',
+        Purpose: row.purpose, Suite: row.suite, Actor: row.actor, Variant: row.variant,
+        'Initial state': row.initial_state, Event: row.event, Risk: row.risk, Boundary: row.boundary,
+        Observation: row.observation, Expected: row.expected, Prohibited: row.prohibited,
+        Method: row.method && <button className="link" onClick={() => open('methods', row.method)}>{row.method}</button>,
+        Implementation: row.implementation && <button className="link" onClick={() => open('implementations', row.implementation)}>{row.implementation}</button>,
+        Capabilities: list(row.observations), Evidence: list(row.evidence),
+        Interfaces: <References ids={row.surface_ids} open={id => open('surfaces', id)} />,
+        'Existing tests': <References ids={row.existing_tests} open={id => open('tests', id)} />,
+        'Case descriptions': matches
+          ? matches.length ? <div className="row">{matches.map(item => (
+            <button className="link" key={item.id} onClick={() => openCase(item.id)}>
+              {item.title} · r{item.revision}
+            </button>
+          ))}</div> : 'No linked case at this revision'
+          : 'Case links unavailable',
+      }} />
+    )
+  }
+
+  return (
+    <section className="stack">
+      <div>
+        <h2>{selected.length} of {obligations.length} obligations selected</h2>
+        <p className="muted">An obligation is a behavior to verify. One case can verify several behaviors.</p>
+      </div>
+      <Facts values={{
+        Required: `${required.length - missing.length} of ${required.length} selected`,
+        Budget: `${budget.max_cases} case families · ${budget.runner_secs} s of runner time`,
+        Estimate: `${budget.estimated_secs} s · ${budget.unpriced} unpriced`,
+        Inputs: <span>Source <code>{scope.source_revision || 'unknown'}</code> · Tests <code>{scope.test_revision || 'unversioned'}</code> · Catalog v{scope.catalog_version}</span>,
+      }} />
+      {missing.length > 0 && (
+        <div className="notice">
+          <strong>Required work outside the selection</strong>
+          <References ids={missing} open={id => { review.setFilters({}); review.select(id) }} />
+        </div>
+      )}
+      <Records name="Scope decisions" review={review} rows={rows} id={row => row.id}
+        title={row => [row.event || row.operation_id, row.variant].filter(Boolean).join(' · ')}
+        summary={row => row.selected ? row.expected : row.selection_reason || row.reason}
+        category={selection} groupLabel="decisions" details={detail} />
+    </section>
+  )
+}

@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Scope, type ScopeData } from './Scope'
+
+afterEach(cleanup)
+
+const scope: ScopeData = {
+  source_revision: 'abc', test_revision: 'def', catalog_version: 1,
+  budget: { max_cases: 2, runner_secs: 15, estimated_secs: 10, unpriced: 1 },
+  obligations: ['B', 'C', 'A'].map(id => ({
+    id, operation_id: 'save', surface_ids: [], suite: 'Documents', actor: 'Editor', variant: id,
+    initial_state: 'New document', event: 'Save', observation: 'Read', expected: 'Saved', prohibited: '',
+    risk: 'Data loss', boundary: 'Service', method: 'example', implementation: 'service',
+    observations: ['saved'], purpose: 'release', evidence: [], existing_tests: [], decision: 'include',
+    required: true, consequence: 5, direct_impact: true, estimate_secs: id === 'B' ? null : 5,
+    reason: 'Policy', activate_when: '', selected: id !== 'B', selection_reason: id === 'B' ? 'Unknown cost' : 'Fits',
+  })),
+  selected: ['C', 'A'], required_obligations: ['A', 'B', 'C'], gaps: [],
+}
+
+it('preserves the selection order and exposes required omissions and their cost', async () => {
+  const select = vi.fn()
+  const user = userEvent.setup()
+  render(<Scope scope={scope} open={vi.fn()} openCase={vi.fn()}
+    review={{ selected: 'B', select, filters: {}, setFilters: vi.fn() }} />)
+  expect(screen.getAllByText(/Save ·/).map(el => el.textContent)).toEqual(['Save · C', 'Save · A', 'Save · B'])
+  expect(screen.getByRole('button', { name: /Required · omitted/ })).toBeTruthy()
+  expect(screen.getByText('Unpriced')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'B' }))
+  expect(select).toHaveBeenCalledWith('B')
+})
+
+it('links only case descriptions that reference the selected obligation', async () => {
+  const openCase = vi.fn()
+  const user = userEvent.setup()
+  render(<Scope scope={scope} open={vi.fn()} openCase={openCase}
+    review={{ selected: 'C', select: vi.fn(), filters: {}, setFilters: vi.fn() }}
+    cases={[{ id: 'one', title: 'Coalesced', revision: 2, obligation_ids: ['A', 'C'] },
+      { id: 'two', title: 'Unrelated', revision: 1, obligation_ids: ['B'] }]} />)
+  expect(screen.queryByText(/Unrelated/)).toBeNull()
+  await user.click(screen.getByText('Coalesced · r2'))
+  expect(openCase).toHaveBeenCalledWith('one')
+})
