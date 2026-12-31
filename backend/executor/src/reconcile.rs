@@ -174,9 +174,13 @@ impl State {
                 missing.len()
             ));
         }
-        if p.code != Some(0) && !parsed.attempts.iter().any(|n| n.outcome == Failed) {
+        if p.timed_out
+            || p.cancelled
+            || p.code.is_none()
+            || p.code != Some(0) && !parsed.attempts.iter().any(|n| n.outcome == Failed)
+        {
             run.issues.push(format!(
-                "{context}. Runner ended without a normal completion."
+                "{context}. Runner ended abnormally. Session cleanup is unverified."
             ));
         }
         batch.remaining.clear();

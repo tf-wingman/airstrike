@@ -273,3 +273,37 @@ async fn pause_after_collection_then_stop_a_running_process_without_losing_a_fai
     .await
     .unwrap();
 }
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
+async fn session_cleanup_failure_is_visible_even_after_junit_reports_a_pass() {
+    let (_root, ws, mut c) = workspace();
+    file(&ws.tests, "test_api.py", PYTHON);
+    file(
+        &ws.tests,
+        "conftest.py",
+        r#"
+import pytest
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_sessionfinish(session, exitstatus):
+    yield
+    if not session.config.option.collectonly:
+        raise RuntimeError("session cleanup failed")
+"#,
+    );
+    add(
+        &mut c,
+        "prepare",
+        "test_api.py::test_create",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    let (result, _) = run(&c, &ws, Start::New).await;
+    assert_eq!(result.results[0].outcome, Passed);
+    assert!(
+        result
+            .issues
+            .iter()
+            .any(|issue| issue.contains("Session cleanup is unverified"))
+    );
+    assert!(!ws.output.join(".executor/resource-shared").exists());
+}
