@@ -7,7 +7,7 @@ mod paths;
 mod redact;
 mod scan;
 
-pub use paths::ExecutionScope;
+pub use paths::{ExecutionScope, credential_path};
 pub use redact::redact;
 pub use scan::{excerpt, scan};
 

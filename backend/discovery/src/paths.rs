@@ -85,6 +85,9 @@ pub(crate) fn omit(name: &str, directory: bool) -> bool {
     {
         return true;
     }
+    if credential_component(n, directory) {
+        return true;
+    }
     if directory {
         return matches!(
             n,
@@ -97,13 +100,49 @@ pub(crate) fn omit(name: &str, directory: bool) -> bool {
                 | "coverage"
                 | "test-results"
                 | "playwright-report"
-                | "secrets"
-                | "credentials"
-                | "private_keys"
         );
     }
+    false
+}
+
+/// Detect credential locations in a validated snapshot-relative path. This
+/// check also applies to package transfers where generated files are allowed.
+pub fn credential_path(path: &str) -> bool {
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if credential_component(&part.to_ascii_lowercase(), parts.peek().is_some()) {
+            return true;
+        }
+    }
+    false
+}
+
+fn credential_component(n: &str, directory: bool) -> bool {
+    if matches!(
+        n,
+        ".ssh"
+            | ".aws"
+            | ".azure"
+            | ".kube"
+            | ".gnupg"
+            | ".docker"
+            | ".gcloud"
+            | ".npmrc"
+            | ".pypirc"
+            | ".netrc"
+            | ".pgpass"
+            | ".git-credentials"
+            | "secrets"
+            | "credentials"
+            | "private_keys"
+    ) || n == ".env"
+        || n.starts_with(".env.")
+    {
+        return true;
+    }
     // A product module named password.rs is ordinary source.
-    if !is_source(n)
+    !directory
+        && !is_source(n)
         && n.split(['.', '-', '_']).any(|s| {
             matches!(
                 s,
@@ -126,10 +165,6 @@ pub(crate) fn omit(name: &str, directory: bool) -> bool {
                     | "ed25519"
             )
         })
-    {
-        return true;
-    }
-    false
 }
 
 pub(crate) fn generated(name: &str) -> bool {
@@ -306,6 +341,30 @@ pub(crate) fn withhold(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credential_paths_do_not_depend_on_discovery_file_kinds() {
+        for path in [
+            "dist/.env",
+            "vendor/secrets/demo",
+            ".aws/config",
+            "src/.npmrc",
+            ".env.local",
+            "certs/server.PEM",
+            "auth/id_ed25519",
+            "tmp/.ssh/identity",
+        ] {
+            assert!(credential_path(path), "{path}");
+        }
+        for path in [
+            "dist/app",
+            "vendor/ui/css",
+            "src/password.rs",
+            "tests/test_secret.py",
+        ] {
+            assert!(!credential_path(path), "{path}");
+        }
+    }
 
     #[test]
     fn execution_permits_build_inputs_without_exposing_ignored_trees() {
