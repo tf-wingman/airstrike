@@ -1,14 +1,8 @@
-import { Check, CircleDashed, X } from 'lucide-react'
 import { useResource } from '../api'
+import { Status } from '../runs/Status'
 import type { Navigate, Params } from '../types'
 import { implementation, type CaseRecord, type CaseResult, type Tree } from './records'
 import { Facts, FilePreview } from './Sheet'
-
-export function Outcome({ outcome }: { outcome: string }) {
-  const icon = outcome === 'passed' ? <Check color="var(--pass)"/>
-    : outcome === 'failed' ? <X color="var(--fail)"/> : <CircleDashed/>
-  return <span className="row">{icon}{outcome.charAt(0).toUpperCase() + outcome.slice(1)}</span>
-}
 
 export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
   endpoint: string, tree: Tree, record: CaseRecord, navigate: Navigate, refreshKey: number
@@ -75,7 +69,7 @@ export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
             <tbody>{latest.map(result => <tr key={JSON.stringify([result.variant_id, result.target])}>
               <th scope="row">{result.variant_id}</th>
               <td>{result.target || 'No matching target'}</td>
-              <td><Outcome outcome={result.outcome}/></td>
+              <td><Status value={result.outcome}/></td>
               <td>{result.attempt || 'None'}</td>
               <td>
                 <button className="link" onClick={() => openRun(result)}>

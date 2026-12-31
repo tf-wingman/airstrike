@@ -30,6 +30,7 @@ it('links exact attempts and shows missing bindings even when a run passed', asy
   const navigate = vi.fn()
   const view = render(<CaseLinks record={record} tree={tree} endpoint="/api/projects/p" navigate={navigate} refreshKey={0}/>)
   expect(await screen.findByText('Passed')).toBeTruthy()
+  expect(screen.getByText('Blocked').getAttribute('data-state')).toBe('blocked')
   expect(query.mock.calls[0][0]).toBe('/api/projects/p/case-results?case_id=edit&revision=4')
   expect(screen.queryByText('Failed')).toBeNull()
   expect(screen.getByText('Unlinked checks · saved')).toBeTruthy()
