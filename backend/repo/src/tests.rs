@@ -94,6 +94,7 @@ fn snapshot_reads_blobs_and_ignores_working_changes() -> Result<()> {
     let dest = tmp.path().join("snapshot");
     repo.materialize(&test, &dest)?;
     assert!(!dest.join(".git").exists());
+    assert!(!dest.join("other").exists());
     assert!(!dest.join("scripts/link").exists());
     assert!(!dest.join("scripts/new").exists());
     assert_eq!(fs::read(dest.join("scripts/start"))?, b"original");
@@ -117,6 +118,10 @@ fn snapshot_reads_blobs_and_ignores_working_changes() -> Result<()> {
         repo.materialize_source(&input, &source.join("out"))
             .is_err()
     );
+    let selected = tmp.path().join("scoped");
+    repo.materialize_source_if(&input, &selected, |path| path == "other")?;
+    assert_eq!(fs::read(selected.join("other"))?, b"source");
+    assert!(!selected.join("scripts").exists());
     let copy = tmp.path().join("source-copy");
     repo.materialize_source(&input, &copy)?;
     assert_eq!(fs::read(copy.join("scripts/start"))?, b"original");
@@ -206,6 +211,9 @@ fn preserve_edits_and_reject_stale_batches_atomically() -> Result<()> {
     assert_eq!(repo.read(&two, CASE)?, b"draft");
     let last = repo.commit(&three, "Editor", "Delete", &[Change::delete(CASE)])?;
     assert_eq!(repo.history(CASE, 10)?.len(), 3);
+    let pinned = repo.history_at(&two, CASE, 10)?;
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned[0].revision, one);
     assert!(repo.read(&last, CASE).is_err());
     assert!(!repo.tests().join(CASE).exists());
     Ok(())

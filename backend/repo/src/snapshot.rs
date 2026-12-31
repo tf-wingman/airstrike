@@ -33,14 +33,10 @@ impl Repo {
         list(&self.source_git()?, revision, prefix, relative)
     }
 
-    /// Copy pinned test files into an empty disposable directory. Never copy Git
-    /// metadata, symlinks, nested repositories, run outputs or untracked files.
+    /// Copy managed test assets into an empty disposable directory. Never copy
+    /// Git metadata, links, nested repositories, run outputs or unrelated files.
     pub fn materialize(&self, revision: &str, destination: &Path) -> Result<()> {
-        self.export(&checkout(&self.tests)?, revision, destination, |path| {
-            relative(path)
-                && !Path::new(path).starts_with("runs")
-                && !path.to_ascii_lowercase().ends_with(".log")
-        })
+        self.export(&checkout(&self.tests)?, revision, destination, asset)
     }
 
     /// Export regular source files only. Never execute product checkout hooks.
@@ -48,12 +44,24 @@ impl Repo {
         self.export(&self.source_git()?, revision, destination, relative)
     }
 
+    /// Apply the product's source scope before copying any bytes to a worker.
+    pub fn materialize_source_if(
+        &self,
+        revision: &str,
+        destination: &Path,
+        allowed: impl Fn(&str) -> bool,
+    ) -> Result<()> {
+        self.export(&self.source_git()?, revision, destination, |path| {
+            relative(path) && allowed(path)
+        })
+    }
+
     fn export(
         &self,
         git: &Repository,
         revision: &str,
         dest: &Path,
-        allowed: fn(&str) -> bool,
+        allowed: impl Fn(&str) -> bool,
     ) -> Result<()> {
         let dest = destination(dest)?;
         separate(&dest, &self.airstrike)?;
@@ -85,10 +93,15 @@ impl Repo {
 
     /// Newest changes first. Pass an empty path for all changes.
     pub fn history(&self, path: &str, limit: usize) -> Result<Vec<Revision>> {
+        self.history_at(&self.head()?, path, limit)
+    }
+
+    /// Follow the history of a frozen test revision, even if HEAD has moved.
+    pub fn history_at(&self, revision: &str, path: &str, limit: usize) -> Result<Vec<Revision>> {
         ensure!(path.is_empty() || asset(path), "invalid asset path");
         let git = checkout(&self.tests)?;
         let mut log = git.revwalk()?;
-        log.push_head()?;
+        log.push(oid(revision)?)?;
         let mut revisions = Vec::new();
         for id in log {
             if revisions.len() == limit {
@@ -150,7 +163,7 @@ fn files(
     git: &Repository,
     revision: &str,
     prefix: &str,
-    allowed: fn(&str) -> bool,
+    allowed: impl Fn(&str) -> bool,
 ) -> Result<Vec<(String, Oid, i32)>> {
     ensure!(prefix != "/", "invalid prefix");
     let prefix = prefix.strip_suffix('/').unwrap_or(prefix);
