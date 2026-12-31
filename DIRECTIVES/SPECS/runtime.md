@@ -24,14 +24,6 @@ A lower layer cannot increase permissions. Material from the target, frontend, l
 
 Select only the context needed for the assignment. Keep an index of omitted evidence and permit authorized reads by reference. Never truncate required checks or unresolved questions to fit a prompt. Split the assignment if necessary.
 
-## Preserve test data in the prompt
-
-The writer's prompt must convey the required facts from the assigned test description. Wording, layout and the order of independent fields can vary. Background information can be shortened if the change preserves the meaning of the test.
-
-- Rust validates the records, resolves references at their recorded revisions and inserts the required data into a versioned prompt template.
-- Keep each variant's actor, setup, inputs, actions, checks and cleanup together. Preserve action order, observation points, units, limits and prohibited effects. Distinguish an omitted field, `null`, an empty string and the text `"null"`.
-- Before sending, compare the fields used in the prompt with the assigned records by variant, step and check ID. If a required value is missing, changed or attached to the wrong step, stop and report the difference.
-
 ## Codex connection
 
 1. Start a local `codex app-server` process. Use standard input and output for newline-delimited JSON messages. Keep diagnostics separate. Only the backend controls this connection.
