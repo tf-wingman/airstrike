@@ -30,8 +30,8 @@ export function History({ product, navigate, refreshKey }: PageProps) {
         </tr></thead>
         <tbody>{data.map(run => <tr key={run.id}>
           <th scope="row">
-            <button className="link" onClick={() => navigate('runs', { run: run.id })}>
-              {purposes[run.selection.purpose]} · {run.id.slice(0, 8)}
+            <button className="link" title={run.id} onClick={() => navigate('runs', { run: run.id })}>
+              {purposes[run.selection.purpose]} · {run.id.slice(-8)}
             </button>
             <div className="muted"><Timestamp value={run.created_at} /></div>
           </th>

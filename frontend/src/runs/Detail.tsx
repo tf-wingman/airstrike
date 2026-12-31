@@ -122,7 +122,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     <button className="link" onClick={() => navigate('runs')}><ArrowLeft aria-hidden="true" />Run history</button>
     <header className="page-header">
       <div>
-        <h1>{purposes[selection.purpose]} · {run.id.slice(0, 8)}</h1>
+        <h1 title={run.id}>{purposes[selection.purpose]} · {run.id.slice(-8)}</h1>
         <div className="row"><Status value={run.status} /> · {run.trigger} · <Timestamp value={run.created_at} /></div>
       </div>
       <Controls run={run} path={path} refresh={reload} dirty={dirty} />

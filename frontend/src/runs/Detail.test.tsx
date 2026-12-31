@@ -21,7 +21,7 @@ const run = {
 it('pauses new assignments, resumes and confirms stop with the visible generation', async () => {
   const user = userEvent.setup()
   const actions: unknown[] = []
-  let snapshot = run
+  let snapshot = { ...run, id: '019b6f40-32ba-7365-80db-21dfeb380f02' }
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
     if (path.endsWith('/control')) {
       const body = JSON.parse(String(init.body))
@@ -30,8 +30,9 @@ it('pauses new assignments, resumes and confirms stop with the visible generatio
     }
     return Response.json(snapshot)
   }))
-  render(<Runs {...page({ run: 'r1' })} />)
+  render(<Runs {...page({ run: snapshot.id })} />)
   expect(await screen.findByText('1 of 3 assignments · 1 blocked')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Merge · eb380f02' }).title).toBe(snapshot.id)
   expect(screen.getByText('Cleanup · Busy port')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Pause' }))
   await user.click(await screen.findByRole('button', { name: 'Resume' }))
