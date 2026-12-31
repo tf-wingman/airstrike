@@ -1,0 +1,275 @@
+use super::*;
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{DuplexStream, duplex};
+use tokio_util::codec::{Framed, LinesCodec};
+
+struct Mock(Framed<DuplexStream, LinesCodec>);
+
+impl Mock {
+    async fn read(&mut self, method: &str) -> Value {
+        let line = self.0.next().await.unwrap().unwrap();
+        let msg: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(msg["method"], method);
+        msg
+    }
+
+    async fn write(&mut self, msg: Value) {
+        self.0.send(msg.to_string()).await.unwrap();
+    }
+
+    async fn start(mut modify: impl FnMut(&mut Value)) -> (Result<Session>, Self) {
+        let (a, b) = duplex(64 * 1024);
+        let mut server = Self(Framed::new(b, LinesCodec::new()));
+        let client = Client::new("/neutral").timeout(Duration::from_secs(3));
+        let mut thread = json!({
+            "thread":{"id":"ours","ephemeral":true},
+            "isolatedDynamicTools":true, "instructionSources":[],
+            "approvalPolicy":"never","sandbox":{"type":"readOnly","networkAccess":false},
+            "model":MODEL,"reasoningEffort":EFFORT
+        });
+        modify(&mut thread);
+        server.write(json!({"id":1,"result":{}})).await;
+        server.write(json!({"id":2,"result":thread})).await;
+        let session = Session::start(&client, Rpc::mock(a), "designer".into()).await;
+        let init = server.read("initialize").await;
+        assert_eq!(init["params"]["capabilities"]["experimentalApi"], true);
+        server.read("initialized").await;
+        let request = server.read("thread/start").await;
+        let p = &request["params"];
+        assert_eq!(p["developerInstructions"], "designer");
+        assert_eq!(p["isolatedDynamicTools"], true);
+        assert_eq!(p["dynamicTools"], json!([]));
+        assert_eq!(p["environments"], json!([]));
+        assert_eq!(p["allowProviderModelFallback"], false);
+        assert_eq!(p["ephemeral"], true);
+        assert_eq!(p["sandbox"], "read-only");
+        (session, server)
+    }
+
+    async fn turn(&mut self) {
+        self.write(json!({"id":3,"result":{"turn":{"id":"current","status":"inProgress"}}}))
+            .await;
+    }
+
+    async fn event(&mut self, method: &str, fields: Value) {
+        let mut params = json!({"threadId":"ours","turnId":"current"});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        self.write(json!({"method":method,"params":params})).await;
+    }
+
+    async fn answer(&mut self, text: &str) {
+        self.event(
+            "item/completed",
+            json!({"item":{
+                "type":"agentMessage","phase":"final_answer","text":text
+            }}),
+        )
+        .await;
+    }
+
+    async fn done(&mut self, status: &str) {
+        self.write(json!({"method":"turn/completed","params":{
+            "threadId":"ours","turn":{"id":"current","status":status}
+        }}))
+        .await;
+    }
+}
+
+fn schema() -> Value {
+    json!({"type":"object","properties":{"ok":{"type":"boolean"}},
+           "required":["ok"],"additionalProperties":false})
+}
+
+fn request() -> Request {
+    Request::new("designer", "answer").schema(schema())
+}
+
+#[tokio::test]
+async fn isolate_before_sending_evidence() {
+    for (key, value) in [
+        ("isolatedDynamicTools", json!(false)),
+        ("instructionSources", json!(["AGENTS.md"])),
+        ("model", json!("different")),
+        ("reasoningEffort", json!("low")),
+        ("sandbox", json!({"type":"dangerFullAccess"})),
+    ] {
+        assert!(
+            Mock::start(|reply| reply[key] = value.clone())
+                .await
+                .0
+                .is_err()
+        );
+    }
+    let (session, _) = Mock::start(|_| {}).await;
+    let mut session = session.unwrap();
+    assert!(
+        session
+            .turn(Request::new("other", "prompt"), None, None)
+            .await
+            .is_err()
+    );
+    assert!(
+        session
+            .turn(request().image("file:///unavailable"), None, None)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn require_correct_turn_and_schema_and_keep_progress_separate() {
+    let (session, mut server) = Mock::start(|_| {}).await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    // The daemon can deliver notifications before acknowledging turn/start.
+    server
+        .event("item/agentMessage/delta", json!({"delta":"stream"}))
+        .await;
+    server.turn().await;
+    server
+        .event("model/rerouted", json!({"threadId":"other"}))
+        .await;
+    server.answer(r#"{"ok":true}"#).await;
+    server
+        .event(
+            "item/completed",
+            json!({"turnId":"stale","item":{"type":"agentMessage","text":"stale"}}),
+        )
+        .await;
+    server
+        .event(
+            "item/completed",
+            json!({"item":{"type":"agentMessage","phase":"commentary","text":"ignore"}}),
+        )
+        .await;
+    server
+        .event(
+            "thread/tokenUsage/updated",
+            json!({"tokenUsage":{"total":123}}),
+        )
+        .await;
+    server.done("completed").await;
+    let req = request().image("data:image/png;base64,YQ==");
+    let reply = session.unwrap().turn(req, Some(tx), None).await.unwrap();
+    let turn = server.read("turn/start").await;
+    assert_eq!(turn["params"]["model"], MODEL);
+    assert_eq!(turn["params"]["effort"], EFFORT);
+    assert_eq!(turn["params"]["outputSchema"], schema());
+    assert_eq!(turn["params"]["input"][1]["type"], "image");
+    assert!(matches!(rx.recv().await, Some(Event::Started{turn_id, ..}) if turn_id=="current"));
+    assert!(matches!(rx.recv().await, Some(Event::Delta{text}) if text=="stream"));
+    assert_eq!(reply.json.unwrap(), json!({"ok":true}));
+    assert_eq!(reply.usage.unwrap()["total"], 123);
+}
+
+#[tokio::test]
+async fn fail_on_invalid_schema_result_or_failed_turn() {
+    for (answer, status) in [
+        ("not json", "completed"),
+        (r#"{"ok":1}"#, "completed"),
+        (r#"{"ok":true}"#, "failed"),
+        (r#"{"ok":true}"#, "interrupted"),
+    ] {
+        let (session, mut server) = Mock::start(|_| {}).await;
+        server.turn().await;
+        server.answer(answer).await;
+        server.done(status).await;
+        let mut session = session.unwrap();
+        assert!(session.turn(request(), None, None).await.is_err());
+        assert!(!session.reusable);
+    }
+}
+
+#[tokio::test]
+async fn reject_unfinished_or_rerouted_output() {
+    for disconnect in [true, false] {
+        let (session, mut server) = Mock::start(|_| {}).await;
+        server.turn().await;
+        server.answer(r#"{"ok":true}"#).await;
+        if !disconnect {
+            server
+                .event("model/rerouted", json!({"toModel":"other"}))
+                .await;
+        }
+        if disconnect {
+            tokio::io::AsyncWriteExt::shutdown(server.0.get_mut())
+                .await
+                .unwrap();
+        }
+        let error = session
+            .unwrap()
+            .turn(request(), None, None)
+            .await
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains(if disconnect {
+            "disconnected"
+        } else {
+            "rerouted"
+        }));
+    }
+}
+
+#[tokio::test]
+async fn steer_only_the_current_turn_and_interrupt() {
+    let (session, mut server) = Mock::start(|_| {}).await;
+    let (sender, controls) = mpsc::channel(3);
+    let (events, mut logs) = mpsc::unbounded_channel();
+    server.turn().await;
+    let task = tokio::spawn(async move {
+        session
+            .unwrap()
+            .turn(request(), Some(events), Some(controls))
+            .await
+    });
+    server.read("turn/start").await;
+    for id in ["stale", "current"] {
+        sender
+            .send(Control::Steer {
+                expected_turn_id: id.into(),
+                text: id.into(),
+            })
+            .await
+            .unwrap();
+    }
+    let msg = server.read("turn/steer").await;
+    assert_eq!(msg["params"]["expectedTurnId"], "current");
+    assert_eq!(msg["params"]["input"][0]["text"], "current");
+    sender.send(Control::Interrupt).await.unwrap();
+    let msg = server.read("turn/interrupt").await;
+    assert_eq!(msg["params"]["turnId"], "current");
+    server.done("interrupted").await;
+    assert!(
+        task.await
+            .unwrap()
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("interrupted")
+    );
+    assert!(matches!(logs.recv().await, Some(Event::Started { .. })));
+    assert!(matches!(
+        logs.recv().await,
+        Some(Event::SteerRejected { .. })
+    ));
+}
+
+#[tokio::test]
+#[ignore = "sends a short synthetic assignment to each local Codex transport"]
+async fn live_isolated_json_turn() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    for transport in [Transport::Proxy, Transport::Stdio] {
+        let req =
+            Request::new("Reply with a JSON object.", r#"Return {"ok":true}."#).schema(schema());
+        let reply = Client::new(scratch.path())
+            .transport(transport)
+            .timeout(Duration::from_secs(90))
+            .run(req)
+            .await?;
+        assert_eq!(reply.model, MODEL);
+        assert_eq!(reply.json, Some(json!({"ok":true})));
+    }
+    Ok(())
+}
