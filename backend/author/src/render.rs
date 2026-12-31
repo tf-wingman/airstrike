@@ -18,6 +18,15 @@ pub(crate) fn digest(data: &[u8]) -> String {
 }
 
 fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
+    // A missing script retains its original profile, including the names
+    // produced before design fingerprints were part of profile IDs.
+    if let Some(pin) = job
+        .restore
+        .get(&rows[0].variant_id)
+        .filter(|pin| !pin.replace)
+    {
+        return Ok(pin.profile_id.clone());
+    }
     let case = &job.case;
     let slug: String = case
         .id
@@ -32,7 +41,12 @@ fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
         })
         .collect();
     let variants = rows.iter().map(|r| &r.variant_id).collect::<Vec<_>>();
-    let suffix = digest(&serde_json::to_vec(&(&case.id, case.revision, variants))?);
+    let suffix = digest(&serde_json::to_vec(&(
+        &case.id,
+        case.revision,
+        variants,
+        &job.design_digest,
+    ))?);
     Ok(format!("case_{slug}_r{}_{suffix}", case.revision))
 }
 
@@ -89,7 +103,11 @@ pub fn render(job: &Assignment, proposal: &Proposal, targets: &[&str]) -> Result
     for row in &proposal.rows {
         let mut targets = row.targets.clone();
         targets.sort();
-        let prior = job.restore.get(&row.variant_id).map(|pin| &pin.profile_id);
+        let pin = job.restore.get(&row.variant_id);
+        if let Some(pin) = pin {
+            pin.check_limits(proposal, &targets)?;
+        }
+        let prior = pin.map(|pin| &pin.profile_id);
         groups
             .entry((targets, prior))
             .or_insert_with(Vec::new)

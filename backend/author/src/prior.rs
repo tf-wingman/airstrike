@@ -25,6 +25,7 @@ fn identity(binding: &Binding) -> Identity {
 #[derive(Debug, Serialize)]
 pub struct Restore {
     pub(crate) profile_id: String,
+    pub(crate) replace: bool,
     runner: Runner,
     targets: Vec<String>,
     prerequisites: Vec<String>,
@@ -32,11 +33,37 @@ pub struct Restore {
     check_ids: Vec<String>,
 }
 
+impl Restore {
+    fn same_limits(&self, other: &Self) -> bool {
+        self.runner == other.runner
+            && self.targets == other.targets
+            && self.prerequisites == other.prerequisites
+            && self.resources == other.resources
+    }
+
+    pub(crate) fn check_limits(
+        &self,
+        proposal: &crate::proposal::Proposal,
+        targets: &[String],
+    ) -> Result<()> {
+        ensure!(
+            Some(self.runner) == proposal.runner
+                && self.targets == targets
+                && self.prerequisites == proposal.prerequisites
+                && self.resources == proposal.resources,
+            "Preserve the runner, targets, prerequisites and resources of {}.",
+            self.profile_id
+        );
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Prior {
     pub ready: Vec<Binding>,
     held: BTreeSet<Identity>,
     missing: BTreeMap<Identity, Restore>,
+    designs: Option<BTreeMap<String, String>>,
 }
 
 impl Prior {
@@ -46,7 +73,14 @@ impl Prior {
         selected: &[Case],
         gaps: &mut Vec<String>,
     ) -> Result<Self> {
-        let mut prior = Self::default();
+        let mut prior = Self {
+            designs: ctx
+                .evidence
+                .get("design_digests")
+                .map(|value| serde_json::from_value(value.clone()))
+                .transpose()?,
+            ..Self::default()
+        };
         let active: BTreeSet<_> = selected
             .iter()
             .map(|c| (c.id.as_str(), c.revision))
@@ -71,10 +105,11 @@ impl Prior {
                     continue;
                 }
                 let key = identity(&binding);
-                match current.get(&key) {
+                let replace = match current.get(&key) {
                     // A later binding for the same variant supersedes a stale one.
                     Some(valid) if !valid.contains(&binding) => continue,
-                    Some(_) => {}
+                    Some(_) => false,
+                    None if verified.is_some() && prior.designs.is_some() => true,
                     None => {
                         prior.held.insert(key);
                         let reason = if verified.is_some() {
@@ -85,11 +120,22 @@ impl Prior {
                         issues.insert(format!("{path} / {reason}"));
                         continue;
                     }
-                }
-                let available = prior.inspect(ctx, paths, path, &binding);
+                };
+                let available = prior.inspect(ctx, paths, path, &binding, replace);
                 match available {
                     Ok(None) => prior.ready.push(binding),
                     Ok(Some(restore)) => {
+                        if prior
+                            .missing
+                            .get(&key)
+                            .is_some_and(|old| !old.same_limits(&restore))
+                        {
+                            prior.held.insert(key);
+                            issues.insert(format!(
+                                "{path} / Conflicting prior profile limits. Review the variant."
+                            ));
+                            continue;
+                        }
                         prior.missing.insert(key, restore);
                     }
                     Err(error) => {
@@ -111,6 +157,7 @@ impl Prior {
         paths: &BTreeSet<String>,
         path: &str,
         b: &Binding,
+        replace: bool,
     ) -> Result<Option<Restore>> {
         b.validate()?;
         let id = &b.profile_id;
@@ -119,6 +166,28 @@ impl Prior {
         p.execution(std::slice::from_ref(&b.native_id))?;
         let generated = path == format!("bindings/{id}.json") && id.starts_with("case_");
         let root = format!("tests/{id}");
+        if replace {
+            let original_args = match p.runner {
+                Runner::Pytest => vec![root.clone()],
+                Runner::Cargo => vec![
+                    "--manifest-path".into(),
+                    format!("{root}/Cargo.toml"),
+                    "--lib".into(),
+                ],
+                Runner::Playwright => {
+                    vec!["--config".into(), format!("{root}/playwright.config.js")]
+                }
+            };
+            ensure!(
+                generated
+                    && p.args == original_args
+                    && p.env.is_empty()
+                    && p.depends_on.is_empty()
+                    && p.retries == 0
+                    && p.timeout_secs == 300,
+                "Design changed. Review the custom profile before replacing its test"
+            );
+        }
         let script = match p.runner {
             Runner::Pytest => b.native_id.split_once("::").unwrap().0.to_owned(),
             Runner::Cargo if generated => format!("{root}/lib.rs"),
@@ -126,7 +195,7 @@ impl Prior {
             // No fixed source-file convention for custom Rust and Playwright suites.
             _ => return Ok(None),
         };
-        if paths.contains(&script) {
+        if !replace && paths.contains(&script) {
             if generated {
                 let required: &[&str] = match p.runner {
                     Runner::Pytest => &["rows.json"],
@@ -142,11 +211,12 @@ impl Prior {
         }
         ensure!(
             generated && script.starts_with(&format!("{root}/")),
-            "User-managed script is missing"
+            "Review the user-managed script"
         );
         // Do not expose other profile fields such as environment or command arguments.
         Ok(Some(Restore {
             profile_id: id.clone(),
+            replace,
             runner: p.runner,
             targets: p.targets,
             prerequisites: p.prerequisites,
@@ -156,12 +226,25 @@ impl Prior {
     }
 
     pub fn restrict(&mut self, job: &mut Assignment) {
-        job.automated.retain(|variant, _| {
+        if let Some(designs) = &self.designs {
+            let Some(digest) = designs.get(&job.case.id).filter(|v| !v.is_empty()) else {
+                job.gaps.push(format!("{} has no verified design. Review the primary suite, fixtures, rules and source pins.", job.case.id));
+                job.automated.clear();
+                job.preserved = 0;
+                job.manual = 0;
+                return;
+            };
+            job.design_digest = Some(digest.clone());
+        }
+        job.automated.retain(|variant, checks| {
             let key = (job.case.id.clone(), job.case.revision, variant.clone());
             if self.held.contains(&key) {
                 return false;
             }
-            if let Some(old) = self.missing.remove(&key) {
+            if let Some(mut old) = self.missing.remove(&key) {
+                if old.replace {
+                    old.check_ids.clone_from(checks);
+                }
                 job.restore.insert(variant.clone(), old);
             }
             true
@@ -172,7 +255,7 @@ impl Prior {
 /// The normal delivery check then compares the entire binding and profile
 /// with their original bytes. A proposal cannot widen access during a repair.
 pub fn check_repairs(job: &Assignment, output: &Output) -> Result<()> {
-    for pin in job.restore.values() {
+    for pin in job.restore.values().filter(|pin| !pin.replace) {
         ensure!(
             output
                 .files
@@ -182,4 +265,110 @@ pub fn check_repairs(job: &Assignment, output: &Output) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{assignment::tests::sample, proposal::tests::proposal, render::render};
+    use airstrike_codex::Client;
+    use airstrike_harness::Project;
+    use serde_json::{Value, json};
+    use std::fs;
+    use tokio::sync::mpsc;
+
+    fn load(ctx: &Stage, case: &Case, setup: &str) -> Result<Assignment> {
+        let mut paths = BTreeSet::new();
+        for dir in ["bindings", "tests", "profiles"] {
+            paths.extend(ctx.list(dir)?);
+        }
+        let mut gaps = vec![];
+        let mut prior = Prior::load(ctx, &paths, std::slice::from_ref(case), &mut gaps)?;
+        assert!(gaps.is_empty(), "{gaps:?}");
+        let mut job = Assignment::prepare(case.clone(), &prior.ready, |path| ctx.json(path))?;
+        job.include_suite(serde_json::from_value(json!({
+            "schema_version":1,"id":"docs","revision":1,"title":"Documents",
+            "purpose":"Persistence","boundary":"API","setup":setup,"case_ids":["save"]
+        }))?)?;
+        prior.restrict(&mut job);
+        Ok(job)
+    }
+
+    #[test]
+    fn changed_inputs_produce_distinct_profiles_and_retain_only_current_bindings() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut ctx = Stage::new(
+            "implement",
+            Project::default(),
+            None,
+            dir.path().into(),
+            String::new(),
+            Value::Null,
+            Client::new(dir.path()),
+            0,
+            mpsc::unbounded_channel().0,
+        );
+        let mut case = sample();
+        case.steps[0].checks.truncate(1);
+        case.variants.truncate(1);
+        case.fixtures.insert("record".into(), "v1".into());
+        fs::create_dir(dir.path().join("fixtures"))?;
+        let mut profiles = BTreeSet::new();
+        for (fingerprint, setup, name) in [
+            ("original", "New editor", "Draft"),
+            ("new-setup", "Shared editor", "Draft"),
+            ("new-fixture", "Shared editor", "Final"),
+        ] {
+            let record = json!({"id":"record","version":"v1","name":name});
+            fs::write(dir.path().join("fixtures/record.json"), record.to_string())?;
+            ctx.evidence = json!({"valid_bindings":[],"design_digests":{"save":fingerprint}});
+            let assignment = load(&ctx, &case, setup)?;
+            assert_eq!(assignment.preserved, 0);
+            assert_eq!(assignment.automated["empty"], ["title"]);
+            assert_eq!(assignment.references["fixtures/record.json"], record);
+            if !profiles.is_empty() {
+                assert!(assignment.restore["empty"].replace);
+                let mut wider = proposal();
+                wider["rows"][0]["targets"] = json!([]);
+                assert!(render(&assignment, &serde_json::from_value(wider)?, &["local"]).is_err());
+            }
+            let output = render(
+                &assignment,
+                &serde_json::from_value(proposal())?,
+                &["local"],
+            )?;
+            check_repairs(&assignment, &output)?;
+            for (path, content) in &output.files {
+                let file = dir.path().join(path);
+                if path.starts_with("bindings/") {
+                    let rows: Value = serde_json::from_str(content)?;
+                    assert!(profiles.insert(rows[0]["profile_id"].as_str().unwrap().to_owned()));
+                    ctx.evidence["valid_bindings"] = rows;
+                }
+                if file.exists() {
+                    assert!(path.starts_with("tests/support/"));
+                    assert_eq!(fs::read_to_string(file)?, *content);
+                } else {
+                    fs::create_dir_all(file.parent().unwrap())?;
+                    fs::write(file, content)?;
+                }
+            }
+            let repeated = load(&ctx, &case, setup)?;
+            assert_eq!(repeated.preserved, 1);
+            assert!(repeated.automated.is_empty());
+            assert!(repeated.gaps.is_empty());
+        }
+        assert_eq!(profiles.len(), 3);
+        ctx.evidence["design_digests"] = json!({});
+        let invalid = load(&ctx, &case, "Shared editor")?;
+        assert_eq!(invalid.preserved, 0);
+        assert!(invalid.automated.is_empty());
+        assert!(
+            invalid
+                .gaps
+                .iter()
+                .any(|g| g.contains("no verified design"))
+        );
+        Ok(())
+    }
 }

@@ -14,6 +14,8 @@ pub struct Assignment {
     pub case: Case,
     pub resolved: Vec<ResolvedCase>,
     pub references: BTreeMap<String, Value>,
+    #[serde(skip)]
+    pub(crate) design_digest: Option<String>,
     pub(crate) restore: BTreeMap<String, crate::prior::Restore>,
     pub automated: BTreeMap<String, Vec<String>>,
     pub gaps: Vec<String>,
@@ -139,6 +141,7 @@ impl Assignment {
             case,
             resolved,
             references,
+            design_digest: None,
             automated,
             restore: BTreeMap::new(),
             gaps,
