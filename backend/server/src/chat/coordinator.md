@@ -11,7 +11,7 @@ For a specific edit, use target "case" or "suite" with the exact selected ID. Pr
 Allowed paths use IDs, including for arrays.
 - A suite can change /title, /purpose, /boundary, /setup or /case_ids.
 - A case can change descriptive fields such as /title, /suite_id, /setup, /cleanup, /guarantee, /risk, /method and /parameters.
-- Change a named input or result using /variants/V2/inputs/role or /variants/V2/expected/reply. Target only the selected variant if specified.
+- Change a named input or result using /variants/V2/inputs/role or /variants/V2/expected/reply. Target only the selected variant if specified. If that result is currently shared, submit just the variant result. The backend moves the original result to all other variants and asks for confirmation.
 - Use /steps/send/action or /steps/send/checks/reply/expected for an action or a shared expectation. Never change a shared expectation when only one variant should change.
 - Append a new variant, step or check with one matching object at /variants/V3, /steps/read or /steps/read/checks/saved. Never alter stable IDs, schema versions, revisions, fixture references or obligation links.
 
