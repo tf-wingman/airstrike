@@ -172,7 +172,7 @@ impl Design {
                 revision: 1,
                 obligations: rows,
             };
-            match self.existing(&mut work, cases, revise) {
+            match self.existing(&mut work, cases, &seen, revise) {
                 Ok(true) => pending.push(work),
                 Ok(false) => {
                     if let Some(case) = cases.get(&work.id) {
@@ -189,6 +189,7 @@ impl Design {
         &mut self,
         work: &mut Assignment,
         cases: &BTreeMap<String, Case>,
+        selected: &BTreeSet<&String>,
         revise: bool,
     ) -> Result<bool> {
         let ids: BTreeSet<_> = work.obligations.iter().map(|o| &o.id).collect();
@@ -202,8 +203,14 @@ impl Design {
             );
             return Ok(true);
         };
+        // A new plan can narrow a generated family. Stop if another active
+        // assignment also owns part of the previous family.
         ensure!(
-            owners.next().is_none() && case.obligation_ids.iter().all(|id| ids.contains(id)),
+            owners.next().is_none()
+                && case
+                    .obligation_ids
+                    .iter()
+                    .all(|id| !selected.contains(id) || ids.contains(id)),
             "Existing cases overlap. Review grouping before changing them."
         );
         work.id.clone_from(&case.id);
@@ -403,6 +410,49 @@ mod tests {
         let family = index.families.get_mut(&case.id).unwrap();
         family.links[0].check_ids = vec!["removed".into()];
         assert!(index.verified_links(&case, &plan).is_err());
+    }
+
+    #[test]
+    fn narrow_an_unedited_family_but_hold_a_split_between_active_assignments() {
+        let mut index = Design::new("s".into());
+        let plan = select("s", "r", 1, 10, vec![item("owner"), item("viewer")], vec![]);
+        let empty = BTreeMap::new();
+        let job = index
+            .pending(&plan, &BTreeMap::new(), &empty, false)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "schema_version":1,"revision":1,"id":job.id,"suite_id":job.suite_id,
+            "title":"Read a file","obligation_ids":plan.selected
+        }))
+        .unwrap();
+        index.record(&job, &case, vec![]).unwrap();
+        let cases = BTreeMap::from([(case.id.clone(), case)]);
+        let owner = item("owner");
+        let mut viewer = item("viewer");
+        viewer.decision = "exclude".into();
+        let reduced = select("s", "r", 1, 10, vec![owner.clone(), viewer.clone()], vec![]);
+        let next = index
+            .pending(&reduced, &cases, &empty, false)
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(next.id, job.id);
+        assert_eq!(next.revision, 2);
+        assert_eq!(next.obligations.len(), 1);
+        assert_eq!(next.obligations[0].variant, "owner");
+        assert!(index.gaps.is_empty());
+        viewer.decision = "include".into();
+        viewer.boundary = "Different component".into();
+        let split = select("s", "r", 2, 20, vec![owner, viewer], vec![]);
+        assert!(
+            index
+                .pending(&split, &cases, &empty, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(index.gaps.len(), 2);
     }
 
     #[test]
