@@ -82,13 +82,16 @@ pub(super) fn worker_path(path: &str) -> bool {
     let Some((invocation, file)) = path.split_once('/') else {
         return false;
     };
-    invocation.strip_prefix("invocation-").is_some_and(|id| {
+    if !invocation.strip_prefix("invocation-").is_some_and(|id| {
         id.parse::<u64>()
-            .is_ok_and(|serial| id == serial.to_string())
-    }) && matches!(
+            .is_ok_and(|serial| serial > 0 && id == serial.to_string())
+    }) {
+        return false;
+    }
+    matches!(
         file,
         "stdout.log" | "stderr.log" | "process.json" | "events.jsonl" | "junit.xml"
-    )
+    ) || airstrike_executor::is_screenshot(file)
 }
 
 fn references(result: &RunResult) -> BTreeSet<&str> {
@@ -290,6 +293,7 @@ mod tests {
     #[test]
     fn evidence_paths_are_exact_worker_outputs() {
         assert!(worker_path("invocation-12/stdout.log"));
+        assert!(worker_path("invocation-12/screenshot-1-2.png"));
         for name in [
             "report.md",
             ".executor/campaign.json",
@@ -298,6 +302,11 @@ mod tests {
             "invocation-007/stdout.log",
             "invocation-test/stderr.log",
             "invocation-4/private.txt",
+            "invocation-0/screenshot-1-1.png",
+            "invocation-1/screenshot-01-1.png",
+            "invocation-1/screenshot-1-1.png/extra",
+            "invocation-1/../screenshot-1-1.png",
+            "invocation-1/other.png",
             "x/invocation-1/stdout.log",
         ] {
             assert!(!worker_path(name));
@@ -358,21 +367,36 @@ mod tests {
         let revision = repo.init()?;
         let frozen: Frozen = serde_json::from_value(json!({
             "campaign":{"run_id":"sample","test_revision":revision,"source_revision":"build",
-             "cases":[],"bindings":[],"profiles":[],"selected":[],"targets":[],"limits":{}},
+             "cases":[],"bindings":[],"profiles":[],"targets":[],"limits":{},
+             "selected":[{"case_id":"view","variant_id":"main"}]},
             "meta":{},"template":{"schema_version":1,"revision":1},"version":"1",
             "package_sha256":null,"routes":{},"include":[],"exclude":[],"inspect_tests":false
         }))?;
+        let screenshot = "invocation-1/screenshot-1-1.png";
         let sample: RunResult = serde_json::from_value(json!({
             "run_id":"sample","test_revision":revision,"source_revision":"build","state":"completed",
-            "results":[],"issues":["bad\0message"],"unknown":["id\0name"],"events":[{
+            "results":[{"case_id":"view","revision":1,"variant_id":"main","target":"local",
+                "build":"build","profile_id":"browser","native_id":"view","outcome":"failed",
+                "reason":"wrong page","attempts":[{"attempt":1,"native_attempt":1,"started":true,
+                    "outcome":"failed","reason":"wrong page","checks":[],"trials":0,
+                    "evidence":[screenshot]}]}],
+            "issues":["bad\0message"],"unknown":["id\0name"],"events":[{
                 "time":"2026-06-30T10:00:00Z","source":"local","sequence":1,"attempt":1,"case_id":"",
                 "variant_id":"","step_id":"","event":"chronology","evidence":"invocation-1/stdout.log"
             }],"discovered":0,"collected":0,"elapsed_ms":10,"runner_ms":0
         }))?;
         let raw = "invocation-1/stdout.log";
         repo.write_output("sample", raw, b"private output")?;
+        let bytes = b"\x89PNG\r\n\x1a\n\x00";
+        repo.write_output("sample", screenshot, bytes)?;
         let saved = prepare(&repo, &frozen, sample.clone(), Digests::new(), 1)?;
         assert!(saved.error.is_empty());
+        assert!(
+            saved
+                .output
+                .report_html
+                .contains(&format!("href=\"{screenshot}\""))
+        );
         let db = serde_json::to_string(&(&saved.output, &saved.result))?;
         assert!(!db.contains("private output") && !db.contains("chronology"));
         assert!(!contains_nul(&json!((&saved.output, &saved.result))));
@@ -380,12 +404,14 @@ mod tests {
         assert!(saved.result.events.is_empty());
         assert!(String::from_utf8(repo.read_output("sample", "log.md")?)?.contains("chronology"));
         let known: Digests = saved.paths.into_iter().zip(saved.hashes).collect();
+        assert_eq!(known[screenshot], digest(bytes));
         assert!(unavailable(Some(&repo), "sample", &sample, &known, 1).is_empty());
         let original = repo.read_output("sample", "report.html")?;
         std::fs::write(repo.output_dir("sample")?.join(raw), "changed")?;
+        std::fs::remove_file(repo.output_dir("sample")?.join(screenshot))?;
         assert_eq!(
             unavailable(Some(&repo), "sample", &sample, &known, 1),
-            [raw]
+            [screenshot, raw]
         );
         prepare(&repo, &frozen, sample, known, 2)?;
         assert_eq!(repo.read_output("sample", "report.html")?, original);
