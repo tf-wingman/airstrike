@@ -33,6 +33,14 @@ The worker can also use `/usr/bin/pytest`, `/usr/bin/cargo` and `/usr/bin/playwr
 
 The child sees private loopback, a fresh home and a restricted environment. Use non-secret `TEST_*` values only. Keep credentials out of snapshots and test data. Output filtering can mask known literals and common credential patterns. It cannot recognize every secret.
 
+## Optional browser evidence
+
+Set `TEST_CAPTURE_SCREENSHOTS` to `"1"` in a Playwright profile only when the page is safe to record. Use synthetic data. The worker strips PNG metadata but cannot remove sensitive text from pixels.
+
+For execution the adapter reserves up to six `screenshot-<row>-<attempt>.png` names. Both numbers start at one. The sandbox reads only those names in `/output`. The executor keeps images for matching failed attempts in the Git-ignored run directory. Links, malformed images and oversized files are unavailable.
+
+Use still 8-bit RGB or RGBA PNGs with at most 4,096 pixels per side and 8,847,360 pixels in total. Both the source image and its sanitized base64 payload must fit the smaller of 4 MiB and the configured per-file limit.
+
 ## Limits and interruption
 
 - The worker drains standard output and error. It caps each captured stream and file separately and reports truncation. The local cap is configurable up to 64 MiB per item.
