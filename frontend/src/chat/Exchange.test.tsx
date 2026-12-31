@@ -2,10 +2,19 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import { Exchange } from './Exchange'
+import { ContextLabel, Exchange } from './Exchange'
 import type { Turn } from './useConversation'
 
 afterEach(cleanup)
+
+it('distinguishes nearby runs by suffix while keeping the Git revision prefix', () => {
+  const runs = ['019535ab-d15b-7073-8acb-1c24c09a832f', '019535ab-d15c-71fe-8752-79feee68a811']
+  render(<>{runs.map(run => <ContextLabel key={run} product="Documents" page="runs"
+    context={{run, revision: 'abc123de4567'}} />)}</>)
+  expect(screen.getByText('Runs · c09a832f · abc123de')).toBeTruthy()
+  expect(screen.getByText('Runs · ee68a811 · abc123de')).toBeTruthy()
+  for (const run of runs) expect(screen.getByText(run)).toBeTruthy()
+})
 
 function props(status: Turn['status']) {
   const turn: Turn = {

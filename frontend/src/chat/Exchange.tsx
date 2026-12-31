@@ -13,7 +13,7 @@ interface LabelProps {
 
 /** The summary stays compact. Expand it to see the complete request target. */
 export function ContextLabel({context: c, page, product}: LabelProps) {
-  const target = c.case_id || c.suite || c.object_id || c.run?.slice(0, 8)
+  const target = c.case_id || c.suite || c.object_id || c.run?.slice(-8)
   const summary = [pages[page], target, c.variant, c.check_id, c.revision?.slice(0, 8)].filter(Boolean)
   const entries = [
     ['Product', product], ['Suite', c.suite], ['Case', c.case_id], ['Variant', c.variant],
