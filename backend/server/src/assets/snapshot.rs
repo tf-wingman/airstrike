@@ -20,6 +20,8 @@ pub(crate) struct Tree {
     pub suites: Vec<Suite>,
     pub cases: Vec<Case>,
     pub procedures: Vec<Procedure>,
+    pub journeys: Vec<Case>,
+    pub journey_sources: BTreeMap<String, String>,
     pub profiles: Vec<RunProfile>,
     pub bindings: Vec<Binding>,
     pub accepted: BTreeMap<String, u32>,
@@ -67,6 +69,10 @@ impl Tree {
             "cases" => {
                 let case: Case = serde_json::from_slice(&data()?)?;
                 ensure!(id == case.id, "Case ID does not match the path.");
+                ensure!(
+                    !id.starts_with(super::JOURNEY),
+                    "IDs starting with journey. are reserved for procedures."
+                );
                 case.validate(Mode::Draft)?;
                 self.cases.push(case);
             }

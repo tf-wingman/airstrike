@@ -62,6 +62,10 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
     let value = match edit.path.split_once('/') {
         Some(("cases", _)) => {
             let mut case: Case = serde_json::from_value(edit.value.clone())?;
+            ensure!(
+                !case.id.starts_with(super::JOURNEY),
+                "IDs starting with journey. are reserved for procedures."
+            );
             case.validate(Mode::Draft)?;
             let previous: Option<Case> = prior(repo, edit, "cases", &case.id)?;
             case.revision = next(
@@ -353,6 +357,9 @@ mod tests {
     fn neither_actor_can_replace_code_or_forge_ids_and_acceptance() {
         let (_scratch, repo, base) = setup();
         for actor in [Actor::User, Actor::Coordinator] {
+            let mut reserved = edit(&base, "cases/journey.read.json", case());
+            reserved.value["id"] = json!("journey.read");
+            assert!(save(&repo, "Reviewer", &reserved, actor).is_err());
             for path in [
                 "cases/wrong.json",
                 "cases/../tests/read.json",

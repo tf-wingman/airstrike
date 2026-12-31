@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
+const JOURNEY: &str = "journey.";
+
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/projects/{id}/tree", get(show_tree))
@@ -210,6 +212,10 @@ struct Acceptance {
 impl Acceptance {
     fn validate(&self, repo: &Repo) -> anyhow::Result<Vec<u8>> {
         edit::public_text(&self.reason)?;
+        ensure!(
+            !self.case_id.starts_with(JOURNEY),
+            "A procedure cannot grant case acceptance."
+        );
         let case = edit::read_case(repo, &self.base, &self.case_id)?;
         if case.revision != self.revision {
             bail!(Stale);
