@@ -40,4 +40,6 @@ it('does not fall back to a window capture when no workspace is visible', () => 
   expect(captureRegion).toThrow(/product view/);
   document.body.innerHTML = '<main></main>';
   expect(captureRegion).toThrow(/hidden/);
+  document.body.innerHTML = '<div inert><main></main></div>';
+  expect(captureRegion).toThrow(/wider screen/);
 });

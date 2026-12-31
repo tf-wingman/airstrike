@@ -27,6 +27,7 @@ function visibleBox(element: HTMLElement, region: DOMRect) {
 export function captureRegion(): string {
   const main = document.querySelector('main');
   if (!main) throw new Error('Open a product view to attach its layout.');
+  if (main.closest('[inert]')) throw new Error('Use a wider screen to show the work area beside chat.');
   const area = main.getBoundingClientRect();
   const x = Math.max(0, area.left);
   const y = Math.max(0, area.top);
