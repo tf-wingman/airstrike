@@ -129,6 +129,12 @@ async fn require_correct_turn_and_schema_and_keep_progress_separate() {
         .await;
     server.turn().await;
     server
+        .event(
+            "turn/completed",
+            json!({"turn":{"id":"stale","status":"failed"}}),
+        )
+        .await;
+    server
         .event("model/rerouted", json!({"threadId":"other"}))
         .await;
     server.answer(r#"{"ok":true}"#).await;
@@ -235,11 +241,16 @@ async fn steer_only_the_current_turn_and_interrupt() {
             .unwrap();
     }
     let msg = server.read("turn/steer").await;
+    let steer_id = &msg["id"];
     assert_eq!(msg["params"]["expectedTurnId"], "current");
     assert_eq!(msg["params"]["input"][0]["text"], "current");
     sender.send(Control::Interrupt).await.unwrap();
     let msg = server.read("turn/interrupt").await;
     assert_eq!(msg["params"]["turnId"], "current");
+    server
+        .write(json!({"id":steer_id,"error":{"message":"Too late to steer"}}))
+        .await;
+    server.write(json!({"id":msg["id"],"result":{}})).await;
     server.done("interrupted").await;
     assert!(
         task.await
@@ -253,6 +264,10 @@ async fn steer_only_the_current_turn_and_interrupt() {
     assert!(matches!(
         logs.recv().await,
         Some(Event::SteerRejected { .. })
+    ));
+    assert!(matches!(
+        logs.recv().await,
+        Some(Event::SteerRejected { reason }) if reason == "Too late to steer"
     ));
 }
 

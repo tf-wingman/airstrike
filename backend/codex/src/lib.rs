@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rpc::Rpc;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 use tokio::{sync::mpsc, time::timeout};
 
 pub const MODEL: &str = "gpt-6.1-sol";
@@ -281,7 +281,7 @@ impl Session {
         Ok(reply)
     }
 
-    async fn interrupt(&mut self) -> Result<()> {
+    async fn interrupt(&mut self) -> Result<u64> {
         self.rpc
             .send(
                 "turn/interrupt",
@@ -289,8 +289,7 @@ impl Session {
                     "threadId": self.thread, "turnId": self.active
                 }),
             )
-            .await?;
-        Ok(())
+            .await
     }
 
     async fn exchange(
@@ -315,25 +314,26 @@ impl Session {
         let mut text = None;
         let mut usage = None;
         let mut failure = None;
-        let mut stopping = false;
+        let mut interrupt_id = None;
+        let mut steer_ids = HashSet::new();
         loop {
             let msg = tokio::select! {
                 command = receive_control(&mut controls), if controls.is_some() => {
                     match command {
                         None => controls = None,
                         Some(Control::Interrupt) => {
-                            self.interrupt().await?;
-                            stopping = true;
+                            interrupt_id = Some(self.interrupt().await?);
                             controls = None;
                         }
                         Some(Control::Steer { expected_turn_id, text }) => {
                             if expected_turn_id != turn {
                                 emit(Event::SteerRejected { reason: "Turn ID does not match".into() });
                             } else {
-                                self.rpc.send("turn/steer", json!({
+                                let id = self.rpc.send("turn/steer", json!({
                                     "threadId": self.thread, "expectedTurnId":turn,
                                     "input":[text_input(&text)]
                                 })).await?;
+                                steer_ids.insert(id);
                             }
                         }
                     }
@@ -341,17 +341,34 @@ impl Session {
                 }
                 message = self.rpc.next() => message?,
             };
-            // Only steer and interrupt requests can have replies here.
-            if let Some(error) = msg.get("error") {
-                let reason = error["message"].as_str().unwrap_or("Rejected by Codex");
-                ensure!(!stopping, "Codex could not interrupt the turn: {reason}");
-                emit(Event::SteerRejected {
-                    reason: reason.to_owned(),
-                });
+            // A delayed steer rejection can arrive after an interrupt was sent.
+            if let Some(id) = msg["id"].as_u64() {
+                let reason = msg["error"]["message"]
+                    .as_str()
+                    .unwrap_or("Rejected by Codex");
+                if steer_ids.remove(&id) {
+                    if msg.get("error").is_some() {
+                        emit(Event::SteerRejected {
+                            reason: reason.to_owned(),
+                        });
+                    } else {
+                        ensure!(
+                            msg["result"]["turnId"] == turn,
+                            "Codex steered a different turn"
+                        );
+                    }
+                } else if interrupt_id == Some(id) && msg.get("error").is_some() {
+                    bail!("Codex could not interrupt the turn: {reason}");
+                }
                 continue;
             }
             let p = &msg["params"];
-            if p["threadId"] != self.thread || (p["turnId"] != turn && p["turn"]["id"] != turn) {
+            let event_turn = if msg["method"] == "turn/completed" {
+                &p["turn"]["id"]
+            } else {
+                &p["turnId"]
+            };
+            if p["threadId"] != self.thread || *event_turn != turn {
                 continue;
             }
             match msg["method"].as_str() {
@@ -382,7 +399,7 @@ impl Session {
                     let status = finished["status"].as_str().unwrap_or("unknown");
                     let detail = finished["error"]["message"].as_str().or(failure.as_deref());
                     ensure!(
-                        status == "completed" && detail.is_none(),
+                        status == "completed" && finished["error"].is_null() && detail.is_none(),
                         "Codex turn {status}: {}",
                         detail.unwrap_or("no details supplied")
                     );
