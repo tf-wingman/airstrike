@@ -44,7 +44,7 @@ fn chronological(events: &[Event]) -> Vec<&Event> {
 pub fn render_log(meta: &ReportMeta, result: &RunResult, template: &Template) -> Result<String> {
     template.validate()?;
     let mut log = format!(
-        "# {}\n\n[{}](report.md)\n\nWorker sequence gives local order. Clock times cannot prove cause across workers.\n\n",
+        "# {}\n\n[{}](report.md)\n\nTime shows when the controller recorded each event. Use the sequence for order within one worker. Times alone cannot prove cause across workers.\n\n",
         markdown(&template.log.title),
         markdown(&template.links.report)
     );
@@ -52,7 +52,7 @@ pub fn render_log(meta: &ReportMeta, result: &RunResult, template: &Template) ->
         log.push_str("No events were recorded.\n");
         return Ok(log);
     }
-    log.push_str("| Time (UTC) | Run | Worker | Sequence | Attempt | Case | Variant | Step | Event | Evidence |\n");
+    log.push_str("| Controller time (UTC) | Run | Worker | Sequence | Attempt | Case | Variant | Step | Event | Evidence |\n");
     log.push_str("|---|---|---|---:|---:|---|---|---|---|---|\n");
     let missing = markdown(&template.missing);
     let field = |text: &str| {
@@ -123,6 +123,7 @@ mod tests {
         }
         let template = Template::parse(DEFAULT_TEMPLATE).unwrap();
         let log = render_log(&ReportMeta::default(), &result, &template).unwrap();
+        assert!(log.contains("| Controller time (UTC) |"));
         assert!(log.find("other").unwrap() < log.find("start").unwrap());
         assert!(log.find("start").unwrap() < log.find("finish").unwrap());
         assert!(log.contains("12:30:01+00:00 | R | a | 2 | 1 | rename | viewer | check | finish"));
