@@ -35,7 +35,7 @@ Review and implementation can proceed in parallel. A user can run a draft and in
 | 2. Inspect existing testing | Test locations, runner configuration, fixtures, CI and available results | Existing tests, implementation methods, assertions, limits and availability | Each identified suite has an evidence status. |
 | 3. Decide scope | Both inventories, assessment, method catalogs, constraints and budget | Scope by behavior, required observations, priorities, exclusions, methods and reasons | Every discovered operation has a decision or an explicit gap. |
 | 4. Describe tests | Selected behaviors, evidence, method rules and open decisions | Named suites, cases, variants, checks, setup and cleanup | Each required observation has a check or an identified missing specification. |
-| 5. Implement | A fixed case revision, permitted test workspace and native runner | Reused or new tests, mapping to checks, fixtures, command, parser and report profile | Bindings identify intended native tests or manual checks. Missing bindings remain visible. |
+| 5. Implement | A fixed case revision, permitted test workspace and native runner | Reused or new tests, mapping to checks, fixtures, run profile and product report templates | Bindings identify intended native tests or manual checks. Missing bindings remain visible. |
 | 6. Execute and report | Selected variants, test revision, target build, profile and limits | Attempts, evidence, verdicts, report and test log | Every selected item has a recorded outcome, including interruptions. |
 | 7. Maintain | Evidence, change history and new product revision | Diagnosis, proposed repairs and affected records | Each issue has evidence, a proposed next action or an explicit unknown. |
 

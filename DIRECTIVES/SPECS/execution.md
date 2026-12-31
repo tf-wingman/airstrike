@@ -1,22 +1,24 @@
 # Test execution, parsing and reports
 
-**A test result needs evidence.** The executor records what happened. A deterministic parser compares that record with the selected tests. A deterministic renderer produces the report and chronological log. Agents can prepare the rules and explain gaps.
+**A test result needs evidence.** The executor records what happened. A deterministic parser compares that record with the selected tests. A deterministic renderer produces the report and chronological log. Agents prepare the product templates before the run and can explain gaps afterward.
 
 Only a user action or a user-enabled [cron schedule](workflow.md) starts a run. Test execution, result parsing and reporting then proceed together. An agent can assist with interpretation independently.
 
 ## Before execution
 
-A reporting agent inspects the product's runner, command output, machine-readable result files and native test IDs. It prepares a versioned **run profile** in the product test repository.
+During test design or implementation, the assigned agent prepares the product's Markdown and HTML templates. Use the product assessment to choose useful groupings, labels and units. For example, a package report can group by platform and build. An API report can group by operation and role.
+
+The agent uses the runner's output format and test IDs to map results to the templates. Save the templates and **run profile** in the product test repository. Reuse them across runs and update them when the product's reporting needs change.
 
 | Part | Required contents |
 | --- | --- |
 | Runner | Supported implementation method, command, environment, prerequisites, collection rules, limits and cleanup |
 | Mapping | Native IDs, parameters and result fields that identify the case revision, variant and checks |
 | Parser | Input format and version, supported parser, rules for attempts, status, evidence, missing output and process errors |
-| Report template | Summary fields, group order, detail columns, units, links and missing-value labels |
+| Report templates | Markdown and HTML layouts for the summary and detailed report. Define grouping, columns, units, links and missing-value labels. |
 | Log template | Time, run, worker, attempt, case, step, event, source sequence and evidence reference |
 
-Reuse existing parsers and templates. A reporting agent may specify a product-specific mapping or propose a missing parser with representative input and expected output. Do not load arbitrary product code into the backend. A new AirStrike parser needs a development change. A report template cannot decide an outcome.
+Reuse existing parsers and adapt existing templates where possible. If a parser is missing, an agent can propose one with representative input and expected output. Do not load arbitrary product code into the backend. A new AirStrike parser needs a development change. A report template cannot decide an outcome.
 
 Before collection and again before execution, the backend must verify the adapter, command, target, permitted resources and limits against the assignment. A profile cannot grant permission to run a command. Apply the same isolation to collection as to execution.
 
@@ -52,7 +54,7 @@ A missing binding, unresolved expectation or empty set of behavior checks leaves
 
 ## Report and log
 
-Use the saved profile for every rendering. The same recorded inputs and versions must produce the same facts and ordering.
+The deterministic renderer fills the saved templates from one set of parsed results. Use the versions recorded for the run. Markdown and HTML show the same counts, outcomes and gaps. No model is needed to produce either format.
 
 - **Summary.** Identify the target, revisions, scope, trigger and review status. Show required gaps first. Count case IDs, variants, generated trials and attempts separately.
 - **Coverage.** Show the numbers discovered, collected, selected, started, checked and completed. Identify which checks lack evidence. Give the denominator for each percentage.

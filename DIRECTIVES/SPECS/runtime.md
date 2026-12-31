@@ -39,7 +39,7 @@ Record the effective model and any `model/rerouted` event. Hold output from an u
 ## Roles and enforcement
 
 - A discovery agent reads authorized evidence. A planner records proposed scope. A designer records case descriptions. The backend accepts only the output type assigned to the worker.
-- A writer works on assigned product tests in a limited workspace. A reporting agent can propose product profiles and explain results. Neither can edit AirStrike.
+- A writer works on assigned product tests in a limited workspace. An agent assigned to reporting prepares the product's run profile and report templates. The analyst, case designer or test writer can do this work. No separate agent is necessary.
 - The Coordinator has the narrower permissions in the workspace specification. It cannot use a worker to perform an action outside that scope.
 - Supply the smallest set of tools each job needs. Enforce file access and command boundaries outside the model. Deny requests for authority the assignment does not have.
 - Check project, operation, payload type, expected revision and request identity at the backend. A matching output schema alone grants no write authority.
