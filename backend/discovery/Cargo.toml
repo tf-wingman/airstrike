@@ -13,9 +13,10 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 regex = "1"
 rustix = { version = "1", features = ["fs"] }
 serde.workspace = true
+serde_json.workspace = true
 sha2 = "0.10"
 syn = { version = "2", features = ["full", "visit"] }
+toml = "0.9"
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true

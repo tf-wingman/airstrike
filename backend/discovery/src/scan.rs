@@ -241,7 +241,13 @@ impl Walker<'_> {
         if !self.options.blind && matches!(kind, "test" | "source" | "script") {
             crate::existing::inspect(&mut self.index, path, language, &evidence.text);
         }
-        if kind == "source" {
+        if kind == "source"
+            || (kind == "manifest" && matches!(language, "toml" | "json"))
+            || matches!(
+                path.rsplit('/').next(),
+                Some("openapi.json" | "swagger.json")
+            ) && kind == "configuration"
+        {
             // Keep product enumeration independent even when suite access is allowed.
             let product = if self.options.blind {
                 evidence.text

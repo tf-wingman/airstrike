@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod declarations;
+mod manifest;
 mod python;
 mod rust;
 mod web;
@@ -36,6 +37,7 @@ impl Calls {
             calls: self,
         };
         match lang {
+            "toml" | "json" => manifest::inspect(&mut file, text),
             "rust" => rust::inspect(&mut file, text),
             "python" => python::inspect(&mut file),
             "javascript" | "typescript" | "vue" | "svelte" => web::inspect(&mut file),
