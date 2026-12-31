@@ -127,6 +127,14 @@ impl State {
         batch.finish(&mut self.run, Blocked, reason);
     }
 
+    fn cancel_pending(&mut self, outcome: crate::Outcome, reason: &str) {
+        for batch in &mut self.batches {
+            if batch.active.is_none() && batch.phase != Phase::Done {
+                batch.finish(&mut self.run, outcome, reason);
+            }
+        }
+    }
+
     fn dispatchable(&mut self, c: &Campaign) -> Option<usize> {
         // Any acyclic chain has a ready member once earlier batches finish.
         // A missing dependency blocks only its own downstream work.
@@ -228,13 +236,13 @@ pub async fn execute(
                 if outcome == Blocked {
                     state.run.issues.push(reason.into());
                 }
-                for batch in &mut state.batches {
-                    if batch.active.is_none() && batch.phase != Phase::Done {
-                        batch.finish(&mut state.run, outcome, reason);
-                    }
-                }
                 state.run.event("executor", None, 0, "", reason, "");
             }
+        }
+        // The collection process can finish just before its cancellation
+        // signal. Drain its receipt, then stop the newly pending execution.
+        if let Some((outcome, reason)) = stopping {
+            state.cancel_pending(outcome, reason);
         }
         let finished = state.batches.iter().all(|b| b.phase == Phase::Done);
         let status = if finished {
@@ -352,6 +360,31 @@ mod tests {
         let (_tx, rx) = watch::channel(control);
         let (progress, _) = mpsc::unbounded_channel();
         execute(c, ws, start, rx, progress).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn collection_completing_during_stop_never_starts_execution() {
+        let (_root, ws) = sandbox();
+        let c = campaign();
+        let (_store, mut state) = Store::create(&c, &ws).unwrap();
+        state.batches[0].active = Some(1);
+        state.cancel_pending(Skipped, "Stop");
+        assert_eq!(state.batches[0].phase, Phase::Collect);
+        let receipt = Receipt {
+            elapsed_ms: 5,
+            process: airstrike_sandbox::Outcome {
+                code: Some(0),
+                stdout: "test_api.py::test_rename\n\n1 test collected in 0s".into(),
+                ..Default::default()
+            },
+        };
+        state.receive(&c, 0, receipt).unwrap();
+        assert_eq!(state.batches[0].phase, Phase::Execute);
+        state.cancel_pending(Skipped, "Stop");
+        assert_eq!(state.batches[0].phase, Phase::Done);
+        assert_eq!(state.run.collected, 1);
+        assert_eq!(state.run.results[0].outcome, Skipped);
+        assert!(state.run.results[0].attempts.is_empty());
     }
 
     #[tokio::test]
