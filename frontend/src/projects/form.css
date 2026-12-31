@@ -31,6 +31,10 @@
   color: var(--panel-text);
 }
 
+.product-form label.row {
+  flex-wrap: nowrap;
+}
+
 .product-input-heading {
   justify-content: space-between;
 }
@@ -59,12 +63,11 @@
 }
 
 .product-form :focus-visible {
-  scroll-margin-bottom: 90px;
+  scroll-margin-bottom: 110px;
 }
 
 @container workspace (max-width: 720px) {
-  .product-columns,
-  .product-input {
+  .product-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 
