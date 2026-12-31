@@ -1,0 +1,61 @@
+# Test execution, parsing and reports
+
+**A test result needs evidence.** The executor records what happened. A deterministic parser compares that record with the selected tests. A deterministic renderer produces the report and chronological log. Agents can prepare the rules and explain gaps.
+
+## Before execution
+
+A reporting agent inspects the product's runner, command output, machine-readable result files and native test IDs. It prepares a versioned **run profile** in the product test repository.
+
+| Part | Required contents |
+| --- | --- |
+| Runner | Supported implementation method, command, environment, prerequisites, collection rules, limits and cleanup |
+| Mapping | Native IDs, parameters and result fields that identify the case revision, variant and checks |
+| Parser | Input format and version, supported parser, rules for attempts, status, evidence, missing output and process errors |
+| Report template | Summary fields, group order, detail columns, units, links and missing-value labels |
+| Log template | Time, run, worker, attempt, case, step, event, source sequence and evidence reference |
+
+Reuse existing parsers and templates. A reporting agent may specify a product-specific mapping or propose a missing parser with representative input and expected output. Do not load arbitrary product code into the backend. A new AirStrike parser needs a development change. A report template cannot decide an outcome.
+
+Before enabling a profile, compare parsed records with known samples. Include a pass, an intended assertion failure, a skipped test, an empty selection, a repeated attempt and interrupted or malformed output. Reject a mapping that assigns a result to the wrong case.
+
+## Execution contract
+
+1. Freeze the plan, selected variants, target build, test revision, fixtures, runner, parser and templates. Check the required capabilities. Keep the reason for every omission.
+2. Collect native test IDs. Compare them with the intended selection. Resolve collisions and report missing IDs. An empty selection has no passing tests.
+3. Run only the authorized selection. Isolate resources. Record start, completion, timeout, cancellation, process status and cleanup independently. Keep the first failure.
+4. Capture output and files for each attempt. Prevent credentials from entering captured evidence. Store raw files and test logs in the external product repository as defined in [Storage](storage.md).
+5. Parse the recorded output. Join by native test identity and parameters. Verify required checks at the specified steps. Retain unknown IDs separately. Never assign results by row position.
+6. Save the summary, evidence references and report in PostgreSQL. A retry adds an attempt. It cannot overwrite the first attempt.
+
+An exit code is a process observation. A test of a refusal can require a nonzero exit code and a specific diagnostic. A successful process can still have zero assertions.
+
+## Outcomes
+
+| Outcome | Evidence rule |
+| --- | --- |
+| Passed | Every required check for the variant matched, including required cleanup. |
+| Failed | An observed result violated a specified check. Keep this evidence even if a later step aborts. |
+| Blocked | A selected case could not start because a prerequisite was unavailable. |
+| Skipped | A deliberate exclusion or a runner skip prevented execution. Record who or what skipped it and why. |
+| Incomplete | Execution started but stopped before the required observations finished. |
+| Unverified | Output is missing, ambiguous, unsupported or cannot be bound to the required observation. |
+
+Keep the cause separate from the outcome. A failed fixture does not prove a product defect. If a later run passes, show both results. Never present an unverified, skipped, incomplete or blocked requirement as satisfied.
+
+A high-level runner result may establish that a native test passed. It establishes individual checks only when the binding and the evidence confirm they ran. Report remaining gaps explicitly.
+
+## Report and log
+
+Use the saved profile for every rendering. The same recorded inputs and versions must produce the same facts and ordering.
+
+- **Summary.** Identify the target, revisions, scope, trigger and review status. Show required gaps first. Count case IDs, variants, generated trials and attempts separately.
+- **Coverage.** Show the numbers discovered, collected, selected, started, checked and completed. Identify which checks lack evidence. Give the denominator for each percentage.
+- **Detail.** For each discrepancy, show the expected value, actual observation, checkpoint, first failing attempt, later attempts and cleanup. Link to the raw evidence and case revision.
+- **Log.** Preserve each source's event order. Label interleaved events with their source and time. Do not infer causation from timestamps alone.
+- **Release evidence.** Match the accepted case revision, its bindings and the release build. Display all required failures and gaps. A report does not authorize a release.
+
+## When a parser cannot decide
+
+Keep the raw evidence and the unresolved fields. An agent may add an explanation with evidence links and a proposed reason. Label it as an interpretation. It cannot set a verdict, edit a log or change an expected value.
+
+A parser correction needs a new profile or parser revision and a sample that exposes the error. Parse the same saved evidence again. Store the new interpretation alongside the original. Do not repeat product actions just to reinterpret output.

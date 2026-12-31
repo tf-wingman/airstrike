@@ -15,6 +15,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Test descriptions](cases.md) | The shared case language, review sheet, variants and executable bindings. |
 | [Derive a suite](design-rules.md) | How an agent selects useful tests from product behavior alone. |
 | [Runtime agents](runtime.md) | How the Rust harness builds context and controls local Codex agents. |
+| [Execution and reports](execution.md) | How a product profile drives collection, execution, parsing, reporting and logs. |
 
 ## Product boundary
 
