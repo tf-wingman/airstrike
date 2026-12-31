@@ -9,6 +9,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | Specification | Decision it controls |
 | --- | --- |
 | [Workflow](workflow.md) | How work moves from product discovery to release evidence. |
+| [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
 
 ## Product boundary
 
