@@ -21,6 +21,17 @@ and check IDs, target restrictions and optional fixtures. Rust validates these
 against the assignment. One repair round can correct invalid records within
 the remaining turn budget. Existing files are never overwritten.
 
+## Reuse or replace a test
+
+The server supplies `valid_bindings` and `design_digests` from the same Git
+snapshot used for review. The writer can restore a missing generated script
+under its original profile when the design still matches.
+
+Changing shared setup or a fixture can invalidate an implementation even if
+its case revision stays the same. The writer uses the new design digest to
+create a separate profile. It preserves the runner, targets, prerequisites
+and resource limits. It leaves custom profiles and conflicting limits for review.
+
 ## Inspect the proposed files
 
 | Product test path | Contents |
