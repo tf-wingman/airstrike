@@ -4,25 +4,9 @@ import type { PageProps } from '../types'
 import { Timestamp, useRefresh } from './Overview'
 import { count, projectPath, purposes } from './campaign'
 import { Status } from './Status'
-import { active, fileUrl, type Run } from './run'
+import { active, type Run } from './run'
+import { Files } from './Reports'
 import './history.css'
-
-export function Files({ run, path }: { run: Run; path: string }) {
-  if (!run.files.length) return <span className="muted">{active(run) ? 'Pending' : 'No files'}</span>
-  return <div className="run-files">{['summary', 'report', 'log'].map(name => {
-    const files = run.files.filter(file => file === name + '.md' || file === name + '.html')
-    if (!files.length) return null
-    const label = name[0].toUpperCase() + name.slice(1)
-    return <span key={name}>{label}
-      {files.map(file => {
-        const html = file.endsWith('.html')
-        return run.unavailable?.includes(file) ? <span key={file}>{file} unavailable</span> :
-          <a key={file} href={fileUrl(path, file)} aria-label={label + (html ? ' HTML' : ' Markdown')}
-            download={!html} target={html ? '_blank' : undefined} rel="noopener noreferrer">{html ? 'HTML' : 'MD'}</a>
-      })}
-    </span>
-  })}</div>
-}
 
 export function History({ product, navigate, refreshKey }: PageProps) {
   const path = projectPath(product.id) + '/runs'

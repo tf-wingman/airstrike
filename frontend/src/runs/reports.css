@@ -1,0 +1,5 @@
+.run-files { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
+.run-files > span { display: inline-flex; align-items: baseline; gap: 6px; }
+.run-reports { display: grid; gap: 8px; min-width: 0; }
+.run-reports > .row { column-gap: 18px; }
+.run-log { max-height: 45vh; padding: 14px; }

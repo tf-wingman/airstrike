@@ -4,7 +4,7 @@ import { api, message, useResource } from '../api'
 import type { ResolvedCase } from '../suites/records'
 import type { PageProps } from '../types'
 import { Attempts } from './Attempts'
-import { Files } from './History'
+import { Reports } from './Reports'
 import { SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
 import { count, projectPath, purposes } from './campaign'
@@ -131,7 +131,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         <SelectionInfo selection={selection} />
         {result && <p>Elapsed · {result.elapsed_ms} ms · Runner time · {result.runner_ms} ms</p>}
       </div>
-      {run.files.length > 0 && <Files run={run} path={path} />}
+      {run.files.length > 0 && <Reports key={run.generation} run={run} path={path} />}
       {!!run.unavailable?.length && <p className="error">Unavailable evidence · {run.unavailable.join(', ')}</p>}
       {!!result?.issues.length && <div className="notice">{result.issues.map((issue, i) => <p key={i}>{issue}</p>)}</div>}
       {!!result?.unknown.length && <p className="notice">Unmatched results · {result.unknown.join(', ')}</p>}

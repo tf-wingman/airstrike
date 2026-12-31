@@ -124,3 +124,25 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
   })
   expect(search.matches(':disabled')).toBe(false)
 })
+
+it('opens the selected report snapshot and treats log contents as text', async () => {
+  const user = userEvent.setup()
+  const requests: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    requests.push(path)
+    return path.includes('/files/') ? new Response('<b>Event</b>') : Response.json({
+      ...run, generation: 2, status: 'completed', files: ['summary.md', 'report.html', 'log.md'],
+    })
+  }))
+  render(<Runs {...page({ run: 'r1' })} />)
+  const report = await screen.findByRole('link', { name: 'Report HTML' })
+  expect(report.getAttribute('href')).toBe('/api/projects/sample/runs/r1/files/v2/report.html')
+  expect(requests).toHaveLength(1)
+  await user.selectOptions(screen.getByLabelText('Report files'), '1')
+  expect(report.getAttribute('href')).toBe('/api/projects/sample/runs/r1/files/report.html')
+  await user.click(screen.getByRole('button', { name: 'View event log' }))
+  const log = await screen.findByLabelText('Event log')
+  expect(log.textContent).toBe('<b>Event</b>')
+  expect(log.children).toHaveLength(0)
+  expect(requests.at(-1)).toBe('/api/projects/sample/runs/r1/files/log.md')
+})

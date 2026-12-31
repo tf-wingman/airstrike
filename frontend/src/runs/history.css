@@ -2,8 +2,6 @@
 .run-history :is(th, td) { vertical-align: top; overflow-wrap: anywhere; }
 .run-history tbody th { min-width: 144px; }
 .run-history time { font-weight: 400; }
-.run-files { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
-.run-files > span { display: inline-flex; align-items: baseline; gap: 6px; }
 .run-history .run-files { display: grid; }
 
 @container workspace (max-width: 860px) {
