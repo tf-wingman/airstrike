@@ -90,10 +90,15 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
     (family.suite_id === s.id || s.case_ids.includes(family.id)))
   const suite = group?.id || family?.suite_id
   const accepted = !!family && isAccepted(family, tree)
+  const journey = 'interface' in record
+    ? tree.journeys?.find(item => tree.journey_sources?.[item.id] === record.id)
+    : undefined
+  const executable = family ?? journey
   const [tab, setTab] = useState<'sheet' | 'links' | 'history'>('sheet')
   const [selected, select] = useState<Selection>({
     variant: params.variant || family?.variants?.[0]?.id || '', check_id: params.check_id, step_id: params.step_id, filters: {}
   })
+  const runVariant = journey?.variants?.[0]?.id ?? selected.variant
   const current = tree.head === tree.revision
   const details: Params = locationOf(record, tree.revision)
   if (suite) details.suite = suite
@@ -123,24 +128,24 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
       <h1>{record.title}</h1>
       {current && <div className="actions">
         <button onClick={() => navigate('suites', { ...details, action: 'edit' })}><Edit3/>Edit {names[kind]}</button>
-        {family && selected.variant && family.variants?.some(v => v.id === selected.variant) &&
-          <button onClick={() => navigate('runs', { action: 'new', case_id: family.id, variant: selected.variant })}>Set up run</button>}
+        {executable && runVariant && executable.variants?.some(v => v.id === runVariant) &&
+          <button onClick={() => navigate('runs', { action: 'new', case_id: executable.id, variant: runVariant })}>Set up run</button>}
       </div>}
     </header>
     <nav className="tabs" aria-label="Record views">
       <button aria-current={tab === 'sheet' ? 'page' : undefined} onClick={() => setTab('sheet')}>
         {family ? 'Review sheet' : kind === 'suites' ? 'Suite' : 'Procedure'}
       </button>
-      {family && <button aria-current={tab === 'links' ? 'page' : undefined} onClick={() => setTab('links')}>Implementation and runs</button>}
+      {executable && <button aria-current={tab === 'links' ? 'page' : undefined} onClick={() => setTab('links')}>Implementation and runs</button>}
       <button aria-current={tab === 'history' ? 'page' : undefined} onClick={() => setTab('history')}><HistoryIcon/>History</button>
     </nav>
     <div hidden={tab !== 'sheet'}>
-      {family && !accepted && <Acceptance {...{ record: family, endpoint, tree, refresh }}/> }
-      {family && <CaseSheet {...{ record: family, tree, endpoint, selected, select, navigate }}/> }
-      {'case_ids' in record && <SuiteSheet {...{ suite: record, tree, navigate }}/> }
-      {'interface' in record && <ProcedureSheet {...{ record, endpoint, revision: tree.revision, navigate }}/> }
+      {family && !accepted && <Acceptance {...{ record: family, endpoint, tree, refresh }}/>}
+      {family && <CaseSheet {...{ record: family, tree, endpoint, selected, select, navigate }}/>}
+      {'case_ids' in record && <SuiteSheet {...{ suite: record, tree, navigate }}/>}
+      {'interface' in record && <ProcedureSheet {...{ record, endpoint, revision: tree.revision, navigate }}/>}
     </div>
-    {tab === 'links' && family && <CaseLinks {...{ record: family, tree, endpoint, navigate, refreshKey }}/> }
+    {tab === 'links' && executable && <CaseLinks {...{ record: executable, tree, endpoint, navigate, refreshKey }}/>}
     {tab === 'history' && <History endpoint={endpoint} path={kind + '/' + record.id + '.json'} revision={tree.revision}
       open={revision => navigate('suites', { ...details, revision })}/>}
   </>

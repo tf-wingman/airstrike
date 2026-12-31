@@ -52,3 +52,23 @@ it('uses a pinned numeric case revision and withholds acceptance while expectati
     case_id: 'write', suite: 'files', variant: 'viewer', draft: true, revision: 'old'
   }))
 })
+
+it('selects a runnable procedure without accepting it or crediting the source case', async () => {
+  const user = userEvent.setup()
+  const procedure = {
+    schema_version: 1, id: 'journey', revision: 1, title: 'Save and read', steps: [],
+    interface: 'Browser', outcome: 'Saved', cleanup: 'Delete', setup: 'Open'
+  }
+  const journey = { ...tree.cases[0], id: 'linked', revision: 1, variants: [{ id: 'default' }] }
+  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? {
+    ...tree, revision: 'latest', procedures: [procedure], journeys: [journey], journey_sources: { linked: 'journey' }
+  } : [])
+  const post = vi.spyOn(api, 'post')
+  render(<Suites {...page} params={{ procedure: 'journey' }}/>)
+  await user.click(await screen.findByRole('button', { name: 'Set up run' }))
+  expect(page.navigate).toHaveBeenCalledWith('runs', { action: 'new', case_id: 'linked', variant: 'default' })
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /Accept revision/ })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Implementation and runs' }))
+  expect(await screen.findByText('No recorded results for revision 1.')).toBeTruthy()
+})
