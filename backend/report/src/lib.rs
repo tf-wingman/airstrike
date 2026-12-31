@@ -2,8 +2,10 @@
 //! The caller owns revision selection, evidence availability and persistence.
 
 mod template;
+mod timeline;
 
 pub use template::*;
+pub use timeline::render_log;
 
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt::Write};
