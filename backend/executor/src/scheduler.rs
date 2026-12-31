@@ -9,7 +9,7 @@ use std::{
 };
 use tokio::{
     sync::{mpsc, watch},
-    task::{Id, JoinSet},
+    task::{Id, JoinError, JoinSet},
 };
 
 use crate::{
@@ -245,6 +245,26 @@ fn remaining(
     (wall, runner)
 }
 
+fn finish_dispatch(
+    active: &mut BTreeMap<Id, (usize, Instant)>,
+    run: &mut RunResult,
+    joined: &Result<(Id, Result<Receipt>), JoinError>,
+) -> usize {
+    let id = match joined {
+        Ok((id, _)) => *id,
+        Err(error) => error.id(),
+    };
+    let (index, started) = active.remove(&id).expect("worker must have a dispatch");
+    // Reconciliation charges a receipt's own duration. A failed worker
+    // has no receipt, so retain the cost already charged while active.
+    if !matches!(joined, Ok((_, Ok(_)))) {
+        run.runner_ms = run
+            .runner_ms
+            .saturating_add(started.elapsed().as_millis() as u64);
+    }
+    index
+}
+
 /// Start, resume after interruption or retry one frozen campaign. A user or
 /// enabled schedule must have authorized the run before calling this API.
 pub async fn execute(
@@ -407,23 +427,18 @@ pub async fn execute(
             changed = control.changed(), if !closed && stopping.is_none() => { closed = changed.is_err(); }
             _ = tokio::time::sleep(deadline), if stopping.is_none() => {}
             Some(joined) = tasks.join_next_with_id(), if !active.is_empty() => {
+                let index = finish_dispatch(&mut active, &mut state.run, &joined);
                 match joined {
-                    Ok((id, result)) => {
-                        let (index, _) = active.remove(&id).unwrap();
+                    Ok((_, Ok(mut receipt))) => {
                         let serial = state.batches[index].active.unwrap();
-                        match result {
-                            Ok(mut receipt) => {
-                                if let Err(error) = receipt.persist(ws, serial, c, &state.batches[index]) {
-                                    receipt.process.files.retain(|name, _| !crate::is_screenshot(name));
-                                    state.run.issues.push(format!("Cannot save evidence for invocation {serial}. {error}"));
-                                }
-                                state.receive(c, index, receipt)?;
-                            }
-                            Err(error) => state.block(c, index, &format!("Worker unavailable. {error}")),
+                        if let Err(error) = receipt.persist(ws, serial, c, &state.batches[index]) {
+                            receipt.process.files.retain(|name, _| !crate::is_screenshot(name));
+                            state.run.issues.push(format!("Cannot save evidence for invocation {serial}. {error}"));
                         }
+                        state.receive(c, index, receipt)?;
                     }
-                    Err(error) => {
-                        let (index, _) = active.remove(&error.id()).unwrap();
+                    Ok((_, Err(error))) => state.block(c, index, &format!("Worker unavailable. {error}")),
+                    Err(_) => {
                         state.uncertain(c, index);
                         interrupted = true;
                     }
@@ -449,6 +464,28 @@ mod tests {
         let (_tx, rx) = watch::channel(control);
         let (progress, _) = mpsc::unbounded_channel();
         execute(c, ws, start, rx, progress).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn failed_dispatches_cannot_refund_elapsed_runner_time() {
+        let mut c = campaign();
+        c.limits.runner_secs = 1;
+        for panic in [false, true] {
+            let (mut run, _) = c.prepare().unwrap();
+            let mut tasks = JoinSet::<Result<Receipt>>::new();
+            let worker = tasks.spawn(async move {
+                assert!(!panic, "synthetic worker panic");
+                anyhow::bail!("synthetic upload error");
+            });
+            let started = Instant::now() - Duration::from_secs(1);
+            let mut active = BTreeMap::from([(worker.id(), (3, started))]);
+            assert!(remaining(&c, &run, &active).1.is_zero());
+            let joined = tasks.join_next_with_id().await.unwrap();
+            assert_eq!(joined.is_err(), panic);
+            assert_eq!(finish_dispatch(&mut active, &mut run, &joined), 3);
+            assert!(active.is_empty());
+            assert!(remaining(&c, &run, &active).1.is_zero());
+        }
     }
 
     #[tokio::test]
