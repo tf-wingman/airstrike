@@ -451,3 +451,28 @@ fn changed_paths_compare_only_versioned_inputs_and_include_deletions() -> Result
     assert!(repo.diff_paths(&last, &last)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn worker_write_rejects_changed_inputs_but_keeps_unrelated_edits() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let newer = save(&repo, &base, "draft")?;
+    let write = [Change::write("tests/run.py", "test")];
+    for input in ["", "cases", "cases/", CASE] {
+        let error = repo
+            .commit_if(&base, "Writer", "Implement", &write, &[input.to_owned()])
+            .unwrap_err();
+        assert!(error.is::<Conflict>());
+        assert_eq!(repo.head()?, newer);
+    }
+    let saved = repo.commit_if(
+        &base,
+        "Writer",
+        "Implement",
+        &write,
+        &["cases/other.json".into(), "case".into()],
+    )?;
+    assert_eq!(repo.read(&saved, CASE)?, b"draft");
+    assert_eq!(repo.read(&saved, "tests/run.py")?, b"test");
+    Ok(())
+}

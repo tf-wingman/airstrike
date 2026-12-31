@@ -89,6 +89,7 @@ impl Repo {
             "AirStrike",
             "Keep local run output outside version control",
             &[Change::write(IGNORE, ignore)],
+            &[],
         )
     }
 
@@ -101,7 +102,26 @@ impl Repo {
         reason: &str,
         changes: &[Change],
     ) -> Result<String> {
+        self.commit_if(base, author, reason, changes, &[])
+    }
+
+    /// In addition to protecting the output paths, reject changes to the
+    /// supplied input files or directory prefixes. An empty prefix protects all.
+    pub fn commit_if(
+        &self,
+        base: &str,
+        author: &str,
+        reason: &str,
+        changes: &[Change],
+        protected: &[String],
+    ) -> Result<String> {
         ensure!(!changes.is_empty(), "no changes supplied");
+        for path in protected {
+            ensure!(
+                path.is_empty() || relative(path.strip_suffix('/').unwrap_or(path)),
+                "invalid protected path"
+            );
+        }
         let mut paths = BTreeSet::new();
         for change in changes {
             ensure!(asset(&change.path), "invalid test asset path");
@@ -119,7 +139,7 @@ impl Repo {
         let _writer = self.lock()?;
         let git = checkout(&self.tests)?;
         no_tracked_runs(&git)?;
-        save(&git, Some(oid(base)?), author, reason, changes)
+        save(&git, Some(oid(base)?), author, reason, changes, protected)
     }
 
     fn lock(&self) -> Result<fs::File> {
@@ -170,6 +190,7 @@ fn save(
     author: &str,
     reason: &str,
     changes: &[Change],
+    protected: &[String],
 ) -> Result<String> {
     let root = git.workdir().context("no test checkout")?;
     ensure!(
@@ -220,6 +241,17 @@ fn save(
     let parent = current.map(|id| git.find_commit(id)).transpose()?;
     let tip = parent.as_ref().map(|c| c.tree()).transpose()?;
     let original = base.map(|id| git.find_commit(id)?.tree()).transpose()?;
+    if current != base
+        && !protected.is_empty()
+        && let (Some(original), Some(tip)) = (&original, &tip)
+    {
+        let inputs: BTreeSet<&Path> = protected.iter().map(Path::new).collect();
+        for path in snapshot::changed_paths(git, original, tip, asset)? {
+            if Path::new(&path).ancestors().any(|p| inputs.contains(p)) {
+                return Err(Conflict).context(format!("input changed in {path}"));
+            }
+        }
+    }
     let (mut staged, lock) = locked_index(git)?;
     let mut tree = Index::new()?;
     if let Some(tip) = &tip {
