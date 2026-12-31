@@ -29,6 +29,8 @@ The backend must read all database connection settings from a configuration file
 
 `DIRECTIVES/` holds the product specifications and architectural decisions that guide coding agents building and maintaining AirStrike.
 
+For the first version, AirStrike runs each runtime agent in its own Codex instance on the machine running the AirStrike backend. AirStrike explicitly selects `gpt-6.1-sol` with reasoning effort `high` for every instance.
+
 Each agent-driven stage has its own Markdown playbook. Its prompts, context and instructions tell runtime agents what to examine, which questions to ask, what decisions to make, what output to produce and when to stop.
 
 Each playbook has a lowercase name and lives in the module that uses it, under version control alongside that module’s code. There is no central playbook directory.
