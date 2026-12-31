@@ -29,6 +29,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
+  scroll-margin-top: 12px;
   line-height: 1.5;
   font-weight: 400;
   border-radius: 0;

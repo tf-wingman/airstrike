@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import './records.css'
 
 export type Review = {
@@ -27,6 +27,8 @@ const pageSize = 30
 /** Keep the visible record and its Coordinator reference on the same stable ID. */
 export function Records<T>({ review, name, rows, id, title, summary, category, groupLabel, details, empty }: ListProps<T>) {
   const listId = useId()
+  const active = useRef<HTMLButtonElement>(null)
+  const first = useRef<HTMLButtonElement>(null)
   const [page, setPage] = useState(0)
   const { search = '', group = '' } = review.filters
   const query = search.trim().toLowerCase()
@@ -41,10 +43,32 @@ export function Records<T>({ review, name, rows, id, title, summary, category, g
   const current = selected < 0 ? Math.max(0, Math.min(page, pages - 1)) : Math.floor(selected / pageSize)
   const start = current * pageSize
 
+  useEffect(() => {
+    const row = active.current
+    if (!row) return
+    const workspace = row.closest('main')
+    // A delayed response must not take focus away from a chat message.
+    if (workspace && document.activeElement !== document.body && !workspace.contains(document.activeElement)) return
+    const bounds = row.getBoundingClientRect()
+    const viewport = workspace?.getBoundingClientRect()
+    row.focus({ preventScroll: true })
+    if (bounds.top < (viewport?.top ?? 0) || bounds.bottom > (viewport?.bottom ?? innerHeight) - 120) {
+      row.scrollIntoView?.({ block: 'start' })
+    }
+  }, [review.selected, selected])
+
   function change(page: number, filters = review.filters) {
     if (review.selected) review.select()
     setPage(page)
     review.setFilters(filters)
+  }
+
+  function paginate(page: number) {
+    change(page)
+    requestAnimationFrame(() => {
+      first.current?.focus({ preventScroll: true })
+      first.current?.scrollIntoView?.({ block: 'start' })
+    })
   }
 
   return (
@@ -85,6 +109,7 @@ export function Records<T>({ review, name, rows, id, title, summary, category, g
           return (
             <li key={key}>
               <button className={`plan-record ghost${open ? ' selected' : ''}`}
+                ref={open ? active : index === 0 ? first : undefined}
                 aria-expanded={open} aria-controls={open ? detailId : undefined}
                 onClick={() => { setPage(current); review.select(open ? undefined : key) }}>
                 <ChevronDown aria-hidden />
@@ -101,11 +126,11 @@ export function Records<T>({ review, name, rows, id, title, summary, category, g
       </ul>
       {pages > 1 && (
         <div className="plan-pagination">
-          <button className="small" disabled={current === 0} onClick={() => change(current - 1)}>
+          <button className="small" disabled={current === 0} onClick={() => paginate(current - 1)}>
             <ChevronLeft aria-hidden /> Previous
           </button>
           <span>Page {current + 1} of {pages}</span>
-          <button className="small" disabled={current === pages - 1} onClick={() => change(current + 1)}>
+          <button className="small" disabled={current === pages - 1} onClick={() => paginate(current + 1)}>
             Next <ChevronRight aria-hidden />
           </button>
         </div>

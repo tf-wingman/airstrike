@@ -25,6 +25,7 @@ it('opens the exact record from a link and keeps the current page on collapse', 
   const user = userEvent.setup()
   render(<Example initial="op-32" />)
   expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('button', { expanded: true }))
   expect(screen.getByText(items[32].source)).toBeTruthy()
   expect(document.querySelector('img')).toBeNull()
   await user.click(screen.getByRole('button', { expanded: true }))
