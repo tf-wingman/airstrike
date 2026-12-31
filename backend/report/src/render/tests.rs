@@ -233,3 +233,40 @@ fn pairwise_coverage_uses_one_denominator_and_separate_targets() {
     let output = render(&meta, &plan, &run, &layout()).unwrap();
     assert!(output.report_html.contains("Unverified ·"));
 }
+
+#[test]
+fn a_custom_layout_preserves_frozen_inputs_without_runner_secrets() {
+    let (meta, mut plan, mut run) = sample();
+    plan.cases[0]
+        .fixtures
+        .insert("policy".into(), "version-5".into());
+    plan.cases[0]
+        .rules
+        .insert("refusal".into(), "version-7".into());
+    plan.profiles[0]
+        .env
+        .insert("TEST_VARIABLE".into(), "sensitive-placeholder".into());
+    run.events.push(serde_json::from_value(json!({
+        "source":"local","time":"2026-06-01T12:30:00Z","sequence":1,"attempt":1,
+        "case_id":"refusal","variant_id":"viewer","step_id":"save","event":"Local event only","evidence":""
+    })).unwrap());
+    let mut template = layout();
+    template.report.columns.clear();
+    template.revision = 9;
+    let output = render(&meta, &plan, &run, &template).unwrap();
+    for doc in [&output.report_md, &output.report_html] {
+        for field in [
+            "r9 · schema 1",
+            "version-5",
+            "version-7",
+            "pytest",
+            "Native ID",
+            "12:30:00",
+        ] {
+            assert!(doc.contains(field));
+        }
+        assert!(!doc.contains("Local event only"));
+        assert!(!doc.contains("sensitive-placeholder"));
+    }
+    assert!(output.log_md.contains("Local event only"));
+}

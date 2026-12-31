@@ -103,10 +103,14 @@ impl View<'_> {
 
     pub(super) fn method(&self, doc: &mut Document, case: &Case) {
         if !case.method.is_empty() {
-            doc.paragraph(&format!(
-                "Method · {} v{} · {} v{}",
-                case.method, case.method_version, case.implementation, case.implementation_version
-            ));
+            let mut label = format!("Method · {} v{}", case.method, case.method_version);
+            if !case.implementation.is_empty() {
+                label.push_str(&format!(
+                    " · {} v{}",
+                    case.implementation, case.implementation_version
+                ));
+            }
+            doc.paragraph(&label);
         }
         if case.method == "property" {
             doc.table(

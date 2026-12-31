@@ -4,7 +4,7 @@ use crate::{
     render_log,
 };
 use airstrike_cases::Case;
-use airstrike_executor::{AttemptResult, Campaign, Outcome, RunResult, VariantResult};
+use airstrike_executor::{AttemptResult, Campaign, Outcome, RunResult, Runner, VariantResult};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -243,6 +243,12 @@ impl View<'_> {
             );
         }
         doc.heading("Run inputs");
+        if let Some(event) = run.events.first() {
+            doc.paragraph(&format!(
+                "First recorded event · {}",
+                event.time.to_rfc3339()
+            ));
+        }
         doc.table(
             &[
                 "Source revision",
@@ -269,6 +275,28 @@ impl View<'_> {
                 .iter()
                 .map(|target| vec![text(&target.id), self.field(&target.build)]),
         );
+        if detail {
+            let used: BTreeSet<_> = run.results.iter().map(|r| &r.profile_id).collect();
+            doc.table(
+                &["Profile", "Runner", "Profile schema"],
+                self.plan
+                    .profiles
+                    .iter()
+                    .filter(|p| used.contains(&p.id))
+                    .map(|profile| {
+                        let runner = match profile.runner {
+                            Runner::Pytest => "pytest",
+                            Runner::Cargo => "cargo test",
+                            Runner::Playwright => "Playwright Test",
+                        };
+                        vec![
+                            text(&profile.id),
+                            text(runner),
+                            text(profile.schema_version),
+                        ]
+                    }),
+            );
+        }
         Ok(())
     }
 
@@ -306,6 +334,15 @@ impl View<'_> {
                 );
                 if let Some(case) = case {
                     self.method(doc, case);
+                    doc.table(
+                        &["Input", "ID", "Revision"],
+                        [("Fixture", &case.fixtures), ("Rule", &case.rules)]
+                            .into_iter()
+                            .flat_map(|(kind, pins)| {
+                                pins.iter()
+                                    .map(move |(id, pin)| vec![text(kind), text(id), text(pin)])
+                            }),
+                    );
                     if !case.guarantee.is_empty() {
                         doc.paragraph(&case.guarantee)
                     }
@@ -331,6 +368,11 @@ impl View<'_> {
 
     fn attempts(&self, doc: &mut Document, row: &VariantResult) {
         let template = self.template;
+        if !row.native_id.is_empty()
+            && (row.attempts.is_empty() || !template.report.columns.contains(&Column::NativeId))
+        {
+            doc.paragraph(&format!("Native ID · {}", row.native_id));
+        }
         let first_failure = row
             .attempts
             .iter()
