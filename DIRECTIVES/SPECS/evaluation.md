@@ -77,7 +77,8 @@ Use small controlled fixtures to check the platform before interpreting planner 
 
 | Change to the fixture | Required result |
 | --- | --- |
-| Render the same writer assignment twice. Change the display order and request ID between calls. | Compare the ordered text blocks before sending them to Codex. Both must match the reviewed example byte for byte. |
+| Render the same writer assignment as a table and as a list with different wording. | Both must convey the required inputs, actions, observations and expected results for each variant. Compare each rendering with the case record. |
+| Swap two variants' expected results while keeping all the same words and values. | Reject the prompt. Each expectation must belong to the correct variant and step. |
 | Change an omitted input to explicit `null` and change the required saved value. | The writer's text must show both changes at the correct steps. A new revision number alone is insufficient. |
 | Supply a known test ID, then a filter that matches nothing. | Find the known ID once. Report the second selection as empty. |
 | Hide a companion repository or remove a required plugin. | Distinguish unknown test content from a blocked execution. Preserve the affected obligation. |

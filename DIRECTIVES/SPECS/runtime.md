@@ -24,13 +24,13 @@ A lower layer cannot increase permissions. Material from the target, frontend, l
 
 Select only the context needed for the assignment. Keep an index of omitted evidence and permit authorized reads by reference. Never truncate required checks or unresolved questions to fit a prompt. Split the assignment if necessary.
 
-## Generate repeatable prompt text
+## Preserve test data in the prompt
 
-The Rust backend renders the prompt before it calls Codex. Given the same saved assignment, context, instructions and renderer version, AirStrike must send the same ordered text blocks, byte for byte in UTF-8. Model responses can differ.
+The writer's prompt must convey the required facts from the assigned test description. Wording, layout and the order of independent fields can vary. Background information can be shortened if the change preserves the meaning of the test.
 
-- Load and validate the records in code. Resolve references at their recorded revisions. Use a versioned template for each stage. No model parses the case file or rewrites it into a prompt.
-- Use a fixed field order. Sort unordered entries by stable ID. Preserve the specified order of actions and observations. Quote literal values so that an omitted field, `null`, an empty string and the text `"null"` remain distinct.
-- Keep request IDs, timestamps and other transport metadata outside the prompt. A new user instruction or a changed context is a new input. Keep the versions and input references needed to reproduce the original text.
+- Rust validates the records, resolves references at their recorded revisions and inserts the required data into a versioned prompt template.
+- Keep each variant's actor, setup, inputs, actions, checks and cleanup together. Preserve action order, observation points, units, limits and prohibited effects. Distinguish an omitted field, `null`, an empty string and the text `"null"`.
+- Before sending, compare the fields used in the prompt with the assigned records by variant, step and check ID. If a required value is missing, changed or attached to the wrong step, stop and report the difference.
 
 ## Codex connection
 
