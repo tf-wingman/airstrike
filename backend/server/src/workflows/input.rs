@@ -1,0 +1,192 @@
+//! Build one disposable input snapshot per assignment. The agent sees only the
+//! project metadata and the evidence a stage selects from this snapshot.
+use super::{
+    proposal::permits_input,
+    state::{Assignment, Kind},
+    store::Workflow,
+};
+use airstrike_discovery::{ExecutionScope, Options, redact};
+use airstrike_harness::Project;
+use airstrike_repo::Repo;
+use anyhow::Result;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use tempfile::TempDir;
+
+pub(super) struct Snapshot {
+    pub project: Project,
+    pub source: Option<PathBuf>,
+    pub tests: PathBuf,
+    pub evidence: Value,
+    pub directory: TempDir,
+}
+
+fn permitted(kind: Kind, project: &Project) -> Result<ExecutionScope> {
+    ExecutionScope::new(&Options {
+        blind: kind == Kind::Understand || !project.inspect_tests,
+        include: project.include.clone(),
+        exclude: project.exclude.clone(),
+        ..Default::default()
+    })
+}
+
+/// The independent inspection stage has its own slot. Other work can use all
+/// available workers after the two inventories join.
+fn parallel(kind: Kind, max: usize, inspect: bool) -> usize {
+    match kind {
+        Kind::Inspect => 1,
+        Kind::Understand if inspect => max.saturating_sub(1).max(1),
+        _ => max,
+    }
+}
+
+fn export(
+    repo: &Repo,
+    kind: Kind,
+    project: &Project,
+    root: &Path,
+) -> Result<(Option<PathBuf>, PathBuf)> {
+    let tests = root.join("tests");
+    if matches!(kind, Kind::Understand | Kind::Inspect) {
+        std::fs::create_dir(&tests)?;
+    } else {
+        repo.materialize_if(&project.test_revision, &tests, |path| {
+            permits_input(kind, path)
+        })?;
+    }
+    if project.source_revision.is_empty()
+        || matches!(kind, Kind::Scope | Kind::Maintain)
+        || (kind == Kind::Inspect && !project.inspect_tests)
+    {
+        return Ok((None, tests));
+    }
+    let source = root.join("source");
+    let scope = permitted(kind, project)?;
+    repo.materialize_source_if(&project.source_revision, &source, |path| {
+        scope.permits(path)
+    })?;
+    Ok((Some(source), tests))
+}
+
+pub(super) fn prepare(
+    scratch: &Path,
+    repo: &Repo,
+    flow: &Workflow,
+    item: &Assignment,
+    mut evidence: Value,
+) -> Result<Snapshot> {
+    let directory = tempfile::Builder::new()
+        .prefix("assignment-")
+        .tempdir_in(scratch)?;
+    let settings = &flow.settings;
+    let mut notes = redact(&settings.notes);
+    if !flow.instruction.is_empty() {
+        notes.push_str("\nWorkflow request\n");
+        notes.push_str(&redact(&flow.instruction));
+    }
+    let mut project = Project {
+        name: settings.name.clone(),
+        source_revision: flow.source_revision.clone(),
+        test_revision: item.base.clone(),
+        inputs: serde_json::to_value(&settings.inputs)?,
+        notes,
+        include: settings.include.clone(),
+        exclude: settings.exclude.clone(),
+        inspect_tests: settings.inspect_tests,
+        targets: flow.targets.clone(),
+        max_cases: flow.budget.max_cases,
+        parallel: parallel(item.stage, flow.budget.parallel, settings.inspect_tests),
+        runner_secs: flow.budget.runner_secs,
+        timeout_secs: flow.budget.timeout_secs,
+    };
+    if item.stage == Kind::Maintain
+        && let Some(current) = repo.source_head()?
+    {
+        let scope = permitted(item.stage, &project)?;
+        let changed = repo.source_changed(&flow.source_revision, &current)?;
+        evidence["changed_paths"] = serde_json::to_value(
+            changed
+                .into_iter()
+                .filter(|path| scope.permits(path))
+                .collect::<Vec<_>>(),
+        )?;
+        project.source_revision = current;
+    }
+    let (source, tests) = export(repo, item.stage, &project, directory.path())?;
+    Ok(Snapshot {
+        project,
+        source,
+        tests,
+        evidence,
+        directory,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_repo::Change;
+    use std::fs;
+
+    #[test]
+    fn scope_and_role_apply_before_exporting_source_and_test_assets() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = dir.path().join("app");
+        let src = dir.path().join("product");
+        fs::create_dir(&app)?;
+        let source = Repo::open(&app, None, &src)?;
+        let source_revision = source.commit(
+            &source.init()?,
+            "Test",
+            "Add inputs",
+            &[
+                Change::write("docs/public.md", "public"),
+                Change::write("docs/private.md", "private"),
+                Change::write("tests/old.py", "old"),
+            ],
+        )?;
+        let repo = Repo::open(&app, Some(&src), &dir.path().join("product-tests"))?;
+        let test_revision = repo.commit(
+            &repo.init()?,
+            "Test",
+            "Add prior test assets",
+            &[
+                Change::write("analysis/assessment.json", "{}"),
+                Change::write("tests/old.py", "code"),
+            ],
+        )?;
+        let mut project = Project {
+            source_revision,
+            test_revision,
+            inspect_tests: true,
+            exclude: vec!["docs/private.md".into()],
+            ..Default::default()
+        };
+        let first = tempfile::tempdir_in(dir.path())?;
+        let (tree, tests) = export(&repo, Kind::Understand, &project, first.path())?;
+        let tree = tree.unwrap();
+        assert!(tree.join("docs/public.md").exists());
+        assert!(!tree.join("docs/private.md").exists());
+        assert!(!tree.join("tests/old.py").exists());
+        assert_eq!(tests.read_dir()?.count(), 0);
+        let second = tempfile::tempdir_in(dir.path())?;
+        let (tree, tests) = export(&repo, Kind::Inspect, &project, second.path())?;
+        assert!(tree.unwrap().join("tests/old.py").exists());
+        assert_eq!(tests.read_dir()?.count(), 0);
+        let third = tempfile::tempdir_in(dir.path())?;
+        project.inspect_tests = false;
+        let (tree, tests) = export(&repo, Kind::Describe, &project, third.path())?;
+        assert!(!tree.unwrap().join("tests/old.py").exists());
+        assert!(tests.join("analysis/assessment.json").exists());
+        assert!(!tests.join("tests/old.py").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn single_worker_limit_is_preserved() {
+        assert_eq!(parallel(Kind::Understand, 1, true), 1);
+        assert_eq!(parallel(Kind::Understand, 4, true), 3);
+        assert_eq!(parallel(Kind::Inspect, 4, true), 1);
+        assert_eq!(parallel(Kind::Implement, 4, true), 4);
+    }
+}
