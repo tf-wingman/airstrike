@@ -68,6 +68,7 @@ type Command = { action: 'start' } | {
   action: Exclude<keyof typeof controls, 'start'>
   workflow: string
   assignment: Assignment
+  base: string
 }
 
 interface Props {
@@ -145,6 +146,7 @@ function CommandForm({ path, command, stale, close, onDirty }: EditorProps) {
         const item = command.assignment
         result = await api.post<Workflow>(`${path}/${command.workflow}/control`, {
           action, stage: item.stage, instruction: text, assignment_id: item.id,
+          ...(action !== 'steer' && action !== 'stop' && { base: command.base }),
           ...(action === 'steer' && { active_turns: item.active_turns }),
         })
       }
@@ -162,6 +164,8 @@ function CommandForm({ path, command, stale, close, onDirty }: EditorProps) {
       {action === 'changes' && <p>This request reopens the stage and its dependent work.</p>}
       {action === 'stop' && <p>Stop the current assignment? Saved results will remain available.</p>}
       {action === 'approve' && <p>This approval starts the selected stage. Release acceptance is separate.</p>}
+      {command.action !== 'start' && action !== 'steer' && action !== 'stop' &&
+        <p>Test input · <code>{command.base || 'Empty repository'}</code></p>}
       {command.action === 'steer' && <p>Send this message to {command.assignment.active_turns.length} active agent turns.</p>}
       {action !== 'stop' && (
         <label className="field">
@@ -185,6 +189,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
   const trigger = useRef<HTMLButtonElement | null>(null)
   const path = `/api/projects/${product.id}/workflows`
   const busy = !!command
+  const inputRevision = readOnly ? flow?.head ?? '' : product.head
   function begin(next: Command, button: HTMLButtonElement) {
     trigger.current = button
     setCommand(next)
@@ -211,7 +216,9 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
     if (!flow || readOnly) return null
     const control = (action: Exclude<keyof typeof controls, 'start'>, disabled = false) => (
       <button className={action === 'approve' ? 'small primary' : 'small'}
-        disabled={busy || disabled} onClick={event => begin({ action, workflow: flow.id, assignment: item }, event.currentTarget)}>
+        disabled={busy || disabled} onClick={event => begin({
+          action, workflow: flow.id, assignment: item, base: inputRevision,
+        }, event.currentTarget)}>
         {controls[action]}
       </button>
     )
@@ -288,11 +295,11 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                     {flow && item.status === 'waiting' && (
                       <div className="row">
                         {stage === 'scope' && <>
-                          <button className="link" onClick={() => open('operations', flow.head)}>Product behavior</button>
-                          <button className="link" onClick={() => open('upstream', flow.head)}>Existing tests</button>
+                          <button className="link" onClick={() => open('operations', inputRevision)}>Product behavior</button>
+                          <button className="link" onClick={() => open('upstream', inputRevision)}>Existing tests</button>
                         </>}
-                        {stage === 'describe' && <button className="link" onClick={() => open('scope', flow.head)}>Scope decisions</button>}
-                        {stage === 'implement' && <button className="link" onClick={() => navigate('suites', { revision: flow.head })}>
+                        {stage === 'describe' && <button className="link" onClick={() => open('scope', inputRevision)}>Scope decisions</button>}
+                        {stage === 'implement' && <button className="link" onClick={() => navigate('suites', { revision: inputRevision })}>
                           Case descriptions
                         </button>}
                       </div>
@@ -315,6 +322,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                 {active && (
                   <CommandForm path={path} command={active} close={close} onDirty={onDirty}
                     stale={readOnly || item?.id !== active.assignment.id || item.status !== active.assignment.status
+                      || (active.action !== 'steer' && active.action !== 'stop' && inputRevision !== active.base)
                       || (active.action === 'steer' && item.active_turns.join() !== active.assignment.active_turns.join())} />
                 )}
               </div>
