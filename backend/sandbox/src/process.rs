@@ -136,6 +136,19 @@ fn isolate(spec: &Invocation, scratch: &TempDir, output: &Path) -> Result<Comman
     }) {
         cmd.args(["--ro-bind", cache, cache]);
     }
+    // Products can look up their effective identity without reading the
+    // host's account directory. Match the namespace IDs and environment.
+    for (name, record) in [
+        (
+            "passwd",
+            "runner:!:1000:1000:AirStrike:/tmp/home:/usr/sbin/nologin\n",
+        ),
+        ("group", "runner:!:1000:\n"),
+    ] {
+        let file = scratch.path().join(name);
+        fs::write(&file, record)?;
+        cmd.arg("--ro-bind").arg(file).arg(format!("/etc/{name}"));
+    }
     cmd.args(["--symlink", "usr/bin", "/bin"])
         .args(["--symlink", "usr/lib", "/lib"])
         .args(["--symlink", "usr/lib64", "/lib64"])

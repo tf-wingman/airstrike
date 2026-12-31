@@ -35,6 +35,8 @@ The child sees private loopback, a fresh home and a restricted environment. Use 
 
 The worker exposes the system library index at `/etc/ld.so.cache` read-only when it is a regular, root-owned, publicly readable file without group or public write access. The index can list other library paths. The loader can open only files inside the sandbox.
 
+Each invocation gets one synthetic account and group named `runner`, both with ID 1000. The home directory is `/tmp/home`. Read-only account files let the product resolve its own user and group. The host account files stay outside the sandbox.
+
 ## Optional browser evidence
 
 Set `TEST_CAPTURE_SCREENSHOTS` to `"1"` in a Playwright profile only when the page is safe to record. Use synthetic data. The worker strips PNG metadata but cannot remove sensitive text from pixels.

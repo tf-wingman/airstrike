@@ -56,7 +56,7 @@ from pathlib import Path
 
 def test_runtime():
     assert not Path("/etc/ld.so.conf").exists()
-    assert not Path("/etc/passwd").exists()
+    assert not Path("/etc/shadow").exists()
     cache = Path("/etc/ld.so.cache")
     if os.getenv("TEST_SYSTEM_INDEX"):
         assert cache.is_file()
@@ -88,13 +88,22 @@ async fn pytest_sees_only_assigned_files_and_its_own_loopback() {
     fs::write(
         tests.path().join("test_fixture.py"),
         r#"
-import os, socket
+import grp, os, pwd, socket
 from pathlib import Path
 import pytest
 
 def test_fixture():
-    assert os.getuid() != 0
+    assert os.getuid() == os.getgid() == 1000
     assert os.environ["HOME"] == "/tmp/home"
+    user = pwd.getpwuid(os.getuid())
+    assert user.pw_name == os.environ["USER"] == "runner"
+    assert user.pw_dir == os.environ["HOME"]
+    assert grp.getgrgid(user.pw_gid).gr_name == "runner"
+    assert [u.pw_name for u in pwd.getpwall()] == ["runner"]
+    assert [g.gr_name for g in grp.getgrall()] == ["runner"]
+    for file in ["/etc/passwd", "/etc/group"]:
+        with pytest.raises(OSError):
+            Path(file).open("a")
     assert Path.cwd() == Path("/work")
     assert not any(Path(p).exists() for p in ("/home", "/root", "/run", "/sys", "/usr/local"))
     assert "NVM_BIN" not in os.environ
