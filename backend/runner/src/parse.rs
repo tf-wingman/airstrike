@@ -368,6 +368,27 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
     }
 
     #[test]
+    fn unsupported_playwright_attachments_never_supply_paths_or_payloads() {
+        let stdout = r#"{"suites":[{"title":"a.js","specs":[
+          {"file":"a.js","title":"save","tests":[{"projectName":"","results":[
+            {"status":"failed","retry":0,"attachments":[
+              {"name":"trace","path":"../not-authorized"},
+              {"name":"/private/path","body":"private-bytes"},
+              {"path":"/output/screenshot-1-1.png"}
+            ]}
+          ]}]}]}]}"#;
+        let result = profile(Runner::Playwright).parse(&["a.js › save".into()], stdout, None, None);
+        assert_eq!(
+            result.attempts[0].attachments,
+            ["trace", "unnamed attachment", "unnamed attachment"]
+        );
+        let record = serde_json::to_string(&result).unwrap();
+        assert!(!record.contains("private"));
+        assert!(!record.contains("screenshot-1-1.png"));
+        assert!(!record.contains("not-authorized"));
+    }
+
+    #[test]
     fn a_lone_passing_retry_cannot_clear_a_missing_first_result() {
         let stdout = r#"{"suites":[{"title":"sample.spec.js","specs":[
           {"file":"sample.spec.js","title":"rename","tests":[

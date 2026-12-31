@@ -95,14 +95,20 @@ pub(crate) fn playwright(stdout: &str, result: &mut Parsed) -> Result<()> {
             attempt.attempt = retry;
             attempt.duration_ms = native["duration"].as_u64();
             if let Some(files) = native["attachments"].as_array() {
-                // A reporter can supply arbitrary paths. Keep only display
-                // labels here. The original report remains the evidence.
-                attempt.attachments.extend(
-                    files
-                        .iter()
-                        .filter_map(|file| file["name"].as_str())
-                        .map(String::from),
-                );
+                // Keep a label even if no name is present. Neither the path
+                // nor the body is an approved, individually retrievable file.
+                for file in files {
+                    let label = file["name"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|name| {
+                            !name.is_empty()
+                                && !name.contains(['/', '\\'])
+                                && !name.chars().any(char::is_control)
+                        })
+                        .unwrap_or("unnamed attachment");
+                    attempt.attachments.push(label.chars().take(128).collect());
+                }
             }
             result.attempts.push(attempt);
         }

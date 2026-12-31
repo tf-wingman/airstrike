@@ -113,6 +113,7 @@ pub struct Attempt {
     /// Number of earlier observations in this attempt when each capture arrived.
     #[serde(default)]
     pub capture_offsets: BTreeMap<String, usize>,
+    /// Unavailable reporter attachments. These are display labels only.
     pub attachments: Vec<String>,
     pub duration_ms: Option<u64>,
     pub cleanup: Option<Outcome>,
