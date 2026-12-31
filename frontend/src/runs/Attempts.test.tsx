@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Attempts } from './Attempts'
 import type { Attempt, VariantResult } from './results'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function attempt(overrides: Partial<Attempt> = {}): Attempt {
   return {
@@ -32,6 +35,82 @@ it('retains the first failure and incomplete cleanup when the runner passes on r
     expect(screen.getByText(label)).toBeTruthy()
   }
   expect(screen.getByRole('link').getAttribute('href')).toBe('/files/action.txt')
+})
+
+it('opens just the linked JSONL rows on demand, keeping repeated observations and exact text', async () => {
+  const user = userEvent.setup()
+  const path = 'invocation-19/events.jsonl'
+  const check = { ...attempt().checks[0], event_lines: [2, 4], actual: undefined, reason: 'Ambiguous repeated observation' }
+  const retry = attempt({ attempt: 3, evidence: ['invocation-19/process.json', path], checks: [check] })
+  const first = '{"native_id":"read_back","step_id":"read","check_id":"name","actual":"<b>X</b>","outcome":"passed"}'
+  const second = first.replace('"<b>X</b>"', '9007199254740993')
+  const fetch = vi.fn(async () => new Response(['', first, 'another check', second].join('\r\n')))
+  vi.stubGlobal('fetch', fetch)
+  render(<Attempts result={{ ...result, attempts: [attempt(), retry] }} evidenceUrl={file => '/files/' + file} />)
+  expect(fetch).not.toHaveBeenCalled()
+  expect(screen.getByRole('link', { name: path }).hasAttribute('download')).toBe(true)
+  const button = screen.getByRole('button', { name: /View evidence .*2 lines.*name, attempt 3/ })
+  button.focus()
+  await user.keyboard('{Enter}')
+  const evidence = await screen.findByLabelText('Evidence for name')
+  expect(fetch).toHaveBeenCalledWith('/files/' + path, expect.objectContaining({ redirect: 'error' }))
+  expect([...evidence.querySelectorAll('pre')].map(node => node.textContent)).toEqual([first, second])
+  expect(evidence.querySelector('b')).toBeNull()
+  expect(screen.getByText('Line 2')).toBeTruthy()
+  expect(screen.getByText('Line 4')).toBeTruthy()
+  await user.keyboard('{Enter}')
+  expect(document.activeElement).toBe(button)
+  expect(screen.queryByLabelText('Evidence for name')).toBeNull()
+})
+
+it('does not guess a source file or line for old, missing or ambiguous evidence', () => {
+  const file = 'invocation-4/events.jsonl'
+  const checks = [{ ...attempt().checks[0], event_lines: [1] }]
+  const attempts = [
+    attempt({ evidence: [file] }),
+    attempt({ attempt: 2, checks, evidence: ['notes/events.jsonl'] }),
+    attempt({ attempt: 3, checks, evidence: [file, 'invocation-2/events.jsonl'] }),
+    attempt({ attempt: 4, checks, evidence: [file] }),
+    attempt({ attempt: 5, checks: [{ ...checks[0], event_lines: [0] }], evidence: ['invocation-5/events.jsonl'] }),
+  ]
+  render(<Attempts result={{ ...result, attempts }} evidenceUrl={path => path === file ? undefined : path} />)
+  expect(screen.queryByRole('button', { name: /View evidence/ })).toBeNull()
+  expect(screen.getAllByText('No event line linked to this check.')).toHaveLength(2)
+  expect(screen.getAllByText('Event file unavailable for this check.')).toHaveLength(3)
+})
+
+it('cancels an open request when the linked file changes', async () => {
+  const user = userEvent.setup()
+  const check = { ...attempt().checks[0], event_lines: [1] }
+  const saved = attempt({ native_attempt: 2, checks: [check], evidence: ['invocation-7/events.jsonl'] })
+  const event = { native_id: 'read_back', step_id: 'read', check_id: 'name', attempt: 2, actual: 'new', outcome: 'passed' }
+  const fetch = vi.fn().mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(Response.json(event))
+  vi.stubGlobal('fetch', fetch)
+  const row = { ...result, attempts: [saved] }
+  const { rerender } = render(<Attempts result={row} evidenceUrl={path => '/first/' + path} />)
+  await user.click(screen.getByRole('button', { name: /View evidence .*line 1/ }))
+  expect(screen.getByText('Loading evidence…')).toBeTruthy()
+  rerender(<Attempts result={row} evidenceUrl={path => '/second/' + path} />)
+  expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(await screen.findByText(JSON.stringify(event))).toBeTruthy()
+})
+
+it('reports a failed fetch and rejects malformed, missing and unrelated rows when reopened', async () => {
+  const user = userEvent.setup()
+  const check = { ...attempt().checks[0], event_lines: [1, 2, 3, 4] }
+  const saved = attempt({ native_attempt: 2, checks: [check], evidence: ['invocation-7/events.jsonl'] })
+  const event = { native_id: 'read_back', step_id: 'read', check_id: 'name', actual: 'other event' }
+  const text = [JSON.stringify(event), 'invalid', JSON.stringify({ ...event, check_id: 'owner', attempt: 2 })].join('\n')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockResolvedValueOnce(new Response(text)))
+  render(<Attempts result={{ ...result, attempts: [saved] }} evidenceUrl={String} />)
+  const button = screen.getByRole('button', { name: /View evidence/ })
+  await user.click(button)
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  await user.click(button)
+  await user.click(button)
+  expect(await screen.findAllByText(/unavailable for this check/)).toHaveLength(4)
+  expect(screen.queryByText(/other event/)).toBeNull()
 })
 
 it('keeps missing actual distinct from null and records a manual judgment on the exact check', async () => {

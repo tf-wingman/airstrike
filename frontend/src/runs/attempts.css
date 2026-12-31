@@ -24,6 +24,8 @@
 }
 .run-check-values .muted { display: block; font-size: 13px; }
 .run-check-values code { white-space: pre-wrap; }
+.run-check-events { display: grid; gap: 10px; padding: 12px; max-height: 40vh; overflow: auto; }
+.run-check-events pre { white-space: pre-wrap; }
 .run-manual summary { cursor: pointer; text-decoration: underline; }
 .run-manual form { margin-top: 12px; }
 .run-observation { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px; align-items: start; }

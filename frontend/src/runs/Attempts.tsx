@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Download } from 'lucide-react'
 import { parseJson } from '../json'
 import type { ResolvedCase } from '../suites/records'
@@ -18,13 +18,15 @@ interface Props {
 
 type ReadDraft = () => Observation | undefined
 
-interface CheckProps extends Pick<Props, 'result' | 'definition'> {
+interface CheckProps extends Pick<Props, 'result' | 'definition' | 'evidenceUrl'> {
+  attempt: Attempt
+  check: CheckResult
   observe?: (observation: Observation) => Promise<void>
   onDraft: (key: string, read?: ReadDraft) => void
   batch: boolean
 }
 
-function ManualCheck({ result, attempt, check, observe, onDraft, batch }: CheckProps & { attempt: Attempt; check: CheckResult }) {
+function ManualCheck({ result, attempt, check, observe, onDraft, batch }: CheckProps) {
   const needsJudgment = ['manual', 'judgment'].includes(check.comparison)
   const [pending, setPending] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -140,7 +142,68 @@ function Value({ value, missing }: { value: unknown; missing: string }) {
   return value === undefined ? <span className="muted">{missing}</span> : <code>{JSON.stringify(value, null, 2)}</code>
 }
 
-function Check({ check, attempt, ...props }: CheckProps & { check: CheckResult; attempt: Attempt }) {
+function belongsToCheck(raw: string, { result, attempt, check }: CheckProps) {
+  try {
+    const event = JSON.parse(raw)
+    const nativeAttempt = event.attempt === undefined ? 1 : event.attempt
+    return event.native_id === result.native_id && nativeAttempt === attempt.native_attempt &&
+      event.step_id === check.step_id && event.check_id === check.check_id
+  } catch {
+    return false
+  }
+}
+
+function EventLines({ url, lines, ...props }: CheckProps & { url: string; lines: number[] }) {
+  const [records, setRecords] = useState<(string | undefined)[] | null>()
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    fetch(url, { signal, redirect: 'error' })
+      .then(response => {
+        if (!response.ok) throw new Error()
+        return response.text()
+      })
+      .then(text => {
+        if (signal.aborted) return
+        // Keep blank lines in the parser's numbering and render the original digits and escapes.
+        const rows = text.split(/\r?\n/)
+        setRecords(lines.map(line => rows[line - 1]))
+      })
+      .catch(() => { if (!signal.aborted) setRecords(null) })
+    return () => controller.abort()
+  }, [url, lines])
+
+  if (records === null) return <p className="error" role="alert">Could not load the saved event file.</p>
+  if (!records) return <p role="status">Loading evidence…</p>
+  return <section className="run-check-events panel" data-private tabIndex={0} aria-label={'Evidence for ' + props.check.check_id}>
+    {records.map((raw, index) => raw && belongsToCheck(raw, props)
+      ? <div key={index}><span className="muted">Line {lines[index]}</span><pre>{raw}</pre></div>
+      : <p key={index} role="alert">Line {lines[index]} unavailable for this check.</p>)}
+  </section>
+}
+
+function CheckEvidence(props: CheckProps) {
+  const [open, setOpen] = useState(false)
+  const { check, attempt, evidenceUrl } = props
+  const lines = check.event_lines
+  if (!lines?.length || lines.some(line => !Number.isSafeInteger(line) || line < 1)) {
+    return <p className="muted">No event line linked to this check.</p>
+  }
+  const files = attempt.evidence.filter(path => /^invocation-[1-9]\d*\/events\.jsonl$/.test(path))
+  const url = files.length === 1 && evidenceUrl(files[0])
+  if (!url) return <p className="muted">Event file unavailable for this check.</p>
+  return <>
+    <div className="row">
+      <button className="link" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide' : 'View'} evidence · {files[0]} · {lines.length === 1 ? 'line ' + lines[0] : lines.length + ' lines'}
+        <span className="sr-only"> for {check.check_id}, attempt {attempt.attempt}</span>
+      </button>
+    </div>
+    {open && <EventLines key={url + '#' + lines} url={url} lines={lines} {...props} />}
+  </>
+}
+
+function Check({ check, attempt, ...props }: CheckProps) {
   const { manual } = check
   const step = props.definition?.steps.find(step => step.id === check.step_id)
   const design = step?.checks?.find(item => item.id === check.check_id)
@@ -166,6 +229,7 @@ function Check({ check, attempt, ...props }: CheckProps & { check: CheckResult; 
       <Status value={check.outcome} />
     </div>
     {check.reason && <p>{check.reason}</p>}
+    {!manual && !check.manual_by && <CheckEvidence check={check} attempt={attempt} {...props} />}
     {manual ? <div className="notice">
       <strong>{manual.observer}</strong> · <time dateTime={manual.time}>{manual.time}</time>
       <p>{manual.action}</p>
@@ -248,7 +312,7 @@ export function Attempts({ evidenceUrl, focus, observe, onDraft, ...props }: Pro
         <p className="muted">Manual evidence applies only to the observed checks. It cannot mark this native attempt as passed.</p>}
       {!attempt.checks.length && <p>No individual check evidence.</p>}
       {attempt.checks.map(check => <Check key={check.check_id} check={check} attempt={attempt}
-        observe={save} onDraft={edit} batch={count > 1} {...props} />)}
+        evidenceUrl={evidenceUrl} observe={save} onDraft={edit} batch={count > 1} {...props} />)}
       {attempt.evidence.length > 0 && <div className="row">
         <strong>Evidence</strong>
         {attempt.evidence.map(path => {

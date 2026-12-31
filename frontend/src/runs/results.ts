@@ -20,6 +20,7 @@ export interface CheckResult {
   cleanup: boolean
   expected?: unknown
   actual?: unknown
+  event_lines?: number[]
   comparison: string
   outcome: Outcome
   reason: string
