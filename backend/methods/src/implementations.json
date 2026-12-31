@@ -3,12 +3,12 @@
     "id":"direct","version":1,"title":"Direct call",
     "boundaries":["function","component"],
     "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","fuzz","performance","schedule"],
-    "observations":["return","state","resource","metric"],
+    "observations":["return","state","order","effects","resource","metric"],
     "tools":"pytest or cargo test with an importable build.",
     "fixtures":"Fresh in-process state and controlled neighbors.",
     "collection":"Collect exact function IDs and parameters with the native runner.",
     "execution":"Call the entry point on the selected build. Use controlled hooks for failures or interleaving.",
-    "evidence":"Record the return value, exception or inspected state at each assertion.",
+    "evidence":"Record the return value, exception or inspected state at each assertion. For a controlled neighbor, record the call order and counts. Keep external delivery outside that claim.",
     "cleanup":"Release handles and restore process state before another variant."
   },
   {
@@ -27,12 +27,12 @@
     "id":"service","version":1,"title":"Service request",
     "boundaries":["interface","integration"],
     "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","performance","schedule"],
-    "observations":["request","reply","state","saved","metric"],
+    "observations":["request","reply","state","saved","order","effects","metric"],
     "tools":"pytest, cargo test or Playwright Test with a client for the actual interface.",
     "fixtures":"A controlled service, isolated records and separate user sessions.",
     "collection":"Collect native request tests with role and variant IDs.",
     "execution":"Send the request. Observe item results and read persistent effects in a separate session.",
-    "evidence":"Capture request fields, reply, item outcomes and fresh state at the required times.",
+    "evidence":"Capture request fields, reply, item outcomes and fresh state at the required times. To establish ordering or effect counts, use independent service events or a counted peer.",
     "cleanup":"Remove owned records and stop only services started for this test."
   },
   {
@@ -51,12 +51,12 @@
     "id":"worker","version":1,"title":"Controlled worker or cluster",
     "boundaries":["worker","cluster"],
     "methods":["example","boundary","decision_table","pairwise","workflow","recovery","property","reference","metamorphic","performance","schedule"],
-    "observations":["state","saved","order","effects","resource","metric"],
+    "observations":["output","state","saved","order","effects","resource","metric"],
     "tools":"pytest or cargo test with control of owned workers and event barriers.",
     "fixtures":"Disposable queues or nodes, isolated storage and an independent observer.",
     "collection":"Collect the coordinating test ID and the intended event order.",
     "execution":"Wait for a named checkpoint. Inject the selected interruption or resume a competing actor. Use a justified deadline.",
-    "evidence":"Record the observed order, external effect count and fresh state before and after recovery.",
+    "evidence":"Record worker output, observed order, external effect count and fresh state before and after recovery.",
     "cleanup":"Release barriers, stop owned workers and confirm resource release before reusing a target."
   },
   {

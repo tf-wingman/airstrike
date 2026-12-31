@@ -174,6 +174,18 @@ mod tests {
     #[test]
     fn choices_filter_by_observation_before_host_availability() {
         assert_eq!(
+            implementations_for("schedule", &["return", "order", "effects"]).unwrap(),
+            ["direct"]
+        );
+        assert_eq!(
+            implementations_for("schedule", &["reply", "order", "saved"]).unwrap(),
+            ["service"]
+        );
+        assert_eq!(
+            implementations_for("recovery", &["output", "effects", "order"]).unwrap(),
+            ["worker"]
+        );
+        assert_eq!(
             implementations_for("example", &["request", "saved"]).unwrap(),
             ["service"]
         );
