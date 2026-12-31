@@ -71,7 +71,7 @@ export function choices(tree: Tree, targets: Host[]) {
       const id = choiceId(choice)
       const matched = bindings.get(id + '@' + record.revision)
       return {
-        id, choice, title: record.title, revision: record.revision, suite: record.suite_id,
+        id, choice, title: record.title, revision: record.revision,
         procedure, source: procedure ? tree.journey_sources?.[record.id] : undefined,
         accepted: !procedure && tree.accepted[record.id] === record.revision,
         ...runnerPreview(matched, targets, !!manual),
@@ -88,18 +88,34 @@ interface Props {
   onFilters?: (filters: Record<string, string>) => void
 }
 
+// A case belongs to its primary suite and can also appear in other suites.
+// Count its variants once in each group, even if both records list the case.
+function suiteChoices(tree: Tree) {
+  const cases = new Map(tree.cases.map(record => [record.id, record]))
+  const members = new Map(tree.suites.map(suite => [suite.id, new Set(suite.case_ids)]))
+  for (const record of tree.cases) members.get(record.suite_id)?.add(record.id)
+  return tree.suites.map(suite => {
+    const variants = new Set<string>()
+    for (const id of members.get(suite.id) ?? []) {
+      for (const variant of cases.get(id)?.variants ?? []) variants.add(choiceId({ case_id: id, variant_id: variant.id }))
+    }
+    return { id: suite.id, title: suite.title, variants }
+  }).sort((a, b) => a.title.localeCompare(b.title))
+}
+
 export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
   const [filters, setFilters] = useState({ search: '', suite: '', runner: '', selection: '', kind: '' })
   const hasProcedures = !!tree.journeys?.length
   const selectedIds = new Set(selected.map(choiceId))
   const [page, setPage] = useState(() => selected.length === 1 ? pageOf(rows.findIndex(row => selectedIds.has(row.id))) : 0)
   const availableCount = rows.filter(row => selectedIds.has(row.id)).length
-  const members = useMemo(() => new Set(tree.suites.find(suite => suite.id === filters.suite)?.case_ids), [tree.suites, filters.suite])
+  const suites = useMemo(() => suiteChoices(tree), [tree])
+  const members = suites.find(suite => suite.id === filters.suite)?.variants
   const search = filters.search.toLowerCase().trim()
   const visible = rows.filter(row =>
     (!search || [row.id, row.title, row.source].join(' ').toLowerCase().includes(search)) &&
     (!filters.kind || row.procedure === (filters.kind === 'procedures')) &&
-    (!filters.suite || (!row.procedure && (filters.suite === row.suite || members.has(row.choice.case_id)))) &&
+    (!filters.suite || members?.has(row.id)) &&
     (!filters.runner || row.runners.includes(filters.runner)) &&
     (!filters.selection || selectedIds.has(row.id)),
   )
@@ -143,7 +159,9 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
       </select>}
       <select aria-label="Suite" disabled={filters.kind === 'procedures'} value={filters.suite} onChange={event => filter('suite', event.target.value)}>
         <option value="">All suites</option>
-        {tree.suites.map(suite => <option key={suite.id} value={suite.id}>{suite.title}</option>)}
+        {suites.map(({ id, title, variants }) => <option key={id} value={id}>
+          {title} · {[...variants].filter(id => selectedIds.has(id)).length} of {count(variants.size, 'variant')} selected
+        </option>)}
       </select>
       <select aria-label="Runner" value={filters.runner} onChange={event => filter('runner', event.target.value)}>
         <option value="">All runners</option>
