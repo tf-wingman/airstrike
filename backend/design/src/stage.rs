@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use airstrike_cases::Case;
-use airstrike_harness::{Output, Stage, group_cases, ordered};
+use airstrike_harness::{Output, Stage, group_cases};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Result, ensure};
 use futures_util::StreamExt;
@@ -93,33 +93,30 @@ async fn describe_families(
     let mut completed = 0;
     let mut received = false;
     let mut first_error = None;
+    let designer = ctx.case_turns();
     for round in 0..2 {
         let turns = ctx.remaining();
         let retry_slots = (round > 0 || (!previous.is_empty() && ctx.instruction.is_empty()))
             .then_some(ctx.project.parallel);
         let size = group_cases(&mut jobs, turns, retry_slots, |job| &job.suite_id);
-        let batches: Vec<_> = jobs.chunks(size).take(turns).collect();
-        let assigned = batches.iter().map(|b| b.len()).sum::<usize>();
-        for job in &jobs[assigned..] {
-            let reason = errors
-                .get(&job.id)
-                .map(|e| e.reason.as_str())
-                .unwrap_or("Agent turn limit reached.");
-            delivery.index.gaps.push(job.gap(reason));
-            completed += 1;
-        }
         let mut again = BTreeMap::new();
         {
-            let mut workers = ordered(
-                ctx.project.parallel,
-                (0..batches.len()).map(|i| {
-                    let batch = batches[i];
-                    let turn = propose(ctx, &evidence, &previous, batch, &errors);
-                    async move { (batch, turn.await) }
-                }),
-            );
+            let mut workers = designer.batches(&jobs, size, |stage, batch| {
+                propose(stage, &evidence, &previous, batch, &errors)
+            });
             while let Some((batch, response)) = workers.next().await {
                 ensure!(!ctx.stopped(), "Description stage stopped.");
+                let Some(response) = response else {
+                    for job in batch {
+                        let reason = errors
+                            .get(&job.id)
+                            .map(|e| e.reason.as_str())
+                            .unwrap_or("Agent turn limit reached.");
+                        delivery.index.gaps.push(job.gap(reason));
+                        completed += 1;
+                    }
+                    continue;
+                };
                 match response {
                     Ok(reply) => {
                         received = true;

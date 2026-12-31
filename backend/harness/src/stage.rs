@@ -1,6 +1,7 @@
 use super::{Project, checkpoint::Completed};
 use airstrike_codex::{Client, Control, Event as AgentEvent, Request};
 use anyhow::{Result, ensure};
+use futures_util::Stream;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -74,6 +75,57 @@ pub struct Stage {
     state: Arc<Mutex<State>>,
 }
 
+/// Keep the paid batches in priority order. Further batches may only
+/// recover a reply saved by an earlier attempt.
+pub struct CaseTurns<'a> {
+    live: &'a Stage,
+    saved: Option<Stage>,
+}
+
+#[derive(Debug)]
+struct NoTurns;
+
+impl std::fmt::Display for NoTurns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Agent turn budget exhausted")
+    }
+}
+
+impl std::error::Error for NoTurns {}
+
+impl CaseTurns<'_> {
+    pub fn available(&self) -> bool {
+        self.live.remaining() > 0 || self.saved.is_some()
+    }
+
+    pub fn batches<'a, T: Sync, R: Send + Unpin + 'a, F: Future<Output = Result<R>> + Send + 'a>(
+        &'a self,
+        jobs: &'a [T],
+        size: usize,
+        mut ask: impl FnMut(&'a Stage, &'a [T]) -> F + Send + 'a,
+    ) -> impl Stream<Item = (&'a [T], Option<Result<R>>)> + Unpin + Send + 'a {
+        let turns = self.live.remaining();
+        let batches = jobs.chunks(size).enumerate().map(move |(i, batch)| {
+            let worker = if i < turns {
+                Some(self.live)
+            } else {
+                self.saved.as_ref()
+            };
+            let turn = worker.map(|stage| ask(stage, batch));
+            async move {
+                let Some(turn) = turn else {
+                    return (batch, None);
+                };
+                match turn.await {
+                    Err(e) if e.is::<NoTurns>() => (batch, None),
+                    result => (batch, Some(result)),
+                }
+            }
+        });
+        super::ordered(self.live.project.parallel, batches)
+    }
+}
+
 struct Slot {
     state: Arc<Mutex<State>>,
     key: usize,
@@ -134,6 +186,20 @@ impl Stage {
 
     pub fn recovered(&self) -> usize {
         self.state.lock().unwrap().recovered
+    }
+
+    pub fn case_turns(&self) -> CaseTurns<'_> {
+        // Snapshot availability before this attempt saves anything. An empty
+        // directory should never cause prompts for out-of-budget batches.
+        let saved = self
+            .checkpoints
+            .as_ref()
+            .and_then(|dir| dir.read_dir().ok()?.next()?.ok())
+            .map(|_| Self {
+                max_turns: 0,
+                ..self.clone()
+            });
+        CaseTurns { live: self, saved }
     }
 
     fn checkpoint(&self, request: &Request) -> Option<PathBuf> {
@@ -232,7 +298,7 @@ impl Stage {
     fn reserve(&self, control: mpsc::Sender<Control>) -> Result<Slot> {
         let mut state = self.state.lock().unwrap();
         ensure!(!state.stopped, "Stage stopped");
-        ensure!(state.spent < self.max_turns, "Agent turn budget exhausted");
+        ensure!(state.spent < self.max_turns, NoTurns);
         state.spent += 1;
         let key = state.spent;
         state.active.insert(
@@ -419,6 +485,73 @@ mod tests {
         assert!(!slot.finish());
         assert!(stage.reserve(mpsc::channel(2).0).is_err());
         assert!(stage.stopped());
+    }
+
+    #[tokio::test]
+    async fn recover_a_later_batch_without_spending_a_correction_turn() -> Result<()> {
+        use futures_util::StreamExt;
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let retry = |turns| {
+            let mut ctx = stage(path, turns).with_checkpoints(path.to_owned());
+            ctx.project.parallel = 2;
+            ctx.client = Client::new(path).program(path.join("missing-app-server"));
+            ctx
+        };
+        let schema = json!({"type":"integer"});
+        let jobs: Vec<_> = (0..12).collect();
+        let save = |batch: &[i32]| -> Result<()> {
+            let prompt = retry(2).prompt("batch", &Value::Null, &json!(batch))?;
+            let key = Request::new("plan", prompt)
+                .schema(schema.clone())
+                .checkpoint_key();
+            Completed {
+                thread_id: "thread".into(),
+                turn_id: "turn".into(),
+                model: airstrike_codex::MODEL.into(),
+                value: json!(batch[0]),
+            }
+            .save(&path.join(key))
+        };
+        let run = async |ctx: &Stage, jobs: &[i32]| {
+            let schema = &schema;
+            ctx.case_turns()
+                .batches(jobs, 6, |stage, batch| async move {
+                    stage
+                        .ask("batch", "plan", &Value::Null, &json!(batch), schema)
+                        .await
+                })
+                .map(|(_, reply)| reply)
+                .collect::<Vec<_>>()
+                .await
+        };
+        assert!(!retry(0).case_turns().available());
+        // The second turn completed before an interruption. Only one
+        // paid turn remains, for the unfinished first batch.
+        save(&jobs[6..])?;
+        let ctx = retry(1);
+        let rows = run(&ctx, &jobs).await;
+        assert!(matches!(rows[0], Some(Err(_))));
+        assert!(matches!(&rows[1], Some(Ok(value)) if value == 6));
+        assert_eq!((ctx.spent(), ctx.recovered()), (1, 1));
+
+        let ctx = retry(0);
+        let rows = run(&ctx, &jobs).await;
+        assert!(rows[0].is_none());
+        assert!(matches!(&rows[1], Some(Ok(value)) if value == 6));
+        assert_eq!((ctx.spent(), ctx.recovered()), (0, 1));
+
+        // A free first batch does not promote unrelated work over corrections.
+        save(&jobs[..6])?;
+        let ctx = retry(1);
+        let mut changed = jobs.clone();
+        changed[11] += 1;
+        let rows = run(&ctx, &changed).await;
+        assert!(matches!(&rows[0], Some(Ok(value)) if value == 0));
+        assert!(rows[1].is_none());
+        assert_eq!((ctx.remaining(), ctx.recovered()), (1, 1));
+        Ok(())
     }
 
     #[tokio::test]

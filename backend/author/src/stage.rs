@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_discovery::redact;
-use airstrike_harness::{MAX_CASE_BATCH, Output, Stage, group_cases, ordered};
+use airstrike_harness::{MAX_CASE_BATCH, Output, Stage, group_cases};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Context, Result, ensure};
 use futures_util::StreamExt;
@@ -167,9 +167,10 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
         total,
         "Prepare native test assignments and the report layout.",
     );
+    let writer = ctx.case_turns();
     reporting::prepare(ctx, &plan, &mut state.out, total.div_ceil(MAX_CASE_BATCH)).await?;
     let stage = ctx.clone();
-    let index = if total > 0 && ctx.remaining() > 0 {
+    let index = if total > 0 && writer.available() {
         tokio::task::spawn_blocking(move || prompt::index(&stage)).await??
     } else {
         prompt::Evidence::default()
@@ -186,29 +187,24 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
         let turns = ctx.remaining();
         let retry_slots = (round > 0 || state.preserved > 0).then_some(ctx.project.parallel);
         let size = group_cases(&mut jobs, turns, retry_slots, |job| &job.case.suite_id);
-        let batches: Vec<_> = jobs.chunks(size).take(turns).collect();
-        let assigned = batches.iter().map(|b| b.len()).sum::<usize>();
-        for job in &jobs[assigned..] {
-            let reason = corrections
-                .get(&job.case.id)
-                .map(String::as_str)
-                .unwrap_or("No writer turns remain.");
-            state.out.gaps.push(format!("{} / {reason}", job.case.id));
-            completed += 1;
-        }
         let mut again = BTreeMap::new();
         {
-            let mut pending = ordered(
-                ctx.project.parallel,
-                (0..batches.len()).map(|i| {
-                    let batch = batches[i];
-                    let turn = write(ctx, &plan, &index, batch, &corrections);
-                    async move { (i, turn.await) }
-                }),
-            );
-            while let Some((i, reply)) = pending.next().await {
+            let mut pending = writer.batches(&jobs, size, |stage, batch| {
+                write(stage, &plan, &index, batch, &corrections)
+            });
+            while let Some((batch, reply)) = pending.next().await {
                 ensure!(!ctx.stopped(), "Implementation stopped.");
-                let batch = batches[i];
+                let Some(reply) = reply else {
+                    for job in batch {
+                        let reason = corrections
+                            .get(&job.case.id)
+                            .map(String::as_str)
+                            .unwrap_or("No writer turns remain.");
+                        state.out.gaps.push(format!("{} / {reason}", job.case.id));
+                        completed += 1;
+                    }
+                    continue;
+                };
                 attempted = true;
                 match reply {
                     Ok(records) => {
