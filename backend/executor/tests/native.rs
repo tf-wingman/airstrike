@@ -307,3 +307,51 @@ def pytest_sessionfinish(session, exitstatus):
     );
     assert!(!ws.output.join(".executor/resource-shared").exists());
 }
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
+async fn a_timeout_distinguishes_a_started_test_from_an_unobserved_test() {
+    let (_root, ws, mut c) = workspace();
+    file(
+        &ws.tests,
+        "test_timer.py",
+        r#"
+import json, os, time
+def test_first(request):
+    with open(os.environ["AIRSTRIKE_EVENTS"], "a") as log:
+        print(json.dumps(dict(native_id=request.node.nodeid, started=True)), file=log)
+    time.sleep(30)
+def test_second():
+    raise AssertionError("execution continued past the deadline")
+"#,
+    );
+    add(
+        &mut c,
+        "first",
+        "test_timer.py::test_first",
+        json!({"runner":"pytest","timeout_secs":2}),
+    );
+    add(
+        &mut c,
+        "second",
+        "test_timer.py::test_second",
+        json!({"runner":"pytest"}),
+    );
+    c.bindings[1].profile_id = "first".into();
+    c.profiles.pop();
+    let (result, _) = run(&c, &ws, Start::New).await;
+    let first = &result.results[0].attempts[0];
+    let second = &result.results[1].attempts[0];
+    assert_eq!(first.outcome, Incomplete);
+    assert!(first.started);
+    assert_eq!(second.outcome, Unverified);
+    assert!(!second.started);
+    assert!(
+        result
+            .issues
+            .iter()
+            .any(|issue| issue.contains("timed out"))
+    );
+    assert_eq!(first.evidence, second.evidence);
+    assert!(!ws.output.join("invocation-3").exists());
+}
