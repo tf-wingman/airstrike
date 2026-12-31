@@ -35,7 +35,15 @@ pub(crate) struct Lease {
 
 pub(crate) struct Store {
     pub dir: PathBuf,
-    _lock: File,
+    lock: File,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // Closing our descriptor alone can leave a transient fork holding
+        // the same lock when the server immediately reopens the checkpoint.
+        let _ = self.lock.unlock();
+    }
 }
 
 fn load<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -81,7 +89,7 @@ impl Store {
         );
         let lock = File::open(&dir)?;
         lock.try_lock().context("Run has an active owner")?;
-        Ok(Self { dir, _lock: lock })
+        Ok(Self { dir, lock })
     }
 
     pub fn create(campaign: &Campaign, ws: &Workspace) -> Result<(Self, State)> {
@@ -308,6 +316,8 @@ mod tests {
         let (store, state) = Store::create(&campaign, &ws).unwrap();
         assert!(Store::create(&campaign, &ws).is_err());
         assert!(Store::open(&campaign, &ws).is_err());
+        // A concurrent fork can still hold a copy until the child's exec.
+        let _inherited = store.lock.try_clone().unwrap();
         drop(store);
         assert_eq!(read_checkpoint(&campaign, &ws).unwrap(), state.run);
         campaign.test_revision.push('a');
