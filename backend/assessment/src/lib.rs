@@ -4,8 +4,10 @@
 pub mod evidence;
 mod existing;
 pub mod proposal;
+mod understand;
 pub use existing::{Existing, ExistingSuite};
 use serde::{Deserialize, Serialize};
+pub use understand::understand;
 
 pub const INVENTORY_PATH: &str = "inventories/software.json";
 pub const ASSESSMENT_PATH: &str = "analysis/assessment.json";
