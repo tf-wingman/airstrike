@@ -43,6 +43,7 @@ impl Drafts {
             .collect();
         let mut covered = BTreeSet::new();
         let mut ranked = vec![];
+        let suites: BTreeSet<_> = ctx.list("suites")?.into_iter().collect();
         for path in ctx
             .list("cases")?
             .into_iter()
@@ -68,6 +69,17 @@ impl Drafts {
             covered.extend(case.obligation_ids.iter().cloned());
             match Assignment::prepare(case, &prior.ready, |p| ctx.json(p)) {
                 Ok(mut job) => {
+                    let suite_path = format!("suites/{}.json", job.case.suite_id);
+                    if suites.contains(&suite_path)
+                        && let Err(e) = ctx
+                            .json::<airstrike_cases::Suite>(&suite_path)
+                            .and_then(|suite| job.include_suite(suite))
+                    {
+                        self.out
+                            .gaps
+                            .push(redact(&format!("{path} / {suite_path} needs review. {e}")));
+                        continue;
+                    }
                     prior.restrict(&mut job);
                     self.preserved += job.preserved;
                     self.manual += job.manual;

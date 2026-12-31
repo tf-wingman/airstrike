@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_cases::{Case, Mode, ResolvedCase};
+use airstrike_cases::{Case, Mode, ResolvedCase, Suite};
 use airstrike_discovery::{credential_path, redact};
 use airstrike_runner::Binding;
 use anyhow::{Context, Result, ensure};
@@ -22,6 +22,28 @@ pub struct Assignment {
 }
 
 impl Assignment {
+    /// The primary suite can define shared setup and limits beyond a single
+    /// family. Other member IDs are unnecessary for an implementation turn.
+    pub(crate) fn include_suite(&mut self, suite: Suite) -> Result<()> {
+        suite.validate()?;
+        ensure!(
+            suite.id == self.case.suite_id && suite.case_ids.contains(&self.case.id),
+            "Missing primary suite membership."
+        );
+        let data = serde_json::json!({
+            "id":suite.id, "revision":suite.revision, "purpose":suite.purpose,
+            "setup":suite.setup,"boundary":suite.boundary
+        });
+        let raw = data.to_string();
+        ensure!(
+            redact(&raw) == raw,
+            "Use disposable references in shared setup."
+        );
+        self.references
+            .insert(format!("suites/{}.json", suite.id), data);
+        Ok(())
+    }
+
     /// Keep partial drafts useful. A missing assertion, a manual observation,
     /// and an assertion already bound to this revision need different handling.
     pub fn prepare(
@@ -136,6 +158,22 @@ pub(crate) mod tests {
                 {"id":"state","observed":"later state","comparison":"eq","evidence":"second read"}
             ]}]
         })).unwrap()
+    }
+
+    #[test]
+    fn send_the_shared_setup_without_unrelated_suite_members() {
+        let mut job = Assignment::prepare(sample(), &[], |_| unreachable!()).unwrap();
+        let suite: Suite = serde_json::from_value(json!({
+            "schema_version":1,"revision":2,"id":"docs","title":"Docs",
+            "purpose":"Title persistence","setup":"Private editor","boundary":"Service",
+            "case_ids":["save","unrelated"]
+        }))
+        .unwrap();
+        job.include_suite(suite).unwrap();
+        let shared = &job.references["suites/docs.json"];
+        assert_eq!(shared["setup"], "Private editor");
+        assert_eq!(shared["revision"], 2);
+        assert!(shared.get("case_ids").is_none());
     }
 
     #[test]
