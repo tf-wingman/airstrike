@@ -80,12 +80,7 @@ impl RunProfile {
         );
         for (key, value) in &self.env {
             ensure!(
-                key.starts_with("TEST_")
-                    && key.len() > 5
-                    && key
-                        .bytes()
-                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-                    && !value.contains('\0'),
+                airstrike_sandbox::valid_test_env(key, value),
                 "invalid TEST_ environment entry"
             );
         }
@@ -341,6 +336,21 @@ mod tests {
                 r#"{"schema_version":1,"id":"a","runner":"pytest","command":"foo"}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn reject_credential_keys_before_the_profile_reaches_a_worker() {
+        let mut p = profile(Runner::Pytest);
+        p.env.insert("TEST_PORT".into(), "8080".into());
+        assert_eq!(p.collection().unwrap().env["TEST_PORT"], "8080");
+        p.env.insert("TEST_TOKEN".into(), "sensitive-value".into());
+        let error = p.validate().unwrap_err().to_string();
+        assert!(!error.contains("sensitive-value"));
+        assert!(p.collection().is_err());
+        assert!(
+            p.execution(&["tests/test_app.py::test_open".into()])
+                .is_err()
         );
     }
 
