@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, message, useResource } from '../api'
 import type { PageProps } from '../types'
+import { Expectation } from './CaseSheet'
 import { locationOf, recordContext } from './Editor'
 import { linkChoices, type Choice, type Link, type LinkReview } from './obligations'
 import { isAccepted, type CaseRecord, type Check, type ResolvedCase, type Tree } from './records'
 import { Facts } from './Sheet'
-import { literal } from './variants'
 import './obligations.css'
 
 interface Props extends Pick<PageProps, 'refresh' | 'navigate' | 'params' | 'setContext'> {
@@ -68,7 +68,7 @@ function Obligation({ row, link, checks, resolved, editing, verified, change, op
           v.steps.flatMap(s => (s.checks ?? []).filter(c => link.check_ids.includes(c.id)).map(c =>
             <tr key={JSON.stringify([v.variant.id, c.id])}>
               <th scope="row"><code>{v.variant.id}</code></th><td>{c.id}</td>
-              <td>{c.observed} {c.comparison} <code>{literal(c.expected)}</code> {c.unit}</td>
+              <td><Expectation check={c}/></td>
             </tr>)))}</tbody>
       </table></div>}
     </div>
@@ -171,8 +171,10 @@ export function ObligationLinks({ endpoint, record: source, tree: latest, naviga
             open={() => navigate('plan', { view: 'scope', object_id: row.id, revision: tree.revision })}/>)}
           {editing && rows.length > 0 && <>
             {!failure && <p className="notice">Set the failure check to a required behavior check in the case editor.</p>}
-            {missing > 0 && <p role="status">Choose at least one variant and one check for each remaining obligation · {missing}.</p>}
+            {missing > 0 && <p role="status">{missing} {missing === 1 ? 'obligation needs' : 'obligations need'} at least one variant and one check.</p>}
             {uncovered.length > 0 && <p>Unlinked variants · {uncovered.map(v => v.id).join(', ')}</p>}
+            {uncovered.some(v => v.required === false) && review.selected.every(o => o.required) &&
+              <p className="notice">Optional variants need an optional obligation. Review the case and scope before linking.</p>}
             <label className="field">Reason (optional)
               <input name="Reason" value={reason} onChange={event => setReason(event.target.value)}/>
             </label>

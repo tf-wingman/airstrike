@@ -27,6 +27,12 @@ const comparisons = new Map([
   ['lt', 'is less than'], ['le', 'is at most'], ['manual', 'manual comparison'], ['judgment', 'human judgment']
 ])
 
+export function Expectation({ check }: { check: Check }) {
+  return <><strong>{check.observed || 'Missing observation'}</strong> {comparisons.get(check.comparison) ?? (check.comparison || 'Missing comparison')}{' '}
+    {check.expected === undefined ? <strong>Missing expectation</strong> : <code>{literal(check.expected)}</code>}
+    {check.tolerance !== undefined && ' ± ' + check.tolerance}{check.unit && ' ' + check.unit}</>
+}
+
 export function Observation({ check, active, select }: { check: Check, active?: boolean, select?: () => void }) {
   return <div className={'suite-observation' + (active ? ' selected' : '')}>
     <div className="row">
@@ -34,9 +40,7 @@ export function Observation({ check, active, select }: { check: Check, active?: 
       {check.required !== false ? 'Required' : 'Optional'}
       {check.manual_by && <span>Manual · {check.manual_by}</span>}
     </div>
-    <p><strong>{check.observed || 'Missing observation'}</strong> {comparisons.get(check.comparison) ?? (check.comparison || 'Missing comparison')}{' '}
-      {check.expected === undefined ? <strong>Missing expectation</strong> : <code>{literal(check.expected)}</code>}
-      {check.tolerance !== undefined && ' ± ' + check.tolerance}{check.unit && ' ' + check.unit}</p>
+    <p><Expectation check={check}/></p>
     <Facts rows={[['Prohibited', check.prohibited], ['Evidence', check.evidence || 'Missing evidence requirement']]}/>
   </div>
 }

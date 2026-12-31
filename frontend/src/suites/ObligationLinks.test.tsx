@@ -61,7 +61,7 @@ it('requires explicit re-selection and saves only the exact links against the re
   expect(get.mock.calls.some(([path]) => path.endsWith('/links?case_id=rename&revision=abc'))).toBe(true)
   await user.click(screen.getByRole('button', { name: 'Use these IDs' }))
   const selected = within(screen.getByRole('table', { name: 'Selected expectations for deny' }))
-  expect(selected.getByText('null')).toBeTruthy()
+  expect(selected.getByText('null').closest('td')?.textContent).toContain('Name equals null')
   expect(selected.queryByText('403')).toBeNull()
   expect(post).not.toHaveBeenCalled()
   expect(setContext).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true, revision: 'abc' }))
