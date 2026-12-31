@@ -38,7 +38,7 @@ impl State {
         Ok(interrupted)
     }
 
-    fn retry(&mut self) -> Result<()> {
+    fn retry(&mut self, campaign: &Campaign) -> Result<bool> {
         ensure!(self.run.terminal(), "Recover pending work before retrying");
         let mut count = 0;
         for batch in self.batches.iter_mut().filter(|b| !b.held) {
@@ -64,6 +64,21 @@ impl State {
                 batch.phase = Phase::Collect;
             }
         }
+        // A completed manual observation belongs to its attempt. A retry
+        // opens a fresh sheet without launching a native process.
+        for row in &mut self.run.results {
+            if row.native_id.is_empty()
+                && row.attempts.last().is_some_and(|a| {
+                    a.started
+                        && a.outcome != Passed
+                        && a.checks.iter().all(|check| check.manual.is_some())
+                })
+                && let Some(case) = campaign.cases.iter().find(|c| c.id == row.case_id)
+            {
+                row.record(case, None, None, &[])?;
+                count += 1;
+            }
+        }
         self.run.event(
             "executor",
             None,
@@ -72,7 +87,7 @@ impl State {
             format!("Retry requested for {count} eligible assignments"),
             "",
         );
-        Ok(())
+        Ok(count > 0)
     }
 
     fn notify(&self, c: &Campaign, progress: &mpsc::UnboundedSender<Progress>) {
@@ -208,7 +223,13 @@ pub async fn execute(
                 "",
             );
         }
-        Start::Retry => state.retry()?,
+        Start::Retry => {
+            if !state.retry(c)? {
+                store.save(&state)?;
+                state.notify(c, &progress);
+                return Ok(state.run);
+            }
+        }
     }
     let initial = Duration::from_millis(state.run.elapsed_ms);
     let began = Instant::now();
@@ -498,6 +519,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn manual_retry_preserves_the_previous_observer_and_does_not_run_code() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.bindings.clear();
+        c.cases[0].steps[1].checks[0].manual_by = "reviewer".into();
+        let mut result = run(c.clone(), ws.clone(), Start::New, Control::Run).await;
+        let mut observation = crate::fixture::observation();
+        observation.actual = serde_json::json!(200);
+        crate::observe(&c, &ws, &mut result, observation).unwrap();
+        let retry = run(c.clone(), ws.clone(), Start::Retry, Control::Run).await;
+        let attempts = &retry.results[0].attempts;
+        assert_eq!(attempts[0].outcome, Failed);
+        assert_eq!(attempts[0], result.results[0].attempts[0]);
+        assert_eq!(attempts[1].outcome, Unverified);
+        assert!(attempts[1].checks[0].manual.is_none());
+        let waiting = run(c, ws.clone(), Start::Retry, Control::Run).await;
+        assert_eq!(waiting.results, retry.results);
+        assert!(!ws.output.join("invocation-1").exists());
+    }
+
+    #[tokio::test]
     async fn uncertain_dispatch_holds_resources_and_is_ineligible_for_retry() {
         let (_root, ws) = sandbox();
         let mut c = campaign();
@@ -516,6 +558,7 @@ mod tests {
         assert!(resource.exists());
         let retry = run(c, ws.clone(), Start::Retry, Control::Run).await;
         assert_eq!(retry.results, result.results);
+        assert_eq!(retry.state, "interrupted");
         assert!(!ws.output.join("invocation-2").exists());
     }
 }
