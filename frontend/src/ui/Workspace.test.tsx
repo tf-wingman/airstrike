@@ -41,11 +41,14 @@ test('collapse and palette changes preserve the message, edits and scroll positi
   await waitFor(() => expect(document.activeElement).toBe(toggle))
   expect(screen.queryByRole('complementary')).toBeNull()
   rerender(<Workspace {...props} theme={themes[3]} />)
-  await user.click(toggle)
+  expect(main.scrollTop).toBe(124)
+  rerender(<Workspace {...props} section="profile" />)
+  expect(screen.queryByRole('button', { name: 'Coordinator' })).toBeNull()
+  rerender(<Workspace {...props} theme={themes[3]} />)
+  await user.click(screen.getByRole('button', { name: 'Coordinator' }))
   expect(screen.getByLabelText('Message')).toBe(input)
   expect(input.value).toBe('Describe this check')
   expect(screen.getByDisplayValue('Draft case')).toBeTruthy()
-  expect(main.scrollTop).toBe(124)
 })
 
 test('on narrow screens both panels prevent background interaction and release focus', async () => {

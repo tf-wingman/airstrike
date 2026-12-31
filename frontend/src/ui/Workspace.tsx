@@ -43,7 +43,8 @@ export function Workspace(props: WorkspaceProps) {
   const main = useRef<HTMLElement>(null)
 
   const drawer = mobile && showMenu
-  const expanded = Boolean(chat && showChat)
+  const canChat = chat && section !== 'projects' && section !== 'profile'
+  const expanded = Boolean(canChat && showChat)
   const overlay = narrow && expanded
 
   useLayoutEffect(() => {
@@ -96,7 +97,7 @@ export function Workspace(props: WorkspaceProps) {
           <Menu size={20} />
         </button>
         {product ? <ProductPicker {...{ product, products, navigate, selectProduct }} /> : <Brand />}
-        {chat && <button className="ghost as-chat-trigger" ref={chatTrigger}
+        {canChat && <button className="ghost as-chat-trigger" ref={chatTrigger}
           aria-controls="coordinator" aria-expanded={expanded} aria-label="Coordinator"
           title="Coordinator" onClick={() => setShowChat(!expanded)}>
           <PanelRightOpen size={17} /><span>Coordinator</span>
