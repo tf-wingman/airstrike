@@ -57,6 +57,7 @@ async fn generated_tests_distinguish_the_product_from_a_regression() -> Result<(
     });
     let plan = Plan {
         schema_version: 1,
+        inputs_sha256: None,
         source_revision: "manual-check".into(),
         test_revision: "design".into(),
         catalog_version: 1,

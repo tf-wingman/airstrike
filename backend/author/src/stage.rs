@@ -300,6 +300,7 @@ mod tests {
         );
         let plan = Plan {
             schema_version: 1,
+            inputs_sha256: None,
             source_revision: "build".into(),
             test_revision: "frozen".into(),
             catalog_version: 1,

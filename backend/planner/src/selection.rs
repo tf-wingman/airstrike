@@ -130,6 +130,7 @@ pub fn select(
     Plan {
         schema_version: 1,
         source_revision: source_revision.into(),
+        inputs_sha256: None,
         test_revision: test_revision.into(),
         catalog_version: airstrike_methods::VERSION,
         budget,

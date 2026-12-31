@@ -70,14 +70,16 @@ impl<'a> Index<'a> {
         let p = self.plan;
         // The saved plan already contains reconciled proposals. Replay only selection.
         let replay = || {
-            select(
+            let mut replayed = select(
                 &p.source_revision,
                 &p.test_revision,
                 p.budget.max_cases,
                 p.budget.runner_secs,
                 p.obligations.clone(),
                 p.gaps.clone(),
-            )
+            );
+            replayed.inputs_sha256.clone_from(&p.inputs_sha256);
+            replayed
         };
         let first = replay();
         let mut methods = BTreeMap::<&str, usize>::new();
@@ -92,6 +94,7 @@ impl<'a> Index<'a> {
             .collect();
         json!({
             "source_revision":p.source_revision, "test_revision":p.test_revision,
+            "inputs_sha256":p.inputs_sha256,
             "catalog_version":p.catalog_version, "budget":p.budget,
             "obligations":self.rows.len(), "selected":self.selected.len(),
             "required":p.required_obligations.len(), "missing_required":missing,

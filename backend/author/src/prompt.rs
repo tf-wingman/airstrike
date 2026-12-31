@@ -179,6 +179,7 @@ mod tests {
         .unwrap();
         let plan = Plan {
             schema_version: 1,
+            inputs_sha256: None,
             source_revision: "commit".into(),
             test_revision: "design".into(),
             catalog_version: 1,

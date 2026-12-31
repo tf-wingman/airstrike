@@ -25,6 +25,16 @@ fn plan(items: Vec<Obligation>) -> Plan {
 }
 
 #[test]
+fn replay_keeps_the_deployment_identity() -> Result<()> {
+    let mut a = plan(vec![candidate("rename")]);
+    a.inputs_sha256 = Some("9".repeat(64));
+    let report = compare(&[a.clone(), a.clone(), a], None)?;
+    assert_eq!(report["plans"]["A"]["inputs_sha256"], "9".repeat(64));
+    assert_eq!(report["plans"]["A"]["replay"]["matches_saved_plan"], true);
+    Ok(())
+}
+
+#[test]
 fn identical_ids_can_disagree_on_the_required_effect() -> Result<()> {
     let row = candidate("rename");
     let mut other = row.clone();

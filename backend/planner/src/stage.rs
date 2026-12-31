@@ -395,7 +395,7 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
     }
     retain_requirements(&mut proposals, prior);
     let project = &ctx.project;
-    let plan = select(
+    let mut plan = select(
         &project.source_revision,
         &project.test_revision,
         project.max_cases,
@@ -403,6 +403,7 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
         proposals,
         gaps,
     );
+    plan.inputs_sha256 = crate::inputs_digest(&project.inputs);
     let mut out = Output::default();
     out.put_json(SCOPE_PATH, &plan)?;
     out.message = if plan.selected.is_empty() {

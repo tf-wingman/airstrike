@@ -16,6 +16,9 @@ pub const SCOPE_PATH: &str = "scope/plan.json";
 pub struct Plan {
     pub schema_version: u32,
     pub source_revision: String,
+    /// Declared deployments and contracts have no source commit of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs_sha256: Option<String>,
     pub test_revision: String,
     pub catalog_version: u32,
     pub budget: Budget,
@@ -23,6 +26,18 @@ pub struct Plan {
     pub selected: Vec<String>,
     pub required_obligations: Vec<String>,
     pub gaps: Vec<String>,
+}
+
+/// Use the same ordered list for scope and execution. Do not write private
+/// workstation locations to a shared plan just to identify the deployment.
+pub fn inputs_digest(inputs: &serde_json::Value) -> Option<String> {
+    if inputs.is_null() || inputs.as_array().is_some_and(Vec::is_empty) {
+        return None;
+    }
+    Some(format!(
+        "{:x}",
+        Sha256::digest(inputs.to_string().as_bytes())
+    ))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -175,6 +190,21 @@ pub fn reconcile(mut proposals: Vec<Obligation>) -> Vec<Obligation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deployment_identity_changes_with_the_declared_build_or_location() {
+        let original =
+            serde_json::json!([{"kind":"application","location":"lab","description":"Build A"}]);
+        let key = inputs_digest(&original);
+        assert_eq!(key.as_deref().map(str::len), Some(64));
+        assert_eq!(key, inputs_digest(&original.clone()));
+        for field in ["description", "location"] {
+            let mut changed = original.clone();
+            changed[0][field] = "new".into();
+            assert_ne!(key, inputs_digest(&changed));
+        }
+        assert_eq!(inputs_digest(&serde_json::json!([])), None);
+    }
 
     #[test]
     fn prefer_a_supported_observer_to_a_cheaper_incomplete_check() {
