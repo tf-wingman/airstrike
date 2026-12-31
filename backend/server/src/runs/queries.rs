@@ -1,8 +1,8 @@
 //! User-facing summaries and role-limited projections of saved results.
-//! No query to this module reads a log or a live checkout.
+//! Case links compare committed snapshots. Agent views exclude logs and raw observations.
 
 use super::Selection;
-use crate::{App, Error, Result};
+use crate::{App, Error, Result, assets};
 use airstrike_executor::{Outcome, Progress, RunResult, VariantResult};
 use airstrike_report::Counts;
 use axum::{
@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 pub(super) const FILES: [&str; 5] = [
@@ -40,7 +41,7 @@ pub(super) struct Run {
     test_revision: String,
     selection: DbJson<Selection>,
     targets: DbJson<Vec<Build>>,
-    journey_sources: DbJson<std::collections::BTreeMap<String, String>>,
+    journey_sources: DbJson<BTreeMap<String, String>>,
     progress: Option<DbJson<Progress>>,
     pub error: String,
     parser_revision: String,
@@ -98,34 +99,87 @@ pub(super) async fn list(
 pub(super) struct Filter {
     case_id: Option<String>,
     revision: Option<u32>,
+    test_revision: Option<String>,
 }
 
-/// Link each reviewed variant to the latest evidence for the same design and
-/// target. If an attempt failed before a successful retry, link the failure.
+/// Use the same fingerprint as review. A case number alone cannot identify
+/// its suite setup, boundary or pinned fixtures. Never trust a client digest.
+async fn viewed_design(
+    app: &App,
+    project: Uuid,
+    filter: &Filter,
+) -> Result<(String, BTreeMap<String, String>)> {
+    if filter
+        .test_revision
+        .as_ref()
+        .is_some_and(|sha| sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(Error::bad("Use the full Git revision from the case view."));
+    }
+    // The full tree derives procedure fingerprints from the source cases.
+    let Some(case_id) = filter
+        .case_id
+        .clone()
+        .filter(|id| !id.starts_with("journey."))
+    else {
+        let tree = assets::tree(app, project, filter.test_revision.as_deref()).await?;
+        return Ok((tree.revision, tree.design_digests));
+    };
+    let repo = app.project(project).await?.repo;
+    let revision = filter.test_revision.clone();
+    tokio::task::spawn_blocking(move || {
+        let revision = match revision {
+            Some(sha) => sha,
+            None => repo.head()?,
+        };
+        let mut digests = BTreeMap::new();
+        if let Ok(digest) = assets::design_digest(&repo, &revision, &case_id) {
+            digests.insert(case_id, digest);
+        }
+        Ok((revision, digests))
+    })
+    .await?
+}
+
+/// Prefer the latest exact design per variant and target. If none exists, keep
+/// the newest historical evidence explicitly separate. Older snapshots with no
+/// stored fingerprints can match only their original, valid Git revision.
 pub(super) async fn case_results(
     State(app): State<App>,
     Path(project): Path<Uuid>,
     Query(filter): Query<Filter>,
 ) -> Result<Json<Vec<Value>>> {
+    let (revision, digests) = viewed_design(&app, project, &filter).await?;
     let values = sqlx::query_scalar(
         "SELECT DISTINCT ON (v->>'case_id', v->>'revision', v->>'variant_id', v->>'target')
             jsonb_build_object(
                 'case_id',v->>'case_id', 'revision',v->'revision', 'variant_id',v->>'variant_id',
                 'target',v->>'target', 'outcome',v->>'outcome', 'test_revision',r.test_revision,
+                'matches_design',proof.matches_design,
                 'run_id',r.id, 'created_at',r.created_at, 'attempt',COALESCE(
                     (SELECT min((a->>'attempt')::bigint) FROM jsonb_array_elements(v->'attempts') a
                      WHERE a->>'outcome'='failed'), (v->'attempts'->-1->>'attempt')::bigint, 0))
          FROM execution.run r JOIN execution.report p ON (p.run_id,p.generation)=(r.id,r.generation)
          CROSS JOIN LATERAL jsonb_array_elements(p.result->'results') v
+         CROSS JOIN LATERAL (
+             SELECT COALESCE(
+                 r.frozen->'design_digests'->>(v->>'case_id') = $5::jsonb->>(v->>'case_id'),
+                 NOT (r.frozen ? 'design_digests') AND r.test_revision=$6
+                    AND $5::jsonb ? (v->>'case_id')
+             ) AS matches_design
+         ) proof
          WHERE r.account_id=$1 AND r.project_id=$2
            AND ($3::text IS NULL OR v->>'case_id'=$3)
            AND ($4::bigint IS NULL OR (v->>'revision')::bigint=$4)
-         ORDER BY v->>'case_id', v->>'revision', v->>'variant_id', v->>'target', r.created_at DESC, r.id DESC",
+         ORDER BY v->>'case_id', v->>'revision', v->>'variant_id', v->>'target',
+                  proof.matches_design DESC, r.created_at DESC, r.id DESC",
     )
     .bind(app.account_id)
     .bind(project)
     .bind(filter.case_id)
     .bind(filter.revision.map(i64::from))
+    .bind(DbJson(digests))
+    .bind(revision)
     .fetch_all(&app.db)
     .await?;
     Ok(Json(values))

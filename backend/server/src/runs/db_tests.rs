@@ -186,6 +186,130 @@ async fn a_manual_rule_uses_the_pinned_value_even_after_the_file_changes(db: PgP
 
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn case_links_compare_the_viewed_setup_and_fixture_before_picking_a_run(db: PgPool) {
+    let suite = |setup: &str| {
+        let definition = json!({
+            "schema_version":1,"id":"viewer","revision":1,"title":"Viewer","purpose":"Read a page",
+            "boundary":"Local viewer","setup":setup,"case_ids":["read"]
+        });
+        Change::write("suites/viewer.json", definition.to_string())
+    };
+    let account = |role: &str| {
+        Change::write(
+            "fixtures/account.json",
+            json!({
+                "id":"account","version":"v1","role":role
+            })
+            .to_string(),
+        )
+    };
+    let mut item = description(true);
+    item["actor"] = json!("Reader");
+    item["operation"] = json!("Read a page");
+    item["fixtures"] = json!({"account":"v1"});
+    let procedure = json!({
+        "schema_version":1,"id":"view","revision":1,"title":"View","interface":"Device",
+        "outcome":"Show the saved value.","setup":"Sign in.","cleanup":"Sign out.",
+        "steps":[{"case_id":"read","revision":1,"variant_id":"default","step_id":"read",
+            "before":"ready","after":"visible"}]
+    });
+    let f = Fixture::new(
+        db,
+        &[
+            Change::write("cases/read.json", item.to_string()),
+            Change::write("procedures/view.json", procedure.to_string()),
+            suite("Sign in."),
+            account("Viewer"),
+        ],
+    )
+    .await;
+    let links = "/case-results?case_id=read&revision=1";
+    let journey = "/case-results?case_id=journey.view&revision=1";
+    let original = f.repo.head().unwrap();
+    let mut selection = f.selection();
+    selection["selected"] = json!([
+        {"case_id":"read","variant_id":"default"},
+        {"case_id":"journey.view","variant_id":"default"}
+    ]);
+    let first = f.post("/runs", selection).await;
+    let first_id = first["id"].as_str().unwrap();
+    f.done(&format!("/runs/{first_id}")).await;
+    let observed = json!({
+        "generation":1,"case_id":"read","revision":1,"variant_id":"default","target":"local",
+        "attempt":1,"check_id":"value","action":"Read the page","actual":42,
+        "evidence":"Visible number","judgment":null
+    });
+    let saved = f.post(&format!("/runs/{first_id}/observe"), observed).await;
+    assert_eq!(saved["counts"]["passed"], 1);
+    assert_eq!(f.get(links).await[0]["matches_design"], true);
+    assert_eq!(f.get(journey).await[0]["matches_design"], true);
+
+    let changed = f
+        .repo
+        .commit(
+            &original,
+            "Editor",
+            "Change the shared setup",
+            &[suite("Browse offline.")],
+        )
+        .unwrap();
+    let stale = f.get(links).await;
+    assert_eq!(stale[0]["run_id"], first_id);
+    assert_eq!(stale[0]["matches_design"], false);
+    assert_eq!(f.get(journey).await[0]["matches_design"], false);
+    let second = f.post("/runs", f.selection()).await;
+    let second_id = second["id"].as_str().unwrap();
+    f.done(&format!("/runs/{second_id}")).await;
+    let current = f.get(links).await;
+    assert_eq!(current[0]["run_id"], second_id);
+    assert_eq!(current[0]["matches_design"], true);
+    let historic = f.get(&format!("{links}&test_revision={original}")).await;
+    assert_eq!(historic[0]["run_id"], first_id);
+    assert_eq!(historic[0]["matches_design"], true);
+    assert_eq!(historic[0]["outcome"], "passed");
+
+    let different = f
+        .repo
+        .commit(
+            &changed,
+            "Editor",
+            "Reuse the fixture version",
+            &[account("Editor")],
+        )
+        .unwrap();
+    let stale = f.get(links).await;
+    assert_eq!(stale[0]["run_id"], second_id);
+    assert_eq!(stale[0]["matches_design"], false);
+    f.repo
+        .commit(
+            &different,
+            "Editor",
+            "Restore the original design",
+            &[
+                suite("Sign in."),
+                account("Viewer"),
+                Change::write("tests/unrelated.py", "# unrelated"),
+            ],
+        )
+        .unwrap();
+    let restored = f.get(links).await;
+    assert_eq!(restored[0]["run_id"], first_id);
+    assert_eq!(restored[0]["matches_design"], true);
+
+    // Simulate an earlier installation without stored design fingerprints.
+    sqlx::query("UPDATE execution.run SET frozen=frozen-'design_digests' WHERE id=$1")
+        .bind(Uuid::parse_str(first_id).unwrap())
+        .execute(&f.app.db)
+        .await
+        .unwrap();
+    assert_eq!(f.get(links).await[0]["matches_design"], false);
+    let historic = f.get(&format!("{links}&test_revision={original}")).await;
+    assert_eq!(historic[0]["run_id"], first_id);
+    assert_eq!(historic[0]["matches_design"], true);
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     let f = Fixture::new(db, &[case(true)]).await;
     let body = f.selection();
