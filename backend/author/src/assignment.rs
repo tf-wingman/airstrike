@@ -1,0 +1,182 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use airstrike_cases::{Case, Mode, ResolvedCase};
+use airstrike_runner::Binding;
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+use serde_json::Value;
+
+/// The same case and resolved variants used on the review sheet. Only the
+/// checks listed in `automated` can receive a new native binding.
+#[derive(Debug, Serialize)]
+pub struct Assignment {
+    pub case: Case,
+    pub resolved: Vec<ResolvedCase>,
+    pub references: BTreeMap<String, Value>,
+    pub automated: BTreeMap<String, Vec<String>>,
+    pub gaps: Vec<String>,
+    pub preserved: usize,
+    pub manual: usize,
+}
+
+impl Assignment {
+    /// Keep partial drafts useful. A missing assertion, a manual observation,
+    /// and an assertion already bound to this revision need different handling.
+    pub fn prepare(
+        case: Case,
+        bindings: &[Binding],
+        read: impl Fn(&str) -> Result<Value>,
+    ) -> Result<Self> {
+        case.validate(Mode::Implement)?;
+        let mut references = BTreeMap::new();
+        for (folder, pins) in [
+            ("fixtures", &case.fixtures),
+            ("fixtures/rules", &case.rules),
+        ] {
+            for (id, version) in pins {
+                let path = format!("{folder}/{id}.json");
+                let data = read(&path).with_context(|| format!("Missing reference {path}"))?;
+                ensure!(
+                    data["id"] == *id && data["version"] == *version,
+                    "Expected {path} at version {version}"
+                );
+                references.insert(path, data);
+            }
+        }
+
+        let resolved = case.resolve_all()?;
+        let mut gaps = vec![];
+        let mut automated = BTreeMap::new();
+        let mut preserved = 0;
+        let mut manual = 0;
+        for row in &resolved {
+            let id = &row.variant.id;
+            let mut checks = vec![];
+            for step in &row.steps {
+                for check in &step.checks {
+                    let at = format!("{} / {id} / {}", case.id, check.id);
+                    if check.expected.is_none()
+                        || [&check.observed, &check.comparison, &check.evidence]
+                            .iter()
+                            .any(|v| v.trim().is_empty())
+                    {
+                        gaps.push(format!(
+                            "{at} needs an observation, comparison, expectation and evidence."
+                        ));
+                    } else if !check.manual_by.trim().is_empty() {
+                        manual += 1;
+                    } else if case.implementation == "manual" {
+                        gaps.push(format!("{at} needs a human observer."));
+                    } else {
+                        checks.push(check.id.clone());
+                    }
+                }
+            }
+            if checks.is_empty() {
+                continue;
+            }
+            let existing: Vec<_> = bindings
+                .iter()
+                .filter(|b| {
+                    b.case_id == case.id && b.revision == case.revision && &b.variant_id == id
+                })
+                .collect();
+            if existing.is_empty() {
+                automated.insert(id.clone(), checks);
+                continue;
+            }
+            preserved += 1;
+            let bound: BTreeSet<_> = existing.iter().flat_map(|b| &b.check_ids).collect();
+            for c in checks.iter().filter(|c| !bound.contains(*c)) {
+                gaps.push(format!(
+                    "{} / {id} / {c} is absent from the existing binding. Review the native test.",
+                    case.id
+                ));
+            }
+        }
+        Ok(Self {
+            case,
+            resolved,
+            references,
+            automated,
+            gaps,
+            preserved,
+            manual,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sample() -> Case {
+        serde_json::from_value(json!({
+            "schema_version":1, "id":"save", "revision":3, "title":"Save", "suite_id":"docs",
+            "actor":"editor", "operation":"save", "boundary":"API", "method":"example",
+            "implementation":"service", "setup":"Disposable document", "cleanup":"Remove document",
+            "variants":[{"id":"empty","inputs":{"title":null}}, {"id":"named","inputs":{"title":"New"}}],
+            "steps":[{"id":"send","action":"Save the title","checks":[
+                {"id":"title","observed":"saved title","comparison":"eq","expected":{"$input":"title"},"evidence":"reply"},
+                {"id":"icon","observed":"icon","comparison":"judgment","expected":"visible","manual_by":"editor","evidence":"screen"},
+                {"id":"state","observed":"later state","comparison":"eq","evidence":"second read"}
+            ]}]
+        })).unwrap()
+    }
+
+    #[test]
+    fn assign_only_automated_resolved_checks() {
+        let a = Assignment::prepare(sample(), &[], |_| unreachable!()).unwrap();
+        assert_eq!(a.automated["named"], ["title"]);
+        assert_eq!(a.automated["empty"], ["title"]);
+        assert_eq!(a.manual, 2);
+        assert_eq!(a.gaps.len(), 2);
+        assert_eq!(a.resolved[0].steps[0].checks[0].expected, Some(Value::Null));
+        assert_eq!(
+            a.resolved[1].steps[0].checks[0].expected,
+            Some(json!("New"))
+        );
+    }
+
+    #[test]
+    fn preserve_only_exact_case_revision_and_variant() {
+        let mut old = Binding {
+            profile_id: "api".into(),
+            case_id: "save".into(),
+            revision: 2,
+            variant_id: "named".into(),
+            native_id: "save_title".into(),
+            check_ids: vec!["title".into()],
+        };
+        let a = Assignment::prepare(sample(), &[old.clone()], |_| unreachable!()).unwrap();
+        assert_eq!(a.automated.len(), 2);
+        old.revision = 3;
+        let a = Assignment::prepare(sample(), &[old], |_| unreachable!()).unwrap();
+        assert_eq!(a.automated.len(), 1);
+        assert_eq!(a.preserved, 1);
+        assert!(a.automated.contains_key("empty"));
+    }
+
+    #[test]
+    fn never_substitute_the_latest_fixture_or_rule() {
+        let mut case = sample();
+        case.fixtures.insert("doc".into(), "v3".into());
+        case.rules.insert("visible".into(), "v1".into());
+        assert!(
+            Assignment::prepare(case.clone(), &[], |_| Ok(
+                json!({"id":"doc","version":"v4"})
+            ))
+            .is_err()
+        );
+        let a = Assignment::prepare(case, &[], |path| {
+            Ok(match path {
+                "fixtures/doc.json" => json!({"id":"doc","version":"v3","title":"New"}),
+                "fixtures/rules/visible.json" => json!({"id":"visible","version":"v1"}),
+                _ => unreachable!(),
+            })
+        })
+        .unwrap();
+        assert_eq!(a.references["fixtures/doc.json"]["title"], "New");
+    }
+}
