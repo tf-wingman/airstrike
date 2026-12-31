@@ -88,3 +88,44 @@ test('a stale product link never selects an unrelated project, even after retry'
   await user.click(screen.getByRole('button', { name: 'View products' }))
   expect(screen.getByRole('button', { name: 'Editor' })).toBeTruthy()
 })
+
+test('a shared case link and its selected check reach the Coordinator at the displayed revision', async () => {
+  const user = userEvent.setup()
+  history.replaceState(null, '', '/?section=suites&product=product-0&case_id=rename&variant=viewer&revision=older')
+  const fetch = serve()
+  const fallback = fetch.getMockImplementation()!
+  fetch.mockImplementation(async (path, options) => {
+    if (path === '/api/projects/product-0/tree?revision=older') return Response.json({
+      head: 'latest', revision: 'older', suites: [], accepted: {}, diagnostics: {},
+      cases: [{ id: 'rename', suite_id: 'documents', title: 'Rename a file', revision: 2,
+        variants: [{ id: 'editor' }, { id: 'viewer' }] }],
+    })
+    if (path.startsWith('/api/projects/product-0/resolve?')) return Response.json({
+      steps: [{ id: 'rename', action: 'Submit a name', checks: [{
+        id: 'rename-reply', observed: 'Reply', comparison: 'equals', expected: 403,
+      }] }], unresolved: [],
+    })
+    if (path.endsWith('/chat') && options.method === 'POST') {
+      return Response.json({ ...JSON.parse(String(options.body)), status: 'answered', reply: 'Denied.', changes: [] })
+    }
+    return fallback(path, options)
+  })
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'rename-reply' }))
+  await user.click(screen.getByRole('button', { name: 'Coordinator' }))
+  await user.type(screen.getByLabelText('Message Coordinator'), 'Explain this reply')
+  await user.click(screen.getByRole('button', { name: 'Send' }))
+  expect(await screen.findByText('Denied.')).toBeTruthy()
+  const resolve = fetch.mock.calls.find(([path]) => path.includes('/resolve?'))
+  expect(Object.fromEntries(new URLSearchParams(resolve?.[0].split('?')[1]))).toEqual({
+    case_id: 'rename', variant: 'viewer', revision: 'older',
+  })
+  const writes = fetch.mock.calls.filter(([, options]) => options.method !== 'GET')
+  expect(writes).toHaveLength(1)
+  expect(writes[0][0]).toBe('/api/projects/product-0/chat')
+  expect(JSON.parse(String(writes[0][1].body))).toMatchObject({
+    page: 'suites', context: {
+      case_id: 'rename', suite: 'documents', variant: 'viewer', revision: 'older', check_id: 'rename-reply',
+    },
+  })
+})
