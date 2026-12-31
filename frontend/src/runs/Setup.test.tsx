@@ -11,10 +11,18 @@ afterEach(() => {
 })
 
 const selection = { purpose: 'merge', selected: [{ case_id: 'edit', variant_id: 'owner' }], targets: ['host'] }
+const source = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 
 async function setup(action: string, write?: () => Promise<Response>) {
   const user = userEvent.setup()
   const props = page({ action })
+  props.product.source = '/work/source'
+  props.product.source_revision = source
+  props.product.inputs = [
+    { kind: 'service', location: 'https://service.example', description: '' },
+    { kind: 'application', location: 'Desktop build 7', description: '' },
+    { kind: 'package', location: '/work/package', description: '' },
+  ]
   const changes: { path: string; body: Record<string, unknown> }[] = []
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
     if (path === '/api/targets') return Response.json([
@@ -42,13 +50,19 @@ async function setup(action: string, write?: () => Promise<Response>) {
 
 it('starts the selected revision explicitly and reuses the request ID after an uncertain response', async () => {
   const { user, changes, navigate } = await setup('new')
+  expect(screen.getByText('a1b2c3d4e5f6').title).toBe(source)
+  for (const text of ['/work/source', 'https://service.example', 'Desktop build 7', '/work/package']) {
+    expect(screen.getByText(text)).toBeTruthy()
+  }
+  expect(screen.getByText(/do not grant network access/).textContent).toContain('local packages supplied by the operator')
   const run = screen.getByRole('button', { name: 'Run now' })
   await user.click(run)
   expect(await screen.findByRole('alert')).toBeTruthy()
   await user.click(run)
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('runs', { run: 'created' }))
   expect(changes[0]).toEqual({
-    path: '/api/projects/sample/runs', body: { ...selection, base: 'visible', request_id: expect.any(String) },
+    path: '/api/projects/sample/runs',
+    body: { ...selection, base: 'visible', expected_source_revision: source, request_id: expect.any(String) },
   })
   expect(changes[1]).toEqual(changes[0])
 })
@@ -73,6 +87,7 @@ it('ignores a late start reply after leaving the run editor', async () => {
 
 it('saves an enabled schedule without triggering the run endpoint', async () => {
   const { user, changes, navigate } = await setup('schedule')
+  expect(screen.queryByText('a1b2c3d4e5f6')).toBeNull()
   await user.type(screen.getByLabelText('Schedule name'), 'Daily')
   await user.type(screen.getByLabelText('Cron expression'), '0 2 * * *')
   await user.clear(screen.getByLabelText('Time zone'))
@@ -152,7 +167,7 @@ it.each([false, true])('allows manual observations and marks blocked native assi
   await user.selectOptions(screen.getByLabelText('Run purpose'), 'merge')
   await user.click(screen.getByText('Run now'))
   expect(start).toHaveBeenCalledWith(expect.objectContaining({
-    targets: ['operator'], selected: [{ case_id: 'review', variant_id: 'local' }],
+    expected_source_revision: '', targets: ['operator'], selected: [{ case_id: 'review', variant_id: 'local' }],
   }))
 })
 

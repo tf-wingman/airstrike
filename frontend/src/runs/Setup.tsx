@@ -7,6 +7,21 @@ import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
 import { count, isProcedure, projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
 import './setup.css'
 
+function ProductInputs({ product }: Pick<PageProps, 'product'>) {
+  return <section aria-label="Product inputs" data-private>
+    <p><strong>Source</strong> · {product.source
+      ? <><code title={product.source_revision}>{product.source_revision.slice(0, 12) || 'Revision unavailable'}</code>
+        {' · '}<code>{product.source}</code></>
+      : 'No source checkout'}</p>
+    {product.inputs.map(({ kind, location }, index) => <p key={index}>
+      <strong>{kind[0].toUpperCase() + kind.slice(1)}</strong> · <code>{location}</code>
+    </p>)}
+    {product.inputs.some(input => input.kind !== 'documentation') &&
+      <p className="muted">Service and application addresses do not grant network access.
+        Runners can use only local packages supplied by the operator.</p>}
+  </section>
+}
+
 export function Setup(props: PageProps) {
   const { product, params, navigate, refreshKey } = props
   const base = projectPath(product.id)
@@ -28,6 +43,7 @@ export function Setup(props: PageProps) {
       </div>
       <button onClick={back}>Cancel</button>
     </header>
+    {!scheduled && <ProductInputs product={product} />}
     {failure && <p role="alert" className="error">{failure}{' '}
       <button className="link" onClick={() => { tree.reload(); targets.reload(); schedules.reload() }}>Refresh</button>
     </p>}
@@ -83,7 +99,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
     request.current = ''
     setError('')
     setConflict(false)
-  }, [tree.revision])
+  }, [tree.revision, product.source_revision])
 
   useEffect(() => {
     setContext({ object_id: single?.source || existing?.id, revision: tree.revision,
@@ -119,7 +135,8 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
       } else {
         request.current ||= crypto.randomUUID()
         const run = await api.post<{ id: string }>(base + '/runs', {
-          base: tree.revision, request_id: request.current, ...selection,
+          base: tree.revision, expected_source_revision: product.source_revision,
+          request_id: request.current, ...selection,
         })
         if (editor.isConnected) navigate('runs', { run: run.id })
       }
