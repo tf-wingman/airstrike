@@ -159,7 +159,17 @@ fn find(items: &Value, kind: &str, id: &str) -> Value {
                 "companions" => {
                     format!("{}:{}/{}", field("path"), x["line"], field("reference")) == id
                 }
-                "proposals" => field("case_id") == id,
+                "proposals" => {
+                    // Match the full row key in Plan's maintenance review.
+                    let Some(checks) = x["check_ids"].as_array() else {
+                        return false;
+                    };
+                    let revision = x["revision"].to_string();
+                    let mut parts = vec![field("case_id"), &revision, field("variant_id")];
+                    parts.extend(checks.iter().filter_map(Value::as_str));
+                    parts.extend([field("action"), field("reason")]);
+                    parts.join("/") == id
+                }
                 _ => field("id") == id,
             }
         })
@@ -183,6 +193,27 @@ mod tests {
         assert!(Answer::parse(answer.clone()).is_err());
         answer["proposal"]["target"] = json!("profile");
         assert!(Answer::parse(answer).is_err());
+    }
+
+    #[test]
+    fn maintenance_matches_the_selected_proposal_within_a_case() {
+        let rows = json!([
+            {"case_id":"rename","revision":2,"variant_id":"editor","check_ids":[],"action":"Inspect","reason":"Unknown"},
+            {"case_id":"rename","revision":2,"variant_id":"viewer","check_ids":["reply","state"],"action":"Compare","reason":"A/B"}
+        ]);
+        assert_eq!(
+            find(
+                &rows,
+                "proposals",
+                "rename/2/viewer/reply/state/Compare/A/B"
+            ),
+            rows[1]
+        );
+        assert_eq!(
+            find(&rows, "proposals", "rename/2/editor/Inspect/Unknown"),
+            rows[0]
+        );
+        assert!(find(&rows, "proposals", "rename").is_null());
     }
 
     #[test]
