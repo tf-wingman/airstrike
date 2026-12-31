@@ -116,6 +116,24 @@ it('keeps failed item diagnostics available after a stage completes', async () =
   expect(screen.getByText(gap).closest('details')?.open).toBe(true)
 })
 
+it('keeps a large stage note search in place across progress updates', async () => {
+  const user = userEvent.setup()
+  const gaps = Array.from({ length: 515 }, (_, i) => 'Unresolved item ' + i)
+  const current = running(['first'])
+  const update = (completed: number) => ({
+    ...current, stages: [{ ...current.stages[0], completed, gaps: [...gaps] }],
+  })
+  const view = render(<WorkflowView {...props} flow={update(1)}/>)
+  const notes = screen.getByText('Gaps and notes · 515')
+  expect(notes.closest('details')?.querySelectorAll('li')).toHaveLength(30)
+  await user.click(notes)
+  await user.type(screen.getByRole('searchbox'), 'item 514')
+  view.rerender(<WorkflowView {...props} flow={update(2)}/>)
+  expect(screen.getByText('Unresolved item 514')).toBeTruthy()
+  expect(screen.queryByText('Unresolved item 0')).toBeNull()
+  expect(notes.closest('details')?.open).toBe(true)
+})
+
 it('previews current limits and stage choices before replacing the latest workflow', async () => {
   const user = userEvent.setup()
   const profile = {

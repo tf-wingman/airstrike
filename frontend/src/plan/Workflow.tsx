@@ -1,5 +1,6 @@
 import { Check, Circle, CirclePause, CircleSlash, LoaderCircle, Square, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
+import { pageOf, pageRows, Paging } from '../Paging'
 import { api, message } from '../api'
 import type { Navigate, Product, Profile, Settings, Stage } from '../types'
 import { Facts, list } from './Records'
@@ -88,6 +89,24 @@ function Budget({ budget }: { budget: Settings['budget'] }) {
     'Agent budget': `${budget.max_agent_turns} turns · ${budget.parallel} in parallel`,
     Limits: `${budget.timeout_secs} s per run · ${budget.max_bytes.toLocaleString()} bytes per output file`,
   }} />
+}
+
+function StageNotes({ stage, gaps }: Pick<Assignment, 'stage' | 'gaps'>) {
+  const [page, setPage] = useState(0)
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const range = pageRows(query ? gaps.filter(note => note.toLowerCase().includes(query)) : gaps, page)
+  return <details>
+    <summary>Gaps and notes · {gaps.length}</summary>
+    {(search || pageOf(gaps.length - 1) > 0) && <div className="row">
+      <input type="search" aria-label={'Search notes for ' + stageNames[stage]} placeholder="Search notes"
+        value={search} onChange={event => { setSearch(event.target.value); setPage(0) }}/>
+      <Paging label={stageNames[stage] + ' notes'} page={range} onChange={setPage}/>
+    </div>}
+    {range.total
+      ? <ul>{range.rows.map((gap, index) => <li key={range.start + index}>{gap}</li>)}</ul>
+      : <p>No matching notes.</p>}
+  </details>
 }
 
 function Inputs({ product, revision }: { product: Settings; revision: string }) {
@@ -311,11 +330,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                       </div>
                     )}
                     {item.instruction && <details><summary>Instructions</summary><p>{item.instruction}</p></details>}
-                    {item.gaps.length > 0 && (
-                      <details><summary>Gaps and notes · {item.gaps.length}</summary>
-                        <ul>{item.gaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul>
-                      </details>
-                    )}
+                    {item.gaps.length > 0 && <StageNotes key={item.id} stage={stage} gaps={item.gaps}/>}
                     <div className="row">
                       {item.attempt > 1 && <span>Attempt {item.attempt}</span>}
                       {item.revision && <button className="link" onClick={() => results(item)}>
