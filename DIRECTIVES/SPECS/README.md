@@ -28,7 +28,6 @@ These files are the source of truth for coding tools that build and maintain Air
 | [User workspace](workspace.md) | My Profile, stage controls, cron schedules, review views and Coordinator permissions. |
 | [Themes](themes.md) | Six reference palettes, color roles and contrast requirements. |
 | [Evaluate AirStrike](evaluation.md) | How to measure independent discovery and compare it with 17 public suites. |
-| [Open decisions](decisions.md) | Choices that require product or installation input before implementation. |
 
 ## Product boundary
 

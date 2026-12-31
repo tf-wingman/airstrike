@@ -2,6 +2,8 @@
 
 **Development use only.** Keep this guide and the reference suites out of the discovery agent's inputs. These examples test the design of AirStrike. They supply no product-specific rules to the planner.
 
+For a small first evaluation, choose one operation with a known defect and a corrected build. Have a second agent reconstruct a test from the description. Verify the intended failure and the fix. Remove a prerequisite and confirm that the report shows the gap.
+
 ## Two separate evaluations
 
 1. **Start from scratch.** Supply a clean snapshot of permitted product code, public contracts, a user task or change, available targets and a budget. Remove tests, embedded test modules, test fixtures, solution patches, past assessments and access to their history. Restrict file and network access to the allowed inputs. Record any unavoidable exposure.
