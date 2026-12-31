@@ -56,6 +56,32 @@ it('never attributes unpinned case data to the visible plan revision', async () 
   expect(screen.getByText(/comparison is partial/)).toBeTruthy()
 })
 
+it('opens stale procedure pins and unresolved cases separately at the reviewed revision', async () => {
+  const user = userEvent.setup()
+  const props = page({ view: 'gaps' })
+  const stale = 'Step 2 pins save revision 1. Current revision is 2.'
+  const missing = 'procedures/invalid.json: Missing source case.'
+  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? {
+    revision: 'pinned', cases: [{ id: 'save' }], profiles: [], bindings: [], issues: [stale, missing, 'Unrelated'],
+    journey_sources: { 'journey.sha256.abc': 'edit-document' },
+    diagnostics: {
+      'journey.sha256.abc': [{ message: stale }], 'journey.invalid': [{ message: missing }],
+      save: [{ message: 'Expected value is missing.' }],
+    },
+  } : plan)
+  render(<Plan {...props} />)
+  expect(await screen.findByText('Procedures that cannot run · 2')).toBeTruthy()
+  expect(screen.getByText('Cases with unresolved specifications · 1')).toBeTruthy()
+  expect(screen.getByText(stale)).toBeTruthy()
+  expect(screen.getByText(missing)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /invalid/ })).toBeNull()
+  expect(screen.getByText('Test repository · 1')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'edit-document' }))
+  expect(props.navigate).toHaveBeenCalledWith('suites', { procedure: 'edit-document', revision: 'pinned' })
+  await user.click(screen.getByRole('button', { name: 'save' }))
+  expect(props.navigate).toHaveBeenCalledWith('suites', { case_id: 'save', revision: 'pinned' })
+})
+
 it('keeps the last field for chat until a different record receives focus', async () => {
   const user = userEvent.setup()
   const props = page({ view: 'answers' })

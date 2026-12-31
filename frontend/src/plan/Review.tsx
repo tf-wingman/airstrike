@@ -67,8 +67,9 @@ export function Maintenance({ data, open, review, navigate }: {
 }
 
 /** Show missing records separately from explicit decisions and from runtime evidence. */
-export function Gaps({ data, tree, open, openCase }: {
+export function Gaps({ data, tree, open, openCase, openProcedure }: {
   data: PlanData; tree?: Tree; open: Open; openCase: (id: string, variant?: string) => void
+  openProcedure: (id: string) => void
 }) {
   const { inventory, assessment, existing, scope, maintenance } = data
   const examined = new Set(assessment?.operations.flatMap(item => item.surface_ids))
@@ -78,6 +79,9 @@ export function Gaps({ data, tree, open, openCase }: {
     .filter(variant => variant.missing.length)
     .map(variant => ({ record, variant }))) ?? []
   const pending = assessment?.answers.filter(row => row.unresolved || row.status === 'unknown' || row.status === 'conflicting') ?? []
+  const procedures = Object.entries(tree?.diagnostics ?? {})
+    .filter(([id, issues]) => id.startsWith('journey.') && issues.length)
+  const procedureMessages = new Set(procedures.flatMap(([, issues]) => issues.map(issue => issue.message)))
   const references = [
     { name: 'Interfaces without a recorded behavior', open: (id: string) => open('surfaces', id),
       ids: inventory?.surfaces.map(item => item.id).filter(id => !examined.has(id)) ?? [] },
@@ -88,14 +92,14 @@ export function Gaps({ data, tree, open, openCase }: {
     { name: 'Required behaviors without a case', open: (id: string) => open('scope', id),
       ids: tree ? scope?.required_obligations.filter(id => !specified.has(id)) ?? [] : [] },
     { name: 'Cases with unresolved specifications', open: openCase,
-      ids: Object.entries(tree?.diagnostics ?? {}).filter(([, issues]) => issues.length).map(([id]) => id) },
+      ids: tree?.cases.filter(item => tree.diagnostics[item.id]?.length).map(item => item.id) ?? [] },
   ].filter(section => section.ids.length > 0)
   const notes: [string, string[] | undefined][] = [
     ['Source inspection', inventory?.gaps.map(item => item.path + ' · ' + item.reason)],
     ['Product assessment', assessment?.gaps],
     ['Existing tests', existing?.gaps],
     ['Scope and budget', scope?.gaps],
-    ['Test repository', tree?.issues],
+    ['Test repository', tree?.issues?.filter(issue => !procedureMessages.has(issue))],
     ['Maintenance', maintenance?.gaps],
   ]
 
@@ -129,6 +133,19 @@ export function Gaps({ data, tree, open, openCase }: {
           <References ids={group.ids} open={group.open} />
         </div>
       ))}
+      {procedures.length > 0 && <div>
+        <h3>Procedures that cannot run · {procedures.length}</h3>
+        <ul>
+          {procedures.map(([id, issues]) => {
+            // A long execution ID can be a hash. Only the snapshot identifies its source.
+            const procedure = tree?.journey_sources?.[id]
+            return <li key={id}>
+              {procedure && <button className="link" onClick={() => openProcedure(procedure)}>{procedure}</button>}
+              {issues.map((issue, index) => <p key={index}>{issue.message}</p>)}
+            </li>
+          })}
+        </ul>
+      </div>}
       {unlinked.length > 0 && (
         <details className="plan-inputs">
           <summary>Variants with unlinked automated checks · {unlinked.length}</summary>
@@ -149,7 +166,7 @@ export function Gaps({ data, tree, open, openCase }: {
           <ul>{items.map((note, index) => <li key={index}>{note}</li>)}</ul>
         </details>
       ) : null)}
-      {!pending.length && !references.length && !unlinked.length && !notes.some(([, items]) => items?.length)
+      {!pending.length && !references.length && !procedures.length && !unlinked.length && !notes.some(([, items]) => items?.length)
         && <p>No additional gaps recorded.</p>}
     </section>
   )

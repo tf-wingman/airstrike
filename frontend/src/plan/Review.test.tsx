@@ -19,7 +19,7 @@ it('reports incomplete inputs separately from unresolved assessment answers', as
       ],
     },
   }
-  render(<Gaps data={data} open={open} openCase={vi.fn()} />)
+  render(<Gaps data={data} open={open} openCase={vi.fn()} openProcedure={vi.fn()} />)
   expect(screen.getByText(/comparison is partial/)).toBeTruthy()
   expect(screen.queryByText(/Q9/)).toBeNull()
   await user.click(screen.getByText('P2 · product'))
@@ -49,7 +49,7 @@ it('links the unbound variant without counting assigned manual checks or stale b
   const data: PlanData = {
     revision: 'saved', scope: null, existing: null, inventory: null, maintenance: null, assessment: null,
   }
-  render(<Gaps data={data} open={vi.fn()} openCase={openCase} tree={{
+  render(<Gaps data={data} open={vi.fn()} openCase={openCase} openProcedure={vi.fn()} tree={{
     revision: 'saved', head: 'saved', issues: [], diagnostics: {}, suites: [], procedures: [], files: [], accepted: {},
     cases: [{
       schema_version: 1, title: 'Save', id: 'save', revision: 3, suite_id: 'docs',
