@@ -37,13 +37,13 @@ Group suites by task or purpose. Open a suite to see its cases. Open a case to s
 
 | Field group | Rules |
 | --- | --- |
-| Identity | Stable suite and case IDs, revision, title and review state. A name change must preserve identity. |
+| Identity | Stable suite and case IDs, revision and title. Display review status from the separate review decision. A name change must preserve identity. |
 | Intent | Linked obligations, reason, expected behavior, evidence source and any open question. |
 | Scope | Actor, operation, test boundary, real components, replacements and exclusions. |
 | Method | Testing method, implementation method and their versions. Include method-specific parameters. |
 | Setup | Initial state, available resources, isolated fixtures, versions and prerequisites. Say when a variant needs a reset. |
 | Variants | Stable variant IDs, named inputs, applicable combinations and expected differences. One default variant is sufficient for a case without options. |
-| Steps | Ordered actions and the checks required at that point. Identify who acts and when to observe. |
+| Steps | Bind each action to a product operation, actor, named inputs and captured outputs. Attach checks to the exact step. For delayed effects, state the completion event or deadline with its unit. |
 | Checks | Stable check ID, observed field, comparison, expected value or rule, prohibited effect when relevant and required evidence. Specify units and tolerances. |
 | Cleanup | What to release, restore or verify on success and failure. State when no cleanup is required. |
 
@@ -56,6 +56,8 @@ An expected value can refer to a literal, a named variant input, an earlier reco
 - **Matrix** shows two dimensions at a time. For example, show Resource by Operation and filter by Host. Display the active filters. Open a cell to see the complete variant and expected result.
 - **Controlled sequence** adds actor and pause or resume points to the steps. Use it when the order of events matters.
 - **Generated inputs** show the domain, generator, property, trial limit and replay data. The user can inspect an example and a failing input. Each trial belongs to the same case.
+
+Expand any variant to show the exact inputs and checks that the writer receives. In V2, C1 requires HTTP 403 and C3 requires `Draft`. A display filter changes visibility only. Switching views preserves the selected revision, variant and check IDs.
 
 A view must never hide a required check from the detail sheet. If a cell groups several variants, show their count and separate outcomes. Do not assign one variant's result to the others.
 
@@ -78,7 +80,7 @@ For a generated selection, save the factors, constraints, selection rule, versio
 4. Bind each implemented check to its case revision, variant and native test ID. A native test can satisfy multiple checks only when the evidence distinguishes them.
 5. Show a review diff for changes to behavior, fixtures, variants and checks. An edit to an accepted design starts a draft. Preserve the accepted version and its earlier evidence.
 
-A user can accept a specific design revision after inspection. An agent cannot accept its own work. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
+Only an authorized user can accept a design revision for release. No agent can grant acceptance. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
 
 ## Reconstruction test
 

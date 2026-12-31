@@ -5,19 +5,20 @@
 A project identifies the product and the scope the user permits. An assessment records what AirStrike found in a specific snapshot. A plan records what the team intends to verify. A run records what happened on a specific build.
 
 ```text
-                          Product assessment
-                         /                  \
-          Product operations             Existing tests
-                         \                  /
-                    Scope and method selection
-                                 |
-                    Suites and test descriptions
-                         /                  \
-                  Human review         Implementation
-                         \                  /
-                    Execution and parsing
-                                 |
-                       Report and maintenance
+Product assessment       Existing test inventory
+                  \     /
+           Scope and method selection
+                      |
+             Test description (revision R)
+               /                      \
+     Human review                Implementation
+           |                           |
+     Accept revision R           Execute and report
+           |                           |
+           +---- Match revision R -----+
+                          |
+             Evidence eligible for review
+                of a release decision
 ```
 
 Review and implementation can proceed in parallel. The review decision controls the use of evidence for release. A user can inspect draft results before acceptance.
@@ -38,7 +39,7 @@ Rounds 1 and 2 can run independently. Assess the product without treating the ex
 
 ## Handoff rules
 
-- Record the input versions, work item, allowed actions, budget, output format and stop condition. Save accepted output in durable project storage. A new agent must be able to continue without earlier chat messages.
+- Record the input versions, work item, allowed actions, budget, output format and stop condition. Save each validated stage result. Record human acceptance of a design separately. A new agent must be able to continue without earlier chat messages.
 - Divide large products by public operation or component that owns the state. Give a cross-component task one owner for the final observation. Track unexamined items when a budget ends.
 - A worker submits a result for its assigned input revision. Validate its structure, evidence references and permissions before saving. If the inputs changed, keep the old result separate and reassign affected work.
 - A stage can finish with gaps. A gap cannot satisfy a requirement. Continue independent work when one item is blocked.
@@ -46,7 +47,7 @@ Rounds 1 and 2 can run independently. Assess the product without treating the ex
 
 ## Record a scope decision
 
-An **obligation** is a behavior the project needs to verify. Identify the operation, actor, relevant variant, initial state, event and observation point. Keep the expected effect and any prohibited effect with this identity. If two sources disagree on the expected effect, display one conflict.
+An **obligation** is a behavior the project needs to verify. Identify the operation, actor, relevant variant, initial state, event and observation point. Use stable operation IDs from product symbols, routes or catalog entries. Map aliases explicitly. Compare expected and prohibited effects separately from the identity. If two sources disagree on the expected effect, display one conflict.
 
 | Decision | Record |
 | --- | --- |
@@ -55,7 +56,7 @@ An **obligation** is a behavior the project needs to verify. Identify the operat
 | Defer | What remains unverified and what event should activate the work |
 | Needs decision | Conflicting evidence or the question that prevents a reliable expectation |
 
-Prefer an existing test when it checks the same effect at the right time. Extend it when it lacks one observation. Write a new test when the failure needs a different boundary or setup.
+Prefer an existing test when it checks the same effect at the right time. If an upstream test lacks an observation, add the missing check in the product test repository. Write a new test when the failure needs a different boundary or setup.
 
 ## Select work under a budget
 
@@ -65,7 +66,7 @@ Prefer an existing test when it checks the same effect at the right time. Extend
 4. Order optional checks by consequence, direct impact, additional behaviors covered, measured cost and stable ID. Use the same saved cost data on replay. Mark estimates and unknown costs.
 5. Store the selected IDs, reasons, omissions, limits and stopping conditions. Distinguish elapsed time, total runner time and agent cost. Stop when the selected checks finish or a limit applies.
 
-A **pull request** proposes a change for merge. A **nightly run** starts on a nightly schedule. A **release run** checks the exact candidate for distribution. **Manual** means a person must act or judge an outcome. Store this requirement separately from the run trigger. Use only the triggers configured for the project.
+A **pull request** proposes a change for merge. A timer starts the **nightly run** once each night, even if no pull request is open. A **release run** checks the exact candidate for distribution. **Manual** means a person must act or judge an outcome. Store this requirement separately from the run trigger. Use only the triggers configured for the project.
 
 ## Maintain the plan
 
