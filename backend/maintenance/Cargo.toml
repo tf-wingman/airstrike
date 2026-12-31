@@ -8,3 +8,6 @@ publish.workspace = true
 airstrike-runner = { path = "../runner" }
 serde.workspace = true
 serde_json.workspace = true
+airstrike-cases = { path = "../cases" }
+airstrike-discovery = { path = "../discovery" }
+airstrike-planner = { path = "../planner" }
