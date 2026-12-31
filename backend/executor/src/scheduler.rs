@@ -383,7 +383,10 @@ pub async fn execute(
     let mut next_target = 0;
     let mut tasks = JoinSet::new();
     let (cancel, _) = watch::channel(false);
-    let mut stopping = None;
+    // Recovery reconciles receipts before entering this loop. A collection
+    // that completed during a user stop can now have execution pending.
+    let user_stop = (Skipped, "User stopped the run");
+    let mut stopping = (state.run.state == "stopping").then_some(user_stop);
     let mut closed = false;
     loop {
         state.run.elapsed_ms = (initial + began.elapsed()).as_millis() as u64;
@@ -391,7 +394,7 @@ pub async fn execute(
         let (wall, runner) = remaining(c, &state.run, &active);
         if stopping.is_none() {
             stopping = if request == Control::Stop || closed && request == Control::Pause {
-                Some((Skipped, "User stopped the run"))
+                Some(user_stop)
             } else if wall.is_zero() {
                 Some((Blocked, "Campaign time limit reached"))
             } else if runner.is_zero() {
@@ -420,6 +423,8 @@ pub async fn execute(
                 None if interrupted => "interrupted",
                 None => "completed",
             }
+        } else if matches!(stopping, Some((Skipped, _))) {
+            "stopping"
         } else if matches!(request, Control::Pause | Control::Suspend) && stopping.is_none() {
             "paused"
         } else {
@@ -625,6 +630,17 @@ mod tests {
         assert!(active.contains_key(&worker.id()));
     }
 
+    fn successful_collection() -> Receipt {
+        Receipt {
+            elapsed_ms: 5,
+            process: airstrike_sandbox::Outcome {
+                code: Some(0),
+                stdout: "test_api.py::test_rename\n\n1 test collected in 0s".into(),
+                ..Default::default()
+            },
+        }
+    }
+
     #[tokio::test]
     async fn collection_completing_during_stop_never_starts_execution() {
         let (_root, ws) = sandbox();
@@ -633,21 +649,58 @@ mod tests {
         state.batches[0].active = Some(1);
         state.cancel_pending(Skipped, "Stop");
         assert_eq!(state.batches[0].phase, Phase::Collect);
-        let receipt = Receipt {
-            elapsed_ms: 5,
-            process: airstrike_sandbox::Outcome {
-                code: Some(0),
-                stdout: "test_api.py::test_rename\n\n1 test collected in 0s".into(),
-                ..Default::default()
-            },
-        };
-        state.receive(&c, 0, receipt).unwrap();
+        state.receive(&c, 0, successful_collection()).unwrap();
         assert_eq!(state.batches[0].phase, Phase::Execute);
         state.cancel_pending(Skipped, "Stop");
         assert_eq!(state.batches[0].phase, Phase::Done);
         assert_eq!(state.run.collected, 1);
         assert_eq!(state.run.results[0].outcome, Skipped);
         assert!(state.run.results[0].attempts.is_empty());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn recovery_honors_a_stop_during_collection_but_resumes_a_shutdown() {
+        use std::task::{Context, Poll, Waker};
+
+        // Poll only the controller. The spawned worker never gets a turn.
+        let mut context = Context::from_waker(Waker::noop());
+        for request in [Control::Stop, Control::Suspend] {
+            let (root, mut ws) = sandbox();
+            ws.tests = root.path().join("tests");
+            std::fs::create_dir(&ws.tests).unwrap();
+            let c = campaign();
+            let (tx, rx) = watch::channel(Control::Run);
+            let (progress, mut updates) = mpsc::unbounded_channel();
+            let mut task = Box::pin(execute(c.clone(), ws.clone(), Start::New, rx, progress));
+            assert!(task.as_mut().poll(&mut context).is_pending());
+            assert!(updates.try_recv().unwrap().active[0].contains("Collect"));
+            tx.send_replace(request);
+            assert!(task.as_mut().poll(&mut context).is_pending());
+            drop(task);
+
+            // The collector finished before cancellation. Its receipt reached
+            // disk, but the controller died before saving the updated batch.
+            let (_, batches) = c.prepare().unwrap();
+            successful_collection()
+                .persist(&ws, 1, &c, &batches[0])
+                .unwrap();
+            let (_tx, rx) = watch::channel(Control::Run);
+            let (progress, mut updates) = mpsc::unbounded_channel();
+            let mut recovery = Box::pin(execute(c, ws, Start::Recover, rx, progress));
+            let result = recovery.as_mut().poll(&mut context);
+            if request == Control::Stop {
+                let Poll::Ready(Ok(run)) = result else {
+                    panic!("a stopped collection must not dispatch execution");
+                };
+                assert_eq!(run.state, "stopped");
+                assert_eq!(run.collected, 1);
+                assert_eq!(run.results[0].outcome, Skipped);
+                assert!(run.results[0].attempts.is_empty());
+            } else {
+                assert!(result.is_pending());
+                assert!(updates.try_recv().unwrap().active[0].contains("Execute"));
+            }
+        }
     }
 
     #[tokio::test]
