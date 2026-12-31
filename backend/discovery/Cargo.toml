@@ -7,12 +7,14 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 globset = "0.4"
+heck = "0.5"
 ignore = "0.4"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 regex = "1"
 rustix = { version = "1", features = ["fs"] }
 serde.workspace = true
 sha2 = "0.10"
+syn = { version = "2", features = ["full", "visit"] }
 
 [dev-dependencies]
 serde_json.workspace = true

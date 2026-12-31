@@ -1,4 +1,4 @@
-use crate::{Gap, Inventory, Options, SourceFile, paths, redact};
+use crate::{Gap, Inventory, Options, SourceFile, paths, redact, surface::Calls};
 use anyhow::{Context, Result, ensure};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use rustix::fs::{Mode, OFlags, open, openat};
@@ -24,6 +24,7 @@ pub fn scan(root: &Path, options: &Options) -> Result<Inventory> {
         rules: Vec::new(),
         remaining: options.max_total_bytes,
         reads: 0,
+        calls: Calls::default(),
         index: Inventory {
             blind: options.blind,
             ..Inventory::default()
@@ -32,6 +33,7 @@ pub fn scan(root: &Path, options: &Options) -> Result<Inventory> {
     };
     walker.directory("")?;
     let mut index = walker.index;
+    walker.calls.finish(&mut index);
     for (reason, count) in walker.withheld {
         index.gap(".", format!("{reason} ({count} entries)"));
     }
@@ -126,6 +128,7 @@ struct Walker<'a> {
     rules: Vec<Gitignore>,
     remaining: usize,
     reads: usize,
+    calls: Calls,
     index: Inventory,
     withheld: BTreeMap<&'static str, usize>,
 }
@@ -233,6 +236,15 @@ impl Walker<'_> {
         }
         if evidence.masked_secrets {
             self.index.gap(path, "credential-like lines withheld");
+        }
+        if kind == "source" {
+            // Keep product enumeration independent even when suite access is allowed.
+            let product = if self.options.blind {
+                evidence.text
+            } else {
+                redact::filter(&text, language, true).text
+            };
+            self.calls.index(&mut self.index, path, language, &product);
         }
         self.index.files.push(SourceFile {
             path: path.to_owned(),

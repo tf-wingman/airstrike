@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 mod paths;
 mod redact;
 mod scan;
+mod surface;
 
 pub use paths::{ExecutionScope, credential_path};
 pub use redact::redact;
