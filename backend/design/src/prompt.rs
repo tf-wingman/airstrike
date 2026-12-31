@@ -149,7 +149,7 @@ impl Evidence {
         let mut anchors: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
         for location in items.iter().flat_map(|o| &o.evidence) {
             if let Some((path, number)) = location.rsplit_once(':')
-                && path != "input"
+                && !matches!(path, "input" | "notes" | "targets")
                 && let Ok(line) = number.parse()
             {
                 anchors.entry(path).or_default().insert(line);
@@ -194,6 +194,9 @@ mod tests {
                     "main.py:1".into(),
                     "test_private.py:1".into(),
                     "../elsewhere:1".into(),
+                    "input:1".into(),
+                    "notes:1".into(),
+                    "targets:1".into(),
                 ],
                 ..Default::default()
             }],
