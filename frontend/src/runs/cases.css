@@ -1,0 +1,20 @@
+.run-picker { display: grid; gap: 12px; min-width: 0; }
+.run-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.run-filters > :is(input, select) { flex: 1 1 135px; min-width: 0; max-width: 100%; }
+.run-filters > input[type=search] { flex: 2 1 170px; }
+.run-choice-table { max-height: min(47vh, 540px); }
+.run-choice-table th { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--panel-text); }
+.run-choice-table td { overflow-wrap: anywhere; }
+.run-choice-table label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.run-choice-table small { display: block; font-size: 12px; }
+.run-choice-table tr.selected:focus-within { --primary: var(--selected-text); }
+
+@container workspace (max-width: 620px) {
+  .run-choice-table :is(table, thead, tbody) { display: block; }
+  .run-choice-table thead { position: sticky; top: 0; z-index: 1; }
+  .run-choice-table th { display: none; }
+  .run-choice-table th:first-child { display: block; }
+  .run-choice-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .run-choice-table tr > :first-child { grid-column: 1 / -1; border-bottom: 0; }
+  .run-choice-table td:not(:first-child) { font-size: 13px; padding-top: 0; }
+}
