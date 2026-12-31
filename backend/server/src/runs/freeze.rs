@@ -3,15 +3,21 @@
 
 use super::{Selection, package};
 use crate::{App, Error, Project, Result, assets};
+use airstrike_design::{DESIGN_PATH, Design};
 use airstrike_discovery::{ExecutionScope, Options};
 use airstrike_executor::{Campaign, Limits, Target, Workspace};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use airstrike_remote::AuthorizedRemote;
 use airstrike_repo::Repo;
-use airstrike_report::{DEFAULT_TEMPLATE, ReportMeta, TEMPLATE_PATH, Template};
+use airstrike_report::{DEFAULT_TEMPLATE, ReportMeta, RequiredLink, TEMPLATE_PATH, Template};
 use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::Permissions,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -49,6 +55,70 @@ fn limits(project: &Project) -> Limits {
     }
 }
 
+/// A current passing case cannot prove an earlier requirement after a required
+/// variant, expectation or check changed. Preserve the original links or a gap.
+fn freeze_links(plan: &Plan, design: Option<&Design>, campaign: &Campaign, meta: &mut ReportMeta) {
+    let mut required: BTreeSet<_> = plan.required_obligations.iter().cloned().collect();
+    meta.omissions.extend(plan.gaps.iter().cloned());
+    for row in &plan.obligations {
+        if row.required {
+            required.insert(row.id.clone());
+        }
+        if !row.selected || row.decision != "include" {
+            let reason = format!(
+                "{} ({}). {} {}",
+                row.id, row.decision, row.reason, row.selection_reason
+            );
+            meta.omissions.push(reason.clone());
+            if row.required || required.contains(&row.id) {
+                meta.plan_gaps.insert(row.id.clone(), reason);
+            }
+        }
+    }
+    meta.required_obligations = required.iter().cloned().collect();
+    if plan.source_revision != campaign.source_revision {
+        let reason = format!(
+            "The scope plan was prepared for source {}. Confirm that it covers this build.",
+            plan.source_revision
+        );
+        meta.omissions.push(reason.clone());
+        for id in required {
+            meta.plan_gaps.insert(id, reason.clone());
+        }
+        return;
+    }
+    let Some(design) = design else { return };
+    meta.omissions.extend(design.gaps.iter().cloned());
+    for case in &campaign.cases {
+        if !case.obligation_ids.iter().any(|id| required.contains(id)) {
+            continue;
+        }
+        match design.verified_links(case, plan) {
+            Ok(links) => {
+                for link in links.iter().filter(|l| required.contains(&l.obligation_id)) {
+                    let id = link.obligation_id.clone();
+                    let frozen = RequiredLink {
+                        case_id: case.id.clone(),
+                        revision: case.revision,
+                        variant_ids: link.variant_ids.clone(),
+                        check_ids: link.check_ids.clone(),
+                    };
+                    if meta.required_links.insert(id.clone(), frozen).is_some() {
+                        meta.plan_gaps.insert(
+                            id,
+                            "Multiple active design links claim this requirement.".into(),
+                        );
+                    }
+                }
+            }
+            Err(error) => meta.omissions.push(format!(
+                "{} r{} has no verified link. {error}",
+                case.id, case.revision
+            )),
+        }
+    }
+}
+
 /// Preserve all required obligations, including requirements that were too
 /// expensive or had no case. Never infer scope from selected tests alone.
 fn plan_and_layout(
@@ -62,28 +132,19 @@ fn plan_and_layout(
         let plan: Plan = serde_json::from_slice(&repo.read(revision, SCOPE_PATH)?)
             .context("Invalid scope plan.")?;
         ensure!(plan.schema_version == 1, "Unsupported scope plan version.");
-        if plan.source_revision != campaign.source_revision {
-            meta.omissions.push(format!(
-                "The scope plan was prepared for source {}. Confirm that it covers this build.",
-                plan.source_revision
-            ));
-        }
-        meta.required_obligations = plan.required_obligations;
-        meta.omissions.extend(plan.gaps);
-        for obligation in plan.obligations {
-            if obligation.required && !meta.required_obligations.contains(&obligation.id) {
-                meta.required_obligations.push(obligation.id.clone());
+        let design = if files.iter().any(|p| p == DESIGN_PATH) {
+            match serde_json::from_slice::<Design>(&repo.read(revision, DESIGN_PATH)?) {
+                Ok(design) => Some(design),
+                Err(_) => {
+                    meta.omissions
+                        .push("Invalid design index. No requirement links were verified.".into());
+                    None
+                }
             }
-            if !obligation.selected {
-                meta.omissions.push(format!(
-                    "{} ({}). {} {}",
-                    obligation.id,
-                    obligation.decision,
-                    obligation.reason,
-                    obligation.selection_reason
-                ));
-            }
-        }
+        } else {
+            None
+        };
+        freeze_links(&plan, design.as_ref(), campaign, meta);
     } else {
         meta.omissions
             .push("No scope plan is available. Release coverage is unknown.".into());
@@ -347,6 +408,74 @@ mod tests {
         drop(guard);
         assert!(!source.exists());
         assert!(workspace.output.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn missing_variant_or_changed_plan_never_inherits_release_credit() -> anyhow::Result<()> {
+        use airstrike_design::{Assignment, Link};
+        use airstrike_planner::Obligation;
+        let case: airstrike_cases::Case =
+            serde_json::from_str(include_str!("../../../cases/src/rename.json"))?;
+        let id = case.obligation_ids[0].clone();
+        let obligation = Obligation {
+            id: id.clone(),
+            method: case.method.clone(),
+            implementation: case.implementation.clone(),
+            required: true,
+            selected: true,
+            decision: "include".into(),
+            ..Default::default()
+        };
+        let mut plan: Plan = serde_json::from_value(json!({
+            "schema_version":1,"source_revision":"source","test_revision":"base","catalog_version":1,
+            "budget":{"max_cases":1,"runner_secs":5,"estimated_secs":1,"unpriced":0},
+            "obligations":[obligation],"selected":[id],"required_obligations":[id],"gaps":[]
+        }))?;
+        let work = Assignment {
+            id: case.id.clone(),
+            suite_id: case.suite_id.clone(),
+            revision: case.revision,
+            obligations: vec![obligation],
+        };
+        let mut design = Design::new("source".into());
+        design.record(
+            &work,
+            &case,
+            vec![Link {
+                obligation_id: id.clone(),
+                variant_ids: vec!["editor".into(), "viewer".into()],
+                check_ids: vec!["saved".into()],
+            }],
+        )?;
+        let mut campaign = Campaign {
+            run_id: "test".into(),
+            source_revision: "source".into(),
+            test_revision: "assets".into(),
+            cases: vec![case],
+            bindings: vec![],
+            profiles: vec![],
+            selected: vec![],
+            targets: vec![],
+            limits: Limits::default(),
+        };
+        let links = |plan: &Plan, campaign: &Campaign| {
+            let mut meta = ReportMeta::default();
+            freeze_links(plan, Some(&design), campaign, &mut meta);
+            meta
+        };
+        let original = links(&plan, &campaign);
+        assert_eq!(
+            original.required_links[&id].variant_ids,
+            ["editor", "viewer"]
+        );
+        campaign.source_revision = "new".into();
+        assert!(links(&plan, &campaign).plan_gaps.contains_key(&id));
+        campaign.source_revision = "source".into();
+        campaign.cases[0].variants.pop();
+        assert!(links(&plan, &campaign).required_links.is_empty());
+        plan.obligations[0].decision = "needs_decision".into();
+        assert!(links(&plan, &campaign).plan_gaps.contains_key(&id));
         Ok(())
     }
 }
