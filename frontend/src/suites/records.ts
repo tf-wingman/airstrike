@@ -145,6 +145,8 @@ export interface Tree {
   suites: Suite[]
   cases: CaseRecord[]
   procedures: Procedure[]
+  journeys?: CaseRecord[]
+  journey_sources?: Record<string, string>
   profiles: RunProfile[]
   bindings: Binding[]
   accepted: Record<string, number>
