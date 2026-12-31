@@ -243,6 +243,8 @@ export function Attempts({ evidenceUrl, focus, observe, onDraft, ...props }: Pro
         {attempt.cleanup && <span className="row">Cleanup <Status value={attempt.cleanup} /></span>}
       </div>
       {attempt.reason && <p>{attempt.reason}</p>}
+      {!attempt.started && result.native_id && attempt.checks.some(check => check.manual_by) &&
+        <p className="muted">Manual evidence applies only to the observed checks. It cannot mark this native attempt as passed.</p>}
       {!attempt.checks.length && <p>No individual check evidence.</p>}
       {attempt.checks.map(check => <Check key={check.check_id} check={check} attempt={attempt}
         observe={save} onDraft={edit} batch={count > 1} {...props} />)}

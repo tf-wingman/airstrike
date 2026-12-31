@@ -62,6 +62,16 @@ it('keeps a native test that never started distinct from a pending manual attemp
   render(<Attempts result={{ ...result, attempts: [blocked] }} evidenceUrl={String} />)
   expect(screen.getByText('Did not start')).toBeTruthy()
   expect(screen.queryByText('Manual check due')).toBeNull()
+  expect(screen.queryByText(/Manual evidence applies/)).toBeNull()
+})
+
+it('explains why recording a manual check leaves an unstarted native test outstanding', () => {
+  const checks = [{ ...attempt().checks[0], manual_by: 'Operator', actual: undefined }]
+  const blocked = attempt({ started: false, native_outcome: 'blocked', outcome: 'blocked', checks })
+  render(<Attempts result={{ ...result, attempts: [blocked] }} evidenceUrl={String} observe={vi.fn()} />)
+  expect(screen.getByText('Did not start')).toBeTruthy()
+  expect(screen.getByText(/cannot mark this native attempt as passed/)).toBeTruthy()
+  expect(screen.getByText(/Record manual check/)).toBeTruthy()
 })
 
 it('rejects an unsafe JSON observation and preserves its original digits when the operator chooses text', async () => {
