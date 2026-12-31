@@ -154,7 +154,9 @@ impl State {
                 if p.cleanup_error.is_some() || (abnormal && native.started) {
                     attempt.missing_cleanup();
                 }
-                if attempt.cleanup.is_some_and(|outcome| outcome != Passed) {
+                if !attempt.pending_cleanup_checks
+                    && attempt.cleanup.is_some_and(|outcome| outcome != Passed)
+                {
                     batch.held = true;
                 }
                 for id in &profile.resources {
@@ -308,6 +310,7 @@ impl State {
 
 impl crate::AttemptResult {
     fn missing_cleanup(&mut self) {
+        self.pending_cleanup_checks = false;
         if self.cleanup != Some(Outcome::Failed) {
             self.cleanup = Some(Incomplete);
         }
@@ -494,6 +497,58 @@ mod tests {
         assert_eq!(state.run.results[0].outcome, Blocked);
         assert_eq!(state.run.discovered, 1);
         assert_eq!(state.run.collected, 0);
+    }
+
+    #[test]
+    fn scratch_release_does_not_confirm_case_cleanup_or_lift_a_review_hold() {
+        let mut c = campaign();
+        c.targets[0].resources.push("temp".into());
+        c.profiles[0].resources.push("temp".into());
+        c.profiles.push(RunProfile {
+            id: "later".into(),
+            ..c.profiles[0].clone()
+        });
+        let later = Batch::new(0, 1);
+        let mut cleanup = c.cases[0].steps[1].clone();
+        cleanup.id = "restore".into();
+        cleanup.cleanup = true;
+        cleanup.checks[0].id = "review".into();
+        cleanup.checks[0].manual_by = "operator".into();
+        c.cases[0].steps.push(cleanup);
+        for interrupted in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let ws = Workspace::new(PathBuf::new(), None, root.path().into());
+            let (store, mut state) = Store::create(&c, &ws).unwrap();
+            let scratch = store.acquire(&mut state, "temp").unwrap();
+            state.batches[0].active = Some(1);
+            state.batches[0].phase = Phase::Execute;
+            let mut r = receipt("");
+            r.process.timed_out = interrupted;
+            r.process.files.insert(
+                "junit.xml".into(),
+                r#"<testsuite><testcase classname="test_api" name="test_rename"/></testsuite>"#
+                    .into(),
+            );
+            state.receive(&c, 0, r).unwrap();
+            state.release_unused(&c, &store);
+            assert!(!scratch.exists());
+            let attempt = &state.run.results[0].attempts[0];
+            assert_eq!(
+                attempt.cleanup,
+                Some(if interrupted { Incomplete } else { Unverified })
+            );
+            assert!(later.ready(&c, &state.batches, &state.run).is_err());
+
+            state.run.state = "completed".into();
+            store.save(&state).unwrap();
+            drop(store);
+            let mut review = crate::fixture::observation();
+            review.check_id = "review".into();
+            crate::observe(&c, &ws, &mut state.run, review).unwrap();
+            let (run, retry) = c.read_retry_checkpoint(&ws).unwrap();
+            assert_eq!(retry, !interrupted);
+            assert_eq!(later.ready(&c, &state.batches, &run).is_ok(), !interrupted);
+        }
     }
 
     #[test]

@@ -162,6 +162,10 @@ pub struct AttemptResult {
     pub native_outcome: Option<Outcome>,
     pub reason: String,
     pub cleanup: Option<Outcome>,
+    /// Only case checks remain unresolved. A manual observation may settle
+    /// them, but it cannot clear a native teardown or worker cleanup issue.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) pending_cleanup_checks: bool,
     pub checks: Vec<CheckResult>,
     pub evidence: Vec<String>,
     pub trials: u64,

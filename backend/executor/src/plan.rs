@@ -59,6 +59,18 @@ impl Batch {
             .collect()
     }
 
+    /// A later manual observation may resolve a case's cleanup checks.
+    /// Worker holds and unresolved earlier attempts still prevent reuse.
+    pub fn held(&self, run: &RunResult) -> bool {
+        self.held
+            || self.members.iter().any(|m| {
+                run.results[m.row]
+                    .attempts
+                    .iter()
+                    .any(|a| a.cleanup.is_some_and(|o| o != Passed))
+            })
+    }
+
     /// False means wait for an earlier batch. A missing or failed prerequisite
     /// blocks this batch. Unrelated batches can still run.
     pub fn ready(&self, campaign: &Campaign, batches: &[Self], run: &RunResult) -> Result<bool> {
@@ -74,7 +86,7 @@ impl Batch {
                 return Ok(false);
             }
             ensure!(
-                !parent.held
+                !parent.held(run)
                     && run
                         .results
                         .iter()
@@ -90,7 +102,7 @@ impl Batch {
         {
             for id in &campaign.profiles[other.profile].resources {
                 if profile.resources.contains(id) {
-                    ensure!(!other.held, "Resource {id} needs cleanup review");
+                    ensure!(!other.held(run), "Resource {id} needs cleanup review");
                     if other.active.is_some() || other.phase == Phase::Execute {
                         return Ok(false);
                     }

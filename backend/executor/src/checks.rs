@@ -201,6 +201,28 @@ fn observations(
 }
 
 impl AttemptResult {
+    fn record_cleanup(&mut self) {
+        let mut checks = self
+            .checks
+            .iter()
+            .filter(|c| c.required && c.cleanup)
+            .peekable();
+        if !self.started || checks.peek().is_none() {
+            return;
+        }
+        if checks.clone().any(|c| c.outcome == Failed) {
+            self.cleanup = Some(Failed);
+            self.pending_cleanup_checks = false;
+        } else if self.pending_cleanup_checks || self.cleanup.is_none_or(|o| o == Passed) {
+            self.pending_cleanup_checks = checks.any(|c| c.outcome != Passed);
+            self.cleanup = Some(if self.pending_cleanup_checks {
+                Unverified
+            } else {
+                Passed
+            });
+        }
+    }
+
     fn settle(&mut self, case: &Case) {
         let mut generated = true;
         if case.method == "property" {
@@ -215,7 +237,15 @@ impl AttemptResult {
                 (self.trials, generated) = (0, false);
             }
         }
-        if let Some(check) = self.checks.iter().find(|c| c.outcome == Failed) {
+        // Keep a failed behavior or native assertion as the primary reason
+        // even when a required cleanup observation also failed.
+        if let Some(check) = self
+            .checks
+            .iter()
+            .filter(|c| c.outcome == Failed)
+            .min_by_key(|c| c.cleanup)
+            && (!check.cleanup || self.native_outcome != Some(Failed))
+        {
             self.outcome = Failed;
             self.reason = format!(
                 "{} at {} failed. {}",
@@ -231,7 +261,7 @@ impl AttemptResult {
             self.reason.clone_from(&check.reason);
         } else if let Some(native) = self.native_outcome.filter(|x| *x != Passed) {
             self.outcome = native;
-        } else if self.cleanup.is_some_and(|o| o != Passed) {
+        } else if !self.pending_cleanup_checks && self.cleanup.is_some_and(|o| o != Passed) {
             self.outcome = Incomplete;
             self.reason = "Required cleanup is unconfirmed".into();
         } else if !self.checks.iter().any(|c| c.required && !c.cleanup) {
@@ -301,6 +331,7 @@ impl VariantResult {
             outcome: Unverified,
             reason: native.map_or_else(String::new, |n| n.reason.clone()),
             cleanup: native.and_then(|n| n.cleanup),
+            pending_cleanup_checks: false,
             checks: observations(case, &self.variant_id, binding, native)?,
             evidence: evidence.to_owned(),
             trials: native.map_or(0, |n| n.trials),
@@ -321,6 +352,7 @@ impl VariantResult {
         {
             attempt.started = false;
         }
+        attempt.record_cleanup();
         self.attempts.push(attempt);
         self.refresh();
         Ok(())
@@ -379,6 +411,7 @@ impl VariantResult {
         attempt.started |= self.native_id.is_empty();
         if attempt.started || check.outcome == Failed {
             attempt.settle(case);
+            attempt.record_cleanup();
         }
         self.refresh();
         Ok(())
@@ -572,6 +605,91 @@ mod tests {
         assert_eq!(row.attempts[1].outcome, Incomplete);
         assert_eq!(row.attempts[2].attempt, 3);
         assert_eq!(row.attempts[2].outcome, Passed);
+    }
+
+    #[test]
+    fn required_cleanup_is_recorded_only_after_an_action_starts() {
+        let (mut case, mut binding, mut row, mut native) = sample();
+        let mut cleanup = case.steps[1].clone();
+        cleanup.id = "restore".into();
+        cleanup.cleanup = true;
+        cleanup.checks[0].id = "removed".into();
+        case.steps.push(cleanup);
+        binding.check_ids.push("removed".into());
+        native.observations[0].actual = Value::Null;
+        native.observations[0].outcome = Blocked;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert!(!row.attempts[0].started);
+        assert_eq!(row.attempts[0].cleanup, None);
+
+        native.observations[0].outcome = Passed;
+        native.observations[0].actual = json!(200);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[1].cleanup, Some(Unverified));
+        let mut event = native.observations[0].clone();
+        event.step_id = "restore".into();
+        event.check_id = "removed".into();
+        native.observations.push(event);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[2].cleanup, Some(Failed));
+        native.observations[1].actual = json!(403);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[3].cleanup, Some(Passed));
+        for attempt in &row.attempts[1..] {
+            assert_eq!(attempt.outcome, Failed);
+            assert!(attempt.reason.starts_with("status at request failed"));
+        }
+        native.outcome = Failed;
+        native.reason = "Native assertion failed".into();
+        native.observations[0].actual = json!(403);
+        native.observations[1].actual = json!(200);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.attempts[4].reason, native.reason);
+        assert_eq!(row.attempts[4].cleanup, Some(Failed));
+    }
+
+    #[test]
+    fn manual_cleanup_can_resolve_only_the_missing_case_observation() {
+        let (mut case, binding, row, mut native) = sample();
+        let mut cleanup = case.steps[1].clone();
+        cleanup.id = "restore".into();
+        cleanup.cleanup = true;
+        cleanup.checks[0].id = "review".into();
+        cleanup.checks[0].manual_by = "operator".into();
+        case.steps.push(cleanup);
+        let mut review = observation();
+        review.check_id = "review".into();
+        for lost in [None, Some(Unverified), Some(Incomplete), Some(Failed)] {
+            let mut trial = row.clone();
+            native.cleanup = lost;
+            trial
+                .record(&case, Some(&binding), Some(&native), &[])
+                .unwrap();
+            assert_eq!(trial.attempts[0].cleanup, lost.or(Some(Unverified)));
+            trial.observe(&case, review.clone()).unwrap();
+            assert_eq!(trial.attempts[0].cleanup, lost.or(Some(Passed)));
+            assert_eq!(
+                trial.outcome,
+                if lost.is_some() { Incomplete } else { Passed }
+            );
+        }
+        let mut manual = row;
+        manual.native_id.clear();
+        case.steps[1].checks[0].manual_by = "operator".into();
+        manual.record(&case, None, None, &[]).unwrap();
+        assert_eq!(manual.attempts[0].cleanup, None);
+        manual.observe(&case, observation()).unwrap();
+        assert_eq!(manual.outcome, Unverified);
+        assert_eq!(manual.attempts[0].cleanup, Some(Unverified));
+        review.actual = json!(200);
+        manual.observe(&case, review).unwrap();
+        assert_eq!(manual.attempts[0].cleanup, Some(Failed));
+        assert!(!manual.retry_candidate());
     }
 
     #[test]

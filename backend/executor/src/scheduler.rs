@@ -59,7 +59,10 @@ impl VariantResult {
     fn retry_manual(&self) -> bool {
         self.native_id.is_empty()
             && self.attempts.last().is_some_and(|a| {
-                a.started && a.outcome != Passed && a.checks.iter().all(|c| c.manual.is_some())
+                a.started
+                    && a.outcome != Passed
+                    && a.cleanup.is_none_or(|o| o == Passed)
+                    && a.checks.iter().all(|c| c.manual.is_some())
             })
     }
 }
@@ -99,7 +102,7 @@ impl State {
             return 0;
         }
         let mut count = 0;
-        for batch in self.batches.iter_mut().filter(|b| !b.held) {
+        for batch in self.batches.iter_mut().filter(|b| !b.held(&self.run)) {
             batch.remaining = batch
                 .members
                 .iter()
@@ -159,7 +162,7 @@ impl State {
             for (i, setup) in self.batches.iter_mut().enumerate() {
                 let profile = &c.profiles[setup.profile];
                 if setup.phase == Phase::Done
-                    && !setup.held
+                    && !setup.held(&self.run)
                     && setup.target == target
                     && child.depends_on.contains(&profile.id)
                     && profile
