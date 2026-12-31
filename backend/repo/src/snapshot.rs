@@ -1,6 +1,7 @@
 use super::*;
 use git2::{Commit, DiffOptions, FileMode, ObjectType, Tree, TreeWalkMode, TreeWalkResult};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 
 /// A test repository change. Time is seconds since the Unix epoch.
@@ -119,6 +120,42 @@ impl Repo {
         self.history_at(&self.head()?, path, limit)
     }
 
+    /// Find each asset's latest change in one first-parent walk. Distance zero
+    /// is the supplied revision. Deletions count. Untouched paths are absent.
+    pub fn last_changed(
+        &self,
+        revision: &str,
+        paths: &[String],
+    ) -> Result<BTreeMap<String, (usize, String)>> {
+        ensure!(
+            paths.iter().all(|path| asset(path)),
+            "invalid test asset path"
+        );
+        let mut pending: BTreeSet<_> = paths.iter().map(String::as_str).collect();
+        let mut found = BTreeMap::new();
+        let git = checkout(&self.tests)?;
+        let mut commit = git.find_commit(oid(revision)?)?;
+        let mut distance = 0;
+        while !pending.is_empty() {
+            let parent = (commit.parent_count() > 0)
+                .then(|| commit.parent(0))
+                .transpose()?;
+            let before = parent.as_ref().map(Commit::tree).transpose()?;
+            for path in changed_paths(&git, before.as_ref(), &commit.tree()?, |p| {
+                pending.contains(p)
+            })? {
+                pending.remove(path.as_str());
+                found.insert(path, (distance, commit.id().to_string()));
+            }
+            let Some(first) = parent else {
+                break;
+            };
+            commit = first;
+            distance += 1;
+        }
+        Ok(found)
+    }
+
     /// Follow the history of a frozen test revision, even if HEAD has moved.
     pub fn history_at(&self, revision: &str, path: &str, limit: usize) -> Result<Vec<Revision>> {
         ensure!(path.is_empty() || asset(path), "invalid asset path");
@@ -152,19 +189,19 @@ fn changes(
 ) -> Result<Vec<String>> {
     let before = git.find_commit(oid(base)?)?.tree()?;
     let after = git.find_commit(oid(head)?)?.tree()?;
-    changed_paths(git, &before, &after, allowed)
+    changed_paths(git, Some(&before), &after, allowed)
 }
 
 pub(super) fn changed_paths(
     git: &Repository,
-    before: &Tree,
+    before: Option<&Tree>,
     after: &Tree,
-    allowed: fn(&str) -> bool,
+    allowed: impl Fn(&str) -> bool,
 ) -> Result<Vec<String>> {
     let mut options = DiffOptions::new();
     options.skip_binary_check(true);
-    let diff = git.diff_tree_to_tree(Some(before), Some(after), Some(&mut options))?;
-    let mut paths = std::collections::BTreeSet::new();
+    let diff = git.diff_tree_to_tree(before, Some(after), Some(&mut options))?;
+    let mut paths = BTreeSet::new();
     for delta in diff.deltas() {
         for file in [delta.old_file(), delta.new_file()] {
             if matches!(file.mode(), FileMode::Blob | FileMode::BlobExecutable)

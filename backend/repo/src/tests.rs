@@ -586,3 +586,69 @@ fn evidence_retries_compare_the_entire_file_and_display_reads_are_bounded() -> R
     assert!(repo.read_output("run", "oversize.bin").is_err());
     Ok(())
 }
+
+#[test]
+fn batch_history_counts_deletion_and_stops_at_the_requested_revision() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let root = seed(repo.tests())?;
+    let init = repo.init()?;
+    let draft = save(&repo, &init, "draft")?;
+    let deleted = repo.commit(&draft, "Editor", "Retire", &[Change::delete(CASE)])?;
+    let paths = [
+        "scripts/start".into(),
+        CASE.into(),
+        CASE.into(),
+        "cases/missing.json".into(),
+    ];
+    let current = repo.last_changed(&deleted, &paths)?;
+    assert_eq!(current.len(), 2);
+    assert_eq!(current[CASE], (0, deleted));
+    assert_eq!(current["scripts/start"], (3, root.clone()));
+    let earlier = repo.last_changed(&draft, &paths)?;
+    assert_eq!(earlier[CASE], (0, draft));
+    assert_eq!(earlier["scripts/start"], (2, root));
+    assert!(repo.last_changed(&init, &[])?.is_empty());
+    assert!(repo.last_changed(&init, &["runs/raw".into()]).is_err());
+    Ok(())
+}
+
+#[test]
+fn batch_history_ranks_merge_changes_against_the_first_parent_only() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let case = save(&repo, &base, "case")?;
+    let binding = "bindings/test.json";
+    let bound = repo.commit(&case, "Writer", "Bind", &[Change::write(binding, "test")])?;
+    let git = checkout(repo.tests())?;
+    let sig = Signature::now("Writer", "writer@example.org")?;
+    let left = git.find_commit(oid(&bound)?)?;
+    let shared = git.find_commit(oid(&case)?)?;
+    let add_readme = |tree: &git2::Tree| -> Result<_> {
+        let mut builder = git.treebuilder(Some(tree))?;
+        builder.insert("README.md", git.blob(b"help")?, 0o100644)?;
+        Ok(git.find_tree(builder.write()?)?)
+    };
+    let side = git.commit(
+        None,
+        &sig,
+        &sig,
+        "Document",
+        &add_readme(&shared.tree()?)?,
+        &[&shared],
+    )?;
+    let merge = git
+        .commit(
+            None,
+            &sig,
+            &sig,
+            "Merge",
+            &add_readme(&left.tree()?)?,
+            &[&left, &git.find_commit(side)?],
+        )?
+        .to_string();
+    let history = repo.last_changed(&merge, &[CASE.into(), binding.into(), "README.md".into()])?;
+    assert_eq!(history[CASE], (2, case));
+    assert_eq!(history[binding], (1, bound));
+    assert_eq!(history["README.md"], (0, merge));
+    Ok(())
+}

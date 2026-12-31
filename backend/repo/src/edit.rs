@@ -281,7 +281,7 @@ fn save(
         && let (Some(original), Some(tip)) = (&original, &tip)
     {
         let inputs: BTreeSet<&Path> = protected.iter().map(Path::new).collect();
-        for path in snapshot::changed_paths(git, original, tip, asset)? {
+        for path in snapshot::changed_paths(git, Some(original), tip, asset)? {
             if Path::new(&path).ancestors().any(|p| inputs.contains(p)) {
                 return Err(Conflict).context(format!("input changed in {path}"));
             }
