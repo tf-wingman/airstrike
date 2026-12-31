@@ -234,6 +234,8 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
   const busy = !!command
   const preview = !flow || command?.action === 'start'
   const inputRevision = readOnly ? flow?.head ?? '' : product.head
+  const exhausted = flow && flow.turns >= flow.budget.max_agent_turns
+  const noTurns = 'The agent budget is spent. Start a new assessment to revise completed work.'
   function begin(next: Command, button: HTMLButtonElement) {
     trigger.current = button
     setCommand(next)
@@ -293,6 +295,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
         )}
       </div>
       {flow && preview && <p>Starting a new assessment makes the previous workflow read-only.</p>}
+      {!preview && !readOnly && exhausted && <p className="notice">{noTurns}</p>}
       {command?.action === 'start' && (
         <CommandForm path={path} command={command} stale={readOnly || flow?.status === 'running'}
           close={close} onDirty={onDirty} />
@@ -324,7 +327,8 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
             ? flow?.stages.find(entry => entry.status === 'running' && entry.stage !== 'inspect'
               && stageOrder.indexOf(entry.stage) > index)
             : undefined
-          const blocked = dependent ? `Wait for “${stageNames[dependent.stage]}” to finish or stop that stage first.` : undefined
+          const blocked = dependent ? `Wait for “${stageNames[dependent.stage]}” to finish or stop that stage first.`
+            : exhausted && item?.status === 'completed' ? noTurns : undefined
           const [status, Icon] = statusLabels[item?.status ?? 'pending']
           const active = command && command.action !== 'start' && command.assignment.stage === stage ? command : undefined
           return (

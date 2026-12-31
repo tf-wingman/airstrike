@@ -134,6 +134,18 @@ it.each([
   })
 })
 
+it('keeps completed work visible when there is no budget for another pass', () => {
+  const item = { ...flow.stages[0], status: 'completed' as const, gaps: ['Gap'], revision: 'first-plan' }
+  render(<WorkflowView {...props} flow={{ ...flow, turns: flow.budget.max_agent_turns, stages: [item] }} />)
+  expect(screen.getByText(/The agent budget is spent/)).toBeTruthy()
+  for (const name of ['Reassess scope', 'Request changes']) {
+    expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true)
+  }
+  for (const name of ['New assessment', 'Saved output · first-plan']) {
+    expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(false)
+  }
+})
+
 it('limits second passes to eligible gaps and preserves ordinary retry instructions', async () => {
   const user = userEvent.setup()
   const previous = (['understand', 'inspect', 'scope', 'describe', 'implement', 'maintain'] as const).map(stage => ({
