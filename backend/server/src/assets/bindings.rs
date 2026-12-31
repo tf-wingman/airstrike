@@ -103,14 +103,15 @@ impl Inputs<'_> {
     /// Follow a row only through consecutive versions that contain it. Most
     /// generated files have a single commit and need no historical reads.
     fn origins(&self, path: &str, bindings: &[Binding]) -> Result<Vec<&ChangePoint>> {
-        fn key(b: &Binding) -> (&str, u32, &str, &str, &str, &[String]) {
+        // The executor checks membership. Preserve the saved order outside this lookup.
+        fn key(b: &Binding) -> (&str, u32, &str, &str, &str, BTreeSet<&str>) {
             (
                 &b.case_id,
                 b.revision,
                 &b.variant_id,
                 &b.profile_id,
                 &b.native_id,
-                &b.check_ids,
+                b.check_ids.iter().map(String::as_str).collect(),
             )
         }
         let changes = &self.history[path];
@@ -257,19 +258,24 @@ mod tests {
                 format!("cases/{id}.json"),
                 json!({
                     "schema_version":1,"id":id,"revision":1,"suite_id":id,"title":id,
+                    "guarantee":"Owners can read.","basis":"Policy.","risk":"Access denied.",
+                    "obligation_ids":["access"],"actor":"Owner","operation":"read","method":"example",
+                    "implementation":"service","boundary":"API","setup":"Sign in.","cleanup":"Sign out.",
                     "variants":[{"id":"owner"},{"id":"guest"}],
-                    "steps":[{"id":"get","action":"Read","checks":[{"id":"status",
-                        "observed":"HTTP","comparison":"eq","expected":200,"evidence":"Reply"}]}]
+                    "steps":[{"id":"get","action":"Read","checks":[
+                        {"id":"status","observed":"HTTP","comparison":"eq","expected":200,"evidence":"Reply"},
+                        {"id":"body","observed":"Text","comparison":"eq","expected":"Read me","evidence":"Reply"}
+                    ]}]
                 })
                 .to_string(),
             )
         };
         let row = |id: &str, variant: &str, test: &str| {
             json!({"profile_id":"api","case_id":id,"revision":1,"variant_id":variant,
-                "native_id":format!("tests/read.py::{test}"),"check_ids":["status"]})
+                "native_id":format!("tests/read.py::{test}"),"check_ids":["status","body"]})
         };
         let file = "bindings/api.json";
-        let owner = row("docs", "owner", "test_owner");
+        let mut owner = row("docs", "owner", "test_owner");
         let guest = row("docs", "guest", "test_guest");
         let other = row("notes", "owner", "test_note");
         let initial = json!([owner, guest, other]);
@@ -301,10 +307,32 @@ mod tests {
         )?;
         assert_eq!(json!(load(formatted.clone())?.bindings), json!([other]));
 
+        // Accept the new setup. Reordering rows and check IDs cannot renew old code.
+        owner["check_ids"] = json!(["body", "status"]);
+        let reordered = repo.commit(
+            &formatted,
+            "Writer",
+            "Sort bindings and checks",
+            &[Change::write(
+                file,
+                json!([other, guest, owner]).to_string(),
+            )],
+        )?;
+        let acceptance = Acceptance {
+            base: reordered.clone(),
+            case_id: "docs".into(),
+            revision: 1,
+            reason: "Review archived access".into(),
+        };
+        let decisions = Decisions::from([("docs".into(), 1, acceptance.validate(&repo)?)]);
+        let accepted = Tree::load(&repo, Some(reordered.clone()), decisions)?;
+        assert_eq!(accepted.accepted["docs"], 1);
+        assert_eq!(json!(accepted.bindings), json!([other]));
+
         // The two document variants now have different implementation dates.
         let replacement = row("docs", "guest", "test_archived_guest");
         let revised = repo.commit(
-            &formatted,
+            &reordered,
             "Writer",
             "Replace only the guest test",
             &[Change::write(
