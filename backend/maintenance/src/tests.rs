@@ -73,6 +73,62 @@ async fn incomplete_inputs_leave_review_gaps_without_losing_other_work() {
 }
 
 #[tokio::test]
+async fn journey_failure_is_reviewed_only_at_its_pinned_procedure_and_sources() {
+    let (mut ctx, _dir) = assignment(0);
+    let mut family: Value = ctx.json("cases/publish.json").unwrap();
+    family["actor"] = json!("Viewer");
+    family["operation"] = json!("Read");
+    family["implementation"] = json!("service");
+    family["obligation_ids"] = json!(["source-obligation"]);
+    let path = ctx.tests.join("cases/publish.json");
+    fs::write(&path, family.to_string()).unwrap();
+    let procedure = json!({
+        "schema_version":1,"id":"refresh","revision":4,"title":"Read twice",
+        "interface":"API","outcome":"Both reads show the published state.",
+        "setup":"Publish once.","cleanup":"Remove the document.",
+        "steps":[
+            {"case_id":"publish","revision":1,"variant_id":"viewer","step_id":"read","before":"published","after":"read"},
+            {"case_id":"publish","revision":1,"variant_id":"viewer","step_id":"read","before":"read","after":"reread"}
+        ]
+    });
+    fs::create_dir(ctx.tests.join("procedures")).unwrap();
+    fs::write(
+        ctx.tests.join("procedures/refresh.json"),
+        procedure.to_string(),
+    )
+    .unwrap();
+    let row = &mut ctx.evidence["current"]["result"]["results"][0];
+    row["case_id"] = json!("journey.refresh");
+    row["revision"] = json!(4);
+    row["variant_id"] = json!("default");
+    row["attempts"][0]["checks"][0]["check_id"] = json!("2.persisted");
+    let output = maintain(&ctx).await.unwrap();
+    let review: Review = serde_json::from_str(&output.files[MAINTENANCE_PATH]).unwrap();
+    assert_eq!(review.proposals.len(), 1);
+    let proposal = review.proposals.first().unwrap();
+    assert_eq!(proposal.case_id, "journey.refresh");
+    assert_eq!(proposal.revision, 4);
+    assert_eq!(proposal.variant_id, "default");
+    assert_eq!(proposal.check_ids, ["2.persisted".to_string()].into());
+    assert!(proposal.obligation_ids.is_empty());
+    assert!(proposal.scope.contains("numbered procedure steps"));
+    assert!(!output.gaps.iter().any(|gap| gap.contains("Load the exact")));
+
+    family["revision"] = json!(2);
+    fs::write(&path, family.to_string()).unwrap();
+    let stale = maintain(&ctx).await.unwrap();
+    assert!(stale.files.is_empty());
+    assert!(stale.gaps.iter().any(|gap| gap.contains("exact procedure")));
+    assert!(
+        stale
+            .gaps
+            .iter()
+            .any(|gap| gap.contains("refresh.json") && gap.contains("revision 1"))
+    );
+    assert_eq!(ctx.spent(), 0);
+}
+
+#[tokio::test]
 async fn stale_case_and_cancellation_never_publish_a_proposal() {
     let (mut ctx, _dir) = assignment(1);
     ctx.evidence["current"]["result"]["results"][0]["revision"] = json!(2);

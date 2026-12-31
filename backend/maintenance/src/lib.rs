@@ -3,7 +3,8 @@ mod diagnose;
 pub mod evidence;
 pub mod impact;
 
-use airstrike_cases::{Case, Mode};
+use airstrike_cases::{Case, Mode, Procedure};
+use airstrike_discovery::redact;
 use airstrike_harness::{Output, Stage};
 use airstrike_planner::{Plan, SCOPE_PATH};
 use anyhow::{Result, ensure};
@@ -42,25 +43,52 @@ fn snapshot(ctx: &Stage, gaps: &mut Vec<String>) -> Result<Design> {
     } else {
         gaps.push("No plan was available to explain the selection.".into());
     }
-    for path in ctx
-        .list("cases")?
-        .into_iter()
-        .filter(|path| path.ends_with(".json"))
-    {
-        let Ok(case) = ctx.json::<Case>(&path) else {
+    let paths = ctx.list("cases")?;
+    let mut cases = Vec::new();
+    for path in paths.iter().filter(|path| path.ends_with(".json")) {
+        let Ok(case) = ctx.json::<Case>(path) else {
             gaps.push(format!(
                 "Cannot load {path}. Restore the case description before review."
             ));
             continue;
         };
-        if case.validate(Mode::Draft).is_err() || path != format!("cases/{}.json", case.id) {
+        if case.validate(Mode::Draft).is_err()
+            || case.id.starts_with("journey.")
+            || *path != format!("cases/{}.json", case.id)
+        {
             gaps.push(format!(
                 "Correct the description or case identity in {path} before review."
             ));
             continue;
         }
-        design.cases.insert(case.id.clone(), case);
+        cases.push(case);
     }
+    // Derive the same execution identity and numbered checks as the writer.
+    // A procedure can only reference pinned source cases, never another journey.
+    let families = cases.len();
+    for path in ctx
+        .list("procedures")?
+        .into_iter()
+        .filter(|p| p.ends_with(".json"))
+    {
+        let journey = ctx.json::<Procedure>(&path).and_then(|p| {
+            ensure!(
+                path == format!("procedures/{}.json", p.id),
+                "Procedure ID differs from its file name."
+            );
+            let reserved = format!("cases/{}.json", p.execution_id());
+            ensure!(
+                paths.binary_search(&reserved).is_err(),
+                "Execution ID conflicts with {reserved}."
+            );
+            p.execution_case(&cases[..families])
+        });
+        match journey {
+            Ok(case) => cases.push(case),
+            Err(error) => gaps.push(redact(&format!("Cannot review {path}. {error:#}"))),
+        }
+    }
+    design.cases = cases.into_iter().map(|c| (c.id.clone(), c)).collect();
     Ok(design)
 }
 
@@ -162,7 +190,7 @@ pub async fn maintain(ctx: &Stage) -> Result<Output> {
                     Err(error) => output.gaps.push(format!(
                         "Items {start} to {} could not be interpreted. {}",
                         offset - 1,
-                        airstrike_discovery::redact(&error.to_string())
+                        redact(&error.to_string())
                     )),
                 }
             }

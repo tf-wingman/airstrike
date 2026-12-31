@@ -196,6 +196,12 @@ impl Issue<'_> {
         review: &mut Review,
     ) -> String {
         let Some(case) = self.case(design) else {
+            if self.row.case_id.starts_with("journey.") {
+                return format!(
+                    "{}. Load the exact procedure revision and its pinned source steps.",
+                    self.reference()
+                );
+            }
             return format!(
                 "{}. Load the exact case revision and variant to interpret this record.",
                 self.reference()
@@ -220,6 +226,9 @@ impl Issue<'_> {
                 "Confirm this observation at the stated boundary before changing the design."
             },
         );
+        if case.id.starts_with("journey.") {
+            proposal.scope = "Review the numbered procedure steps and shared state. Keep the source cases independent.".into();
+        }
         proposal.variant_id = self.row.variant_id.clone();
         proposal.check_ids = self
             .row
