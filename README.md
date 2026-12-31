@@ -4,7 +4,7 @@ Open **Test cases**, select cases, choose **Run tests**, then confirm the hosts.
 
 ## Start
 
-Use Rust stable, Node.js LTS, PostgreSQL 18 and Python 3.11 or newer on Linux. The server listens on http://127.0.0.1:8484 without authentication. Keep it on loopback.
+Use Rust stable, Node.js LTS, PostgreSQL 18 and Python 3.11 or newer on Linux. The server listens on http://127.0.0.1:8484 by default. To also listen on a trusted LAN, set `AIRSTRIKE_LAN_IP` to this machine's private IPv4 address before starting the server. Anyone who can reach port 8484 can view results, run tests and use the assistant without signing in.
 
 Create a local database named `airstrike` owned by `dbo` once. Supply the localhost password through `~/.pgpass` or `PGPASSWORD`. From the repository root, run
 

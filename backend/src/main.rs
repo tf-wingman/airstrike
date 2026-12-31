@@ -18,8 +18,11 @@ use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::{collections::HashSet, env, sync::Arc};
-use tokio::sync::{Mutex, Semaphore};
+use std::{collections::HashSet, env, net::Ipv4Addr, sync::Arc};
+use tokio::{
+    net::TcpListener,
+    sync::{Mutex, Semaphore},
+};
 use tower_http::services::ServeDir;
 
 struct Server {
@@ -56,7 +59,17 @@ impl IntoResponse for Error {
 async fn main() -> anyhow::Result<()> {
     let directory = env::var_os("AIRSTRIKE_TARGET").unwrap_or_else(|| "targets/lurker".into());
     let catalog = Catalog::load(std::fs::canonicalize(directory)?)?;
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 8484)).await?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 8484)).await?;
+    let lan = if let Ok(value) = env::var("AIRSTRIKE_LAN_IP") {
+        let ip: Ipv4Addr = value.parse()?;
+        anyhow::ensure!(
+            ip.is_private(),
+            "AIRSTRIKE_LAN_IP must be a private IPv4 address"
+        );
+        Some(TcpListener::bind((ip, 8484)).await?)
+    } else {
+        None
+    };
     let options = PgConnectOptions::new()
         .host("localhost")
         .username("dbo")
@@ -81,20 +94,33 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/chat", post(chat))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(app)
-        .fallback_service(ServeDir::new("frontend/dist"))
-        .layer(middleware::from_fn(local_only));
-    println!("AirStrike listening on http://127.0.0.1:8484");
-    axum::serve(listener, router).await?;
+        .fallback_service(ServeDir::new("frontend/dist"));
+    if let Some(lan) = lan {
+        tokio::try_join!(serve(listener, router.clone()), serve(lan, router))?;
+    } else {
+        serve(listener, router).await?;
+    }
     Ok(())
 }
 
-async fn local_only(req: Request, next: Next) -> Response {
+async fn serve(listener: TcpListener, router: Router) -> std::io::Result<()> {
+    let addr = listener.local_addr()?;
+    let mut hosts = vec![addr.to_string()];
+    if addr.ip().is_loopback() {
+        hosts.push(format!("localhost:{}", addr.port()));
+    }
+    let router = router.layer(middleware::from_fn_with_state(hosts, same_origin));
+    println!("AirStrike listening on http://{addr}");
+    axum::serve(listener, router).await
+}
+
+async fn same_origin(State(hosts): State<Vec<String>>, req: Request, next: Next) -> Response {
     let headers = req.headers();
     let host = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if !matches!(host, "127.0.0.1:8484" | "localhost:8484")
+    if !hosts.iter().any(|allowed| allowed == host)
         || headers
             .get(header::ORIGIN)
             .is_some_and(|v| v != format!("http://{host}").as_str())

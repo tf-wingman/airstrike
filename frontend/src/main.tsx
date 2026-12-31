@@ -231,6 +231,14 @@ function App() {
   )
 }
 
+// Plain HTTP on a LAN lacks crypto.randomUUID(). The API accepts compact UUIDs.
+function requestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 function ReviewRun({
   data,
   keys,
@@ -247,7 +255,7 @@ function ReviewRun({
   const tests = data.cases.filter((t) => keys.includes(t.key) && enabled(data, t))
   const choices = data.hosts.filter((h) => tests.some((t) => t.hosts.includes(h.key)))
   const [hosts, select] = useState(choices.map((h) => h.key))
-  const [id, setId] = useState(() => crypto.randomUUID())
+  const [id, setId] = useState(requestId)
   const selected = tests.filter((t) => t.hosts.some((h) => hosts.includes(h)))
   const total = selected.reduce((n, t) => n + t.hosts.filter((h) => hosts.includes(h)).length, 0)
   return (
@@ -271,7 +279,7 @@ function ReviewRun({
             checked={hosts.includes(h.key)}
             onChange={(e) => {
               select(e.target.checked ? [...hosts, h.key] : hosts.filter((k) => k !== h.key))
-              setId(crypto.randomUUID())
+              setId(requestId())
             }}
           />
           <div>
