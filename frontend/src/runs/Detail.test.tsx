@@ -18,6 +18,28 @@ const run = {
   progress: { total: 3, completed: 1, blocked: 1, active: ['host / read'], cleanup: ['Busy port'] },
 }
 
+it('finds assignments by frozen title while retaining their distinct IDs and variants', async () => {
+  const user = userEvent.setup()
+  const selected = ['case-a', 'case-b', 'case-c'].map(case_id => ({ case_id, variant_id: 'viewer' }))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    ...run, status: 'completed', selection: { ...run.selection, selected },
+    case_titles: { 'case-a': 'Open a draft', 'case-b': 'Open a draft' },
+    result: {
+      issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
+      results: selected.map(item => ({ ...item, target: 'host', outcome: 'blocked', attempts: [] })),
+    },
+  })))
+  render(<Runs {...page({ run: 'r1' })} />)
+  const field = await screen.findByLabelText('Search results')
+  await user.type(field, 'OPEN')
+  expect(screen.getByText('Assignments · 2 of 3')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Open a draft.*case-a \/ viewer/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Open a draft.*case-b \/ viewer/ })).toBeTruthy()
+  await user.clear(field)
+  await user.type(field, 'case-c')
+  expect(screen.getByRole('button', { name: /case-c \/ viewer/ })).toBeTruthy()
+})
+
 it('pauses new assignments, resumes and confirms stop with the visible generation', async () => {
   const user = userEvent.setup()
   const actions: unknown[] = []

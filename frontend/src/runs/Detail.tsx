@@ -14,6 +14,10 @@ import './detail.css'
 
 const outcomes: Outcome[] = ['failed', 'blocked', 'incomplete', 'unverified', 'skipped', 'passed']
 
+function caseTitle(run: Run, id: string) {
+  return run.case_titles && Object.hasOwn(run.case_titles, id) ? run.case_titles[id] : ''
+}
+
 function Coverage({ counts }: { counts: Counts }) {
   return <section className="run-coverage">
     <h2>{count(counts.required_gaps, 'required gap')}</h2>
@@ -106,11 +110,13 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     : <div className="page" role="status">Loading run…</div>
 
   const { result, selection } = run
+  const queryText = search.toLowerCase().trim()
   const executions = result?.results.filter(row =>
     (!target || row.target === target) &&
     (!status || row.outcome === status || (status === 'manual' && row.attempts.some(attempt =>
       attempt.checks.some(check => check.manual_by && !check.manual)))) &&
-    (!search || [row.case_id, run.journey_sources?.[row.case_id], row.variant_id, row.native_id, row.reason].join(' ').toLowerCase().includes(search.toLowerCase().trim())),
+    (!queryText || [caseTitle(run, row.case_id), row.case_id, run.journey_sources?.[row.case_id], row.variant_id,
+      row.native_id, row.reason].join(' ').toLowerCase().includes(queryText)),
   ) ?? []
 
   const observe = !active(run) && !needsRecovery(run) ? async (observation: Observation) => {
@@ -151,7 +157,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         <h2>Assignments · {executions.length} of {result.results.length}</h2>
         {dirty && <p role="status">Unsaved manual observations. Save them before filtering or retrying.</p>}
         <fieldset className="run-filters" disabled={dirty}>
-          <input type="search" aria-label="Search results" placeholder="Case, variant or reason" value={search} onChange={event => setSearch(event.target.value)} />
+          <input type="search" aria-label="Search results" placeholder="Title, ID, variant or reason" value={search} onChange={event => setSearch(event.target.value)} />
           <select aria-label="Outcome" value={status} onChange={event => setStatus(event.target.value)}>
             <option value="">All outcomes</option>
             {outcomes.map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}
@@ -170,11 +176,16 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
             const firstFailure = row.attempts.find(attempt => attempt.outcome === 'failed')
             const journey = isProcedure(case_id)
             const origin = journey ? run.journey_sources?.[case_id] : undefined
+            const title = caseTitle(run, case_id)
             return <section key={JSON.stringify([case_id, variant, target])} className="run-assignment">
               <button className="ghost" aria-expanded={open}
                 onClick={() => navigate('runs', open ? { run: run.id } : { run: run.id, case_id, variant, target })}>
                 {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                <span>{journey ? <strong>Procedure · {origin || case_id}</strong> : <><strong>{case_id}</strong> / {variant}</>}</span>
+                <span>
+                  <strong>{journey && 'Procedure · '}{title || origin || case_id}</strong>
+                  {title ? <small className="muted">{origin || case_id}{!journey && ' / ' + variant}</small> :
+                    !journey && ' / ' + variant}
+                </span>
                 <span>{target || 'No matching target'}</span>
                 <span>{count(row.attempts.length, 'attempt')}{firstFailure && row.attempts.length > 1 && ' · First failure #' + firstFailure.attempt}</span>
                 <Status value={row.outcome} />

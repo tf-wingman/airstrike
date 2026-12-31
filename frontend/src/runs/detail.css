@@ -17,6 +17,7 @@
   gap: 10px;
 }
 .run-assignment > button[aria-expanded=true] { background-color: var(--hover); }
+.run-assignment > button small { display: block; }
 .run-assignment > .stack { padding: 14px 12px 20px 32px; }
 @container workspace (max-width: 680px) {
   .run-assignment > button { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 4px 8px; }
