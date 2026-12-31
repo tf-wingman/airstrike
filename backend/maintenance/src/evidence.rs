@@ -1,0 +1,250 @@
+//! The maintenance worker receives identities and outcomes. Deserialize only
+//! those fields so a richer API response cannot forward logs or observations.
+
+use airstrike_runner::Outcome;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Evidence {
+    pub current: Option<Run>,
+    pub comparison: Option<Run>,
+    pub changed_paths: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Run {
+    pub id: String,
+    pub source_revision: String,
+    pub test_revision: String,
+    selection: Selection,
+    result: Option<Results>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Selection {
+    purpose: Purpose,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Purpose {
+    Pr,
+    Merge,
+    Broader,
+    Release,
+}
+
+#[derive(Debug, Deserialize)]
+struct Results {
+    results: Vec<Row>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Row {
+    pub case_id: String,
+    pub revision: u32,
+    pub variant_id: String,
+    pub target: String,
+    pub build: String,
+    pub outcome: Outcome,
+    pub attempts: Vec<Attempt>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Attempt {
+    pub attempt: u32,
+    pub native_attempt: u32,
+    pub outcome: Outcome,
+    pub cleanup: Option<Outcome>,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Check {
+    pub check_id: String,
+    pub outcome: Outcome,
+}
+
+#[derive(Debug)]
+pub struct Issue<'a> {
+    pub run: &'a Run,
+    pub row: &'a Row,
+    pub missed_by: Option<&'a Run>,
+}
+
+impl Row {
+    fn key(&self) -> (&str, u32, &str, &str) {
+        (&self.case_id, self.revision, &self.variant_id, &self.target)
+    }
+
+    /// Retain earlier failures even when the last attempt passed.
+    pub fn first_failure(&self) -> Option<&Attempt> {
+        self.attempts
+            .iter()
+            .filter(|a| {
+                a.outcome == Outcome::Failed
+                    || a.cleanup == Some(Outcome::Failed)
+                    || a.checks.iter().any(|c| c.outcome == Outcome::Failed)
+            })
+            .min_by_key(|a| a.attempt)
+    }
+
+    fn needs_review(&self) -> bool {
+        self.outcome != Outcome::Passed
+            || self.attempts.iter().any(|a| {
+                a.outcome != Outcome::Passed
+                    || a.cleanup.is_some_and(|c| c != Outcome::Passed)
+                    || a.checks.iter().any(|c| c.outcome != Outcome::Passed)
+            })
+    }
+}
+
+impl Run {
+    fn focused(&self) -> bool {
+        matches!(self.selection.purpose, Purpose::Pr | Purpose::Merge)
+    }
+
+    fn rows(&self) -> &[Row] {
+        self.result.as_ref().map_or(&[], |r| &r.results)
+    }
+}
+
+impl Evidence {
+    /// Include unresolved current items plus failures omitted by a comparable
+    /// focused selection. A selected pass or block is not a selection miss.
+    pub fn issues(&self) -> Vec<Issue<'_>> {
+        let Some(current) = &self.current else {
+            return vec![];
+        };
+        let pair = self.comparison.as_ref().filter(|other| {
+            current.focused() != other.focused()
+                && !current.source_revision.is_empty()
+                && !current.test_revision.is_empty()
+                && current.source_revision == other.source_revision
+                && current.test_revision == other.test_revision
+                && !current.rows().is_empty()
+                && !other.rows().is_empty()
+        });
+        let mut issues = BTreeMap::new();
+        for row in current.rows().iter().filter(|row| row.needs_review()) {
+            issues.insert(
+                row.key(),
+                Issue {
+                    run: current,
+                    row,
+                    missed_by: None,
+                },
+            );
+        }
+        if let Some(other) = pair {
+            let (focused, broad) = if current.focused() {
+                (current, other)
+            } else {
+                (other, current)
+            };
+            let mut targets = BTreeMap::new();
+            let mut revisions = BTreeMap::new();
+            let mut selected = BTreeSet::new();
+            for row in focused.rows() {
+                targets.insert(row.target.as_str(), row.build.as_str());
+                revisions.insert(row.case_id.as_str(), row.revision);
+                selected.insert(row.key());
+            }
+            for row in broad.rows() {
+                if row.build.is_empty()
+                    || targets.get(row.target.as_str()).copied() != Some(row.build.as_str())
+                    || revisions
+                        .get(row.case_id.as_str())
+                        .is_some_and(|r| *r != row.revision)
+                    || selected.contains(&row.key())
+                    || (row.outcome != Outcome::Failed && row.first_failure().is_none())
+                {
+                    continue;
+                }
+                issues.insert(
+                    row.key(),
+                    Issue {
+                        run: broad,
+                        row,
+                        missed_by: Some(focused),
+                    },
+                );
+            }
+        }
+        issues.into_values().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn run(purpose: &str, variant: &str) -> Value {
+        json!({"id":purpose,"selection":{"purpose":purpose},"source_revision":"S","test_revision":"T",
+            "result":{"results":[{"case_id":"rename","revision":2,"variant_id":variant,"target":"api",
+                "build":"A","outcome":"passed","attempts":[{"attempt":1,"native_attempt":1,
+                "outcome":"passed","checks":[]}]}]}})
+    }
+
+    fn broad() -> Value {
+        let mut run = run("broader", "viewer");
+        run["result"]["results"][0]["attempts"] = json!([
+            {"attempt":1,"native_attempt":1,"outcome":"failed","cleanup":"incomplete",
+            "checks":[{"check_id":"persist","outcome":"failed","actual":"private"}]},
+            {"attempt":2,"native_attempt":1,"outcome":"passed","checks":[]}]);
+        run
+    }
+
+    #[test]
+    fn preserves_broad_failure_after_retry_in_either_order_without_exposing_values() {
+        for (current, comparison) in [
+            (run("pr", "editor"), broad()),
+            (broad(), run("merge", "editor")),
+        ] {
+            let evidence: Evidence =
+                serde_json::from_value(json!({"current":current,"comparison":comparison})).unwrap();
+            let issues = evidence.issues();
+            assert_eq!(issues.len(), 1);
+            let miss = &issues[0];
+            assert!(miss.missed_by.unwrap().focused());
+            assert_eq!(miss.run.id, "broader");
+            assert_eq!(miss.row.first_failure().unwrap().attempt, 1);
+            assert!(!serde_json::to_string(miss.row).unwrap().contains("private"));
+        }
+    }
+
+    #[test]
+    fn do_not_blame_selection_for_a_different_build_or_an_already_selected_test() {
+        let mut older = run("pr", "editor");
+        older["source_revision"] = json!("old");
+        let mut different = run("pr", "editor");
+        different["result"]["results"][0]["build"] = json!("B");
+        let mut stale = run("pr", "editor");
+        stale["result"]["results"][0]["revision"] = json!(1);
+        for current in [
+            older,
+            different,
+            stale,
+            run("release", "editor"),
+            run("pr", "viewer"),
+        ] {
+            let evidence: Evidence =
+                serde_json::from_value(json!({"current":current,"comparison":broad()})).unwrap();
+            assert!(evidence.issues().is_empty());
+        }
+    }
+
+    #[test]
+    fn missing_and_unverified_evidence_never_invent_a_failure() {
+        let mut current = run("pr", "editor");
+        current["result"]["results"][0]["outcome"] = json!("unverified");
+        let evidence: Evidence = serde_json::from_value(json!({"current":current})).unwrap();
+        let issues = evidence.issues();
+        assert_eq!(issues.len(), 1);
+        assert!(issues[0].row.first_failure().is_none());
+        assert!(Evidence::default().issues().is_empty());
+    }
+}
