@@ -1,0 +1,83 @@
+.product-form {
+  max-width: 920px;
+}
+
+.product-form section {
+  padding-block: 22px;
+}
+
+.product-form section:first-child {
+  padding-top: 0;
+}
+
+.product-form section + section {
+  border-top: 1px solid var(--line);
+}
+
+.product-columns,
+.product-input,
+.product-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.product-columns .field {
+  align-content: start;
+}
+
+.product-form input[readonly] {
+  background: var(--panel);
+  color: var(--panel-text);
+}
+
+.product-input-heading {
+  justify-content: space-between;
+}
+
+.product-input {
+  grid-template-columns: 164px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.product-limits {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+
+.product-form footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--canvas);
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.product-form .error {
+  margin-bottom: 10px;
+}
+
+.product-form :focus-visible {
+  scroll-margin-bottom: 90px;
+}
+
+@container workspace (max-width: 720px) {
+  .product-columns,
+  .product-input {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-input {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .product-input .field:not(:first-child) {
+    grid-column: 1 / -1;
+  }
+
+  .product-input button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
