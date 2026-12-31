@@ -48,10 +48,10 @@ function Cases({ records, tree, open, suite }: {
         </button>
         <div className="muted mono">{record.id}</div>
       </th>
-      <td>{record.revision}</td>
+      <td className="syntax-number">{record.revision}</td>
       <td><ReviewState accepted={isAccepted(record, tree)}/></td>
-      <td>{record.method ? methodName(record.method) : 'Undecided'}</td>
-      <td>{record.variants?.length ?? 0}</td>
+      <td className="syntax-type">{record.method ? methodName(record.method) : 'Undecided'}</td>
+      <td className="syntax-number">{record.variants?.length ?? 0}</td>
     </tr>)}</tbody>
   </table>
 }
@@ -134,7 +134,9 @@ export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
                 <button className="link" onClick={() => open(locationOf(suite))}>{suite.title}</button>
                 <div className="mono muted">{suite.id}</div>
               </th>
-              <td>{suite.purpose}</td><td>{records.length}</td><td>{records.filter(c => !isAccepted(c, tree)).length}</td>
+              <td>{suite.purpose}</td>
+              <td className="syntax-number">{records.length}</td>
+              <td className="syntax-number">{records.filter(c => !isAccepted(c, tree)).length}</td>
             </tr>
           })}</tbody>
         </table>}
@@ -147,7 +149,8 @@ export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
               <button className="link" onClick={() => open(locationOf(item))}>{item.title}</button>
               <div className="mono muted">{item.id}</div>
             </th>
-            <td>{item.interface}</td><td>{item.outcome}</td><td>{item.steps.length}</td>
+            <td className="syntax-type">{item.interface}</td><td>{item.outcome}</td>
+            <td className="syntax-number">{item.steps.length}</td>
           </tr>)}</tbody>
         </table>}
       </Listing>}

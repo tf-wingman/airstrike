@@ -121,7 +121,7 @@ export function Records<T>({ review, name, rows, id, title, summary, category, g
                 onClick={() => { setPage(current); review.select(open ? undefined : key) }}>
                 <ChevronDown aria-hidden />
                 <span>
-                  <strong>{title(row)}</strong>
+                  <strong className="syntax-string">{title(row)}</strong>
                   {summary && <span className="plan-brief">{summary(row)}</span>}
                 </span>
                 {category && <span className="plan-category">{category(row)}</span>}

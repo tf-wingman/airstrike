@@ -35,8 +35,8 @@ export function History({ product, navigate, refreshKey }: PageProps) {
             </button>
             <div className="muted"><Timestamp value={run.created_at} /></div>
           </th>
-          <td>{run.trigger}</td>
-          <td>{run.selection.targets.join(', ')}</td>
+          <td className="syntax-type">{run.trigger}</td>
+          <td className="syntax-string">{run.selection.targets.join(', ')}</td>
           <td>
             <Status value={run.status} />
             {active(run) && run.progress ? <p>{run.progress.completed} of {run.progress.total} assignments · {run.progress.blocked} blocked</p> :

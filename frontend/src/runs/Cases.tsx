@@ -197,7 +197,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
                 </span>
               </label></td>
               <td><code>{row.choice.variant_id}</code></td>
-              <td>{row.runners.join(' · ')}
+              <td><span className="syntax-string">{row.runners.join(' · ')}</span>
                 {row.blocked.length > 0 && <small>Blocked on {row.blocked.join(', ')}</small>}
               </td>
               <td>{row.procedure ? 'Linked steps' : row.accepted ? 'Accepted' : 'Draft'}</td>

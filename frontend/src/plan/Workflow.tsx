@@ -366,7 +366,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                 : <Icon className="plan-step-marker" aria-hidden size={20} />}
               <div>
                 <div className="plan-step">
-                  <strong>{stageNames[stage]}</strong>
+                  <strong className="syntax-function">{stageNames[stage]}</strong>
                   <span>{item ? status : !preview ? 'Unavailable' : !profile ? 'Settings unavailable'
                     : profile.workflow[stage] ? 'Automatic' : 'Wait for me'}</span>
                   {item && <div className="actions" hidden={!!active}>{actions(item, blocked)}</div>}
@@ -405,7 +405,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                     <div className="row">
                       {item.attempt > 1 && <span>Attempt {item.attempt}</span>}
                       {item.revision && <button className="link" onClick={() => results(item)}>
-                        Saved output · {item.revision.slice(0, 10)}
+                        Saved output · <span className="syntax-string">{item.revision.slice(0, 10)}</span>
                       </button>}
                       {item.run_id && <button className="link" onClick={() => navigate('runs', { run: item.run_id! })}>Run evidence</button>}
                     </div>

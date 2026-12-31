@@ -56,7 +56,7 @@ function StepList({ steps, record, selected, select }: Pick<Props, 'record' | 's
       aria-current={selected.step_id === step.id ? 'step' : undefined}>
       <div className="stack">
         <div className="row">
-          <strong>Step {index + 1}</strong>
+          <strong className="syntax-keyword">Step {index + 1}</strong>
           <code>{step.id}</code>
           {step.control && <strong>{step.control === 'pause' ? 'Pause' : 'Resume'}</strong>}
           {step.cleanup && <strong>Cleanup</strong>}
