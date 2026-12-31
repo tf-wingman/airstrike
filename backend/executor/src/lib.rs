@@ -8,6 +8,8 @@ mod checks;
 mod fixture;
 mod plan;
 mod reconcile;
+mod reparse;
+pub use reparse::{PARSER_REVISION, reinterpret};
 mod scheduler;
 mod worker;
 pub use scheduler::execute;
