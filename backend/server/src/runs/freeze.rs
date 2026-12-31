@@ -340,6 +340,50 @@ impl Frozen {
         Ok(())
     }
 
+    /// Keep the original scope, test code and bindings. Only the acceptance
+    /// ledger can supply new decisions for the exact historical design.
+    pub(super) async fn review_meta(
+        &self,
+        app: &App,
+        project: &Project,
+        selection: &Selection,
+    ) -> Result<ReportMeta> {
+        self.authorize(app, project, selection)?;
+        let campaign = &self.campaign;
+        let tree = assets::tree(app, project.id, Some(&campaign.test_revision)).await?;
+        if tree.bindings_unavailable
+            || tree.design_digests != self.design_digests
+            || tree.bindings != campaign.bindings
+            || tree.profiles != campaign.profiles
+        {
+            return Err(Error::conflict(
+                "Cannot verify the original designs, bindings or runner profiles.",
+            ));
+        }
+        let repo = project.repo.clone();
+        let package = app
+            .package(project)
+            .filter(|_| !manual_only(&campaign.targets));
+        let (source, digest) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            Ok((
+                repo.source_head()?.unwrap_or_default(),
+                package.as_deref().map(package::fingerprint).transpose()?,
+            ))
+        })
+        .await??;
+        if source != campaign.source_revision
+            || digest != self.package_sha256
+            || campaign.targets.iter().any(|t| t.build.trim().is_empty())
+        {
+            return Err(Error::conflict(
+                "The current build does not match the recorded source, package or target.",
+            ));
+        }
+        let mut meta = self.meta.clone();
+        meta.accepted = tree.accepted;
+        Ok(meta)
+    }
+
     /// This method runs on a blocking thread. Keep the guard until all workers
     /// have exited. Only materialized, read-only inputs reach a target worker.
     pub(super) fn workspace(

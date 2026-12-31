@@ -105,6 +105,50 @@ pub(super) async fn list(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Review {
+    generation: i32,
+}
+
+/// Compare the original execution with decisions made since then. Reuse the
+/// detail view's evidence hashes. Never claim work or issue another report.
+pub(super) async fn review(
+    State(app): State<App>,
+    Path((project, id)): Path<(Uuid, Uuid)>,
+    Query(request): Query<Review>,
+) -> Result<Json<Value>> {
+    let Json(run) = super::files::detail(State(app.clone()), Path((project, id))).await?;
+    if run.status != "completed" || run.generation != request.generation {
+        return Err(Error::conflict("Refresh and select a completed run."));
+    }
+    if run.parser_revision != airstrike_executor::PARSER_REVISION {
+        return Err(Error::conflict(
+            "Reparse the saved evidence before reviewing this run.",
+        ));
+    }
+    let result = run
+        .result
+        .ok_or_else(|| Error::conflict("No saved report."))?;
+    let job = super::worker::Job {
+        project,
+        id,
+        generation: request.generation,
+    };
+    let (product, frozen, selection) = job.inputs(&app).await?;
+    let mut meta = frozen.review_meta(&app, &product, &selection).await?;
+    meta.unavailable = run.unavailable;
+    let current = airstrike_report::coverage(&meta, &frozen.campaign, &result)?;
+    Ok(Json(json!({
+        "generation":run.generation,
+        "test_revision":result.test_revision,
+        "source_revision":result.source_revision,
+        "counts":current.counts,
+        "obligations":current.obligations,
+        "unavailable_count":meta.unavailable.len()
+    })))
+}
+
+#[derive(Deserialize)]
 pub(super) struct Filter {
     case_id: Option<String>,
     revision: Option<u32>,

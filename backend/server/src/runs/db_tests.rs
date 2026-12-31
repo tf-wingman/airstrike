@@ -457,6 +457,130 @@ async fn a_manual_target_records_its_own_build_and_never_dispatches_a_runner(db:
 #[cfg(target_os = "linux")]
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn review_a_draft_pass_against_its_original_snapshot_and_later_acceptance(db: PgPool) {
+    use airstrike_planner::{Obligation, SCOPE_PATH, inputs_digest};
+
+    let mut files = automated(
+        r#"
+import json, os
+def test_value(request):
+    with open(os.environ["AIRSTRIKE_EVENTS"],"a") as stream:
+        print(json.dumps(dict(native_id=request.node.nodeid, step_id="read",
+              check_id="value", actual=42, outcome="passed")), file=stream)
+"#,
+    );
+    let mut item = description(false);
+    let details = json!({
+        "actor":"Reader","operation":"Read","boundary":"Viewer","setup":"Open","cleanup":"Close",
+        "method":"example","implementation":"direct","guarantee":"Read the saved page.",
+        "risk":"Stale value","basis":"User guide","obligation_ids":["saved"],"failure_check":"value"
+    });
+    item.as_object_mut()
+        .unwrap()
+        .extend(details.as_object().unwrap().clone());
+    files[0] = Change::write("cases/read.json", item.to_string());
+    let plan = json!({
+        "schema_version":1,"catalog_version":airstrike_methods::VERSION,
+        "source_revision":"","test_revision":"base",
+        "inputs_sha256":inputs_digest(&json!([
+            {"kind":"application","location":"viewer","description":"View a record"}
+        ])),
+        "budget":{"max_cases":10,"runner_secs":30,"estimated_secs":1,"unpriced":0},
+        "obligations":[Obligation { id:"saved".into(), method:"example".into(),
+            implementation:"direct".into(), decision:"include".into(),
+            selected:true, required:true, ..Default::default() }],
+        "selected":["saved"],"required_obligations":["saved"],"gaps":[]
+    });
+    files.push(Change::write(SCOPE_PATH, plan.to_string()));
+    let f = Fixture::new(db, &files).await;
+    f.post(
+        "/links",
+        json!({
+            "base":f.repo.head().unwrap(),"case_id":"read","revision":1,
+            "links":[{"obligation_id":"saved","variant_ids":["default"],"check_ids":["value"]}]
+        }),
+    )
+    .await;
+    let original = f.repo.head().unwrap();
+    let run = f.post("/runs", f.selection()).await;
+    let id = run["id"].as_str().unwrap();
+    let path = format!("/runs/{id}");
+    let review = format!("{path}/review?generation=1");
+    let before = f.done(&path).await;
+    let report = f.repo.read_output(id, "report.md").unwrap();
+    assert_eq!(before["counts"]["passed"], 1, "{before}");
+    assert_eq!(before["counts"]["required_gaps"], 1);
+    assert_eq!(f.get(&review).await["counts"]["required_gaps"], 1);
+    assert_eq!(
+        f.file(&format!("{path}/review?generation=2")).await.0,
+        StatusCode::CONFLICT
+    );
+
+    // Accepting a different setup with the same numeric revision grants no credit.
+    let mut suite: Value =
+        serde_json::from_slice(&f.repo.read(&original, "suites/viewer.json").unwrap()).unwrap();
+    suite["setup"] = json!("Read offline.");
+    let head = f
+        .repo
+        .commit(
+            &original,
+            "Tester",
+            "Change the setup",
+            &[Change::write("suites/viewer.json", suite.to_string())],
+        )
+        .unwrap();
+    f.post(
+        "/acceptance",
+        json!({"base":head,"case_id":"read","revision":1}),
+    )
+    .await;
+    assert_eq!(f.get(&review).await["counts"]["required_gaps"], 1);
+    f.post(
+        "/acceptance",
+        json!({"base":original,"case_id":"read","revision":1}),
+    )
+    .await;
+    let verified = f.get(&review).await;
+    assert_eq!(verified["counts"]["required_gaps"], 0, "{verified}");
+    assert_eq!(verified["obligations"], json!({"saved":[]}));
+    assert_eq!(verified["test_revision"], original);
+    assert_eq!(verified["unavailable_count"], 0);
+    assert_eq!(f.get(&path).await, before);
+    assert_eq!(f.repo.read_output(id, "report.md").unwrap(), report);
+    assert_eq!(f.repo.head().unwrap(), head);
+
+    let mut changed = f.app.clone();
+    changed
+        .targets
+        .iter_mut()
+        .find(|t| t.id == "local")
+        .unwrap()
+        .build
+        .push_str("-new");
+    assert_eq!(
+        send(
+            &routes().with_state(changed),
+            "GET",
+            &format!("{}{review}", f.root),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let evidence = before["result"]["results"][0]["attempts"][0]["evidence"][0]
+        .as_str()
+        .unwrap();
+    fs::write(f.repo.output_dir(id).unwrap().join(evidence), "altered").unwrap();
+    let missing = f.get(&review).await;
+    assert_eq!(missing["counts"]["passed"], 1);
+    assert_eq!(missing["counts"]["required_gaps"], 1);
+    assert_eq!(missing["unavailable_count"], 1);
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
 async fn retry_reparse_and_evidence_integrity(db: PgPool) {
     let f = Fixture::new(
         db,

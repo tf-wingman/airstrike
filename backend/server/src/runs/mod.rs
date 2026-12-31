@@ -30,6 +30,7 @@ pub fn routes() -> Router<App> {
             get(queries::list).post(starts::manual),
         )
         .route("/api/projects/{id}/runs/{rid}", get(files::detail))
+        .route("/api/projects/{id}/runs/{rid}/review", get(queries::review))
         .route(
             "/api/projects/{id}/runs/{rid}/control",
             post(controls::control),
