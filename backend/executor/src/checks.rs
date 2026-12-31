@@ -101,7 +101,8 @@ fn observations(
             if let Some(name) = capture {
                 expected = native.and_then(|n| n.captures.get(name)).cloned();
             }
-            if reference.is_some_and(|v| v.get("$rule").is_some()) {
+            let rule = reference.and_then(|v| v["$rule"].as_str());
+            if rule.is_some() {
                 // A rule ID is not an expected literal. Never load product code.
                 expected = None;
             }
@@ -166,6 +167,11 @@ fn observations(
                     }
                     seen = true;
                 }
+            }
+            if let Some(id) = rule
+                && result.outcome == Unverified
+            {
+                result.reason = format!("No supported evaluator for reference rule {id}");
             }
             checks.push(result);
         }
@@ -404,6 +410,19 @@ mod tests {
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.attempts[2].outcome, Failed);
+    }
+
+    #[test]
+    fn a_pinned_rule_is_not_a_literal_expected_value() {
+        let (mut case, binding, mut row, mut native) = sample();
+        case.rules.insert("policy".into(), "1".into());
+        case.steps[1].checks[0].expected = Some(json!({"$rule":"policy"}));
+        native.observations[0].actual = json!({"$rule":"policy"});
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert!(row.reason.contains("reference rule policy"));
+        assert!(row.attempts[0].checks[0].expected.is_none());
     }
 
     #[test]
