@@ -125,14 +125,13 @@ impl Proposal {
             gaps: self.gaps,
             ..Default::default()
         };
-        let mut aliases = BTreeMap::new();
-        let mut extra = Vec::new();
-        let mut subjects = BTreeSet::from(["product".to_string()]);
+        let mut candidates = BTreeMap::new();
+        let mut claims = BTreeMap::<String, usize>::new();
         for mut op in self.operations {
             let local = op.id.trim().to_string();
             if local.is_empty()
                 || local == "product"
-                || aliases.contains_key(&local)
+                || candidates.contains_key(&local)
                 || [&op.title, &op.actor, &op.action, &op.area, &op.observation]
                     .iter()
                     .any(|s| s.trim().is_empty())
@@ -181,12 +180,18 @@ impl Proposal {
                     }
                 }
             }
-            // Several distinct tasks can start in one menu, route or dispatcher.
-            if op
-                .surface_ids
-                .first()
-                .is_none_or(|id| subjects.contains(id))
-            {
+            if let Some(id) = op.surface_ids.first() {
+                *claims.entry(id.clone()).or_default() += 1;
+            }
+            candidates.insert(local, op);
+        }
+        let mut aliases = BTreeMap::new();
+        let mut extra = Vec::new();
+        let mut subjects = BTreeSet::from(["product".to_string()]);
+        for (local, mut op) in candidates {
+            // A shared dispatcher identifies no single task. Give each branch
+            // its own ID, regardless of which one the proposal listed first.
+            if op.surface_ids.first().is_none_or(|id| claims[id] > 1) {
                 let surface = refs.extra(&op);
                 op.surface_ids.insert(0, surface.id.clone());
                 extra.push(surface);
@@ -361,6 +366,65 @@ mod tests {
         assert_eq!(result.answers[0].subject, "op_actual");
         assert!(result.answers.iter().any(|a| a.question_id == "Q1"));
         assert!(result.operations[0].questions.contains(&"Q6".into()));
+    }
+
+    #[test]
+    fn shared_dispatchers_keep_branch_identity_when_claim_order_changes() {
+        let menu = Surface {
+            id: "menu".into(),
+            path: "app.rs".into(),
+            line: 3,
+            ..Default::default()
+        };
+        let help = Surface {
+            id: "help".into(),
+            line: 7,
+            ..menu.clone()
+        };
+        let refs = References {
+            surfaces: vec![&menu, &help],
+            ..Default::default()
+        };
+        // The first task recovers the menu from its citation. The second
+        // names the same menu directly. Help has its own entry point.
+        let mut operations = vec![
+            task(),
+            Operation {
+                id: "remove".into(),
+                title: "Remove a note".into(),
+                surface_ids: vec!["menu".into(), "menu".into()],
+                ..task()
+            },
+            Operation {
+                id: "get_help".into(),
+                title: "Show help".into(),
+                evidence: vec!["app.rs:7".into()],
+                ..task()
+            },
+        ];
+        let ground = |operations| {
+            Proposal {
+                operations,
+                ..Default::default()
+            }
+            .ground(&refs)
+        };
+        let (first, branches) = ground(operations.clone());
+        operations.reverse();
+        let (second, _) = ground(operations);
+        assert_eq!(json!(first.operations), json!(second.operations));
+        assert_eq!(first.operations.len(), 3);
+        assert_eq!(branches.len(), 2);
+        assert_ne!(branches[0].id, branches[1].id);
+        for branch in branches {
+            let op = first
+                .operations
+                .iter()
+                .find(|op| op.id == branch.id)
+                .unwrap();
+            assert_eq!(op.surface_ids, [branch.id.as_str(), "menu"]);
+        }
+        assert!(first.operations.iter().any(|op| op.id == "help"));
     }
 
     #[test]
