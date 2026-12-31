@@ -72,9 +72,16 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
   if (!scope) return <p className="notice">No scope decisions saved at this revision.</p>
   const { budget, obligations, selected, required_obligations: required } = scope
   const order = new Map(selected.map((id, index) => [id, index]))
-  const missing = required.filter(id => !order.has(id))
+  const missing = new Set(required.filter(id => !order.has(id)))
+  const omitted = missing.size > 0 && review.filters.required === 'omitted'
+  const known = new Set(obligations.map(row => row.id))
+  const absent = [...missing].filter(id => !known.has(id))
   // Display the backend's selection order. Never recalculate selection in the browser.
-  const rows = [...obligations].sort((a, b) => (order.get(a.id) ?? selected.length) - (order.get(b.id) ?? selected.length))
+  const rows = omitted ? obligations.filter(row => missing.has(row.id))
+    : [...obligations].sort((a, b) => (order.get(a.id) ?? selected.length) - (order.get(b.id) ?? selected.length))
+  const filtered: Review = omitted ? {
+    ...review, setFilters: next => review.setFilters({ ...next, required: 'omitted' }),
+  } : review
 
   function detail(row: Obligation) {
     const matches = tree?.cases.filter(item => item.obligation_ids?.includes(row.id))
@@ -121,20 +128,27 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
         <p className="muted">An obligation is a behavior to verify. One case can verify several behaviors.</p>
       </div>
       <Facts values={{
-        Required: `${required.length - missing.length} of ${required.length} selected`,
+        Required: `${required.length - missing.size} of ${required.length} selected`,
         Budget: `${budget.max_cases} case families · ${budget.runner_secs} s of runner time`,
         Estimate: `${budget.estimated_secs} s selected · Unpriced obligations · ${budget.unpriced}`,
         Inputs: <span>Source <code>{scope.source_revision || 'unknown'}</code> · Tests <code>{scope.test_revision || 'unversioned'}</code> · Catalog v{scope.catalog_version}</span>,
       }} />
-      {missing.length > 0 && (
-        <div className="notice">
-          <strong>Required work outside the selection</strong>
-          <References ids={missing} open={id => { review.setFilters({}); review.select(id) }} />
+      {missing.size > 0 && (
+        <div className="notice row">
+          <strong>Required work outside the selection · {missing.size}</strong>
+          <button className="small" aria-pressed={omitted} onClick={() => {
+            if (review.selected) review.select()
+            review.setFilters(omitted ? {} : { required: 'omitted' })
+          }}>{omitted ? 'Show all decisions' : 'Review omissions'}</button>
+          {absent.length > 0 && <details>
+            <summary>Missing decision records · {absent.length}</summary>
+            {list(absent)}
+          </details>}
         </div>
       )}
-      <Records name="Scope decisions" review={review} rows={rows} id={row => row.id}
+      <Records key={omitted ? 'omitted' : 'all'} name="Scope decisions" review={filtered} rows={rows} id={row => row.id}
         title={row => [row.event || row.operation_id, row.variant].filter(Boolean).join(' · ')}
-        summary={row => row.selected ? row.expected : row.selection_reason || row.reason}
+        summary={row => row.selected ? row.expected : row.decision === 'include' ? row.selection_reason || row.reason : row.reason}
         category={selection} groupLabel="decisions" details={detail} />
     </section>
   )

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { Scope, type ScopeData } from './Scope'
 
@@ -28,8 +29,36 @@ it('preserves the selection order and exposes required omissions and their cost'
   expect(screen.getAllByText(/Save ·/).map(el => el.textContent)).toEqual(['Save · C', 'Save · A', 'Save · B'])
   expect(screen.getByRole('button', { name: /Required · omitted/ })).toBeTruthy()
   expect(screen.getByText('Unpriced')).toBeTruthy()
-  await user.click(screen.getByRole('button', { name: 'B' }))
+  await user.click(screen.getByRole('button', { name: 'Review omissions' }))
+  expect(select).toHaveBeenCalledWith()
+})
+
+it('filters missing requirements by behavior and keeps unresolved decisions searchable', async () => {
+  const user = userEvent.setup()
+  const select = vi.fn()
+  const data: ScopeData = {
+    ...scope, selected: ['C'], required_obligations: ['A', 'B', 'C', 'lost'],
+    obligations: scope.obligations.map(row => row.id === 'A'
+      ? { ...row, decision: 'needs_decision', selected: false, reason: 'Confirm format' } : row),
+  }
+  function Example() {
+    const [filters, setFilters] = useState<Record<string, string>>({})
+    return <Scope scope={data} open={vi.fn()} openCase={vi.fn()} reviewLinks={vi.fn()}
+      review={{ select, filters, setFilters }} />
+  }
+  render(<Example />)
+  expect(screen.getByText('Missing decision records · 1')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Review omissions' }))
+  expect(screen.getByText('Confirm format')).toBeTruthy()
+  expect(screen.queryByText('Save · C')).toBeNull()
+  const search = screen.getByRole('searchbox')
+  await user.type(search, 'unknown cost')
+  await user.click(screen.getByRole('button', { name: /Save · B/ }))
   expect(select).toHaveBeenCalledWith('B')
+  await user.clear(search)
+  expect(screen.queryByText('Save · C')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Show all decisions' }))
+  expect(screen.getByText('Save · C')).toBeTruthy()
 })
 
 it('links only case descriptions that reference the selected obligation', async () => {
