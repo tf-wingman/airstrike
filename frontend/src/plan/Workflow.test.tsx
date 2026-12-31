@@ -104,6 +104,18 @@ it('displays historical stages without offering approval or retry', () => {
   expect(screen.queryByText('Retry stage')).toBeNull()
 })
 
+it('keeps failed item diagnostics available after a stage completes', async () => {
+  const user = userEvent.setup()
+  const gap = 'Save case failed. No supported observation.'
+  render(<WorkflowView {...props} flow={{
+    ...flow, status: 'completed',
+    stages: [{ ...flow.stages[0], status: 'completed', completed: 3, gaps: [gap] }],
+  }} />)
+  expect(screen.getByText('Complete')).toBeTruthy()
+  await user.click(screen.getByText('Gaps and notes · 1'))
+  expect(screen.getByText(gap).closest('details')?.open).toBe(true)
+})
+
 it('previews current limits and stage choices before replacing the latest workflow', async () => {
   const user = userEvent.setup()
   const profile = {
