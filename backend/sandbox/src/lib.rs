@@ -92,25 +92,33 @@ fn valid_env(key: &str, value: &str) -> bool {
         "AIRSTRIKE_EVENTS" => value == "/output/events.jsonl",
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD" | "PYTHONDONTWRITEBYTECODE" => value == "1",
         "CARGO_NET_OFFLINE" => value == "true",
-        _ => {
-            key.starts_with("TEST_")
-                && key.len() > 5
-                && key
-                    .bytes()
-                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-                && ![
-                    "PASSWORD",
-                    "TOKEN",
-                    "SECRET",
-                    "API_KEY",
-                    "CREDENTIAL",
-                    "PRIVATE_KEY",
-                ]
-                .iter()
-                .any(|word| key.contains(word))
-                && !value.contains('\0')
-        }
+        _ => valid_test_env(key, value),
     }
+}
+
+/// Profile variables are non-secret test parameters. The worker alone can
+/// set runner flags, tool paths, output locations and other environment keys.
+pub fn valid_test_env(key: &str, value: &str) -> bool {
+    key.starts_with("TEST_")
+        && key.len() > 5
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && ![
+            "PASSWORD",
+            "PASSWD",
+            "TOKEN",
+            "SECRET",
+            "API_KEY",
+            "APIKEY",
+            "ACCESS_KEY",
+            "CREDENTIAL",
+            "PRIVATE_KEY",
+            "AUTHORIZATION",
+        ]
+        .iter()
+        .any(|word| key.contains(word))
+        && !value.contains('\0')
 }
 
 fn check_dir(dir: &Path) -> Result<()> {
@@ -235,6 +243,16 @@ impl Invocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_environment_cannot_override_worker_flags() {
+        assert!(valid_test_env("TEST_PORT", "80"));
+        assert!(!valid_test_env("TEST_API_KEY", "example"));
+        assert!(!valid_test_env("TEST_PORT", "8\0"));
+        assert!(!valid_test_env("CARGO_NET_OFFLINE", "true"));
+        assert!(valid_env("CARGO_NET_OFFLINE", "true"));
+        assert!(!valid_env("CARGO_NET_OFFLINE", "false"));
+    }
 
     #[test]
     fn reject_path_escape_and_privilege_overrides() {
