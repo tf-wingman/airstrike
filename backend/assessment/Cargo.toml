@@ -1,0 +1,13 @@
+[package]
+name = "airstrike-assessment"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+airstrike-discovery = { path = "../discovery" }
+anyhow.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
