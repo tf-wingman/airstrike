@@ -159,7 +159,10 @@ impl Evidence {
             .flat_map(|op| &op.surface_ids)
             .chain(items.iter().flat_map(|row| &row.surface_ids))
             .collect();
-        add_entrypoints(&self.files, &assigned, &mut anchors);
+        let command = items
+            .iter()
+            .any(|o| matches!(o.implementation.as_str(), "cli" | "package"));
+        add_entrypoints(&self.files, &assigned, command, &mut anchors);
         add_task_sources(
             &self.files,
             &self.assessment,

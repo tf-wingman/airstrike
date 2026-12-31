@@ -116,7 +116,10 @@ pub fn work(
         .flat_map(|op| &op.surface_ids)
         .chain(obligations.iter().flat_map(|o| &o.surface_ids))
         .collect();
-    add_entrypoints(index, &surfaces, &mut anchors);
+    let command = batch
+        .iter()
+        .any(|job| matches!(job.case.implementation.as_str(), "cli" | "package"));
+    add_entrypoints(index, &surfaces, command, &mut anchors);
     add_task_sources(
         index,
         &evidence.assessment,

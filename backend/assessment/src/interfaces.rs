@@ -66,6 +66,7 @@ pub fn declarations(ops: &[&Operation], inventory: &Inventory) -> Value {
 pub fn add_entrypoints<'a>(
     index: &'a Inventory,
     ids: &BTreeSet<&String>,
+    command: bool,
     anchors: &mut BTreeMap<&'a str, BTreeSet<usize>>,
 ) {
     let mut callers = BTreeSet::new();
@@ -74,6 +75,9 @@ pub fn add_entrypoints<'a>(
         anchors.entry(&item.path).or_default().insert(item.line);
         callers.extend(item.callers.iter().map(String::as_str));
         names.extend(spellings(item));
+    }
+    if command {
+        add_command(index, ids, anchors);
     }
 
     let entrypoints: Vec<_> = index
@@ -131,6 +135,77 @@ pub fn add_entrypoints<'a>(
         }
     }
     for symbol in types.into_values().flatten().take(4) {
+        anchors.entry(&symbol.path).or_default().insert(symbol.line);
+    }
+}
+
+// A command's contract may be cited in a library while its spelling and
+// argument handling live in a separate package. Do not pick between tools.
+fn add_command<'a>(
+    index: &'a Inventory,
+    ids: &BTreeSet<&String>,
+    anchors: &mut BTreeMap<&'a str, BTreeSet<usize>>,
+) {
+    let manifests: BTreeSet<_> = index
+        .files
+        .iter()
+        .filter(|f| f.kind == "manifest")
+        .map(|f| f.path.as_str())
+        .collect();
+    let commands: Vec<_> = index
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == "command" && manifests.contains(s.path.as_str()))
+        .collect();
+    let assigned: Vec<_> = commands
+        .iter()
+        .copied()
+        .filter(|s| ids.contains(&s.id))
+        .collect();
+    let [command] = (if assigned.is_empty() {
+        &commands
+    } else {
+        &assigned
+    })
+    .as_slice() else {
+        return;
+    };
+    anchors
+        .entry(&command.path)
+        .or_default()
+        .insert(command.line);
+    let dir = Path::new(&command.path).parent().unwrap_or(Path::new(""));
+    let target = Path::new(&command.symbol);
+    if target.is_absolute()
+        || target
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return;
+    }
+    let entry = dir.join(target);
+    let Some(file) = index.files.iter().find(|f| Path::new(&f.path) == entry) else {
+        return;
+    };
+    anchors.entry(&file.path).or_default().insert(1);
+    for symbol in index
+        .symbols
+        .iter()
+        .filter(|s| {
+            let path = Path::new(&s.path);
+            path.parent() == entry.parent()
+                && (path == entry
+                    || matches!(
+                        path.file_stem().and_then(|p| p.to_str()),
+                        Some("cli" | "args" | "options")
+                    ))
+                && matches!(
+                    s.name.as_str(),
+                    "main" | "run" | "help" | "usage" | "parse" | "parse_args"
+                )
+        })
+        .take(6)
+    {
         anchors.entry(&symbol.path).or_default().insert(symbol.line);
     }
 }
@@ -215,7 +290,7 @@ mod tests {
         let index = scan(dir, &Options::default())?;
         let save = index.surfaces.iter().find(|s| s.symbol == "save").unwrap();
         let mut anchors = BTreeMap::from([("types.rs", BTreeSet::from([3]))]);
-        add_entrypoints(&index, &BTreeSet::from([&save.id]), &mut anchors);
+        add_entrypoints(&index, &BTreeSet::from([&save.id]), false, &mut anchors);
         assert_eq!(anchors["actions.rs"], BTreeSet::from([2, 3, 4]));
         assert_eq!(anchors["types.rs"], BTreeSet::from([1, 3]));
         assert_eq!(anchors["lib.rs"], BTreeSet::from([1]));
@@ -224,6 +299,48 @@ mod tests {
         let section = crate::evidence::extract(dir, &index, "actions.rs", &[2], 800)?;
         assert!(section.lines[&2].contains("item: Note"));
         assert!(!section.lines.contains_key(&1));
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_an_executable_across_packages_only_for_an_unambiguous_command() -> anyhow::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let bin = root.path().join("tools");
+        fs::create_dir_all(bin.join("src"))?;
+        let manifest = "[[bin]]\nname = 'show'\npath = 'src/main.rs'\n";
+        fs::write(bin.join("Cargo.toml"), manifest)?;
+        fs::write(
+            bin.join("src/main.rs"),
+            "mod cli;\nfn main() { cli::run(); }",
+        )?;
+        fs::write(bin.join("src/cli.rs"), "fn help() {}\npub fn run() {}")?;
+        fs::write(bin.join("src/unrelated.rs"), "fn help() {}")?;
+        fs::write(root.path().join("lib.rs"), "pub fn show() {}")?;
+        let index = scan(root.path(), &Options::default())?;
+        let mut anchors = BTreeMap::from([("lib.rs", BTreeSet::from([1]))]);
+        add_entrypoints(&index, &BTreeSet::new(), false, &mut anchors);
+        assert_eq!(anchors.len(), 1);
+        add_entrypoints(&index, &BTreeSet::new(), true, &mut anchors);
+        assert_eq!(anchors["tools/src/main.rs"], BTreeSet::from([1, 2]));
+        assert_eq!(anchors["tools/src/cli.rs"], BTreeSet::from([1, 2]));
+        assert!(anchors.contains_key("tools/Cargo.toml"));
+        assert_eq!(anchors.len(), 4);
+
+        fs::write(
+            bin.join("Cargo.toml"),
+            format!("{manifest}[[bin]]\nname = 'other'\npath = '../lib.rs'"),
+        )?;
+        let index = scan(root.path(), &Options::default())?;
+        let mut anchors = BTreeMap::new();
+        add_command(&index, &BTreeSet::new(), &mut anchors);
+        assert!(anchors.is_empty());
+        for s in index.surfaces.iter().filter(|s| s.kind == "command") {
+            anchors.clear();
+            add_command(&index, &BTreeSet::from([&s.id]), &mut anchors);
+            assert_eq!(anchors.contains_key("tools/src/cli.rs"), s.name == "show");
+            assert!(!anchors.contains_key("lib.rs"));
+        }
         Ok(())
     }
 }
