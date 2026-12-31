@@ -2,15 +2,15 @@
 export const themes = [
   {
     id: 'material-light', name: 'Material Light',
-    canvas: '#FEF7FF', panel: '#F3EDF7', text: '#1D1B20', panelText: '#1D1B20',
-    selected: '#EADDFF', selectedText: '#21005D', primary: '#6750A4', onPrimary: '#FFFFFF',
-    pass: '#625B71', fail: '#B3261E', border: '#79747E', muted: '#625B71', panelMuted: '#625B71',
+    canvas: '#FFFFFF', panel: '#F5F5F5', text: '#212121', panelText: '#212121',
+    selected: '#E3F2FD', selectedText: '#0D47A1', primary: '#1565C0', onPrimary: '#FFFFFF',
+    pass: '#2E7D32', fail: '#C62828', border: '#757575', muted: '#616161', panelMuted: '#616161',
   },
   {
     id: 'material-dark', name: 'Material Dark',
-    canvas: '#141218', panel: '#211F26', text: '#E6E0E9', panelText: '#E6E0E9',
-    selected: '#4F378B', selectedText: '#EADDFF', primary: '#D0BCFF', onPrimary: '#381E72',
-    pass: '#CCC2DC', fail: '#F2B8B5', border: '#938F99', muted: '#C5BDCE', panelMuted: '#C5BDCE',
+    canvas: '#121212', panel: '#212121', text: '#FAFAFA', panelText: '#FAFAFA',
+    selected: '#0D47A1', selectedText: '#E3F2FD', primary: '#90CAF9', onPrimary: '#121212',
+    pass: '#81C784', fail: '#EF9A9A', border: '#9E9E9E', muted: '#BDBDBD', panelMuted: '#BDBDBD',
   },
   {
     id: 'monokai-light', name: 'Monokai Light',

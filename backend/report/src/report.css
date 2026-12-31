@@ -25,14 +25,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 :root {
-  --canvas:#FEF7FF; --panel:#F3EDF7; --text:#1D1B20; --panel-text:#1D1B20;
-  --selected:#EADDFF; --selected-text:#21005D; --primary:#6750A4; --on-primary:#FFFFFF;
-  --pass:#625B71; --fail:#B3261E;
+  --canvas:#FFFFFF; --panel:#F5F5F5; --text:#212121; --panel-text:#212121;
+  --selected:#E3F2FD; --selected-text:#0D47A1; --primary:#1565C0; --on-primary:#FFFFFF;
+  --pass:#2E7D32; --fail:#C62828;
 }
 [data-theme="material-dark"] {
-  --canvas:#141218; --panel:#211F26; --text:#E6E0E9; --panel-text:#E6E0E9;
-  --selected:#4F378B; --selected-text:#EADDFF; --primary:#D0BCFF; --on-primary:#381E72;
-  --pass:#CCC2DC; --fail:#F2B8B5;
+  --canvas:#121212; --panel:#212121; --text:#FAFAFA; --panel-text:#FAFAFA;
+  --selected:#0D47A1; --selected-text:#E3F2FD; --primary:#90CAF9; --on-primary:#121212;
+  --pass:#81C784; --fail:#EF9A9A;
 }
 [data-theme="monokai-light"] {
   --canvas:#FAFAFA; --panel:#E6E3C3; --text:#49483E; --panel-text:#49483E;

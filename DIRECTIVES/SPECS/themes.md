@@ -8,8 +8,8 @@ Use the published sRGB colors below. The choice of which swatch serves each AirS
 
 | Theme | Canvas | Panel | Canvas text | Panel text | Selected row | Selected text |
 | --- | --- | --- | --- | --- | --- | --- |
-| Material Light | `#FEF7FF` | `#F3EDF7` | `#1D1B20` | `#1D1B20` | `#EADDFF` | `#21005D` |
-| Material Dark | `#141218` | `#211F26` | `#E6E0E9` | `#E6E0E9` | `#4F378B` | `#EADDFF` |
+| Material Light | `#FFFFFF` | `#F5F5F5` | `#212121` | `#212121` | `#E3F2FD` | `#0D47A1` |
+| Material Dark | `#121212` | `#212121` | `#FAFAFA` | `#FAFAFA` | `#0D47A1` | `#E3F2FD` |
 | Monokai Light | `#FAFAFA` | `#E6E3C3` | `#49483E` | `#49483E` | `#CCC9AD` | `#49483E` |
 | Monokai Dark | `#272822` | `#1E1F1C` | `#F8F8F2` | `#F8F8F2` | `#414339` | `#F8F8F2` |
 | Solarized Light | `#FDF6E3` | `#EEE8D5` | `#586E75` | `#073642` | `#073642` | `#FDF6E3` |
@@ -21,8 +21,8 @@ Use the canvas for the main work area. Use the panel for navigation, the Coordin
 
 | Theme | Primary fill | Button text | Pass icon | Fail icon |
 | --- | --- | --- | --- | --- |
-| Material Light | `#6750A4` | `#FFFFFF` | `#625B71` | `#B3261E` |
-| Material Dark | `#D0BCFF` | `#381E72` | `#CCC2DC` | `#F2B8B5` |
+| Material Light | `#1565C0` | `#FFFFFF` | `#2E7D32` | `#C62828` |
+| Material Dark | `#90CAF9` | `#121212` | `#81C784` | `#EF9A9A` |
 | Monokai Light | `#684D99` | `#FAFAFA` | `#0089B3` | `#F9005A` |
 | Monokai Dark | `#66D9EF` | `#272822` | `#A6E22E` | `#F92672` |
 | Solarized Light | `#073642` | `#FDF6E3` | `#6C71C4` | `#DC322F` |
@@ -43,10 +43,10 @@ The listed button pairs have at least 5.6 to 1 contrast. The pass and fail icons
 
 ## Color sources
 
-**Material Light and Dark.** Use the Material 3 Web v0.192 reference palette and role definitions.
+**Material Light and Dark.** Use neutral surfaces and Material blue for actions, links and selection. Use Blue 800 on light surfaces and Blue 200 on dark surfaces. Both keep small links readable on panels.
 
-- https://raw.githubusercontent.com/material-components/material-web/main/tokens/versions/v0_192/_md-ref-palette.scss
-- https://raw.githubusercontent.com/material-components/material-web/main/tokens/versions/v0_192/_md-sys-color.scss
+- https://mui.com/material-ui/customization/color/
+- https://mui.com/material-ui/customization/dark-mode/
 
 **Monokai Light.** Use zoxon's Monokai Light. Keep its MIT notice with redistributed theme material.
 

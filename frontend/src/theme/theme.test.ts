@@ -15,6 +15,13 @@ function contrast(a: string, b: string) {
   return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05)
 }
 
+test.each([
+  ['material-light', '#1565C0', '#FFFFFF', '#F5F5F5'],
+  ['material-dark', '#90CAF9', '#121212', '#212121'],
+])('%s uses Material blue on neutral surfaces', (id, primary, canvas, panel) => {
+  expect(findTheme(id)).toMatchObject({ id, primary, canvas, panel })
+})
+
 test.each(themes)('$name keeps text, icons and controls legible', theme => {
   expect(contrast(theme.primary, theme.onPrimary)).toBeGreaterThanOrEqual(4.5)
   expect(contrast(theme.selected, theme.selectedText)).toBeGreaterThanOrEqual(4.5)
@@ -24,7 +31,8 @@ test.each(themes)('$name keeps text, icons and controls legible', theme => {
   ]) {
     expect(contrast(surface, text)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(surface, muted)).toBeGreaterThanOrEqual(4.5)
-    for (const control of [theme.primary, theme.border, theme.pass, theme.fail]) {
+    expect(contrast(surface, theme.primary)).toBeGreaterThanOrEqual(4.5)
+    for (const control of [theme.border, theme.pass, theme.fail]) {
       expect(contrast(surface, control)).toBeGreaterThanOrEqual(3)
     }
   }
