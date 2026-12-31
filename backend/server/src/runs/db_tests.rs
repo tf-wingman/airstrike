@@ -307,3 +307,120 @@ def test_value(request):
     assert_eq!(fs::read(checkpoint).unwrap(), latest_state);
     assert_eq!(f.repo.head().unwrap(), request["base"]);
 }
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn a_schedule_occurrence_is_claimed_once_even_after_a_restart(db: PgPool) {
+    let f = Fixture::new(db, &[case(true)]).await;
+    let mut selection = f.selection();
+    selection.as_object_mut().unwrap().remove("base");
+    selection.as_object_mut().unwrap().remove("request_id");
+    let schedule=f.post("/schedules",json!({
+        "name":"Nightly","selection":selection,"cron":"0 1 * * *","timezone":"UTC","enabled":true
+    })).await;
+    let sid = serde_json::from_value::<Uuid>(schedule["id"].clone()).unwrap();
+    let due = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+        "UPDATE scheduling.schedule SET next_run=now(),lease_until=now()+interval '5 minutes'
+         WHERE id=$1 RETURNING next_run",
+    )
+    .bind(sid)
+    .fetch_one(&f.app.db)
+    .await
+    .unwrap();
+    let selection: super::Selection = serde_json::from_value(selection).unwrap();
+    let revision = f
+        .repo
+        .commit(
+            &f.repo.head().unwrap(),
+            "Editor",
+            "Remove an obsolete case",
+            &[Change::delete("cases/read.json")],
+        )
+        .unwrap();
+    for _ in 0..2 {
+        super::start_scheduled(&f.app, f.project, selection.clone(), sid, "Nightly", due)
+            .await
+            .unwrap();
+    }
+    let runs = f.get("/runs").await;
+    assert_eq!(runs.as_array().unwrap().len(), 1);
+    let id = runs[0]["id"].as_str().unwrap();
+    let path = format!("/runs/{id}");
+    let first = f.done(&path).await;
+    assert!(first["trigger"].as_str().unwrap().contains("Nightly"));
+    assert_eq!(first["test_revision"], revision);
+    assert_eq!(first["counts"]["blocked"], 1);
+    assert_eq!(first["counts"]["started"], 0);
+
+    // Model a server exit after the worker wrote its checkpoint.
+    sqlx::query("UPDATE execution.run SET status='running' WHERE id=$1")
+        .bind(Uuid::parse_str(id).unwrap())
+        .execute(&f.app.db)
+        .await
+        .unwrap();
+    super::start(f.app.clone()).await.unwrap();
+    let interrupted = f.get(&path).await;
+    assert_eq!(interrupted["status"], "interrupted");
+    assert_eq!(interrupted["generation"], 1);
+    f.post(
+        &format!("{path}/control"),
+        json!({"action":"recover","generation":1}),
+    )
+    .await;
+    let recovered = f.done(&path).await;
+    assert_eq!(recovered["generation"], 2);
+    assert_eq!(recovered["result"], first["result"]);
+    assert_eq!(f.get("/runs").await.as_array().unwrap().len(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn pause_resume_and_stop_preserve_interrupted_evidence(db: PgPool) {
+    let f = Fixture::new(
+        db,
+        &automated("import time\n\ndef test_value():\n    time.sleep(15)\n"),
+    )
+    .await;
+    let started = f.post("/runs", f.selection()).await;
+    let path = format!("/runs/{}", started["id"].as_str().unwrap());
+    let control = format!("{path}/control");
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            let run = f.get(&path).await;
+            if run["progress"]["active"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|r| r.as_str().is_some_and(|s| s.contains("Execute")))
+            }) {
+                break;
+            }
+            assert!(
+                matches!(run["status"].as_str(), Some("queued" | "running")),
+                "{run}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    for (action, status) in [("pause", "paused"), ("resume", "running")] {
+        let run = f
+            .post(&control, json!({"action":action,"generation":0}))
+            .await;
+        assert_eq!(run["status"], status);
+    }
+    f.post(&control, json!({"action":"stop","generation":0}))
+        .await;
+    let stopped = f.done(&path).await;
+    assert_eq!(stopped["status"], "stopped");
+    assert_eq!(stopped["counts"]["passed"], 0);
+    assert_eq!(stopped["counts"]["selected"], 1);
+    assert_eq!(stopped["generation"], 1);
+    assert!(
+        stopped["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "log.md")
+    );
+}
