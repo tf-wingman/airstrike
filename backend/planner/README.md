@@ -1,0 +1,21 @@
+# Scope planner
+
+The planner reads the frozen product assessment and inventory. It reads the upstream test inventory only when the user allows that access. It proposes one file, `scope/plan.json`, in the product test repository.
+
+## How to read the plan
+
+- An **obligation** identifies an operation, actor, variant, initial state, event and observation point. Its ID excludes expected and prohibited effects. Incompatible claims about the same observation need a decision.
+- **Include** records a candidate. **Selected** means that its method can observe the required facts and its estimate fits the budget. Only selected obligations go to case design.
+- **Required** survives an omission. Review `required_obligations` against `selected` to see which required checks did not reach design. A missing operation or an unanswered question is a gap.
+- **Defer** needs a reason, owner and return condition. A temporary exclusion of an unreliable test also needs a repair reference. Supply these in the project notes or scope instruction.
+- Existing test IDs are possible sources of assertions. The planner offers a shortlist from names and paths. Execution and release acceptance require separate evidence.
+
+## Budget
+
+One case family shares the same operation, suite, event, method, implementation and boundary. The actor, inputs and observations can differ. Each estimate covers the whole family, including setup and cleanup. The planner reserves the highest estimate among selected members once. An unpriced proposal stays visible.
+
+The selector takes required work first. It ranks optional work by consequence, direct impact, number of uncovered obligations at that priority, additional runner seconds and stable ID. The same saved proposals and limits yield the same selection. Agent judgment can differ across new assessments.
+
+## Verification
+
+Run `cargo test -p airstrike-planner` for offline tests. To use one local Codex turn on synthetic evidence, run `cargo test -p airstrike-planner live_scope -- --ignored`. The live check requires both a successful edit and a refusal in the proposed scope.
