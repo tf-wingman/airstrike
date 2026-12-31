@@ -107,11 +107,11 @@ impl Assignment {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
-    fn sample() -> Case {
+    pub(crate) fn sample() -> Case {
         serde_json::from_value(json!({
             "schema_version":1, "id":"save", "revision":3, "title":"Save", "suite_id":"docs",
             "actor":"editor", "operation":"save", "boundary":"API", "method":"example",
