@@ -40,8 +40,10 @@ it('preserves the exact selection on pause, opens the correct editor and confirm
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
     if (init.method === 'GET') return Response.json(changes.includes('DELETE') ? [] : [{
       ...item, id: 'daily', next_run: item.enabled ? '2026-12-31T17:00:00Z' : null, last_error: '',
+      updated_at: item.enabled ? '2026-12-30T00:01:00.123456Z' : '2026-12-30T00:02:00Z',
     }])
-    expect(path).toBe('/api/projects/sample/schedules/daily')
+    const expected = init.method === 'PUT' ? '2026-12-30T00:01:00.123456Z' : '2026-12-30T00:02:00Z'
+    expect(path).toBe('/api/projects/sample/schedules/daily?updated_at=' + encodeURIComponent(expected))
     changes.push(String(init.method))
     if (init.method === 'PUT') item = JSON.parse(String(init.body))
     return Response.json({})

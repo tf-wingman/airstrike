@@ -11,7 +11,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::{get, put},
 };
 use chrono::{DateTime, Utc};
@@ -49,6 +49,16 @@ struct Schedule {
     enabled: bool,
     next_run: Option<DateTime<Utc>>,
     last_error: String,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct Revision {
+    updated_at: DateTime<Utc>,
+}
+
+fn stale() -> Error {
+    Error::conflict("The schedule changed or was removed. Refresh schedules before editing.")
 }
 
 impl Input {
@@ -69,7 +79,7 @@ impl Input {
 async fn list(State(app): State<App>, Path(project): Path<Uuid>) -> Result<Json<Vec<Schedule>>> {
     // The user can still pause or remove a schedule if the target checkout has disappeared.
     let rows = sqlx::query_as(
-        "SELECT id, name, selection, cron, timezone, enabled, next_run, last_error
+        "SELECT id, name, selection, cron, timezone, enabled, next_run, last_error, updated_at
          FROM scheduling.schedule
          WHERE account_id=$1 AND project_id=$2 AND deleted_at IS NULL ORDER BY id",
     )
@@ -91,7 +101,7 @@ async fn create(
         "INSERT INTO scheduling.schedule
          (account_id, project_id, name, selection, cron, timezone, enabled, next_run)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         RETURNING id, name, selection, cron, timezone, enabled, next_run, last_error",
+         RETURNING id, name, selection, cron, timezone, enabled, next_run, last_error, updated_at",
     )
     .bind(app.account_id)
     .bind(project)
@@ -109,6 +119,7 @@ async fn create(
 async fn edit(
     State(app): State<App>,
     Path((project, id)): Path<(Uuid, Uuid)>,
+    Query(base): Query<Revision>,
     Json(mut input): Json<Input>,
 ) -> Result<Json<Schedule>> {
     let next = input.prepare(Utc::now())?;
@@ -122,8 +133,8 @@ async fn edit(
         "UPDATE scheduling.schedule
          SET name=$4, selection=$5, cron=$6, timezone=$7, enabled=$8,
              next_run=$9, last_error='', lease_until=NULL, updated_at=now()
-         WHERE account_id=$1 AND project_id=$2 AND id=$3 AND deleted_at IS NULL
-         RETURNING id, name, selection, cron, timezone, enabled, next_run, last_error",
+         WHERE account_id=$1 AND project_id=$2 AND id=$3 AND deleted_at IS NULL AND updated_at=$10
+         RETURNING id, name, selection, cron, timezone, enabled, next_run, last_error, updated_at",
     )
     .bind(app.account_id)
     .bind(project)
@@ -134,28 +145,31 @@ async fn edit(
     .bind(input.timezone)
     .bind(input.enabled)
     .bind(next)
+    .bind(base.updated_at)
     .fetch_optional(&app.db)
     .await?
-    .ok_or_else(|| Error::not_found("Schedule not found."))?;
+    .ok_or_else(stale)?;
     Ok(Json(row))
 }
 
 async fn remove(
     State(app): State<App>,
     Path((project, id)): Path<(Uuid, Uuid)>,
+    Query(base): Query<Revision>,
 ) -> Result<Json<Value>> {
     let result = sqlx::query(
         "UPDATE scheduling.schedule
          SET enabled=false, next_run=NULL, lease_until=NULL, deleted_at=now(), updated_at=now()
-         WHERE account_id=$1 AND project_id=$2 AND id=$3 AND deleted_at IS NULL",
+         WHERE account_id=$1 AND project_id=$2 AND id=$3 AND deleted_at IS NULL AND updated_at=$4",
     )
     .bind(app.account_id)
     .bind(project)
     .bind(id)
+    .bind(base.updated_at)
     .execute(&app.db)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(Error::not_found("Schedule not found."));
+        return Err(stale());
     }
     Ok(Json(json!({"deleted":true})))
 }

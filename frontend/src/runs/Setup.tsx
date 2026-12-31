@@ -5,7 +5,7 @@ import type { PageProps, Target } from '../types'
 import type { Tree } from '../suites/records'
 import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
 import { Issues } from './Overview'
-import { count, isProcedure, projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
+import { count, isProcedure, projectPath, purposes, schedulePath, type Schedule, type ScheduleInput, type Selection } from './campaign'
 import './setup.css'
 
 function ProductInputs({ product }: Pick<PageProps, 'product'>) {
@@ -64,7 +64,7 @@ export function Setup(props: PageProps) {
       <button className="link" onClick={() => { tree.reload(); targets.reload(); schedules.reload() }}>Refresh</button>
     </p>}
     {visible && targets.data && (!params.schedule || existing)
-      ? <Editor {...props} tree={visible} targets={targets.data} existing={existing} scheduled={scheduled}
+      ? <Editor key={params.schedule} {...props} tree={visible} targets={targets.data} existing={existing} scheduled={scheduled}
           stale={!!failure || changed || tree.loading || targets.loading || schedules.loading} />
       : !failure && <p role="status">Loading tests and targets…</p>}
   </div>
@@ -78,8 +78,10 @@ interface EditorProps extends PageProps {
   stale: boolean
 }
 
-function Editor({ tree, targets, scheduled, existing, stale, product, params, navigate, setContext, refresh }: EditorProps) {
+function Editor({ tree, targets, scheduled, existing: schedule, stale, product, params, navigate, setContext, refresh }: EditorProps) {
   const base = projectPath(product.id)
+  // Background refreshes must not advance the revision of an open form.
+  const [existing] = useState(schedule)
   const [hosts, setHosts] = useState(existing?.selection.targets ?? [])
   const available = useMemo(() => targets.filter(target => product.targets.includes(target.id)), [targets, product.targets])
   const rows = useMemo(() => choices(tree, hosts.length
@@ -143,7 +145,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
           name: String(form.get('name')).trim(), selection, cron: String(form.get('cron')).trim(),
           timezone: String(form.get('timezone')).trim(), enabled: form.has('enabled'),
         }
-        if (existing) await api.put(base + '/schedules/' + existing.id, input)
+        if (existing) await api.put(schedulePath(base, existing), input)
         else await api.post(base + '/schedules', input)
         if (!editor.isConnected) return
         setContext({ dirty: false })
@@ -230,7 +232,9 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
       <Cases tree={tree} rows={rows} selected={selected} onChange={items => { changed(); setSelected(items) }} onFilters={setFilters} />
     </fieldset>
     {error && <p className="error" role="alert">{error}{' '}
-      {conflict && <button type="button" className="link" disabled={stale} onClick={refresh}>Refresh selection</button>}
+      {conflict && (existing
+        ? <button type="button" className="link" onClick={() => navigate('runs', { view: 'schedules' })}>Back to schedules</button>
+        : <button type="button" className="link" disabled={stale} onClick={refresh}>Refresh selection</button>)}
     </p>}
     <footer className="run-submit">
       <div>

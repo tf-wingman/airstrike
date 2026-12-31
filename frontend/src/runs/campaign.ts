@@ -20,8 +20,14 @@ export interface ScheduleInput {
 
 export interface Schedule extends ScheduleInput {
   id: string
+  updated_at: string
   next_run: string | null
   last_error: string
+}
+
+export function schedulePath(base: string, schedule: Schedule) {
+  return base + '/schedules/' + encodeURIComponent(schedule.id) +
+    '?updated_at=' + encodeURIComponent(schedule.updated_at)
 }
 
 export function projectPath(id: string) {

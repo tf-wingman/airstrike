@@ -256,6 +256,39 @@ it('runs a procedure as one independent selection and never imports source accep
   }))
 })
 
+it('saves against the original schedule revision after a refresh observes a pause', async () => {
+  const props = page({ action: 'schedule', schedule: 'daily' })
+  const original = '2026-12-31T00:00:00.123456Z'
+  let updated = original
+  const submit = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (init.method === 'PUT') {
+      submit(path)
+      return Response.json({ error: 'The schedule changed.' }, { status: 409 })
+    }
+    if (path.endsWith('/targets')) return Response.json([{ id: 'host', build: '4', runners: ['pytest'] }])
+    if (path.endsWith('/tree')) return Response.json({
+      revision: 'now', profiles: [], bindings: [], suites: [], journeys: [], accepted: {},
+      cases: [{ id: 'edit', revision: 1, title: 'Edit', variants: [{ id: 'owner' }] }],
+    })
+    return Response.json([{
+      id: 'daily', updated_at: updated, cron: '0 2 * * *', timezone: 'UTC',
+      enabled: updated === original, name: 'Daily', selection,
+    }])
+  }))
+  const view = render(<Setup {...props} />)
+  const name = await screen.findByDisplayValue('Daily')
+  await userEvent.type(name, ' check')
+  updated = '2026-12-31T00:05:00Z'
+  view.rerender(<Setup {...props} refreshKey={1} />)
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save schedule' })
+  await waitFor(() => expect(save.disabled).toBe(false))
+  await userEvent.click(save)
+  await screen.findByText('Back to schedules')
+  expect(submit).toHaveBeenCalledWith('/api/projects/sample/schedules/daily?updated_at=' + encodeURIComponent(original))
+  expect(props.navigate).not.toHaveBeenCalled()
+})
+
 it('keeps a stale procedure visible when opening a saved schedule and requires explicit removal', async () => {
   const props = page({ action: 'schedule', schedule: 'daily' })
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {

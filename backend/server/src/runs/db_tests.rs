@@ -809,6 +809,42 @@ def test_value(request):
 
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn stale_schedule_editor_cannot_reverse_a_pause_or_delete_an_edited_schedule(db: PgPool) {
+    let f = Fixture::new(db, &[case(true)]).await;
+    let mut selection = f.selection();
+    selection.as_object_mut().unwrap().remove("base");
+    selection.as_object_mut().unwrap().remove("request_id");
+    let mut input = json!({
+        "name":"Daily","selection":selection,"cron":"0 1 * * *","timezone":"UTC","enabled":true
+    });
+    let initial = f.post("/schedules", input.clone()).await;
+    let path = |item: &Value| {
+        format!(
+            "{}/schedules/{}?updated_at={}",
+            f.root,
+            item["id"].as_str().unwrap(),
+            item["updated_at"].as_str().unwrap(),
+        )
+    };
+    let stale = path(&initial);
+    let mut pause = input.clone();
+    pause["enabled"] = json!(false);
+    let paused = ok(&f.router, "PUT", &stale, pause).await;
+    assert_ne!(paused["updated_at"], initial["updated_at"]);
+    input["name"] = json!("Renamed");
+    for (method, body) in [("PUT", input), ("DELETE", Value::Null)] {
+        let (status, _) = send(&f.router, method, &stale, body).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+    assert_eq!(f.get("/schedules").await, json!([paused]));
+    assert_eq!(paused["enabled"], false);
+    assert!(paused["next_run"].is_null());
+    ok(&f.router, "DELETE", &path(&paused), Value::Null).await;
+    assert_eq!(f.get("/schedules").await, json!([]));
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn a_schedule_occurrence_is_claimed_once_even_after_a_restart(db: PgPool) {
     let f = Fixture::new(db, &[case(true)]).await;
     let mut selection = f.selection();

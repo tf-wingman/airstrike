@@ -3,7 +3,7 @@ import { CalendarClock, Pause, Pencil, Play, Trash2 } from 'lucide-react'
 import { api, message, useResource } from '../api'
 import type { PageProps } from '../types'
 import { SelectionInfo, Timestamp, useRefresh } from './Overview'
-import { projectPath, purposes, type Schedule } from './campaign'
+import { projectPath, purposes, schedulePath, type Schedule } from './campaign'
 
 export function Schedules({ product, navigate, refreshKey }: PageProps) {
   const path = projectPath(product.id) + '/schedules'
@@ -14,7 +14,7 @@ export function Schedules({ product, navigate, refreshKey }: PageProps) {
 
   async function change(item: Schedule, action: 'toggle' | 'delete') {
     const { name, selection, cron, timezone, enabled } = item
-    const url = path + '/' + item.id
+    const url = schedulePath(projectPath(product.id), item)
     if (action === 'delete' && !window.confirm('Delete “' + name + '”? Previous runs and reports will remain available.')) return
     setPending(true)
     setFailure('')
