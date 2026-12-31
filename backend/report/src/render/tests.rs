@@ -383,3 +383,66 @@ fn a_journey_pass_does_not_verify_the_source_case() {
     );
     assert!(output.report_html.contains("refusal / viewer was omitted"));
 }
+
+#[test]
+fn distinguish_all_six_outcomes_and_an_unverified_native_pass() {
+    use Outcome::*;
+    let (meta, mut plan, mut run) = sample();
+    for outcome in [Failed, Blocked, Skipped, Incomplete, Unverified] {
+        let mut row = run.results[0].clone();
+        row.target = format!("{outcome:?}").to_lowercase();
+        row.outcome = outcome;
+        let mut target = plan.targets[0].clone();
+        target.id.clone_from(&row.target);
+        plan.targets.push(target);
+        if matches!(outcome, Blocked | Skipped) {
+            row.attempts.clear();
+        } else {
+            let attempt = &mut row.attempts[0];
+            attempt.outcome = outcome;
+            attempt.native_outcome = Some(if outcome == Unverified {
+                Passed
+            } else {
+                outcome
+            });
+            let check = &mut attempt.checks[0];
+            check.outcome = outcome;
+            check.actual = (outcome == Failed).then(|| json!(204));
+        }
+        run.results.push(row);
+    }
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    let c = output.counts;
+    assert_eq!(
+        (c.selected, c.started, c.checked, c.completed),
+        (6, 4, 2, 2)
+    );
+    assert_eq!(
+        (
+            c.passed,
+            c.failed,
+            c.blocked,
+            c.skipped,
+            c.incomplete,
+            c.unverified
+        ),
+        (1, 1, 1, 1, 1, 1)
+    );
+    assert_eq!(c.required_gaps, 1);
+    for label in [
+        "✓ Passed",
+        "✕ Failed",
+        "⊘ Blocked",
+        "− Skipped",
+        "◐ Incomplete",
+        "? Unverified",
+    ] {
+        assert!(output.report_md.contains(label), "missing {label}");
+    }
+    assert!(output.report_md.contains("✓ Passed | ? Unverified"));
+    assert!(
+        output
+            .report_md
+            .contains("equals 403 | Not recorded | ? Unverified")
+    );
+}
