@@ -4,12 +4,13 @@
 use airstrike_cases::Case;
 use airstrike_discovery::Inventory;
 use airstrike_planner::Obligation;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The only payload for the versioned product repository. No run data,
 /// model-authored prose, native diagnostics or observed values are fields here.
-#[derive(Default, Debug, Serialize)]
+#[derive(Default, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Review {
     pub schema_version: u32,
     pub source_revision: String,
@@ -18,7 +19,8 @@ pub struct Review {
     pub gaps: BTreeSet<String>,
 }
 
-#[derive(Debug, Serialize, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Debug, Serialize, Deserialize, Eq, PartialEq, Ord, PartialOrd)]
+#[serde(deny_unknown_fields)]
 pub struct Proposal {
     pub case_id: String,
     pub revision: u32,
@@ -30,9 +32,9 @@ pub struct Proposal {
     pub method: String,
     pub fixtures: Vec<String>,
     pub related_cases: BTreeSet<String>,
-    pub action: &'static str,
-    pub scope: &'static str,
-    pub reason: &'static str,
+    pub action: String,
+    pub scope: String,
+    pub reason: String,
 }
 
 #[derive(Default)]
@@ -76,9 +78,9 @@ impl Design {
             method: case.method.clone(),
             fixtures: case.fixtures.keys().cloned().collect(),
             related_cases,
-            action,
-            reason,
-            scope: "Review this case and its fixture consumers. Check the owning suite for unindexed callers.",
+            action: action.into(),
+            reason: reason.into(),
+            scope: "Review this case and its fixture consumers. Check the owning suite for unindexed callers.".into(),
         }
     }
 
@@ -199,6 +201,21 @@ mod tests {
             design.cases.insert(id.into(), case);
         }
         design
+    }
+
+    #[test]
+    fn plan_can_read_edited_proposals_but_rejects_extra_result_fields() {
+        let mut review = Review {
+            schema_version: 1,
+            ..Default::default()
+        };
+        design().changed(&["save.rs".into()], &mut review);
+        let mut saved = serde_json::to_value(review).unwrap();
+        saved["proposals"][0]["action"] = json!("Verify the updated contract.");
+        let restored: Review = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), saved);
+        saved["proposals"][0]["actual"] = json!("unapproved observation");
+        assert!(serde_json::from_value::<Review>(saved).is_err());
     }
 
     #[test]
