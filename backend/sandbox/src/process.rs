@@ -127,6 +127,15 @@ fn isolate(spec: &Invocation, scratch: &TempDir, output: &Path) -> Result<Comman
     ] {
         cmd.args(["--ro-bind-try", dir, dir]);
     }
+    // Some distributions put the active GCC runtime in a versioned directory
+    // under /usr/lib. Let the loader find it without exporting all of /etc.
+    let cache = "/etc/ld.so.cache";
+    if fs::symlink_metadata(cache).is_ok_and(|meta| {
+        use std::os::unix::fs::MetadataExt;
+        meta.is_file() && meta.uid() == 0 && meta.mode() & 0o026 == 0o004
+    }) {
+        cmd.args(["--ro-bind", cache, cache]);
+    }
     cmd.args(["--symlink", "usr/bin", "/bin"])
         .args(["--symlink", "usr/lib", "/lib"])
         .args(["--symlink", "usr/lib64", "/lib64"])

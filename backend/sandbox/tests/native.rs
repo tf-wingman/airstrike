@@ -43,6 +43,40 @@ fn refuse_links_under_package_root() {
 }
 
 #[tokio::test]
+#[ignore = "requires a GNU/Linux worker with Bubblewrap and pytest"]
+async fn native_products_can_resolve_the_system_compiler_runtime() {
+    use std::os::unix::fs::MetadataExt;
+    let tests = tempdir().unwrap();
+    fs::write(
+        tests.path().join("test_runtime.py"),
+        r#"
+import ctypes
+import os
+from pathlib import Path
+
+def test_runtime():
+    assert not Path("/etc/ld.so.conf").exists()
+    assert not Path("/etc/passwd").exists()
+    cache = Path("/etc/ld.so.cache")
+    if os.getenv("TEST_SYSTEM_INDEX"):
+        assert cache.is_file()
+    if cache.exists():
+        assert os.statvfs(cache).f_flag & os.ST_RDONLY
+    ctypes.CDLL("libgcc_s.so.1")
+"#,
+    )
+    .unwrap();
+    let mut spec = command(&tests, "pytest", &["-q", "test_runtime.py"]);
+    if fs::symlink_metadata("/etc/ld.so.cache")
+        .is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o777 == 0o644)
+    {
+        spec.env.insert("TEST_SYSTEM_INDEX".into(), "1".into());
+    }
+    let result = execute(&spec).await;
+    assert_eq!(result.code, Some(0), "{result:?}");
+}
+
+#[tokio::test]
 #[ignore = "requires bubblewrap and the worker's pytest installation"]
 async fn pytest_sees_only_assigned_files_and_its_own_loopback() {
     let tests = tempdir().unwrap();

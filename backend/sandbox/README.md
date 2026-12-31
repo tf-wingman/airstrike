@@ -33,6 +33,8 @@ The worker can also use `/usr/bin/pytest`, `/usr/bin/cargo` and `/usr/bin/playwr
 
 The child sees private loopback, a fresh home and a restricted environment. Use non-secret `TEST_*` values only. Keep credentials out of snapshots and test data. Output filtering can mask known literals and common credential patterns. It cannot recognize every secret.
 
+The worker exposes the system library index at `/etc/ld.so.cache` read-only when it is a regular, root-owned, publicly readable file without group or public write access. The index can list other library paths. The loader can open only files inside the sandbox.
+
 ## Optional browser evidence
 
 Set `TEST_CAPTURE_SCREENSHOTS` to `"1"` in a Playwright profile only when the page is safe to record. Use synthetic data. The worker strips PNG metadata but cannot remove sensitive text from pixels.
