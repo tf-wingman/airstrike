@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useResource } from '../api'
 import type { Navigate } from '../types'
 import type { CaseRecord, Check, ResolvedCase, Step, Tree } from './records'
@@ -8,6 +9,7 @@ import { literal } from './variants'
 export interface Selection {
   variant: string
   check_id?: string
+  step_id?: string
   filters: Record<string, string>
 }
 
@@ -35,9 +37,14 @@ export function Observation({ check, active, select }: { check: Check, active?: 
 }
 
 function StepList({ steps, record, selected, select }: Pick<Props, 'record' | 'selected' | 'select'> & { steps: Step[] }) {
+  const target = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    target.current?.scrollIntoView?.({ block: 'start' })
+  }, [selected.step_id])
   if (!steps.length) return <p className="notice">This draft has no steps.</p>
   return <ol className="suite-steps">
-    {steps.map((step, index) => <li key={step.id}>
+    {steps.map((step, index) => <li key={step.id} ref={selected.step_id === step.id ? target : undefined}
+      aria-current={selected.step_id === step.id ? 'step' : undefined}>
       <div className="stack">
         <div className="row">
           <strong>Step {index + 1}</strong>

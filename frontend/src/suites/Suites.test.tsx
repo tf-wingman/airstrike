@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '../api'
+import type { Product } from '../types'
+import type { Tree } from './records'
+import { Suites } from './index'
+
+const tree: Tree = {
+  head: 'latest', revision: 'old', cases: [{
+    id: 'write', title: 'Write a name', revision: 3, schema_version: 1, suite_id: 'files', variants: [{ id: 'viewer' }]
+  }], suites: [], procedures: [], bindings: [], profiles: [], diagnostics: {}, accepted: {}, files: []
+}
+const page = {
+  product: { id: 'product' } as Product, params: { case_id: 'write', revision: 'old' },
+  navigate: vi.fn(), setContext: vi.fn(), refresh: vi.fn(), refreshKey: 0
+}
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
+
+it('requires a direct user confirmation to accept the exact historical design', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? tree : { steps: [], unresolved: [] })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({})
+  render(<Suites {...page}/>)
+  await user.click(await screen.findByRole('button', { name: 'Accept revision 3' }))
+  expect(post).not.toHaveBeenCalled()
+  await user.keyboard('{Escape}')
+  expect(document.activeElement?.textContent).toBe('Accept revision 3')
+  await user.click(screen.getByRole('button', { name: 'Accept revision 3' }))
+  await user.click(screen.getByRole('button', { name: 'Confirm acceptance' }))
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/projects/product/acceptance', {
+    base: 'old', case_id: 'write', revision: 3, reason: ''
+  })
+  expect(page.refresh).toHaveBeenCalledOnce()
+  expect(page.navigate).not.toHaveBeenCalled()
+})
+
+it('uses a pinned numeric case revision and withholds acceptance while expectations are missing', async () => {
+  const query = vi.spyOn(api, 'get').mockImplementation(async path => {
+    if (path.includes('/assets?')) return { revision: 'old' }
+    if (path.includes('/tree')) return {
+      ...tree, diagnostics: { write: [{ path: 'variant.viewer.saved', message: 'Missing result', blocking: false }] }
+    }
+    return { steps: [], unresolved: ['saved'] }
+  })
+  render(<Suites {...page} params={{ case_id: 'write', case_revision: '3', revision: 'latest' }}/>)
+  expect(await screen.findByText('Missing result', { exact: false })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Accept revision/ })).toBeNull()
+  expect(query.mock.calls.map(call => call[0])).toContain('/api/projects/product/tree?revision=old')
+  expect(page.setContext).toHaveBeenLastCalledWith(expect.objectContaining({
+    case_id: 'write', suite: 'files', variant: 'viewer', draft: true, revision: 'old'
+  }))
+})

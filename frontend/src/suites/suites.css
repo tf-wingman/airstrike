@@ -1,0 +1,119 @@
+.suite-workspace {
+  overflow-wrap: anywhere;
+}
+
+.suite-workspace .table-wrap {
+  max-height: 66vh;
+}
+
+.suite-workspace th,
+.suite-workspace td {
+  text-align: start;
+  vertical-align: top;
+}
+
+.suite-workspace .table-wrap:not(.suite-variants .table-wrap) :is(td, th) {
+  min-width: 10ch;
+}
+
+.suite-workspace .table-wrap:not(.suite-variants .table-wrap) th:first-child {
+  min-width: 16ch;
+}
+
+.suite-workspace .table-wrap .mono {
+  margin-top: 4px;
+  font-weight: 450;
+}
+
+.suite-workspace .suite-row-title {
+  justify-content: space-between;
+}
+
+.suite-workspace .suite-search {
+  position: relative;
+  width: min(320px, 100%);
+}
+
+.suite-search .lucide {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+
+.suite-search input[type='search'] {
+  width: 100%;
+  padding-left: 34px;
+}
+
+.suite-trail {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  margin: -10px 0 14px;
+  padding-block: 10px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.suite-trail code {
+  font-weight: 600;
+}
+
+.suite-trail .row {
+  margin-left: auto;
+}
+
+.suite-workspace :focus-visible {
+  scroll-margin-block-start: 86px;
+}
+
+.suite-review-panel {
+  margin-bottom: 20px;
+}
+
+.suite-review-panel form {
+  margin-top: 14px;
+}
+
+.suite-review-panel summary {
+  font-weight: 580;
+}
+
+.suite-diff table {
+  table-layout: fixed;
+  min-width: 500px;
+}
+
+.suite-diff :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.suite-steps [aria-current="step"] {
+  scroll-margin-top: 96px;
+  border-top: 2px solid var(--primary);
+}
+
+@container workspace (max-width: 650px) {
+  .suite-trail {
+    row-gap: 5px;
+  }
+
+  .suite-workspace .table-wrap:not(.suite-variants .table-wrap) th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 14ch;
+    max-width: 18ch;
+  }
+
+  .suite-workspace .table-wrap:not(.suite-variants .table-wrap) thead th:first-child {
+    z-index: 2;
+  }
+
+  .suite-workspace .table-wrap:not(.suite-variants .table-wrap) tbody th:first-child {
+    background: var(--canvas);
+  }
+}
