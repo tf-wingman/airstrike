@@ -278,6 +278,10 @@ impl Campaign {
                 let profile = &self.profiles[profile_index];
                 let validate = || -> Result<()> {
                     binding.validate()?;
+                    ensure!(
+                        family.implementation != "manual",
+                        "A manual procedure cannot have a native runner"
+                    );
                     authorize(profile, target)?;
                     profile.execution(std::slice::from_ref(&binding.native_id))?;
                     ensure!(
@@ -286,9 +290,10 @@ impl Campaign {
                     );
                     for id in &binding.check_ids {
                         ensure!(
-                            family
-                                .checks()
-                                .any(|c| &c.id == id && c.manual_by.is_empty()),
+                            family.checks().any(|c| &c.id == id
+                                && c.manual_by.is_empty()
+                                && !airstrike_cases::MANUAL_COMPARISONS
+                                    .contains(&c.comparison.as_str())),
                             "Unknown or manual check {id} in binding"
                         );
                     }
@@ -376,6 +381,11 @@ mod tests {
                 .contains("Missing capability")
         );
         c.targets[0].capabilities.push("ready".into());
+        c.cases[0].implementation = "manual".into();
+        assert!(c.prepare().unwrap().1.is_empty());
+        c.cases[0].implementation.clear();
+        c.cases[0].steps[1].checks[0].comparison = "judgment".into();
+        assert!(c.prepare().unwrap().1.is_empty());
         c.cases[0].steps[1].checks[0].manual_by = "operator".into();
         assert!(c.prepare().unwrap().0.results[0].reason.contains("manual"));
         c.bindings.clear();
