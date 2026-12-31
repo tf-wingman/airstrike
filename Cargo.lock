@@ -220,8 +220,10 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

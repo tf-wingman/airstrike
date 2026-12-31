@@ -102,6 +102,7 @@ fn list_assets(root: &Path, prefix: &str, paths: &mut Vec<String>) -> Result<()>
     Ok(())
 }
 
+mod checkpoint;
 mod stage;
 pub use stage::{Event, Stage};
 mod ordered;

@@ -1,10 +1,10 @@
-use super::Project;
+use super::{Project, checkpoint::Completed};
 use airstrike_codex::{Client, Control, Event as AgentEvent, Request};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -31,6 +31,12 @@ pub enum Event {
         model: String,
         usage: Option<Value>,
     },
+    Recovered {
+        item: String,
+        thread_id: String,
+        turn_id: String,
+        model: String,
+    },
     Failed {
         item: String,
         reason: String,
@@ -40,11 +46,14 @@ pub enum Event {
 struct Active {
     id: Option<String>,
     control: mpsc::Sender<Control>,
+    steered: bool,
 }
 
 #[derive(Default)]
 struct State {
     spent: usize,
+    recovered: usize,
+    checked: BTreeSet<String>,
     stopped: bool,
     active: BTreeMap<usize, Active>,
 }
@@ -59,6 +68,7 @@ pub struct Stage {
     pub instruction: String,
     pub evidence: Value,
     client: Client,
+    checkpoints: Option<PathBuf>,
     max_turns: usize,
     events: mpsc::UnboundedSender<Event>,
     state: Arc<Mutex<State>>,
@@ -67,6 +77,19 @@ pub struct Stage {
 struct Slot {
     state: Arc<Mutex<State>>,
     key: usize,
+}
+
+impl Slot {
+    // Retire the turn under the same lock as steering. A steer cannot slip
+    // between checking its original inputs and releasing the slot.
+    fn finish(self) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .active
+            .remove(&self.key)
+            .is_some_and(|worker| !worker.steered)
+    }
 }
 
 impl Drop for Slot {
@@ -96,10 +119,33 @@ impl Stage {
             instruction,
             evidence,
             client,
+            checkpoints: None,
             max_turns,
             events,
             state: Default::default(),
         }
+    }
+
+    /// The controller owns this private directory for one workflow and stage.
+    pub fn with_checkpoints(mut self, directory: PathBuf) -> Self {
+        self.checkpoints = Some(directory);
+        self
+    }
+
+    pub fn recovered(&self) -> usize {
+        self.state.lock().unwrap().recovered
+    }
+
+    fn checkpoint(&self, request: &Request) -> Option<PathBuf> {
+        let directory = self.checkpoints.as_ref()?;
+        let key = request.checkpoint_key();
+        // A repeated request in the same attempt can be a correction.
+        self.state
+            .lock()
+            .unwrap()
+            .checked
+            .insert(key.clone())
+            .then(|| directory.join(key))
     }
 
     pub fn progress(&self, completed: usize, total: usize, message: impl Into<String>) {
@@ -135,7 +181,7 @@ impl Stage {
             !text.trim().is_empty(),
             "A steering instruction is required"
         );
-        let state = self.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         let mut ids: Vec<_> = state
             .active
             .values()
@@ -149,17 +195,18 @@ impl Stage {
             "The active turns changed. Refresh before steering."
         );
         let mut sends = Vec::new();
-        for worker in state.active.values() {
+        for worker in state.active.values_mut() {
             if let Some(id) = &worker.id {
                 // Leave a slot for a stop request.
                 ensure!(
                     worker.control.capacity() > 1,
                     "The turn has pending instructions"
                 );
-                sends.push((id, worker.control.try_reserve()?));
+                sends.push((id, worker.control.try_reserve()?, &mut worker.steered));
             }
         }
-        for (id, slot) in sends {
+        for (id, slot, steered) in sends {
+            *steered = true;
             slot.send(Control::Steer {
                 expected_turn_id: id.clone(),
                 text: text.to_owned(),
@@ -188,7 +235,14 @@ impl Stage {
         ensure!(state.spent < self.max_turns, "Agent turn budget exhausted");
         state.spent += 1;
         let key = state.spent;
-        state.active.insert(key, Active { id: None, control });
+        state.active.insert(
+            key,
+            Active {
+                id: None,
+                control,
+                steered: false,
+            },
+        );
         Ok(Slot {
             state: self.state.clone(),
             key,
@@ -199,7 +253,7 @@ impl Stage {
         Ok(format!(
             "Authorized project\n{}\nStage\n{}\nRelevant methods\n{}\nWork item\n{}",
             serde_json::to_string(&self.project)?,
-            json!({"role":self.name,"user_request":self.instruction,"turn_limit":self.max_turns}),
+            json!({"role":self.name,"user_request":self.instruction}),
             methods,
             json!({"id":item,"inputs":work})
         ))
@@ -247,6 +301,21 @@ impl Stage {
     ) -> Result<Value> {
         let request =
             Request::new(instructions, self.prompt(item, methods, work)?).schema(schema.clone());
+        let checkpoint = self.checkpoint(&request);
+        if let Some(path) = &checkpoint
+            && let Some(reply) = Completed::recover(path, &request)
+        {
+            let mut state = self.state.lock().unwrap();
+            ensure!(!state.stopped, "Stage stopped before delivery");
+            state.recovered += 1;
+            let _ = self.events.send(Event::Recovered {
+                item: item.into(),
+                thread_id: reply.thread_id,
+                turn_id: reply.turn_id,
+                model: reply.model,
+            });
+            return Ok(reply.value);
+        }
         let (commands, controls) = mpsc::channel(8);
         let slot = self.reserve(commands)?;
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -266,20 +335,32 @@ impl Stage {
         while let Ok(event) = rx.try_recv() {
             self.notify(&slot, item, event);
         }
-        drop(slot);
+        let unsteered = slot.finish();
         let result = outcome.and_then(|reply| {
             ensure!(!self.stopped(), "Stage stopped before delivery");
             let value = reply
                 .json
                 .ok_or_else(|| anyhow::anyhow!("The turn did not return a structured record"))?;
-            let _ = self.events.send(Event::Finished {
-                item: item.into(),
+            let completed = Completed {
                 thread_id: reply.thread_id,
                 turn_id: reply.turn_id,
                 model: reply.model,
+                value,
+            };
+            if unsteered
+                && let Some(path) = &checkpoint
+                && completed.save(path).is_err()
+            {
+                tracing::warn!("Could not checkpoint a completed agent reply");
+            }
+            let _ = self.events.send(Event::Finished {
+                item: item.into(),
+                thread_id: completed.thread_id,
+                turn_id: completed.turn_id,
+                model: completed.model,
                 usage: reply.usage,
             });
-            Ok(value)
+            Ok(completed.value)
         });
         if let Err(error) = &result {
             let _ = self.events.send(Event::Failed {
@@ -335,8 +416,80 @@ mod tests {
         );
         stage.clone().stop();
         assert!(matches!(rx.try_recv(), Ok(Control::Interrupt)));
+        assert!(!slot.finish());
         assert!(stage.reserve(mpsc::channel(2).0).is_err());
         assert!(stage.stopped());
+    }
+
+    #[tokio::test]
+    async fn recover_only_identical_work_before_reserving_a_turn() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let retry = || stage(path, 0).with_checkpoints(path.to_owned());
+        let schema = json!({"type":"integer"});
+        let prompt = stage(path, 12).prompt("a", &Value::Null, &Value::Null)?;
+        let key = Request::new("plan", prompt)
+            .schema(schema.clone())
+            .checkpoint_key();
+        let saved = Completed {
+            thread_id: "thread".into(),
+            turn_id: "turn".into(),
+            model: airstrike_codex::MODEL.into(),
+            value: json!(42),
+        };
+        saved.save(&path.join(key))?;
+        let ask = async |s: &Stage| {
+            s.ask("a", "plan", &Value::Null, &Value::Null, &schema)
+                .await
+        };
+        let mut worker = retry();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        worker.events = tx;
+        assert_eq!(ask(&worker).await?, saved.value);
+        assert!(
+            matches!(rx.try_recv(), Ok(Event::Recovered { item, thread_id, turn_id, model })
+            if item == "a" && thread_id == saved.thread_id && turn_id == saved.turn_id && model == saved.model)
+        );
+        assert_eq!((worker.spent(), worker.clone().recovered()), (0, 1));
+        assert!(ask(&worker).await.is_err()); // Same-attempt correction.
+        assert!(ask(&stage(path, 0)).await.is_err()); // No recovery by default.
+        let stopped = retry();
+        stopped.stop();
+        assert!(ask(&stopped).await.is_err());
+        assert_eq!(stopped.recovered(), 0);
+        let mut changed = retry();
+        changed.project.source_revision = "new".into();
+        assert!(ask(&changed).await.is_err());
+        let mut changed = retry();
+        changed.project.test_revision = "new".into();
+        assert!(ask(&changed).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "one synthetic assignment on the local Codex proxy"]
+    async fn live_recovery_reuses_a_completed_turn_without_codex() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let replies = tempfile::tempdir()?;
+        let ask = async |turns| {
+            let worker = stage(directory.path(), turns).with_checkpoints(replies.path().to_owned());
+            let value = worker
+                .ask(
+                    "a",
+                    "Return exactly the object from inputs.",
+                    &Value::Null,
+                    &json!({"ok":true}),
+                    &json!({
+                        "type":"object", "properties":{"ok":{"type":"boolean"}},
+                        "required":["ok"],"additionalProperties":false
+                    }),
+                )
+                .await?;
+            Ok::<_, anyhow::Error>((value, worker.spent(), worker.recovered()))
+        };
+        assert_eq!(ask(1).await?, (json!({"ok":true}), 1, 0));
+        assert_eq!(ask(0).await?, (json!({"ok":true}), 0, 1));
+        Ok(())
     }
 
     #[test]
