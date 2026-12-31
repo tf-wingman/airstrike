@@ -9,6 +9,14 @@ AirStrike is an agentic software testing framework for any software product or p
 
 A project can use both modes.
 
+## Agent instructions
+
+`DIRECTIVES/` holds the product specifications and architectural decisions that guide coding agents building and maintaining AirStrike.
+
+AirStrike orchestrates runtime agents to analyze products, author and maintain test cases, run tests and consolidate results into reports.
+
+Runtime playbooks contain the prompts, guiding questions, context and instructions that steer these agents. Each playbook has a lowercase name and lives in the module that uses it, under version control alongside that module’s code. There is no central playbook directory.
+
 ## Testing method inventory
 
 AirStrike maintains a defined inventory of supported software testing methods. Agents analyze the target and any available source code to determine which methods apply and select which to use. Users can activate additional methods from the inventory.
