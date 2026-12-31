@@ -144,6 +144,7 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
     </header>
     <div className="suite-trail suite-edit-trail row">
       <div>
+        {'suite_id' in draft && (shared || draft.suite_id) && <><code>{shared || draft.suite_id}</code> / </>}
         {!fresh && <><code>{base.record.id}</code> · Revision {base.record.revision} · </>}
         {kind === 'cases' ? 'Draft' : fresh ? 'New' : 'Editing'}
         {dirty && ' · Unsaved changes'}

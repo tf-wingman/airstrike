@@ -69,6 +69,8 @@ it.each(['save', 'cancel'])('keeps the shared suite and bound check after %s', a
   const params = { suite: 'shared', variant: 'viewer', check_id: 'saved', step_id: 'read' }
   render(<Editor endpoint="/api/projects/p" tree={{ ...tree, suites: [...tree.suites, shared] }}
     params={params} record={linked} setContext={setContext} navigate={navigate} refresh={vi.fn()}/>)
+  expect(screen.getByText('shared', { selector: 'code' }).closest('.suite-trail')?.textContent)
+    .toContain('shared / rename · Revision 3 · Draft')
   expect(setContext).toHaveBeenLastCalledWith(expect.objectContaining({
     suite: 'shared', variant: 'viewer', check_id: 'saved', focused_field: 'read'
   }))
