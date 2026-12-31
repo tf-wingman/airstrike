@@ -12,6 +12,7 @@ pub use grouping::ProcedureAction;
 mod readiness;
 pub use readiness::{Diagnostic, Mode};
 mod resolve;
+mod rules;
 pub use resolve::ResolvedCase;
 
 /// Draft 2020-12 schemas for the three product repository document types.

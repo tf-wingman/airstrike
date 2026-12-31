@@ -8,7 +8,8 @@ return the same document ID and the original name.
 ## Read a revision
 
 1. Parse with `Case::parse`. Keep the case revision separate from the schema version.
-2. Use `case.resolve(variant_id)` for the review sheet or `case.resolve_all()` for a writer.
+2. For rule references, first call `case.with_rule_values(read)` with a reader for the same snapshot.
+   Use the returned copy for `case.resolve(variant_id)` on the review sheet or `case.resolve_all()` for a writer.
    Supply the original case too. It has the shared setup, method, fixture pins and cleanup.
 3. Use the resolved steps in order. Keep the step and check IDs when you change the view.
    Return every ID in `unresolved` to the designer. Leave those checks unverified.
@@ -32,6 +33,8 @@ Never credit a symbolic reference as a matching literal.
 
 Store fixtures in `fixtures/<id>.json` and rules in `fixtures/rules/<id>.json`.
 Each JSON object must have strings `id` and `version` that match the key and value in the case's `fixtures` or `rules` map.
+A referenced rule supplies one literal, for example `{"id":"policy","version":"2","expected":403}`.
+The reader must return that exact version. A rule cannot delegate to another reference or run code.
 
 Use `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains` or `matches`.
 Numeric tolerances apply to `eq` and `ne`. For `manual` or `judgment`, set `manual_by`.
