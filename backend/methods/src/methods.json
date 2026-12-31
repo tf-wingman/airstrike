@@ -32,7 +32,7 @@
   {
     "id":"pairwise","version":1,"title":"Pairwise configuration coverage",
     "applicability":"Supported options interact and exhaustive rows cost too much.",
-    "instructions":"Name the factors and scalar levels. Each constraint excludes a partial row that cannot be invoked. Keep executable refusals. Preserve complete required rows first, including known higher-order interactions. Give each selected row an expected result. Use selection sample for missing feasible pairs. Compare planned and observed pairs with the same independently derived total.",
+    "instructions":"Name the factors and scalar levels. Each constraint excludes a partial row that cannot be invoked. Keep executable refusals. Preserve complete required rows first, including known higher-order interactions. Each row runs independently from setup to cleanup. Check the product response for that row. Use selection sample for missing feasible pairs. AirStrike reports planned and observed pairs against the same independently derived total. Do not add aggregate coverage assertions or share a ledger between variants.",
     "required":["factors","constraints","selection"],"example":{"factors":{"role":["admin","viewer"],"mode":["empty","full"]},"constraints":[{"role":"viewer","mode":"empty"}],"required":[{"role":"admin","mode":"full"}],"selection":"pairwise"}
   },
   {

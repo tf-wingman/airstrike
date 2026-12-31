@@ -422,6 +422,28 @@ mod tests {
     }
 
     #[test]
+    fn independent_rows_cover_four_factors_in_any_run_order() {
+        let params = json!({
+            "factors":{"a":[0,1,2],"b":[0,1,2],"c":[0,1,2],"d":[false,true]},
+            "constraints":[], "selection":"pairwise"
+        });
+        let mut rows: Vec<_> = (0..9)
+            .map(|n| {
+                let (a, b) = (n / 3, n % 3);
+                json!({"a":a,"b":b,"c":(a+b)%3,"d":a!=b})
+            })
+            .collect();
+        let planned = json!(rows);
+        rows.reverse();
+        let coverage = pairwise_coverage(&params, &planned, &json!(rows)).unwrap();
+        for count in ["feasible", "planned", "executed"] {
+            assert_eq!(coverage[count], 45);
+        }
+        let one = pairwise_coverage(&params, &planned, &json!([rows[0]])).unwrap();
+        assert_eq!(one["executed"], 6);
+    }
+
+    #[test]
     fn constraints_can_exclude_a_pair_indirectly() {
         let params = json!({
             "factors":{"a":[0,1],"b":[0,1],"c":[0,1]},
