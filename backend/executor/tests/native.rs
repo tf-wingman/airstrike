@@ -366,6 +366,45 @@ async fn user_retry_keeps_first_failure_and_does_not_repeat_passing_work() {
 
 #[tokio::test]
 #[ignore = "needs the Linux worker with pytest"]
+async fn retry_mixed_checks_keeps_the_review_on_its_successful_native_attempt() {
+    let (_root, ws, mut c) = workspace();
+    file(&ws.tests, "test_api.py", PYTHON);
+    add(
+        &mut c,
+        "fail",
+        "test_api.py::test_bad",
+        json!({"runner":"pytest"}),
+    );
+    add(
+        &mut c,
+        "review",
+        "test_api.py::test_create",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    for case in &mut c.cases {
+        let checks = &mut case.steps[0].checks;
+        let mut visual = checks[0].clone();
+        visual.id = "displayed".into();
+        visual.manual_by = "operator".into();
+        checks.push(visual);
+    }
+    let (first, _) = run(&c, &ws, Start::New).await;
+    assert_eq!(first.results[0].outcome, Failed);
+    let review = &first.results[1];
+    assert_eq!(review.outcome, Unverified);
+    assert_eq!(review.attempts[0].native_outcome, Some(Passed));
+    assert_eq!(c.read_retry_checkpoint(&ws).unwrap(), (first.clone(), true));
+    let (second, _) = run(&c, &ws, Start::Retry).await;
+    assert_eq!(second.results[1], *review);
+    let attempts = &second.results[0].attempts;
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], first.results[0].attempts[0]);
+    assert!(attempts.iter().all(|a| a.checks[1].manual.is_none()));
+    assert_eq!(attempts[1].outcome, Failed);
+}
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
 async fn retry_recreates_the_released_shared_fixture() {
     let (_root, ws, mut c) = workspace();
     let consumer = r#"
