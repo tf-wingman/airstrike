@@ -107,6 +107,8 @@ fn large_lists_keep_each_link_and_put_failures_before_unverified_assignments() {
         &output.report_html,
     ] {
         assert!(doc.contains("<details><summary>Other gaps · 24</summary>"));
+        assert!(doc.contains("Each required obligation counts once"));
+        assert!(doc.contains("Reasons for missing or failed evidence · 24"));
         assert!(doc.contains("Excluded area 23"));
         assert!(doc.contains("Unverified assignments · 23"));
         assert_eq!(

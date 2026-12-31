@@ -91,6 +91,8 @@ footer { margin:2.5rem 0; border-top:1px solid var(--line); padding-top:1rem }
   th { overflow-wrap:normal }
   td[data-label="Native ID"] { max-width:19rem }
   td[data-label="Suite"] { min-width:7rem }
+  td[data-label="Other gaps"] { width:12rem }
+  td[data-label="Obligation"] { min-width:13rem }
 }
 @media screen and (width < 62rem) {
   nav { gap:.85rem; font-size:.9rem }

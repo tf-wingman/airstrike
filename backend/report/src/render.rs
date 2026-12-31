@@ -130,6 +130,8 @@ impl View<'_> {
         ));
         if obligations.is_empty() {
             doc.paragraph("The frozen plan lists no required obligations.");
+        } else if c.required_gaps > 0 {
+            doc.paragraph("Each required obligation counts once, even if it has several gaps. Release evidence requires an accepted design.");
         }
         doc.paragraph("Release decisions require separate approval.");
         let outcomes = |label: &str, counts: &Counts| {
@@ -156,7 +158,7 @@ impl View<'_> {
         ];
         doc.table(&columns, [outcomes("Total", c)]);
         doc.breakdown(
-            "Missing or failed evidence",
+            "Reasons for missing or failed evidence",
             &["Obligation", "Missing or failed evidence"],
             obligations
                 .iter()
