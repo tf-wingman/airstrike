@@ -65,6 +65,10 @@ async fn run(c: &Campaign, ws: &Workspace, start: Start) -> (RunResult, usize) {
         assert!(p.completed <= p.total);
     }
     assert_eq!(read_checkpoint(c, ws).unwrap(), result);
+    let replay =
+        airstrike_executor::reinterpret(c, &result, |path| Ok(fs::read(ws.output.join(path))?))
+            .unwrap();
+    assert_eq!(replay, result);
     (result, parallel)
 }
 
