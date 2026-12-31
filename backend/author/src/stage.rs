@@ -143,6 +143,19 @@ async fn write(
     Ok(serde_json::from_value(reply["implementations"].take())?)
 }
 
+// Choose the budgeted prefix before grouping cases that share setup and
+// source excerpts. Keep suites and their cases in first-seen order.
+fn group_for_turns(jobs: &mut [&Assignment], turns: usize) -> usize {
+    let size = jobs.len().div_ceil(turns.max(1)).clamp(3, MAX_BATCH);
+    let count = jobs.len().min(size.saturating_mul(turns));
+    let mut first = BTreeMap::new();
+    for (i, job) in jobs[..count].iter().enumerate() {
+        first.entry(&job.case.suite_id).or_insert(i);
+    }
+    jobs[..count].sort_by_key(|job| first[&job.case.suite_id]);
+    size
+}
+
 /// Supply one fixed assignment per family. Validate each reply independently.
 /// The second round only corrects invalid records and uses leftover turns.
 pub async fn implement(ctx: &Stage) -> Result<Output> {
@@ -179,7 +192,7 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
             break;
         }
         let turns = ctx.remaining();
-        let size = jobs.len().div_ceil(turns.max(1)).clamp(3, MAX_BATCH);
+        let size = group_for_turns(&mut jobs, turns);
         let batches: Vec<_> = jobs.chunks(size).take(turns).collect();
         let assigned = batches.iter().map(|b| b.len()).sum::<usize>();
         for job in &jobs[assigned..] {
@@ -243,7 +256,11 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
                 );
             }
         }
-        jobs.retain(|job| again.contains_key(&job.case.id));
+        // Corrections have their own budget. Restore the original priority.
+        jobs = tasks
+            .iter()
+            .filter(|job| again.contains_key(&job.case.id))
+            .collect();
         corrections = again;
     }
     ensure!(!ctx.stopped(), "Implementation stopped.");
@@ -276,6 +293,29 @@ mod tests {
     use serde_json::json;
     use std::fs;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn group_writer_contexts_only_within_the_turn_budget() {
+        let tasks: Vec<_> = ["z", "a", "z", "b", "a", "z", "z", "a"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, suite)| {
+                let mut case = sample();
+                case.id = format!("job-{i}");
+                case.suite_id = suite.into();
+                Assignment::prepare(case, &[], |_| unreachable!()).unwrap()
+            })
+            .collect();
+        let mut jobs: Vec<_> = tasks.iter().collect();
+        assert_eq!(group_for_turns(&mut jobs, 1), 6);
+        let ids: Vec<_> = jobs.iter().map(|job| job.case.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "job-0", "job-2", "job-5", "job-1", "job-4", "job-3", "job-6", "job-7"
+            ]
+        );
+    }
 
     fn snapshot() -> (tempfile::TempDir, Stage, Plan) {
         let root = tempfile::tempdir().unwrap();
