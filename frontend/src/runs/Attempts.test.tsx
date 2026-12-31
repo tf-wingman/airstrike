@@ -35,6 +35,8 @@ it('retains the first failure and incomplete cleanup when the runner passes on r
     expect(screen.getByText(label)).toBeTruthy()
   }
   expect(screen.getByRole('link').getAttribute('href')).toBe('/files/action.txt')
+  expect(screen.getByText('null').className).toBe('syntax-constant')
+  expect(screen.getByText('"X"').className).toBe('syntax-string')
 })
 
 it('opens just the linked JSONL rows on demand, keeping repeated observations and exact text', async () => {

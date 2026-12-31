@@ -1,4 +1,5 @@
 import { Check, ChevronDown, CircleAlert, LoaderCircle, X } from 'lucide-react'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import type { Context, Navigate, Params, Section } from '../types'
 import type { Action, Turn } from './useConversation'
 import './exchange.css'
@@ -33,7 +34,7 @@ function displayValue(value: unknown) {
   if (value && typeof value === 'object' && '$absent' in value && value.$absent === true
     && Object.keys(value).length === 1) return <i>Absent</i>
   // JSON quotes distinguish a string such as "null" from a literal null.
-  return <code>{JSON.stringify(value, null, 2)}</code>
+  return <JsonLiteral>{JSON.stringify(value, null, 2)}</JsonLiteral>
 }
 
 function targetLink(turn: Turn, navigate: Navigate) {
@@ -85,9 +86,9 @@ export function Exchange({turn, product, busy, dirty, control, navigate}: Exchan
       {status !== 'pending' && turn.reply && <p>{turn.reply}</p>}
       {turn.path && targetLink(turn, navigate)}
       {turn.changes.map(change => <section key={change.field} className="chat-change">
-        <strong>{change.field}</strong>
-        <div><span>Before</span>{displayValue(change.before)}</div>
-        <div><span>After</span>{displayValue(change.after)}</div>
+        <strong className="syntax-string">{change.field}</strong>
+        <div><span className="syntax-keyword">Before</span>{displayValue(change.before)}</div>
+        <div><span className="syntax-keyword">After</span>{displayValue(change.after)}</div>
       </section>)}
       {decision && <>
         {conflict && <p role="status">{turn.context.dirty

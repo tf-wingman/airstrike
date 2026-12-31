@@ -7,7 +7,7 @@ function role(token: string) {
 
 // Accept the existing serialized display value. Keep quotes, whitespace and
 // integer digits exactly as supplied, including the unquoted Missing marker.
-export function JsonLiteral({ children: text, block }: { children: string, block?: boolean }) {
+export function JsonLiteral({ children: text = '', block }: { children: string, block?: boolean }) {
   const Tag = block ? 'pre' : 'code'
   if (!text.startsWith('{') && !text.startsWith('[')) return <Tag className={role(text)}>{text}</Tag>
 

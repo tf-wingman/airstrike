@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Download } from 'lucide-react'
 import { parseJson } from '../json'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import type { ResolvedCase } from '../suites/records'
 import { Status } from './Status'
 import { duration } from '../duration'
@@ -139,7 +140,7 @@ function ManualCheck({ result, attempt, check, observe, onDraft, batch }: CheckP
 }
 
 function Value({ value, missing }: { value: unknown; missing: string }) {
-  return value === undefined ? <span className="muted">{missing}</span> : <code>{JSON.stringify(value, null, 2)}</code>
+  return value === undefined ? <span className="muted">{missing}</span> : <JsonLiteral>{JSON.stringify(value, null, 2)}</JsonLiteral>
 }
 
 function belongsToCheck(raw: string, { result, attempt, check }: CheckProps) {
@@ -221,15 +222,15 @@ function Check({ check, attempt, ...props }: CheckProps) {
     </div>}
     <div className="run-check-values">
       <div>
-        <strong>{check.step_id} / {check.check_id}</strong>
+        <strong className="syntax-string">{check.step_id} / {check.check_id}</strong>
         <div className="muted">{check.cleanup ? 'Cleanup · ' : ''}{check.required ? 'Required' : 'Optional'}</div>
       </div>
       <div>
-        <span className="muted">Expected · {check.comparison}</span>
+        <span className="muted syntax-keyword">Expected · {check.comparison}</span>
         <Value value={check.expected} missing="No expectation" />
       </div>
       <div>
-        <span className="muted">Observed</span>
+        <span className="muted syntax-keyword">Observed</span>
         <Value value={check.actual} missing="No observation" />
       </div>
       <Status value={check.outcome} />

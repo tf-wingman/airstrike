@@ -33,7 +33,7 @@ it('distinguishes removed fields from null and requires the requested decision',
   const selection = props('confirmation')
   const user = userEvent.setup()
   const {rerender} = render(<Exchange {...selection} />)
-  expect(screen.getByText('null')).toBeTruthy()
+  expect(screen.getByText('null').className).toBe('syntax-constant')
   expect(screen.getByText('Absent')).toBeTruthy()
   await user.click(screen.getByRole('button', {name: 'Confirm change'}))
   expect(selection.control).toHaveBeenCalledWith(selection.turn, 'confirm')
