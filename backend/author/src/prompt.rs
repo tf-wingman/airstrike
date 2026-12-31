@@ -5,7 +5,7 @@ use std::path::Path;
 
 use airstrike_assessment::{
     Assessment,
-    evidence::{add_task_sources, current_assessment, extract},
+    evidence::{add_task_sources, current_assessment, task_excerpts},
     interfaces::{add_entrypoints, declarations},
 };
 use airstrike_discovery::{Inventory, Options, redact, scan};
@@ -123,19 +123,7 @@ pub fn work(
         obligations.iter().map(|o| o.operation_id.as_str()),
         &mut anchors,
     );
-    let limit = 80_000 / anchors.len().max(1);
-    let mut excerpts = vec![];
-    let mut omitted = 0;
-    for (path, lines) in anchors {
-        let points: Vec<_> = lines.into_iter().collect();
-        if let Some(root) = root
-            && let Ok(section) = extract(root, index, path, &points, limit)
-        {
-            excerpts.push(section);
-        } else {
-            omitted += 1;
-        }
-    }
+    let (excerpts, omitted) = task_excerpts(root, index, anchors, 80_000);
     // A saved scope can predate a change to inspection permission. Expose
     // only current, authorized candidates and the relevant product intent.
     let intent: Vec<_> = obligations
@@ -155,7 +143,7 @@ pub fn work(
         "assignments":batch, "source_revision":plan.source_revision,
         "obligations":intent, "upstream_candidates":upstream,
         "declarations":declarations(&operations, index),
-        "source_excerpts":excerpts, "unavailable_source_count":omitted,
+        "source_excerpts":excerpts, "unavailable_source_count":omitted.len(),
         "correct_these_errors":correction
     })
 }

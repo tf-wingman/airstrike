@@ -245,6 +245,52 @@ impl Batch {
     }
 }
 
+/// Share a byte allowance across permitted files. Spend unused space from
+/// short declarations on longer excerpts. One stale line cannot hide the
+/// remaining evidence in that file.
+pub fn task_excerpts<'a>(
+    root: Option<&Path>,
+    index: &Inventory,
+    anchors: BTreeMap<&'a str, BTreeSet<usize>>,
+    mut budget: usize,
+) -> (Vec<Extract>, Vec<&'a str>) {
+    let mut omitted = vec![];
+    let Some(root) = root else {
+        return (vec![], anchors.into_keys().collect());
+    };
+    let mut readable = vec![];
+    for (path, lines) in anchors {
+        let Some(file) = index.files.iter().find(|file| file.path == path) else {
+            omitted.push(path);
+            continue;
+        };
+        let points: Vec<_> = lines
+            .iter()
+            .copied()
+            .filter(|i| (1..=file.lines).contains(i))
+            .collect();
+        if points.is_empty() {
+            omitted.push(path);
+        } else {
+            readable.push((file.bytes, path, points.len() < lines.len(), points));
+        }
+    }
+    readable.sort_by_key(|(size, path, ..)| (*size, *path));
+    let count = readable.len();
+    let mut sources = vec![];
+    for (n, (_, path, stale, points)) in readable.into_iter().enumerate() {
+        match extract(root, index, path, &points, budget / (count - n)) {
+            Ok(mut part) if !part.lines.is_empty() => {
+                budget -= part.lines.values().map(|s| s.len() + 12).sum::<usize>();
+                part.partial |= stale;
+                sources.push(part);
+            }
+            _ => omitted.push(path),
+        }
+    }
+    (sources, omitted)
+}
+
 /// Use actual public symbols as anchors. For code without known entry points,
 /// sample several positions so later definitions can also be discovered.
 pub fn extract(
@@ -489,6 +535,27 @@ mod tests {
             work.iter().map(|batch| batch.paths.len()).sum::<usize>(),
             index.files.len()
         );
+    }
+
+    #[test]
+    fn stale_lines_and_missing_files_do_not_displace_a_valid_declaration() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("lib.rs"), "mod files;").unwrap();
+        let line = "pub fn save_document(doc: &mut Document) -> Result<(), Error> {";
+        std::fs::write(root.join("files.rs"), line).unwrap();
+        let index = airstrike_discovery::scan(root, &Default::default()).unwrap();
+        let anchors = BTreeMap::from([
+            ("lib.rs", BTreeSet::from([1])),
+            ("files.rs", BTreeSet::from([0, 1, 500])),
+            ("outside.rs", BTreeSet::from([1])),
+        ]);
+        let budget = "mod files;".len() + 12 + line.len() + 12;
+        let (sources, omitted) = task_excerpts(Some(root), &index, anchors, budget);
+        assert_eq!(omitted, ["outside.rs"]);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[1].lines[&1], line);
+        assert!(sources[1].partial);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use airstrike_assessment::{
     Assessment,
-    evidence::{add_task_sources, current_assessment, extract},
+    evidence::{add_task_sources, current_assessment, task_excerpts},
     interfaces::{add_entrypoints, declarations},
 };
 use airstrike_cases::{CASE_SCHEMA, Case, PROCEDURE_SCHEMA, Procedure};
@@ -166,19 +166,7 @@ impl Evidence {
             operations.iter().map(|op| op.id.as_str()),
             &mut anchors,
         );
-        let mut sources = Vec::new();
-        let mut omitted = Vec::new();
-        let limit = 48_000 / anchors.len().max(1);
-        for (path, lines) in anchors {
-            let points: Vec<_> = lines.into_iter().collect();
-            if let Some(root) = root
-                && let Ok(section) = extract(root, &self.files, path, &points, limit)
-            {
-                sources.push(section);
-            } else {
-                omitted.push(path);
-            }
-        }
+        let (sources, omitted) = task_excerpts(root, &self.files, anchors, 48_000);
         json!({
             "assignments":batch,"prior_revisions":previous,"operations":operations,"answers":answers,
             "declarations":declarations(&operations, &self.files),
