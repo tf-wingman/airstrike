@@ -166,8 +166,9 @@
   a:hover, button.link:hover { text-decoration-thickness: 2px; }
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     align-items: stretch;
-    gap: 18px;
+    gap: 0 18px;
     overflow-x: auto;
     box-shadow: inset 0 -1px var(--line);
     margin-bottom: 20px;
