@@ -87,7 +87,7 @@ impl Job {
     /// Retry, recovery and a manual observation compete for the same revision.
     pub(super) async fn claim(self, app: &App, previous: &str) -> Result<()> {
         let result = sqlx::query(
-            "UPDATE execution.run SET status='queued',updated_at=now()
+            "UPDATE execution.run SET status='queued',error='',progress=NULL,updated_at=now()
              WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status=$5",
         )
         .bind(app.account_id)

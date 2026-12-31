@@ -817,11 +817,16 @@ async fn a_run_claimed_during_shutdown_waits_for_explicit_recovery(db: PgPool) {
     f.router = routes().with_state(f.app.clone());
     super::start(f.app.clone()).await.unwrap();
     assert_eq!(f.get(&path).await["status"], "interrupted");
-    f.post(
-        &format!("{path}/control"),
-        json!({"action":"recover","generation":0}),
-    )
-    .await;
+    let recovery = f
+        .post(
+            &format!("{path}/control"),
+            json!({"action":"recover","generation":0}),
+        )
+        .await;
+    assert_eq!(recovery["error"], "");
+    if recovery["status"] == "queued" {
+        assert!(recovery["progress"].is_null());
+    }
     let finished = f.done(&path).await;
     assert_eq!(finished["status"], "completed");
     assert_eq!(finished["counts"]["attempts"], 1);
