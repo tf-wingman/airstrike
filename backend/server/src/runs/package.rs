@@ -45,8 +45,9 @@ fn walk(root: &Path, destination: Option<&Path>, hash: &mut Sha256) -> Result<()
     for entry in entries {
         let name = entry.file_name();
         ensure!(
-            !name.as_encoded_bytes().starts_with(b"."),
-            "Keep hidden files and repository metadata outside the package."
+            !name.as_encoded_bytes().starts_with(b".")
+                && !airstrike_discovery::credential_path(&name.to_string_lossy()),
+            "Keep credentials, hidden files and repository metadata outside the package."
         );
         let kind = entry.file_type()?;
         let source = entry.path();
@@ -116,6 +117,9 @@ mod tests {
         fs::hard_link(dir.path().join("data"), package.join("link"))?;
         assert!(fingerprint(&package).is_err());
         fs::remove_file(package.join("link"))?;
+        fs::write(package.join("credentials.json"), "private")?;
+        assert!(fingerprint(&package).is_err());
+        fs::remove_file(package.join("credentials.json"))?;
         fs::create_dir(package.join(".git"))?;
         assert!(fingerprint(&package).is_err());
         Ok(())
