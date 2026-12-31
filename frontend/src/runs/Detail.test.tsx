@@ -40,6 +40,37 @@ it('finds assignments by frozen title while retaining their distinct IDs and var
   expect(screen.getByRole('button', { name: /case-c \/ viewer/ })).toBeTruthy()
 })
 
+it('opens a linked attempt on a late page, pages by target and filters over the entire run', async () => {
+  const selected = Array.from({ length: 500 }, (_, i) => ({ case_id: 'case-' + i, variant_id: 'read' }))
+  const targets = ['one', 'two']
+  const props = page({ run: 'r1', case_id: 'case-499', variant: 'read', target: 'two', attempt: '1' })
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => Response.json(path.includes('/resolve?') ? {} : {
+    ...run, status: 'completed', selection: { ...run.selection, selected, targets },
+    result: {
+      issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
+      results: selected.flatMap(item => targets.map(target => ({
+        ...item, target, revision: 1, outcome: 'blocked',
+        attempts: [{ attempt: 1, started: false, outcome: 'blocked', checks: [], evidence: [] }],
+      }))),
+    },
+  })))
+  const user = userEvent.setup()
+  const { rerender } = render(<Runs {...props} />)
+  expect(await screen.findByText('991–1000 of 1000')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Attempt 1' }))
+  expect(screen.getByRole('button', { expanded: true }).textContent).toContain('two')
+  await user.click(screen.getByRole('button', { name: 'Previous assignments' }))
+  expect(props.navigate).toHaveBeenCalledWith('runs', { run: 'r1' })
+  rerender(<Runs {...props} params={{ run: 'r1' }} />)
+  expect(screen.getByText('961–990 of 1000')).toBeTruthy()
+  expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(30)
+  await user.selectOptions(screen.getByLabelText('Target'), 'one')
+  expect(screen.getByText('1–30 of 500')).toBeTruthy()
+  await user.type(screen.getByLabelText('Search results'), 'case-451')
+  expect(screen.getByText('Assignments · 1 of 1000')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /case-451/ }).textContent).toContain('one')
+})
+
 it('pauses new assignments, resumes and confirms stop with the visible generation', async () => {
   const user = userEvent.setup()
   const actions: unknown[] = []

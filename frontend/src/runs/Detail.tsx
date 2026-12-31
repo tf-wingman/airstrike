@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, FileSearch, Pause, Play, RefreshCw, RotateCcw, Square } from 'lucide-react'
 import { api, message, useResource } from '../api'
+import { pageOf, pageRows, Paging } from '../Paging'
 import type { ResolvedCase } from '../suites/records'
 import type { PageProps } from '../types'
 import { Attempts } from './Attempts'
@@ -89,6 +90,8 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [target, setTarget] = useState('')
+  const [page, setPage] = useState(0)
+  const assignments = useRef<HTMLHeadingElement>(null)
   const [drafts, setDrafts] = useState<string[]>([])
   const dirty = drafts.length > 0
   const procedure = !!params.case_id && isProcedure(params.case_id)
@@ -118,6 +121,15 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     (!queryText || [caseTitle(run, row.case_id), row.case_id, run.journey_sources?.[row.case_id], row.variant_id,
       row.native_id, row.reason].join(' ').toLowerCase().includes(queryText)),
   ) ?? []
+  // A link from Suites can request an attempt on any page and target.
+  const linked = params.case_id ? executions.findIndex(row => row.case_id === params.case_id &&
+    row.variant_id === params.variant && row.target === (params.target ?? '')) : -1
+  const range = pageRows(executions, linked < 0 ? page : pageOf(linked))
+
+  function changePage(next: number) {
+    if (params.case_id) navigate('runs', { run: params.run })
+    setPage(next)
+  }
 
   const observe = !active(run) && !needsRecovery(run) ? async (observation: Observation) => {
     await api.post(path + '/observe', { ...observation, generation: run.generation })
@@ -154,9 +166,9 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
       {!!result?.issues.length && <div className="notice">{result.issues.map((issue, i) => <p key={i}>{issue}</p>)}</div>}
       {!!result?.unknown.length && <p className="notice">Unmatched results · {result.unknown.join(', ')}</p>}
       {result && <>
-        <h2>Assignments · {executions.length} of {result.results.length}</h2>
+        <h2 ref={assignments}>Assignments · {executions.length} of {result.results.length}</h2>
         {dirty && <p role="status">Unsaved manual observations. Save them before filtering or retrying.</p>}
-        <fieldset className="run-filters" disabled={dirty}>
+        <fieldset className="run-filters" disabled={dirty} onChange={() => changePage(0)}>
           <input type="search" aria-label="Search results" placeholder="Title, ID, variant or reason" value={search} onChange={event => setSearch(event.target.value)} />
           <select aria-label="Outcome" value={status} onChange={event => setStatus(event.target.value)}>
             <option value="">All outcomes</option>
@@ -167,19 +179,26 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
             <option value="">All targets</option>
             {selection.targets.map(id => <option key={id}>{id}</option>)}
           </select>
+          <Paging label="assignments" page={range} onChange={next => {
+            changePage(next)
+            assignments.current?.scrollIntoView?.({ block: 'start' })
+          }} />
         </fieldset>
         {!executions.length && <p>No assignments match this selection.</p>}
         <div>
-          {executions.map(row => {
+          {range.rows.map(row => {
             const { target, case_id, variant_id: variant } = row
-            const open = params.case_id === case_id && params.variant === variant && (params.target ?? '') === target
+            const open = executions[linked] === row
             const firstFailure = row.attempts.find(attempt => attempt.outcome === 'failed')
             const journey = isProcedure(case_id)
             const origin = journey ? run.journey_sources?.[case_id] : undefined
             const title = caseTitle(run, case_id)
             return <section key={JSON.stringify([case_id, variant, target])} className="run-assignment">
               <button className="ghost" aria-expanded={open}
-                onClick={() => navigate('runs', open ? { run: run.id } : { run: run.id, case_id, variant, target })}>
+                onClick={() => {
+                  setPage(range.index)
+                  navigate('runs', open ? { run: run.id } : { run: run.id, case_id, variant, target })
+                }}>
                 {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
                 <span>
                   <strong>{journey && 'Procedure · '}{title || origin || case_id}</strong>

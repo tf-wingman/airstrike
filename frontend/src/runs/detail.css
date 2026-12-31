@@ -6,6 +6,10 @@
 .run-coverage > .row { gap: 10px 20px; }
 .run-coverage summary { text-decoration: underline; text-underline-offset: 3px; }
 .run-builds { display: grid; gap: 4px; }
+@container workspace (min-width: 720px) {
+  .run-detail .run-filters { position: sticky; top: 0; z-index: 1; background: var(--canvas); }
+  .run-assignment :is(button, input, textarea, select, summary, .run-attempt) { scroll-margin-top: 115px; }
+}
 .run-assignment { border-top: 1px solid var(--line); }
 .run-assignment > button {
   display: grid;
