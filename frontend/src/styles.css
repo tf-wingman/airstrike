@@ -59,6 +59,7 @@
   }
 
   .selected :is(button:not(.primary), a, .muted) { color: var(--selected-text); }
+  .selected:focus-visible { outline-offset: -4px; }
   .muted { color: var(--muted); }
   .sr-only {
     position: absolute;
@@ -84,7 +85,7 @@
     min-height: 36px;
     padding: 7px 11px;
     line-height: 1.4;
-    transition: border-color 120ms ease-out, background-color 120ms ease-out;
+    transition: box-shadow 120ms ease-out;
   }
 
   select, textarea, input:not([type='radio'], [type='checkbox']) {
@@ -173,6 +174,7 @@
   }
 
   .tabs button {
+    flex: 0 0 auto;
     justify-content: flex-start;
     border: none;
     border-bottom: 2px solid transparent;
