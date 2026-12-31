@@ -71,6 +71,48 @@ function running(turns: string[]): Workflow {
   }
 }
 
+it('prevents changing inputs while a dependent stage runs and keeps the inventories independent', () => {
+  const current = running(['one'])
+  current.stages = (['understand', 'inspect', 'scope', 'describe'] as const).map(stage => ({
+    ...flow.stages[0], id: stage, stage, status: stage === 'describe' ? 'running' : 'completed',
+  }))
+  const { rerender } = render(<WorkflowView {...props} flow={current} />)
+  const changes = () => screen.getAllByRole('button', { name: 'Request changes' })
+  expect(changes()).toHaveLength(3)
+  for (const button of changes()) {
+    expect(button.hasAttribute('disabled')).toBe(true)
+    expect(button.title).toContain('Describe cases')
+  }
+  expect(screen.getByRole('button', { name: 'Stop stage' }).hasAttribute('disabled')).toBe(false)
+
+  const [understand, inspect] = current.stages
+  rerender(<WorkflowView {...props} flow={{ ...current, stages: [understand, { ...inspect, status: 'running' }] }} />)
+  expect(changes()[0].hasAttribute('disabled')).toBe(false)
+  rerender(<WorkflowView {...props} flow={{ ...current, stages: [{ ...understand, status: 'running' }, inspect] }} />)
+  expect(changes()[0].hasAttribute('disabled')).toBe(false)
+})
+
+it('keeps an open change request while a later stage uses its inputs', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post').mockResolvedValue(flow)
+  const scope = { ...flow.stages[0], status: 'completed' as const }
+  const ready = { ...flow, stages: [scope] }
+  const { rerender } = render(<WorkflowView {...props} flow={ready} />)
+  const changes = () => screen.getByRole('button', { name: 'Request changes' })
+  await user.click(changes())
+  await user.type(screen.getByRole('textbox'), 'Cover retry')
+  const active = running(['one'])
+  active.stages = [scope, { ...active.stages[0], id: 'writing', stage: 'describe' }]
+  rerender(<WorkflowView {...props} flow={active} />)
+  expect(screen.getByRole('alert').textContent).toContain('Describe cases')
+  await user.click(changes())
+  expect(post).not.toHaveBeenCalled()
+  rerender(<WorkflowView {...props} flow={ready} />)
+  expect(screen.getByDisplayValue('Cover retry')).toBeTruthy()
+  await user.click(changes())
+  expect(post).toHaveBeenCalledOnce()
+})
+
 it('shows ongoing parallel work while the ordered progress count is unchanged', () => {
   const stage = running(['one', 'two'])
   Object.assign(stage.stages[0], { completed: 1, spent: 5, allowance: 12 })

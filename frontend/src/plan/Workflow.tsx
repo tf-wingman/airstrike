@@ -14,6 +14,7 @@ const stageNames: Record<Stage, string> = {
   implement: 'Implement tests',
   maintain: 'Analyze results and propose maintenance',
 }
+const stageOrder = Object.keys(stageNames) as Stage[]
 
 const statusLabels = {
   pending: ['Pending', Circle],
@@ -136,19 +137,20 @@ interface EditorProps {
   path: string
   command: Command
   stale: boolean
+  blocked?: string
   close: (result?: Workflow) => void
   onDirty: Props['onDirty']
 }
 
 /** Keep the assignment and active turn IDs that the user saw when they opened the form. */
-function CommandForm({ path, command, stale, close, onDirty }: EditorProps) {
+function CommandForm({ path, command, stale, blocked, close, onDirty }: EditorProps) {
   const [instruction, setInstruction] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const previous = useRef<{ request_id: string; instruction: string } | null>(null)
   const { action } = command
   const required = action === 'changes' || action === 'steer'
-  const disabled = stale || busy || (required && !instruction.trim())
+  const disabled = stale || !!blocked || busy || (required && !instruction.trim())
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -195,6 +197,7 @@ function CommandForm({ path, command, stale, close, onDirty }: EditorProps) {
         </label>
       )}
       {stale && <p className="error" role="alert">The assignment changed. Keep a copy of your text and reopen the action.</p>}
+      {!stale && blocked && <p role="alert">{blocked}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button className="primary" disabled={disabled}>{busy ? 'Sending…' : controls[action]}</button>
@@ -233,11 +236,11 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
     open(view, item.revision)
   }
 
-  function actions(item: Assignment) {
+  function actions(item: Assignment, blocked?: string) {
     if (!flow || readOnly) return null
     const control = (action: Exclude<keyof typeof controls, 'start'>, disabled = false) => (
       <button className={action === 'approve' ? 'small primary' : 'small'}
-        disabled={busy || disabled} onClick={event => begin({
+        disabled={busy || !!blocked || disabled} title={blocked} aria-description={blocked} onClick={event => begin({
           action, workflow: flow.id, assignment: item, base: inputRevision,
         }, event.currentTarget)}>
         {controls[action]}
@@ -293,8 +296,14 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
         </details>
       )}
       <ol className="plan-timeline">
-        {(Object.keys(stageNames) as Stage[]).map((stage, index) => {
+        {stageOrder.map((stage, index) => {
           const item = preview ? undefined : flow.stages.find(entry => entry.stage === stage)
+          // The two inventories are independent. All later stages use earlier results.
+          const dependent = item && (item.status === 'completed' || item.status === 'failed' || item.status === 'stopped')
+            ? flow?.stages.find(entry => entry.status === 'running' && entry.stage !== 'inspect'
+              && stageOrder.indexOf(entry.stage) > index)
+            : undefined
+          const blocked = dependent ? `Wait for “${stageNames[dependent.stage]}” to finish or stop that stage first.` : undefined
           const [status, Icon] = statusLabels[item?.status ?? 'pending']
           const active = command && command.action !== 'start' && command.assignment.stage === stage ? command : undefined
           return (
@@ -306,7 +315,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                   <strong>{stageNames[stage]}</strong>
                   <span>{item ? status : !preview ? 'Unavailable' : !profile ? 'Settings unavailable'
                     : profile.workflow[stage] ? 'Automatic' : 'Wait for me'}</span>
-                  {item && <div className="actions" hidden={!!active}>{actions(item)}</div>}
+                  {item && <div className="actions" hidden={!!active}>{actions(item, blocked)}</div>}
                 </div>
                 {preview && stage === 'inspect' && (!product.source || !product.inspect_tests) && (
                   <p className="plan-stage-detail muted">Existing test access is {product.inspect_tests ? 'unavailable' : 'withheld'}.</p>
@@ -349,7 +358,7 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                   </div>
                 )}
                 {active && (
-                  <CommandForm path={path} command={active} close={close} onDirty={onDirty}
+                  <CommandForm path={path} command={active} close={close} onDirty={onDirty} blocked={blocked}
                     stale={readOnly || item?.id !== active.assignment.id || item.status !== active.assignment.status
                       || (active.action !== 'steer' && active.action !== 'stop' && inputRevision !== active.base)
                       || (active.action === 'steer' && item.active_turns.join() !== active.assignment.active_turns.join())} />
