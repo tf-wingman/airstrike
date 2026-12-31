@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::inventory::digest;
+use crate::linking::{chain, linked_id};
 use crate::prompt::{Draft, Response, Task};
 use crate::{Assignment, DESIGN_PATH, Design};
 
@@ -158,7 +159,9 @@ impl Delivery {
                 .any(|a| a.id == s.case_id && a.revision == s.revision)),
             "Journey refers to an unassigned case or revision."
         );
-        self.journeys.insert(journey.id.clone(), journey);
+        // A correction can replace the same path. Other variants or step
+        // sequences can start at this case and must survive independently.
+        self.journeys.insert(chain(&journey)?, journey);
         Ok(())
     }
 
@@ -289,7 +292,19 @@ impl Delivery {
     pub async fn batch_procedures(&mut self, ctx: &Stage) -> Result<()> {
         // A referenced case may have needed a second turn. Resolve journeys
         // only against the final set of successfully validated assignments.
-        for (id, journey) in std::mem::take(&mut self.journeys) {
+        let mut primary = BTreeMap::new();
+        for (signature, mut journey) in std::mem::take(&mut self.journeys) {
+            // Retain the original ID for its existing path. For a new family
+            // the first signature in sorted order gets the short ID.
+            let original = primary.entry(journey.id.clone()).or_insert_with(|| {
+                ctx.json::<Procedure>(&format!("procedures/{}.json", journey.id))
+                    .and_then(|saved| chain(&saved))
+                    .unwrap_or_else(|_| signature.clone())
+            });
+            if *original != signature {
+                journey.id = linked_id(&signature);
+            }
+            let id = journey.id.clone();
             if let Err(error) = self.procedure(ctx, journey).await {
                 self.index
                     .gaps
@@ -420,6 +435,69 @@ mod tests {
         assert!(!out.files.contains_key("cases/missing.json"));
         assert!(out.message.contains("Procedures changed · 1"));
         assert_eq!(out.files.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn preserve_distinct_variant_paths_and_their_existing_ids() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, mut reply) = answer();
+        let draft = &mut reply.drafts[0];
+        let mut case: Case = serde_json::from_str(&draft.record).unwrap();
+        let mut second = case.variants[0].clone();
+        second.id = "guest".into();
+        draft.links[0].variant_ids.push(second.id.clone());
+        case.variants.push(second);
+        draft.record = serde_json::to_string(&case).unwrap();
+        let mut guest: Procedure = serde_json::from_str(&reply.procedures[0]).unwrap();
+        for step in &mut guest.steps {
+            step.variant_id = "guest".into();
+        }
+        reply
+            .procedures
+            .push(serde_json::to_string(&guest).unwrap());
+        reply.procedures.push(reply.procedures[0].clone());
+
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        assert!(
+            delivery
+                .receive(std::slice::from_ref(&job), reply)
+                .is_empty()
+        );
+        let out = finish(delivery, &ctx).await;
+        assert!(out.gaps.is_empty(), "{:?}", out.gaps);
+        let mut ids = BTreeSet::new();
+        let mut variants = BTreeSet::new();
+        let mut alternate = None;
+        for (path, text) in &out.files {
+            let file = ctx.tests.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+            if path.starts_with("procedures/") {
+                let path: Procedure = serde_json::from_str(text).unwrap();
+                ids.insert(path.execution_case(std::slice::from_ref(&case)).unwrap().id);
+                variants.insert(path.steps[0].variant_id.clone());
+                if path.id != "journey-rename" {
+                    alternate = Some(path);
+                }
+            }
+        }
+        assert_eq!(ids.len(), 2);
+        assert_eq!(variants, BTreeSet::from(["viewer".into(), "guest".into()]));
+
+        // A later response may contain only the second path. Its revision must
+        // not take over the short ID or recreate the already saved procedure.
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        let mut alternate = alternate.unwrap();
+        alternate.id = "journey-rename".into();
+        let mut reply = answer().1;
+        reply.drafts[0].record = serde_json::to_string(&case).unwrap();
+        reply.drafts[0].links[0].variant_ids.push("guest".into());
+        reply.procedures = vec![serde_json::to_string(&alternate).unwrap()];
+        assert!(delivery.receive(&[job], reply).is_empty());
+        let out = finish(delivery, &ctx).await;
+        assert!(out.gaps.is_empty(), "{:?}", out.gaps);
+        assert!(!out.files.keys().any(|p| p.starts_with("procedures/")));
     }
 
     #[tokio::test]

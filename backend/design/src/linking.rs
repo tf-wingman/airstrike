@@ -17,13 +17,17 @@ const CASE_BYTES: usize = 96_000;
 
 /// A change of revision, title or handoff wording does not create a second
 /// user task. A different variant or step sequence can.
-fn chain(p: &Procedure) -> Result<String> {
+pub(crate) fn chain(p: &Procedure) -> Result<String> {
     digest(
         &p.steps
             .iter()
             .map(|s| (&s.case_id, &s.variant_id, &s.step_id))
             .collect::<Vec<_>>(),
     )
+}
+
+pub(crate) fn linked_id(signature: &str) -> String {
+    format!("journey-link-{}", &signature[..16])
 }
 
 #[derive(Default)]
@@ -195,7 +199,7 @@ impl Review {
             if self.known.contains_key(&signature) {
                 return Ok(());
             }
-            proposal.id = format!("journey-link-{}", &signature[..16]);
+            proposal.id = linked_id(&signature);
             ensure!(
                 !delivery.index.procedures.contains_key(&proposal.id),
                 "Preserved earlier procedure."
