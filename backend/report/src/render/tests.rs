@@ -254,6 +254,7 @@ fn property_trials_need_the_configured_generator() {
     ] {
         let attempt = &mut run.results[0].attempts[0];
         attempt.trials = if generator == "fixed" { 0 } else { actual };
+        attempt.checks[0].expected = Some(plan.cases[0].generation_expectation());
         attempt.checks[0].actual = Some(json!({
             "generator":generator,"actual":actual,"replay":"seed 3"
         }));
@@ -270,6 +271,11 @@ fn property_trials_need_the_configured_generator() {
                 .contains(&format!("data-label=\"Trials\">{expected}</td>"))
         );
     }
+    let attempt = &mut run.results[0].attempts[0];
+    attempt.trials = 0;
+    attempt.checks[0].manual_by = "reviewer".into();
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    assert!(output.summary_md.contains("| 1 | 1 | Unknown | 1 |"));
 }
 
 #[test]

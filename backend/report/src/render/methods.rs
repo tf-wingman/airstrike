@@ -1,6 +1,6 @@
 use super::{AttemptResult, Case, Document, VariantResult, View, text};
 use crate::coverage::checked;
-use airstrike_methods::{pairwise_coverage, property_coverage};
+use airstrike_methods::pairwise_coverage;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,12 +79,8 @@ impl View<'_> {
         let Some(case) = self.case(row).filter(|case| case.method == "property") else {
             return Some(attempt.trials);
         };
-        let parameters = json!(case.parameters);
-        let mut recorded = attempt.checks.iter().filter_map(|check| {
-            property_coverage(&parameters, check.actual.as_ref()?).ok()?["actual"].as_u64()
-        });
-        let count = recorded.next()?;
-        (count == attempt.trials && recorded.all(|n| n == count)).then_some(count)
+        let (count, _) = attempt.observed_trials(case)?;
+        (count == attempt.trials).then_some(count)
     }
 
     pub(super) fn trial_total(&self) -> String {

@@ -38,7 +38,7 @@
   {
     "id":"property","version":1,"title":"Property-based testing",
     "applicability":"Many inputs obey an independently stated rule that a bounded generator can exercise.",
-    "instructions":"Define the domain, generator, rule, trial limit and replay procedure. Generate inputs with the native harness. Require an invariant check and a generation check. The generation check expects an object with generator, actual and replay. Copy these values from parameters.generator, parameters.trials and parameters.replay. Record the actual checked trial count and replay seed together as evidence. Save failing inputs. A fixed fallback gives no generated coverage.",
+    "instructions":"Define the domain, generator, rule, trial limit and replay procedure. Generate inputs with the native harness. Require two native checks. Use the invariant check for failure_check. The separate generation check expects an object with generator, actual and replay. Copy these values from parameters.generator, parameters.trials and parameters.replay. Record the actual checked trial count and replay seed together as evidence. Save failing inputs. A fixed fallback gives no generated coverage.",
     "required":["domain","generator","rule","trials","replay"],"example":{"domain":"Whole numbers 1..100","generator":"bounded_int","rule":"Output is positive","trials":100,"replay":"seed 10"}
   },
   {

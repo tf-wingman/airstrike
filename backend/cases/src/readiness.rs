@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::{AUTOMATED_COMPARISONS, Case, Check, MANUAL_COMPARISONS, Step};
 
@@ -124,9 +125,40 @@ impl Case {
         Ok(())
     }
 
+    /// A generated trial count describes the run. It cannot also prove the rule.
+    pub fn generation_expectation(&self) -> Value {
+        json!({
+            "generator": self.parameters.get("generator"),
+            "actual": self.parameters.get("trials"),
+            "replay": self.parameters.get("replay"),
+        })
+    }
+
     fn validate_method(&self) -> Result<()> {
         let parameters = serde_json::to_value(&self.parameters)?;
         airstrike_methods::validate(&self.method, &self.implementation, &parameters)?;
+        if self.method == "property" {
+            let expected = self.generation_expectation();
+            for row in self.resolve_all()? {
+                let mut native = row
+                    .steps
+                    .iter()
+                    .filter(|s| !s.cleanup)
+                    .flat_map(|s| &s.checks)
+                    .filter(|c| c.required && c.manual_by.is_empty() && c.expected.is_some());
+                ensure!(
+                    native
+                        .clone()
+                        .any(|c| c.comparison == "eq" && c.expected.as_ref() == Some(&expected)),
+                    "Add a required native generation check with expected {expected}."
+                );
+                ensure!(
+                    native.any(|c| c.expected.as_ref() != Some(&expected)
+                        && (self.failure_check.is_empty() || c.id == self.failure_check)),
+                    "Add a separate required native invariant check. Use its ID for failure_check."
+                );
+            }
+        }
         if matches!(self.method.as_str(), "decision_table" | "pairwise") {
             let mut variants = serde_json::to_value(&self.variants)?;
             if self.method == "decision_table" {
@@ -280,7 +312,6 @@ impl Case {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn example() -> Case {
         Case::parse(include_str!("rename.json")).unwrap()
@@ -454,7 +485,15 @@ mod tests {
             "rule":"Viewer cannot change a name", "trials":10, "replay":"seed 7"
         }))
         .unwrap();
+        assert!(case.validate(Mode::Implement).is_err());
+        let mut generated = case.steps[1].checks[0].clone();
+        generated.id = "generated".into();
+        generated.expected = Some(json!({"generator":"names","actual":10,"replay":"seed 7"}));
+        case.steps[1].checks.push(generated);
         assert!(case.validate(Mode::Implement).is_ok());
+        case.steps[1].checks[1].manual_by = "Reviewer".into();
+        assert!(case.validate(Mode::Accept).is_err());
+        case.steps[1].checks[1].manual_by.clear();
         case.parameters.remove("replay");
         assert!(case.validate(Mode::Implement).is_err());
     }

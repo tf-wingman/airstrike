@@ -231,19 +231,47 @@ impl AttemptResult {
         }
     }
 
-    fn settle(&mut self, case: &Case) {
-        let mut generated = true;
-        if case.method == "property" {
-            let parameters = json!(case.parameters);
-            let mut counts = self.checks.iter().filter_map(|c| {
+    /// Count native generator evidence only. A missing count is not a measured zero.
+    pub fn observed_trials(&self, case: &Case) -> Option<(u64, bool)> {
+        if case.method != "property" || !self.started || self.native_outcome.is_none() {
+            return None;
+        }
+        let expected = case.generation_expectation();
+        let parameters = json!(case.parameters);
+        let mut counts = self
+            .checks
+            .iter()
+            .filter(|c| {
+                c.required
+                    && !c.cleanup
+                    && c.manual_by.is_empty()
+                    && c.manual.is_none()
+                    && c.comparison == "eq"
+                    && c.expected.as_ref() == Some(&expected)
+            })
+            .filter_map(|c| {
                 let result =
                     airstrike_methods::property_coverage(&parameters, c.actual.as_ref()?).ok()?;
                 Some((result["actual"].as_u64()?, result["complete"].as_bool()?))
             });
-            (self.trials, generated) = counts.next().unwrap_or((0, false));
-            if counts.any(|value| value != (self.trials, generated)) {
-                (self.trials, generated) = (0, false);
-            }
+        let first = counts.next()?;
+        counts.all(|other| other == first).then_some(first)
+    }
+
+    fn settle(&mut self, case: &Case) {
+        let mut generated = true;
+        if case.method == "property" {
+            (self.trials, generated) = self.observed_trials(case).unwrap_or((0, false));
+            let expected = case.generation_expectation();
+            generated &= self.checks.iter().any(|c| {
+                c.required
+                    && !c.cleanup
+                    && c.manual_by.is_empty()
+                    && c.manual.is_none()
+                    && c.expected.is_some()
+                    && c.expected.as_ref() != Some(&expected)
+                    && (case.failure_check.is_empty() || c.check_id == case.failure_check)
+            });
         }
         // Keep a failed behavior or native assertion as the primary reason
         // even when a required cleanup observation also failed.
@@ -284,7 +312,9 @@ impl AttemptResult {
             self.reason = format!("{} at {}. {}", check.check_id, check.step_id, check.reason);
         } else if !generated {
             self.outcome = Unverified;
-            self.reason = "Missing or inconsistent trial count, generator or replay data".into();
+            self.reason =
+                "Missing or inconsistent native invariant, trial count, generator or replay data"
+                    .into();
         } else {
             self.outcome = Passed;
             self.reason.clear();
@@ -820,7 +850,7 @@ mod tests {
 
     #[test]
     fn a_property_pass_requires_generation_evidence() {
-        let (mut case, binding, mut row, mut native) = sample();
+        let (mut case, mut binding, mut row, mut native) = sample();
         case.method = "property".into();
         case.parameters = serde_json::from_value(
             airstrike_methods::method("property")
@@ -836,11 +866,36 @@ mod tests {
         assert_eq!(row.attempts[0].trials, 0);
         let evidence = json!({"generator":"bounded_int","actual":100,"replay":"seed 10"});
         case.steps[1].checks[0].expected = Some(evidence.clone());
-        native.observations[0].actual = evidence;
+        native.observations[0].actual = evidence.clone();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert_eq!(row.attempts[1].trials, 100);
+
+        let mut invariant = case.steps[1].checks[0].clone();
+        invariant.id = "positive".into();
+        invariant.expected = Some(json!(true));
+        case.steps[1].checks.push(invariant);
+        case.failure_check = "positive".into();
+        binding.check_ids.push("positive".into());
+        let mut observed = native.observations[0].clone();
+        observed.check_id = "positive".into();
+        observed.actual = json!(true);
+        native.observations.push(observed);
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Passed);
-        assert_eq!(row.attempts[1].trials, 100);
+
+        // A manual entry cannot supply trial counts for a native invariant.
+        case.steps[1].checks[0].manual_by = "reviewer".into();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        let mut review = observation();
+        review.attempt = 4;
+        review.actual = evidence;
+        row.observe(&case, review).unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert_eq!(row.attempts[3].trials, 0);
     }
 
     #[test]

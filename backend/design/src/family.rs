@@ -4,7 +4,6 @@ use airstrike_cases::Case;
 use airstrike_planner::Obligation;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 /// The planner groups observations that can use the same steps. IDs, revisions
 /// and the selected method come from that assignment, never from free text.
@@ -122,23 +121,6 @@ impl Assignment {
             case.variants.iter().all(|v| linked.contains(&v.id)),
             "Link every variant to a selected obligation."
         );
-        if case.method == "property" {
-            let expected = json!({
-                "generator":case.parameters["generator"],
-                "actual":case.parameters["trials"],
-                "replay":case.parameters["replay"]
-            });
-            for resolved in case.resolve_all()? {
-                ensure!(
-                    resolved.steps.iter().flat_map(|s| &s.checks).any(|c| c.id
-                        != case.failure_check
-                        && c.comparison == "eq"
-                        && checks.contains(&c.id)
-                        && c.expected.as_ref() == Some(&expected)),
-                    "Add a required generation check with expected {expected}, separate from failure_check."
-                );
-            }
-        }
         Ok(())
     }
 }
@@ -146,6 +128,7 @@ impl Assignment {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use serde_json::json;
 
     pub(crate) fn fixture() -> (Assignment, serde_json::Value, Link) {
         let work = Assignment {
