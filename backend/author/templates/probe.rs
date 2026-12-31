@@ -112,4 +112,14 @@ impl Probe {
         self.event(&format!("\"step_id\":\"{step}\",\"check_id\":\"{id}\",\"actual\":{actual_json},\"outcome\":\"{outcome}\""));
         assert!(passed, "Observation {id} did not match");
     }
+
+    // Rust's test harness has no runtime skip. Return from exercise after
+    // this event. The executor reports this required observation as blocked.
+    pub fn blocked(&self, id: &str, reason: &str) {
+        let step = self.entry(id).1;
+        self.event(&format!(
+            "\"step_id\":\"{step}\",\"check_id\":\"{id}\",\"actual\":null,\"outcome\":\"blocked\",\"reason\":{}",
+            Self::string(reason)
+        ));
+    }
 }

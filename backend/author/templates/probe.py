@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import pytest
 
 
 class Probe:
@@ -33,6 +34,11 @@ class Probe:
         if check.get("output"):
             return self._outputs[check["output"]]
         return check["expected"]
+
+    def blocked(self, check_id, reason):
+        self._event(step_id=self._checks[check_id]["step"], check_id=check_id,
+                    actual=None, outcome="blocked", reason=reason)
+        pytest.skip(reason)
 
     def check(self, check_id, actual, passed=None, trials=0):
         check = self._checks[check_id]

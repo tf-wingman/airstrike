@@ -32,11 +32,17 @@ async fn exercise(runner: &str, code: &str) {
     let mut input = proposal();
     input["runner"] = json!(runner);
     input["code"] = json!(code);
-    input["rows"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"variant_id":"named","check_ids":["title"],"targets":["local"]}));
-    let job = Assignment::prepare(sample(), &[], |_| unreachable!()).unwrap();
+    for id in ["named", "blocked"] {
+        input["rows"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"variant_id":id,"check_ids":["title"],"targets":["local"]}));
+    }
+    let mut case = sample();
+    let mut blocked = case.variants[1].clone();
+    blocked.id = "blocked".into();
+    case.variants.push(blocked);
+    let job = Assignment::prepare(case, &[], |_| unreachable!()).unwrap();
     let output = render(&job, &serde_json::from_value(input).unwrap(), &["local"]).unwrap();
     let profile: RunProfile = serde_json::from_str(
         output
@@ -59,13 +65,13 @@ async fn exercise(runner: &str, code: &str) {
     let list = invoke(temp.path(), profile.collection().unwrap()).await;
     assert_eq!(list.code, Some(0), "{list:?}");
     let discovered = profile.discover(&list.stdout).unwrap();
-    assert_eq!(discovered.len(), 2);
+    assert_eq!(discovered.len(), 3);
     assert!(
         selection.iter().all(|id| discovered.contains(id)),
         "{discovered:?} != {selection:?}"
     );
     let run = invoke(temp.path(), profile.execution(&selection).unwrap()).await;
-    // An intentional mismatch in the second row must survive the failure.
+    // An intentional mismatch must survive the failure.
     assert_ne!(run.code, Some(0), "{run:?}");
     let parsed = profile.parse(
         &selection,
@@ -77,25 +83,29 @@ async fn exercise(runner: &str, code: &str) {
         parsed.issues.is_empty() && parsed.unknown.is_empty(),
         "{parsed:?} {run:?}"
     );
-    assert_eq!(parsed.attempts.len(), 2, "{run:?}");
+    assert_eq!(parsed.attempts.len(), 3, "{run:?}");
     for b in bindings {
         let result = parsed
             .attempts
             .iter()
             .find(|a| a.native_id == b.native_id)
             .unwrap();
-        let verdict = if b.variant_id == "empty" {
-            Outcome::Passed
-        } else {
-            Outcome::Failed
+        let (native, observation) = match b.variant_id.as_str() {
+            "empty" => (Outcome::Passed, Outcome::Passed),
+            "blocked" if runner == "cargo" => (Outcome::Passed, Outcome::Blocked),
+            "blocked" => (Outcome::Skipped, Outcome::Blocked),
+            _ => (Outcome::Failed, Outcome::Failed),
         };
-        assert_eq!(result.outcome, verdict, "{run:?}");
+        assert_eq!(result.outcome, native, "{run:?}");
         assert_eq!(result.observations.len(), 1, "{run:?}");
         let o = &result.observations[0];
         assert_eq!(o.check_id, "title");
         assert_eq!(o.step_id, "send");
         assert_eq!(o.actual, json!(null));
-        assert_eq!(o.outcome, verdict);
+        assert_eq!(o.outcome, observation);
+        if observation == Outcome::Blocked {
+            assert_eq!(o.reason, "Missing product executable");
+        }
     }
 }
 
@@ -105,6 +115,8 @@ async fn generated_pytest_selectors_and_assertions() {
     exercise(
         "pytest",
         r#"def exercise(probe):
+    if probe.variant == "blocked":
+        return probe.blocked("title", "Missing product executable")
     assert (probe.fixtures / "sample.json").is_file()
     probe.check("title", None)
 "#,
@@ -118,6 +130,9 @@ async fn generated_cargo_selectors_and_assertions() {
     exercise(
         "cargo",
         r#"fn exercise(probe: &Probe) {
+        if probe.variant == "blocked" {
+            return probe.blocked("title", "Missing product executable");
+        }
         assert!(probe.fixtures.join("sample.json").is_file());
         assert_eq!(probe.expected("title"), probe.input("title"));
         probe.check("title", "null", probe.expected("title") == "null");
@@ -132,6 +147,7 @@ async fn generated_playwright_selectors_and_assertions() {
     exercise(
         "playwright",
         r#"async function exercise(probe, page) {
+        if (probe.variant === 'blocked') return probe.blocked('title', 'Missing product executable')
         await page.setContent('<h1>Document</h1>')
         probe.check('title', await page.locator('h1').getAttribute('title'))
     }"#,

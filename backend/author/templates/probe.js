@@ -13,6 +13,7 @@ class Probe {
     this.product = process.env.AIRSTRIKE_PRODUCT || '/product'
     this.fixtures = path.resolve(row.fixtures)
     this._id = nativeId
+    this._info = info
     this._attempt = info.retry + 1
     this._checks = row.checks
     this._outputs = new Map()
@@ -38,6 +39,11 @@ class Probe {
     if (!check.output) return check.expected
     assert(this._outputs.has(check.output), 'Missing earlier output')
     return this._outputs.get(check.output)
+  }
+
+  blocked(id, reason) {
+    this._event({ step_id: this._checks[id].step, check_id: id, actual: null, outcome: 'blocked', reason })
+    this._info.skip(true, reason)
   }
 
   check(id, actual, passed, trials = 0) {
