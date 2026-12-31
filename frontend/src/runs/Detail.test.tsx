@@ -146,3 +146,16 @@ it('opens the selected report snapshot and treats log contents as text', async (
   expect(log.children).toHaveLength(0)
   expect(requests.at(-1)).toBe('/api/projects/sample/runs/r1/files/log.md')
 })
+
+it('offers recovery until the executor has accounted for interrupted work', async () => {
+  const props = page({ run: 'r1' })
+  const result = { state: 'interrupted', issues: [], unknown: [], results: [], elapsed_ms: 3, runner_ms: 2 }
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...run, status: 'interrupted', error: 'Worker disconnected' }))
+    .mockResolvedValueOnce(Response.json({ ...run, status: 'interrupted', result, error: '' }))
+    .mockResolvedValueOnce(Response.json({ ...run, status: 'interrupted', result, error: '' })))
+  render(<Runs {...props} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Recover' }))
+  expect(await screen.findByText('Assignments · 0 of 0')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull()
+})

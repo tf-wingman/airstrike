@@ -8,7 +8,7 @@ import { Reports } from './Reports'
 import { SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
 import { count, projectPath, purposes } from './campaign'
-import { active, fileUrl, type Counts, type Run } from './run'
+import { active, fileUrl, needsRecovery, type Counts, type Run } from './run'
 import type { Observation, Outcome } from './results'
 import './detail.css'
 
@@ -66,8 +66,8 @@ function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refre
       {run.status === 'running' && <button onClick={() => control('pause')}><Pause aria-hidden="true" />Pause</button>}
       {run.status === 'paused' && <button onClick={() => control('resume')}><Play aria-hidden="true" />Resume</button>}
       {active(run) && run.status !== 'stopping' && <button className="danger" onClick={() => control('stop')}><Square aria-hidden="true" />Stop</button>}
-      {['interrupted', 'failed'].includes(run.status) && <button onClick={() => control('recover')}><RefreshCw aria-hidden="true" />Recover</button>}
-      {['stopped', 'completed'].includes(run.status) && run.result?.results.some(row => row.outcome !== 'passed') &&
+      {needsRecovery(run) && <button onClick={() => control('recover')}><RefreshCw aria-hidden="true" />Recover</button>}
+      {!active(run) && !needsRecovery(run) && run.result?.results.some(row => row.outcome !== 'passed') &&
         <button onClick={() => control('retry')}><RotateCcw aria-hidden="true" />Retry eligible work</button>}
     </fieldset>
     {error && <p role="alert" className="error">{error}</p>}
@@ -105,7 +105,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     (!search || [row.case_id, row.variant_id, row.native_id, row.reason].join(' ').toLowerCase().includes(search.toLowerCase().trim())),
   ) ?? []
 
-  const observe = ['completed', 'stopped'].includes(run.status) ? async (observation: Observation) => {
+  const observe = !active(run) && !needsRecovery(run) ? async (observation: Observation) => {
     await api.post(path + '/observe', { ...observation, generation: run.generation })
     reload()
   } : undefined
@@ -123,6 +123,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
       {error && <p role="alert" className="error">{error} <button className="link" onClick={reload}>Refresh</button></p>}
       {run.error && <p role="alert" className="error">{run.error}</p>}
       {active(run) && <Progress run={run} />}
+      {active(run) && run.counts && <p className="notice">The results below are from the previous report. Work is still in progress.</p>}
       {run.counts && <Coverage counts={run.counts} />}
       <div className="run-builds">
         <p><strong>Targets</strong> · {run.targets?.map(item => item.id + ' (' + item.build + ')').join(', ') || selection.targets.join(', ')}</p>

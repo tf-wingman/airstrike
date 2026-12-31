@@ -25,6 +25,7 @@ export interface Run {
   targets: { id: string; build: string }[]
   progress: Progress | null
   result?: {
+    state: string
     results: VariantResult[]
     issues: string[]
     unknown: string[]
@@ -39,6 +40,12 @@ export interface Run {
 
 export function active(run: Run) {
   return ['queued', 'running', 'paused', 'stopping'].includes(run.status)
+}
+
+/** Recovery may finish with uncertain work that must stay interrupted. */
+export function needsRecovery(run: Run) {
+  return run.status === 'failed' ||
+    (run.status === 'interrupted' && (run.result?.state !== 'interrupted' || !!run.error))
 }
 
 export function fileUrl(path: string, file: string) {
