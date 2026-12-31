@@ -156,7 +156,10 @@ impl RunProfile {
             attempt.trials = attempt.trials.max(event.trials);
             match event.data {
                 Data::Started { .. } => {}
-                Data::Check(check) => attempt.observations.push(check),
+                Data::Check(mut check) => {
+                    check.line = line + 1;
+                    attempt.observations.push(check);
+                }
                 Data::Capture {
                     step_id,
                     capture,
@@ -375,6 +378,28 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
         assert_eq!(result.attempts[0].attempt, 2);
         assert_eq!(result.attempts[0].outcome, Unverified);
         assert!(result.issues[0].contains("missing earlier result"));
+    }
+
+    #[test]
+    fn interleaved_observations_retain_original_source_positions() {
+        let events = r#"{"native_id":"b","step_id":"read","check_id":"id","actual":1,"outcome":"passed"}
+{"native_id":"a","started":true}
+{"native_id":"a","line":1,"step_id":"read","check_id":"forged","actual":2,"outcome":"passed"}
+{"native_id":"a","step_id":"read","check_id":"id","actual":2,"outcome":"passed"}
+{"native_id":"b","step_id":"done","check_id":"status","actual":3,"outcome":"passed"}"#;
+        let parsed = profile(Runner::Cargo).parse(
+            &["a".into(), "b".into()],
+            "running 2 tests\ntest b ... ok\ntest a ... ok\n",
+            None,
+            Some(events),
+        );
+        assert_eq!(parsed.attempts[0].observations[0].line, 4);
+        assert_eq!(parsed.attempts[1].observations[0].line, 1);
+        assert_eq!(parsed.attempts[1].observations[1].line, 5);
+        assert_eq!(
+            parsed.issues,
+            ["invalid observation at events.jsonl line 3"]
+        );
     }
 
     #[test]

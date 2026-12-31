@@ -89,6 +89,9 @@ pub struct Invocation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Observation {
+    /// One-based events.jsonl line assigned by the parser, never by the test.
+    #[serde(skip)]
+    pub line: usize,
     pub step_id: String,
     pub check_id: String,
     pub actual: Value,
