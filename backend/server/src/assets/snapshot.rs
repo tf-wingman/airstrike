@@ -1,0 +1,228 @@
+//! Rebuild the review view and campaign inputs from one immutable Git snapshot.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use airstrike_cases::{Case, Diagnostic, Mode, Procedure, Suite};
+use airstrike_repo::Repo;
+use airstrike_runner::{Binding, RunProfile};
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+
+use super::{design, edit};
+
+/// Project-scoped keys returned from the append-only review ledger.
+pub(super) type Decisions = BTreeSet<(String, i64, Vec<u8>)>;
+
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct Tree {
+    pub head: String,
+    pub revision: String,
+    pub suites: Vec<Suite>,
+    pub cases: Vec<Case>,
+    pub procedures: Vec<Procedure>,
+    pub profiles: Vec<RunProfile>,
+    pub bindings: Vec<Binding>,
+    pub accepted: BTreeMap<String, u32>,
+    pub diagnostics: BTreeMap<String, Vec<Diagnostic>>,
+    pub files: Vec<String>,
+    pub issues: Vec<String>,
+}
+
+impl Tree {
+    pub(super) fn load(
+        repo: &Repo,
+        revision: Option<String>,
+        decisions: Decisions,
+    ) -> Result<Self> {
+        let head = repo.head()?;
+        let revision = revision
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| head.clone());
+        let files = repo.list(&revision, "")?;
+        let mut tree = Self {
+            head,
+            revision,
+            ..Self::default()
+        };
+        for path in &files {
+            if let Err(error) = tree.read_document(repo, path) {
+                // A broken external record cannot hide or grant approval to another case.
+                tree.issues.push(format!("{path}: {error:#}"));
+            }
+        }
+        tree.files = files;
+        tree.link_reviews(repo, decisions);
+        Ok(tree)
+    }
+
+    fn read_document(&mut self, repo: &Repo, path: &str) -> Result<()> {
+        let Some((folder, file)) = path.split_once('/') else {
+            return Ok(());
+        };
+        let Some(id) = file.strip_suffix(".json") else {
+            return Ok(());
+        };
+        let data = || repo.read(&self.revision, path);
+        match folder {
+            "cases" => {
+                let case: Case = serde_json::from_slice(&data()?)?;
+                ensure!(id == case.id, "Case ID does not match the path.");
+                case.validate(Mode::Draft)?;
+                self.cases.push(case);
+            }
+            "suites" => {
+                let suite: Suite = serde_json::from_slice(&data()?)?;
+                ensure!(id == suite.id, "Suite ID does not match the path.");
+                suite.validate()?;
+                self.suites.push(suite);
+            }
+            "procedures" => {
+                let procedure: Procedure = serde_json::from_slice(&data()?)?;
+                ensure!(id == procedure.id, "Procedure ID does not match the path.");
+                edit::resolve_procedure(repo, &self.revision, &procedure)?;
+                self.procedures.push(procedure);
+            }
+            "profiles" => {
+                let profile: RunProfile = serde_json::from_slice(&data()?)?;
+                ensure!(id == profile.id, "Profile ID does not match the path.");
+                profile.validate()?;
+                self.profiles.push(profile);
+            }
+            "bindings" => {
+                let bindings: Vec<Binding> = serde_json::from_slice(&data()?)?;
+                for binding in &bindings {
+                    binding.validate()?;
+                }
+                self.bindings.extend(bindings);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) {
+        let suites: BTreeMap<_, _> = self.suites.iter().map(|s| (&s.id, s)).collect();
+        for suite in &self.suites {
+            if let Err(error) = suite.validate_cases(&self.cases) {
+                self.issues
+                    .push(format!("suites/{}.json: {error:#}", suite.id));
+            }
+        }
+        for case in &self.cases {
+            let mut issues = case.diagnostics();
+            let accepted = suites
+                .get(&case.suite_id)
+                .with_context(|| format!("Missing primary suite {}.", case.suite_id))
+                .and_then(|suite| design::digest(repo, &self.revision, case, suite))
+                .map(|digest| {
+                    decisions.contains(&(case.id.clone(), i64::from(case.revision), digest))
+                });
+            match accepted {
+                Err(err) => issues.push(Diagnostic {
+                    path: "references".into(),
+                    message: err.to_string(),
+                    blocking: false,
+                }),
+                Ok(true) if issues.is_empty() => {
+                    self.accepted.insert(case.id.clone(), case.revision);
+                }
+                _ => {}
+            }
+            self.diagnostics.insert(case.id.clone(), issues);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_repo::Change;
+    use serde_json::json;
+
+    #[test]
+    fn rebuild_at_git_revision_without_inheriting_approval_or_losing_pinned_steps() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("app");
+        std::fs::create_dir(&root).unwrap();
+        let repo = Repo::open(&root, None, &temp.path().join("tests")).unwrap();
+        let base = repo.init().unwrap();
+        let suite = json!({
+            "schema_version":1, "id":"documents", "revision":1,"title":"Read documents",
+            "purpose":"Read a document.", "boundary":"API","setup":"Sign in.", "case_ids":["read"]
+        });
+        let mut case = json!({
+            "schema_version":1,"id":"read","suite_id":"documents","revision":1,
+            "title":"Read a document","obligation_ids":["read-permission"],
+            "setup":"Sign in.","actor":"Owner","operation":"read","boundary":"API",
+            "guarantee":"The owner can read.","basis":"Owner policy.","risk":"Access denied.",
+            "method":"example","implementation":"service","cleanup":"Sign out.",
+            "variants":[{"id":"default"}],
+            "steps":[{"id":"request","action":"GET the record.","checks":[
+                {"id":"status","observed":"HTTP status","comparison":"eq","expected":200,"evidence":"Response"}
+            ]}]
+        });
+        let procedure = json!({
+            "schema_version":1,"revision":1,"id":"journey","title":"Read","interface":"API",
+            "outcome":"Document seen","setup":"Sign in.","cleanup":"Sign out.",
+            "steps":[{"case_id":"read","revision":1,"variant_id":"default","step_id":"request",
+                "before":"signed in","after":"read"}]
+        });
+        let files = [
+            Change::write("suites/documents.json", suite.to_string()),
+            Change::write("cases/read.json", case.to_string()),
+            Change::write("procedures/journey.json", procedure.to_string()),
+            Change::write("cases/broken.json", "{ malformed"),
+            Change::write(
+                "profiles/api.json",
+                r#"{"schema_version":1,"id":"api","runner":"pytest"}"#,
+            ),
+            Change::write(
+                "bindings/api.json",
+                r#"[{"profile_id":"api","case_id":"read","revision":1,"variant_id":"default","native_id":"test_read.py::test_read","check_ids":["status"]}]"#,
+            ),
+        ];
+        let initial = repo.commit(&base, "Designer", "Design", &files).unwrap();
+        let tree = Tree::load(&repo, None, Decisions::new()).unwrap();
+        assert_eq!(
+            (
+                tree.suites.len(),
+                tree.cases.len(),
+                tree.bindings.len(),
+                tree.profiles.len()
+            ),
+            (1, 1, 1, 1)
+        );
+        assert!(tree.accepted.is_empty());
+        assert!(tree.diagnostics["read"].is_empty());
+        assert_eq!(tree.issues.len(), 1);
+        assert!(tree.issues[0].contains("cases/broken.json"));
+        let digest = design::digest(&repo, &initial, &tree.cases[0], &tree.suites[0]).unwrap();
+        let accepted = Decisions::from([("read".into(), 1, digest)]);
+
+        case["revision"] = json!(2);
+        case["steps"][0]["id"] = json!("updated");
+        case["steps"][0]["checks"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("expected");
+        let changed = repo
+            .commit(
+                &initial,
+                "Designer",
+                "Revise",
+                &[Change::write("cases/read.json", case.to_string())],
+            )
+            .unwrap();
+        let current = Tree::load(&repo, None, accepted.clone()).unwrap();
+        assert!(current.accepted.is_empty());
+        assert_eq!(current.procedures.len(), 1);
+        assert!(
+            current.diagnostics["read"]
+                .iter()
+                .any(|d| d.path.contains("expected[status]"))
+        );
+        let old = Tree::load(&repo, Some(initial.clone()), accepted).unwrap();
+        assert_eq!(old.accepted["read"], 1);
+        assert_eq!((old.revision, old.head), (initial, changed));
+    }
+}

@@ -1,7 +1,7 @@
 //! A single edit path for direct user changes and Coordinator proposals.
 //! The server chooses the writable document type and increments the revision.
 
-use airstrike_cases::{Case, Mode, Procedure, Suite};
+use airstrike_cases::{Case, Mode, Procedure, ProcedureAction, Suite};
 use airstrike_repo::{Change, Repo};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -91,16 +91,7 @@ pub(crate) fn save(repo: &Repo, user: &str, edit: &Edit, actor: Actor) -> Result
         }
         Some(("procedures", _)) if actor == Actor::User => {
             let mut procedure: Procedure = serde_json::from_value(edit.value.clone())?;
-            let mut cases = Vec::new();
-            let mut seen = BTreeSet::new();
-            for step in &procedure.steps {
-                if seen.insert((&step.case_id, step.revision)) {
-                    let path = format!("cases/{}.json", step.case_id);
-                    let (_, case) = pinned_case(repo, base, &path, step.revision)?;
-                    cases.push(case);
-                }
-            }
-            procedure.validate(&cases)?;
+            resolve_procedure(repo, base, &procedure)?;
             let previous: Option<Procedure> = prior(repo, edit, "procedures", &procedure.id)?;
             procedure.revision = next(
                 procedure.revision,
@@ -186,13 +177,35 @@ fn membership(
     Ok(())
 }
 
-fn read_case(repo: &Repo, base: &str, id: &str) -> Result<Case> {
+pub(super) fn read_case(repo: &Repo, base: &str, id: &str) -> Result<Case> {
     let bytes = repo
         .read(base, &format!("cases/{id}.json"))
         .with_context(|| format!("Case {id} is unavailable."))?;
     let case: Case = serde_json::from_slice(&bytes)?;
     ensure!(case.id == id, "The case ID does not match its path.");
     Ok(case)
+}
+
+pub(super) fn resolve_procedure(
+    repo: &Repo,
+    base: &str,
+    procedure: &Procedure,
+) -> Result<Vec<ProcedureAction>> {
+    let mut cases = Vec::new();
+    let mut seen = BTreeSet::new();
+    for step in &procedure.steps {
+        if seen.insert((&step.case_id, step.revision)) {
+            let case = match read_case(repo, base, &step.case_id) {
+                Ok(case) if case.revision == step.revision => case,
+                _ => {
+                    let path = format!("cases/{}.json", step.case_id);
+                    pinned_case(repo, base, &path, step.revision)?.1
+                }
+            };
+            cases.push(case);
+        }
+    }
+    procedure.resolve(&cases)
 }
 
 /// Resolve a numbered case relative to the selected historical snapshot.
