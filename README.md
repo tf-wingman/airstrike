@@ -1,0 +1,92 @@
+# AirStrike
+
+AirStrike turns product evidence into a test plan, reviewable cases and executable tests.
+The Rust server controls local Codex agents and the test executor. The React workspace
+shows the decisions, the evidence for each check and the work that remains.
+
+## Start a local workspace
+
+Use a Linux workstation with stable Rust, Node.js LTS, Git and local PostgreSQL 18
+or later. The server uses one local operator per instance. Keep it on loopback.
+
+1. Create the `airstrike` database on the existing local PostgreSQL service.
+   The server applies the [migrations](backend/db/migrations) on startup.
+2. For a new installation, copy [the example](conf/airstrike.example.conf)
+   to `conf/airstrike.conf` with mode `0600`. Use TOML syntax. Set the local
+   database credentials and an absolute scratch directory outside the checkout.
+3. Start your local Codex app-server for the default `proxy` transport.
+   AirStrike requests `gpt-6.1-sol` with high reasoning effort. Each assignment
+   receives selected evidence. Remove secrets from the authorized inputs.
+4. Prepare [local runners](backend/sandbox/README.md) or [remote workers](backend/remote/README.md)
+   for the targets that will execute tests. List only installed runners.
+   Set `runners = []` for a manual target.
+5. Build the frontend and start the server from the repository root.
+
+```sh
+npm ci --prefix frontend
+npm run build --prefix frontend
+cargo run --locked -p airstrike
+```
+
+Open http://127.0.0.1:8711/ with the example port. Keep the server running
+while an assessment, campaign or schedule is active.
+
+## Test a product
+
+1. In **Products**, add the source checkout or describe the application, service
+   or package. Use a separate, clean Git checkout or an empty directory for tests.
+   Set the allowed paths, targets and budget. The source snapshot uses committed files.
+2. In **Plan**, start an assessment. Review the operations, coverage decisions and gaps.
+   **My Profile → Workflow** controls which stages need approval. Existing test
+   inspection requires explicit product permission.
+3. In **Suites**, review the setup, variants, checks, cleanup and end-to-end
+   procedures. The writer reads the same [case records](backend/cases/README.md).
+   The Coordinator can edit suite and case descriptions. Only a user can accept
+   the exact design for a release.
+4. In **Runs**, select the variants, procedures and targets. Start a campaign or
+   enable a schedule with a five-field cron expression and time zone. Draft tests
+   can run. A native pass alone cannot verify an unobserved check.
+5. Open a result to inspect attempts, blocked work, cleanup and missing evidence.
+   Reparse saved evidence to apply a parser correction. A retry executes product
+   actions again and keeps the earlier attempts.
+
+## Execution limits
+
+The [executor](backend/executor/README.md) collects and runs selected tests with
+[pytest, Cargo or Playwright Test](backend/runner/README.md). Linux workers isolate
+both operations. They can access a read-only source snapshot, a configured package,
+private scratch space and private loopback. A product URL or application name
+describes the target. It grants no network or machine access.
+
+Use `[[packages]]` in the private configuration to map a test checkout to a
+prebuilt directory. The operator supplies the matching build. The server records
+its content digest. Use manual observations for external deployments, native
+desktops, real devices and privileged operations outside worker capabilities.
+
+## Where to look
+
+| Store | Contents |
+| --- | --- |
+| AirStrike Git repository | [Development specifications](DIRECTIVES/SPECS/README.md), runtime instructions, [catalogs](backend/methods/README.md), server and frontend |
+| Product test Git repository | Analysis, inventory, scope, descriptions, procedures, test code, fixtures, runner profiles and reusable templates |
+| Product test directory under `runs/<run-id>/` | Ignored raw evidence, `log.md`, `summary.md`, `summary.html`, `report.md` and `report.html` |
+| [PostgreSQL](backend/db/airstrike.sql) | Settings, work status, approvals, run summaries, reports and references to local evidence |
+
+AirStrike creates local commits for managed test assets. Publication is separate.
+Keep run output out of Git. A fresh clone restores test assets only.
+
+## Verify a change
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+npm test --prefix frontend
+npm run build --prefix frontend
+```
+
+The server integration tests need a disposable database and an account that can
+create SQLx test databases. Set `DATABASE_URL` for that separate environment,
+then run `cargo test --locked -p airstrike -- --include-ignored`.
+Other opt-in tests can start a real runner or use local Codex turns.
+Use the [evaluation guide](backend/evaluation/README.md) to compare independent plans.
