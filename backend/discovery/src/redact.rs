@@ -42,11 +42,13 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         (?:\b(?:[\w.-]*?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|authorization))["']?\s*(?::[^;=]{1,64})?[:=]\s*(?:r\x23*)?["'`])
         | (?:[a-z][\w.+-]*://[^/\s@]+@)
         | (?:\b(?:proxy[-_])?authorization["']?\s*[:=]\s*\S)
-        | (?:\bbearer\s+\S+|\bbasic\s+<?[\w./+=-]{5,})
+        | (?:\bbearer\s+\S+)
         | (?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[\w-]{12,})
         | (?:-----BEGIN[\w\s]*PRIVATE\sKEY-----)"#
     ).unwrap()
     });
+    static BASIC: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\bbasic\s+([A-Z0-9+/]{4,}={0,2})").unwrap());
     static BARE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
         r#"(?i)\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*(?:[:=]|\bis\b)\s*\S"#
@@ -109,7 +111,11 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         if trimmed.contains("-----BEGIN") && trimmed.contains("PRIVATE KEY-----") {
             in_key = true;
         }
-        if in_key || CREDENTIAL.is_match(line) || (config && BARE.is_match(line)) {
+        let basic = BASIC.captures_iter(line).any(|capture| {
+            let value = &capture[1];
+            value.len().is_multiple_of(4) && value.bytes().any(|c| !c.is_ascii_lowercase())
+        });
+        if in_key || basic || CREDENTIAL.is_match(line) || (config && BARE.is_match(line)) {
             masked_secrets = true;
             if trimmed.contains("-----END") && trimmed.contains("PRIVATE KEY-----") {
                 in_key = false;
@@ -235,6 +241,9 @@ mod tests {
             "Authorization: Token <fake-value>",
         ] {
             assert_eq!(redact(text), "[redacted]");
+        }
+        for prose in ["Basic access", "Basic checks", "Basic authentication"] {
+            assert_eq!(redact(prose), prose);
         }
         let code = "pub fn login(password: &str) { let password = password.trim(); }";
         assert_eq!(filter(code, "rust", true).text.trim(), code);
