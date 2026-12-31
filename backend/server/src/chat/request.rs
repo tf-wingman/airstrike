@@ -132,7 +132,7 @@ mod tests {
         msg.context.variant = "V1".into();
         assert_ne!(original, msg.digest().unwrap());
         msg.context.variant = "V2".into();
-        msg.image_data_url = Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=".to_owned());
+        msg.image_data_url = Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=".to_owned());
         assert_ne!(original, msg.digest().unwrap());
         msg.image_data_url = Some("file:///workspace.png".into());
         assert!(msg.digest().is_err());
