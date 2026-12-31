@@ -136,6 +136,7 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::{Acceptance, Stale};
     use airstrike_repo::Change;
     use serde_json::json;
 
@@ -196,7 +197,13 @@ mod tests {
         assert!(tree.diagnostics["read"].is_empty());
         assert_eq!(tree.issues.len(), 1);
         assert!(tree.issues[0].contains("cases/broken.json"));
-        let digest = design::digest(&repo, &initial, &tree.cases[0], &tree.suites[0]).unwrap();
+        let mut review = Acceptance {
+            base: initial.clone(),
+            case_id: "read".into(),
+            revision: 1,
+            reason: "Review owner access.".into(),
+        };
+        let digest = review.validate(&repo).unwrap();
         let accepted = Decisions::from([("read".into(), 1, digest)]);
 
         case["revision"] = json!(2);
@@ -215,6 +222,11 @@ mod tests {
             .unwrap();
         let current = Tree::load(&repo, None, accepted.clone()).unwrap();
         assert!(current.accepted.is_empty());
+        assert!(review.validate(&repo).is_ok());
+        review.base = changed.clone();
+        assert!(review.validate(&repo).unwrap_err().is::<Stale>());
+        review.revision = 2;
+        assert!(review.validate(&repo).is_err());
         assert_eq!(current.procedures.len(), 1);
         assert!(
             current.diagnostics["read"]
