@@ -26,9 +26,9 @@ Select only the context needed for the assignment. Keep an index of omitted evid
 
 ## Codex connection
 
-1. Start a local `codex app-server` process. Use standard input and output for newline-delimited JSON messages. Keep diagnostics separate. Only the backend controls this connection.
+1. The user sets up and starts local Codex. The backend uses its app-server connection when an agent has work. Leave installation, startup and environment verification to the user.
 2. Send `initialize`, wait for success and send `initialized`. Use the protocol definitions for the installed Codex version.
-3. Read all applicable pages of `model/list`. Require **GPT-6.1 Sol** with model ID `gpt-6.1-sol` and reasoning effort `high`. Check supported input types before sending an image. If the required model or effort is unavailable, mark the assignment blocked. Never select a replacement silently.
+3. Request **GPT-6.1 Sol** with model ID `gpt-6.1-sol` and reasoning effort `high`. If the request fails, show the error for that assignment. Never select a replacement silently.
 4. Use `thread/start` for a fresh independent assignment. Give each Coordinator conversation a separate thread. Resume only the same authorized task. Keep the product, worker, request, thread and turn IDs associated.
 5. Send `turn/start` with the assigned model, effort, restricted workspace and input. Supply `outputSchema` on each turn that must return a structured record.
 6. Show streamed progress separately from saved output. Wait for the matching `turn/completed` event. Require completed status and validate the returned record before applying it. Preserve interruption and failure details.
