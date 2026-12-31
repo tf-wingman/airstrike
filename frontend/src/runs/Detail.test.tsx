@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Runs } from './index'
+import { duration } from './run'
 import { page } from './testPage'
 
 afterEach(() => {
@@ -17,6 +18,12 @@ const run = {
   selection: { purpose: 'merge', targets: ['host'], selected: [{ case_id: 'read', variant_id: 'viewer' }] },
   progress: { total: 3, completed: 1, blocked: 1, active: ['host / read'], cleanup: ['Busy port'] },
 }
+
+it('keeps millisecond precision in short attempts and long parallel runs', () => {
+  expect([0, 1, 999, 1000, 25_646, 124_668, 3_600_001, 90_000_000].map(duration)).toEqual([
+    '0 ms', '1 ms', '999 ms', '1 s', '25.646 s', '2 min 4.668 s', '1 h 0 min 0.001 s', '25 h 0 min 0 s',
+  ])
+})
 
 it('finds assignments by frozen title while retaining their distinct IDs and variants', async () => {
   const user = userEvent.setup()

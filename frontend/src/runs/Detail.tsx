@@ -9,7 +9,7 @@ import { Reports } from './Reports'
 import { Issues, SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
 import { count, isProcedure, projectPath, purposes } from './campaign'
-import { active, fileUrl, needsRecovery, requiredGaps, type Counts, type Run } from './run'
+import { active, duration, fileUrl, needsRecovery, requiredGaps, type Counts, type Run } from './run'
 import type { Observation, Outcome } from './results'
 import './detail.css'
 
@@ -163,7 +163,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         <SelectionInfo selection={selection} sources={run.journey_sources} />
         {selection.selected.some(item => isProcedure(item.case_id)) &&
           <p className="muted">Procedure results apply only to the linked steps. Full source cases need separate evidence.</p>}
-        {result && <p>Elapsed · {result.elapsed_ms} ms · Runner time · {result.runner_ms} ms</p>}
+        {result && <p>Elapsed · {duration(result.elapsed_ms)} · Total runner time · {duration(result.runner_ms)}</p>}
         {run.parser_revision && <p>Latest report parser · <code>{run.parser_revision}</code></p>}
       </div>
       {run.files.length > 0 && <Reports key={run.generation} run={run} path={path} />}

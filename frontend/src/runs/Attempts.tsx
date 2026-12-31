@@ -3,6 +3,7 @@ import { Download } from 'lucide-react'
 import { parseJson } from '../json'
 import type { ResolvedCase } from '../suites/records'
 import { Status } from './Status'
+import { duration } from './run'
 import type { Attempt, CheckResult, Observation, VariantResult } from './results'
 import './attempts.css'
 
@@ -171,7 +172,7 @@ export function Attempts({ evidenceUrl, focus, ...props }: Props) {
         {firstFailure === attempt && <strong>First failure</strong>}
         {!attempt.started && <span>{!result.native_id && attempt.checks.some(check => check.manual_by && !check.manual)
           ? 'Manual check due' : 'Did not start'}</span>}
-        {attempt.duration_ms != null && <span>{attempt.duration_ms} ms</span>}
+        {attempt.duration_ms != null && <span>{duration(attempt.duration_ms)}</span>}
         {attempt.trials > 0 && <span>Trials · {attempt.trials}</span>}
       </header>
       <div className="row">
