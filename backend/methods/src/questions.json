@@ -1,0 +1,121 @@
+[
+  {
+    "id":"P1", "version":1, "title":"Functionality", "trigger":"Each product area",
+    "question":"What does the product promise for each public operation?",
+    "evidence":"Compare documented tasks and examples with exported names, routes, commands, screens and registrations. Follow aliases.",
+    "fields":["operation","contract","result"],
+    "stop":"Each public task has a contract source or an explicit gap. Label facts from code alone as current behavior."
+  },
+  {
+    "id":"P2", "version":1, "title":"Product stage", "trigger":"Each product area",
+    "question":"Which versions and features are stable, experimental or being retired?",
+    "evidence":"Inspect release notes, supported versions, feature flags and deprecation notices.",
+    "fields":["version","feature","stage","support_policy"],
+    "stop":"Record the support policy for the selected revision or identify the missing policy."
+  },
+  {
+    "id":"P3", "version":1, "title":"Users", "trigger":"Each product area",
+    "question":"Who depends on each task and what would a failure cost them?",
+    "evidence":"Trace user roles, API consumers, downstream readers and service accounts.",
+    "fields":["actor","task","impact"],
+    "stop":"Identify affected actors and a concrete consequence for each material task."
+  },
+  {
+    "id":"P4", "version":1, "title":"Environment", "trigger":"Each product area",
+    "question":"Which builds, hosts, options and services matter?",
+    "evidence":"Compare the support matrix and build manifests with the authorized target inventory.",
+    "fields":["supported","available","missing"],
+    "stop":"Distinguish unsupported combinations from supported targets that are unavailable."
+  },
+  {
+    "id":"P5", "version":1, "title":"Risk", "trigger":"Each product area",
+    "question":"What plausible wrong behavior would escape a superficial check?",
+    "evidence":"Inspect failure paths, accepted defect records, data loss risks and the next consumer.",
+    "fields":["failure","evidence_status","consequence","discriminating_observation"],
+    "stop":"Separate observed defects from hypotheses and identify the observation that exposes each failure."
+  },
+  {
+    "id":"Q1", "version":1, "title":"Action", "trigger":"An actor invokes an operation",
+    "question":"What changes, what must stay unchanged and when is each effect observable?",
+    "evidence":"Trace requests, batch items, acknowledgement, state writes, emitted events and downstream readers.",
+    "fields":["effect","prohibited_effect","checkpoint","observer"],
+    "stop":"Separate request acceptance, per-item outcomes and final effects. Identify what to observe at each checkpoint."
+  },
+  {
+    "id":"Q2", "version":1, "title":"Conversion", "trigger":"An interface accepts, supplies or converts inputs",
+    "question":"How do omission, explicit null, empty, normalized and invalid inputs differ?",
+    "evidence":"Follow public fields through defaults, form submission, wire encoding, parsing, validation and storage.",
+    "fields":["input_class","forwarded_value","effect"],
+    "stop":"Identify distinct classes and conflicting names. Separate empty input from input that becomes empty."
+  },
+  {
+    "id":"Q3", "version":1, "title":"Limit", "trigger":"A bound, precision, read size or capacity affects the result",
+    "question":"Which unit, precision and inclusive side control the boundary?",
+    "evidence":"Inspect thresholds, read chunks, rounding, buffer sizes, repeated lookups and eviction paths.",
+    "fields":["limit","unit","precision","inclusive","neighboring_values"],
+    "stop":"Identify relevant values before, at and after the limit. Track identity and order when a boundary can lose data."
+  },
+  {
+    "id":"Q4", "version":1, "title":"Ownership", "trigger":"A permission or owner controls access",
+    "question":"Who may act and what must survive a refusal?",
+    "evidence":"Trace actor, resource, governing policy and each point that repeats or caches a decision.",
+    "fields":["actor","resource","decision_point","permitted_effect","protected_state"],
+    "stop":"Identify allowed and refused actions, later policy changes and the read that exposes an unintended write."
+  },
+  {
+    "id":"Q5", "version":1, "title":"Durable change", "trigger":"A later consumer depends on saved state",
+    "question":"When must a fresh reader observe the change?",
+    "evidence":"Follow writes, transaction boundaries, caches, reloads and the next independent consumer.",
+    "fields":["write","visibility_event","reader","expected_state"],
+    "stop":"Name the fresh read, its timing and the fields that must persist or remain unchanged."
+  },
+  {
+    "id":"Q6", "version":1, "title":"Retry or queue", "trigger":"Work may repeat or finish after a reply",
+    "question":"What identifies a duplicate and what happens if a reply is lost after a write?",
+    "evidence":"Trace shared identifiers through durable writes, external effects, delivery and acknowledgement.",
+    "fields":["identity","interruption","retained_state","retry","effect_counts"],
+    "stop":"Name meaningful interruption points. Check intermediate state and count lasting effects and external calls after replay."
+  },
+  {
+    "id":"Q7", "version":1, "title":"Concurrency", "trigger":"Actors can interleave operations on shared state",
+    "question":"Which event order can produce an incorrect result?",
+    "evidence":"Trace locks, repeated decisions, competing updates, waits, release events and deadline sources.",
+    "fields":["actors","pause","orders","allowed_results","independent_read"],
+    "stop":"Identify feasible conflict and control orders. Name the signal that proves each order and record omitted schedules."
+  },
+  {
+    "id":"Q8", "version":1, "title":"Resource lifetime", "trigger":"A resource is acquired or ownership changes",
+    "question":"What must survive a failed close and disappear after retry?",
+    "evidence":"Trace ownership through success, transfer, exception, cancellation, child processes and retries.",
+    "fields":["resource","owner","checkpoint","survivors","release_observation"],
+    "stop":"Identify an independent observer for release before test cleanup can hide a leak."
+  },
+  {
+    "id":"Q9", "version":1, "title":"Configuration", "trigger":"Options or supported environments interact",
+    "question":"Which combinations are valid, refused or impossible to invoke?",
+    "evidence":"Compare defaults, build flags, loaded modules, runtime options and supported combinations.",
+    "fields":["factors","levels","constraints","required_rows"],
+    "stop":"Record meaningful interactions and required configurations. Keep invocable refusals as negative cases."
+  },
+  {
+    "id":"Q10", "version":1, "title":"Dependency", "trigger":"A result depends on another component",
+    "question":"Which interface must be real and what can be replaced safely?",
+    "evidence":"Follow calls to the component responsible for timing, persistence, ownership or compatibility.",
+    "fields":["real_component","replacement","observation","excluded_claim"],
+    "stop":"Use the smallest boundary that reveals the failure. State which dependency behavior remains unverified."
+  },
+  {
+    "id":"Q11", "version":1, "title":"Existing evidence", "trigger":"A test, companion suite or job is referenced",
+    "question":"Which existing assertion checks the same fact at the required time?",
+    "evidence":"Use permitted suite references, fixtures, collected native IDs, variants, assertions and run records.",
+    "fields":["suite","assertion","variant","checkpoint","access","limits"],
+    "stop":"Distinguish accessible checks, inaccessible jobs and unknown content. Separate collection from execution."
+  },
+  {
+    "id":"Q12", "version":1, "title":"Delivery", "trigger":"Installation, migration, upgrade, rollback or removal is supported",
+    "question":"Which delivery paths must preserve behavior and data?",
+    "evidence":"Inspect package identities, supported version transitions, retained formats and removal rules.",
+    "fields":["start_version","target_version","transition","retained_data","cleanup"],
+    "stop":"Identify actual artifacts and state to read after each supported transition. Expose missing targets."
+  }
+]
