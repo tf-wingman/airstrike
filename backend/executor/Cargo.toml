@@ -6,9 +6,11 @@ publish.workspace = true
 
 [dependencies]
 airstrike-cases = {path = "../cases"}
+airstrike-methods = {path = "../methods"}
 airstrike-remote = {path = "../remote"}
 airstrike-runner = {path = "../runner"}
 anyhow.workspace = true
 chrono.workspace = true
+regex = "1"
 serde.workspace = true
 serde_json.workspace = true

@@ -1,6 +1,10 @@
 //! Campaign execution. The server supplies the selected revisions, authorized
 //! targets and limits. The native runner owns assertions and ordinary fixtures.
 
+mod checks;
+#[cfg(test)]
+mod fixture;
+
 use airstrike_cases::Case;
 pub use airstrike_runner::{Binding, Outcome, RunProfile, Runner};
 use chrono::{DateTime, Utc};
