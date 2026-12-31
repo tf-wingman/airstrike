@@ -85,53 +85,28 @@ fn isolate(spec: &Invocation, scratch: &TempDir, output: &Path) -> Result<Comman
             "--",
             "/usr/bin/bwrap",
         ])
-        .args([
-            "--unshare-all",
-            "--unshare-user",
-            "--disable-userns",
-            "--die-with-parent",
-            "--new-session",
-            "--clearenv",
-            "--cap-drop",
-            "ALL",
-            "--uid",
-            "1000",
-            "--gid",
-            "1000",
-            "--hostname",
-            "airstrike",
-        ])
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib64",
-            "/lib64",
-            "--proc",
-            "/proc",
-            "--remount-ro",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--size",
-            "536870912",
-            "--tmpfs",
-            "/tmp",
-            "--dir",
-            "/tmp/home",
-            "--dir",
-            "/resource",
-            "--ro-bind-try",
-            "/etc/fonts",
-            "/etc/fonts",
-        ])
+        .args(["--unshare-all", "--unshare-user", "--disable-userns"])
+        .args(["--die-with-parent", "--new-session", "--clearenv"])
+        .args(["--cap-drop", "ALL", "--uid", "1000", "--gid", "1000"])
+        .args(["--hostname", "airstrike"])
+        .args(["--ro-bind", "/usr/bin", "/usr/bin"])
+        .args(["--ro-bind", "/usr/lib", "/usr/lib"]);
+    // Keep local installations and their settings outside the system mounts.
+    for dir in [
+        "/usr/lib64",
+        "/usr/libexec",
+        "/usr/share",
+        "/usr/include",
+        "/etc/fonts",
+    ] {
+        cmd.args(["--ro-bind-try", dir, dir]);
+    }
+    cmd.args(["--symlink", "usr/bin", "/bin"])
+        .args(["--symlink", "usr/lib", "/lib"])
+        .args(["--symlink", "usr/lib64", "/lib64"])
+        .args(["--proc", "/proc", "--remount-ro", "/proc", "--dev", "/dev"])
+        .args(["--size", "536870912", "--tmpfs", "/tmp"])
+        .args(["--dir", "/tmp/home", "--dir", "/resource"])
         .arg("--overlay-src")
         .arg(&spec.test_dir)
         .args(["--tmp-overlay", "/work"])

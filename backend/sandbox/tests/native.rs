@@ -54,7 +54,7 @@ async fn pytest_sees_only_assigned_files_and_its_own_loopback() {
     fs::write(
         tests.path().join("test_fixture.py"),
         r#"
-import os, pathlib, socket
+import os, socket
 from pathlib import Path
 import pytest
 
@@ -62,7 +62,7 @@ def test_fixture():
     assert os.getuid() != 0
     assert os.environ["HOME"] == "/tmp/home"
     assert Path.cwd() == Path("/work")
-    assert not any(Path(p).exists() for p in ("/home", "/root", "/run", "/sys"))
+    assert not any(Path(p).exists() for p in ("/home", "/root", "/run", "/sys", "/usr/local"))
     assert "NVM_BIN" not in os.environ
     assert [i[1] for i in socket.if_nameindex()] == ["lo"]
     with socket.socket() as sock:
@@ -258,6 +258,32 @@ async fn playwright_test_finds_its_read_only_module() {
     assert_eq!(result.code, Some(0), "{result:?}");
     assert!(result.stdout.contains("sum"));
     assert!(!tests.path().join("test-results").exists());
+}
+
+#[tokio::test]
+#[ignore = "requires bubblewrap, Playwright Test and /usr/bin/chromium"]
+async fn playwright_drives_a_private_browser() {
+    let tests = tempdir().unwrap();
+    fs::write(
+        tests.path().join("page.spec.js"),
+        r#"
+const {test, expect} = require('@playwright/test');
+test.use({launchOptions: {executablePath: '/usr/bin/chromium'}});
+test('render', async ({page}) => {
+    await page.setContent('<h1>Isolated</h1>');
+    await expect(page.getByRole('heading')).toHaveText('Isolated');
+});
+"#,
+    )
+    .unwrap();
+    let result = execute(&command(
+        &tests,
+        "playwright",
+        &["test", "--workers=1", "--reporter=list"],
+    ))
+    .await;
+    assert_eq!(result.code, Some(0), "{result:?}");
+    assert!(result.stdout.contains("1 passed"));
 }
 
 #[tokio::test]
