@@ -150,7 +150,8 @@ it('keeps a stale procedure visible when opening a saved schedule and requires e
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path.endsWith('/targets')) return Response.json([{ id: 'host', build: '4', runners: ['pytest'] }])
     if (path.endsWith('/tree')) return Response.json({
-      revision: 'now', profiles: [], bindings: [], suites: [], cases: [], journeys: [], accepted: {},
+      revision: 'now', profiles: [], bindings: [], suites: [], journeys: [], accepted: {},
+      cases: [{ id: 'read', revision: 1, title: 'Read', variants: [{ id: 'local' }] }],
       issues: ['Procedure pins an earlier revision.'],
     })
     return Response.json([{
@@ -160,8 +161,11 @@ it('keeps a stale procedure visible when opening a saved schedule and requires e
   }))
   render(<Setup {...props} />)
   expect(await screen.findByText(/journey\.stale\/default/)).toBeTruthy()
+  expect(screen.getByText(/0 variants · 1 procedure/)).toBeTruthy()
+  expect(screen.getByText('0 of 1 variant selected')).toBeTruthy()
   expect(screen.getByText('Procedure pins an earlier revision.')).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save schedule' }).disabled).toBe(true)
   await userEvent.click(screen.getByText('Remove unavailable items'))
   expect(screen.queryByText(/journey\.stale\/default/)).toBeNull()
+  expect(screen.queryByText(/0 variants · 1 procedure/)).toBeNull()
 })

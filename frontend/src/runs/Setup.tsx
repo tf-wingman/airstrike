@@ -4,7 +4,7 @@ import { api, ApiError, message, useResource } from '../api'
 import type { PageProps, Target } from '../types'
 import type { Tree } from '../suites/records'
 import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
-import { count, projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
+import { count, isProcedure, projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
 import './setup.css'
 
 export function Setup(props: PageProps) {
@@ -72,7 +72,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const hasMissing = missing.length + absent.length > 0
   const selectedIds = new Set(selected.map(choiceId))
   const draft = rows.some(row => selectedIds.has(row.id) && !row.procedure && !row.accepted)
-  const procedures = rows.filter(row => selectedIds.has(row.id) && row.procedure).length
+  const procedures = selected.filter(item => isProcedure(item.case_id)).length
   const caseCount = new Set(selected.map(item => item.case_id)).size
   const overBudget = caseCount > product.budget.max_cases
   const ready = !busy && !stale && !hasMissing && !overBudget && hosts.length && selected.length && purpose

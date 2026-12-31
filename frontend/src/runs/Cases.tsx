@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Binding, CaseRecord, RunProfile, Suite } from '../suites/records'
+import { count } from './campaign'
 import './cases.css'
 
 export type Choice = Pick<Binding, 'case_id' | 'variant_id'>
@@ -74,6 +75,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
   const [filters, setFilters] = useState({ search: '', suite: '', runner: '', selection: '', kind: '' })
   const hasProcedures = !!tree.journeys?.length
   const selectedIds = new Set(selected.map(choiceId))
+  const availableCount = rows.filter(row => selectedIds.has(row.id)).length
   const members = useMemo(() => new Set(tree.suites.find(suite => suite.id === filters.suite)?.case_ids), [tree.suites, filters.suite])
   const search = filters.search.toLowerCase().trim()
   const visible = rows.filter(row =>
@@ -106,7 +108,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
   return <div className="run-picker">
     <div className="row">
       <h2>{hasProcedures ? 'Case variants and procedures' : 'Cases and variants'}</h2>
-      <span className="muted">{selected.length} of {rows.length} {hasProcedures ? 'tests' : 'variants'} selected</span>
+      <span className="muted">{availableCount} of {count(rows.length, hasProcedures ? 'test' : 'variant')} selected</span>
     </div>
     {hasProcedures && <p className="muted">Each end-to-end procedure runs only its linked steps. Its source cases still need their own evidence.</p>}
     <div className="run-filters">
@@ -129,7 +131,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
       <label className="row"><input type="checkbox" checked={!!filters.selection}
         onChange={event => filter('selection', event.target.checked ? 'selected' : '')} />Selected only</label>
     </div>
-    {visible.length === 0 ? <p className="notice">No variants match these filters.</p> :
+    {visible.length === 0 ? <p className="notice">No tests match these filters.</p> :
       <div className="table-wrap run-choice-table">
         <table>
           <thead><tr>
