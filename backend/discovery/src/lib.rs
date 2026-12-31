@@ -3,6 +3,11 @@
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+mod paths;
+mod redact;
+
+pub use paths::ExecutionScope;
+pub use redact::redact;
 
 /// Paths and globs are relative to the snapshot root. Denials take precedence.
 /// A blind pass is independent of the product's existing tests.

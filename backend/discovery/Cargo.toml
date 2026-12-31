@@ -6,6 +6,9 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+globset = "0.4"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+regex = "1"
 serde.workspace = true
 
 [dev-dependencies]

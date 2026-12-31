@@ -1,0 +1,261 @@
+//! Apply the same evidence filter to indexing and later excerpt reads.
+
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use regex::Regex;
+use std::{ops::Range, sync::LazyLock};
+
+pub(crate) struct Evidence {
+    pub text: String,
+    pub masked_tests: bool,
+    pub masked_secrets: bool,
+}
+
+/// Redact credential-like lines from a text excerpt. Select permitted fields
+/// before calling this function. It cannot identify arbitrary sensitive prose.
+pub fn redact(text: &str) -> String {
+    let filtered = filter(text, "text", false);
+    if !filtered.masked_secrets {
+        return text.to_owned();
+    }
+    let mut result = text
+        .lines()
+        .zip(filtered.text.lines())
+        .map(|(original, safe)| {
+            if !original.is_empty() && safe.is_empty() {
+                "[redacted]"
+            } else {
+                safe
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if text.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
+pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
+    static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r#"(?ix)
+        (?:\b(?:[\w.-]*?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|authorization))["']?\s*[:=]\s*["'`])
+        | (?:[a-z][\w.+-]*://[^/\s:@]+:[^/\s@]+@)
+        | (?:\bbearer\s+[\w./+=-]+)
+        | (?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[\w-]{12,})
+        | (?:-----BEGIN[\w\s]*PRIVATE\sKEY-----)"#
+    ).unwrap()
+    });
+    static BARE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r#"(?i)\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*(?:[:=]|\bis\b)\s*\S"#
+    ).unwrap()
+    });
+    let mut text = source.to_owned();
+    let mut masked_tests = false;
+    if blind && lang == "rust" && (source.contains("test") || source.contains("bench")) {
+        // Token groups preserve braces inside strings and comments. Keep original
+        // line numbers, including when production code follows an inline module.
+        match source.parse::<TokenStream>() {
+            Ok(stream) => {
+                let mut spans = Vec::new();
+                rust_tests(stream, &mut spans);
+                for range in spans.into_iter().rev() {
+                    let blank = text[range.clone()]
+                        .chars()
+                        .map(|c| if c == '\n' { '\n' } else { ' ' })
+                        .collect::<String>();
+                    text.replace_range(range, &blank);
+                    masked_tests = true;
+                }
+            }
+            Err(_) => {
+                // A malformed candidate cannot be split safely.
+                text.clear();
+                masked_tests = true;
+            }
+        }
+    }
+    let mut clean = String::with_capacity(text.len());
+    let mut masked_secrets = false;
+    let mut in_key = false;
+    let mut hide_tail = false;
+    let mut in_doc_test = false;
+    let config = matches!(
+        lang,
+        "yaml" | "toml" | "json" | "config" | "shell" | "build" | "unknown" | "text"
+    );
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if blind {
+            if lang == "rust" && (trimmed.starts_with("///") || trimmed.starts_with("//!")) {
+                if trimmed.contains("```") {
+                    in_doc_test = !in_doc_test;
+                    masked_tests = true;
+                    clean.push('\n');
+                    continue;
+                }
+            } else {
+                in_doc_test = false;
+            }
+            hide_tail |= inline_test(trimmed, lang);
+            if hide_tail || in_doc_test {
+                clean.push('\n');
+                masked_tests = true;
+                continue;
+            }
+        }
+        if trimmed.contains("-----BEGIN") && trimmed.contains("PRIVATE KEY-----") {
+            in_key = true;
+        }
+        if in_key || CREDENTIAL.is_match(line) || (config && BARE.is_match(line)) {
+            masked_secrets = true;
+            if trimmed.contains("-----END") && trimmed.contains("PRIVATE KEY-----") {
+                in_key = false;
+            }
+        } else {
+            clean.push_str(line);
+        }
+        clean.push('\n');
+    }
+    Evidence {
+        text: clean,
+        masked_tests,
+        masked_secrets,
+    }
+}
+
+fn inline_test(line: &str, lang: &str) -> bool {
+    static CODE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r#"(?x)
+        ^(?:
+           (?:async\s+)?def\s+test\w*\s*\( | class\s+Test\w*\s*[:(]
+           | @(?:(?:pytest|unittest|hypothesis)\.|Test\b|ParameterizedTest\b)
+           | (?:import\s+(?:pytest|unittest|doctest)\b|from\s+(?:pytest|unittest|hypothesis)\s+import)
+           | (?:TEST(?:_F|_P)?|BOOST_AUTO_TEST_CASE)\s*\(
+           | (?:it|describe|test|suite)(?:[.][\w.]+)?\s*\(
+           | (?:if\s*\(\s*import\.meta\.vitest)
+           | (?:func\s+(?:Test|Benchmark|Fuzz)\w+\s*\()
+           | (?:\x23\s*(?:if|ifdef)\s+(?:UNIT_)?TESTS?\b)
+           | (?:>>>\s)
+        )"#
+    ).unwrap()
+    });
+    static TEXT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r#"(?i)^(?:\x23+\s+.*\b(?:testing|tests?|test suites?)\b|>>>\s|\.{2}\s+(?:doctest|testcode)::|\[(?:\[test\]|tool\.pytest)[^\]]*\])"#
+    ).unwrap()
+    });
+    match lang {
+        "rust" => false,
+        "text" | "toml" => TEXT.is_match(line) || CODE.is_match(line),
+        _ => CODE.is_match(line),
+    }
+}
+
+fn rust_tests(tokens: TokenStream, out: &mut Vec<Range<usize>>) {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    let mut i = 0;
+    while i < tokens.len() {
+        let omit = match (&tokens[i], tokens.get(i + 1)) {
+            (TokenTree::Punct(hash), Some(TokenTree::Group(attr)))
+                if hash.as_char() == '#' && attr.delimiter() == Delimiter::Bracket =>
+            {
+                let a = attr.stream().to_string().replace(' ', "");
+                let name = a
+                    .split('(')
+                    .next()
+                    .unwrap_or_default()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or_default();
+                matches!(
+                    name,
+                    "test" | "bench" | "rstest" | "test_case" | "quickcheck" | "proptest"
+                ) || (a.starts_with("cfg") && a.contains("test") && !a.contains("not(test)"))
+            }
+            (TokenTree::Ident(name), Some(next)) => {
+                (name == "mod"
+                    && matches!(next, TokenTree::Ident(m) if m == "tests" || m == "test"))
+                    || ((name == "proptest" || name == "quickcheck")
+                        && matches!(next, TokenTree::Punct(p) if p.as_char() == '!'))
+            }
+            _ => false,
+        };
+        if omit {
+            let start = tokens[i].span().byte_range().start;
+            while i + 1 < tokens.len()
+                && !matches!(&tokens[i], TokenTree::Group(g) if g.delimiter() == Delimiter::Brace)
+                && !matches!(&tokens[i], TokenTree::Punct(p) if p.as_char() == ';')
+            {
+                i += 1;
+            }
+            out.push(start..tokens[i].span().byte_range().end);
+        } else if let TokenTree::Group(group) = &tokens[i] {
+            rust_tests(group.stream(), out);
+        }
+        i += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_redaction_preserves_unrelated_lines() {
+        let input = concat!(
+            "Use the UI.\n",
+            "password is never-forward-this\n",
+            "api_key = 'never-forward-this'\n",
+            "postgres://demo:never-forward-this@localhost/sample\n",
+            "-----BEGIN PRIVATE KEY-----\n",
+            "never-forward-this\n",
+            "-----END PRIVATE KEY-----\n",
+            "Keep this line."
+        );
+        let output = redact(input);
+        assert_eq!(output.matches("[redacted]").count(), 6);
+        assert!(!output.contains("never-forward-this"));
+        assert!(output.starts_with("Use the UI.\n"));
+        assert!(output.ends_with("Keep this line."));
+        assert_eq!(redact("no secret here\n"), "no secret here\n");
+    }
+
+    #[test]
+    fn rust_inline_modules_and_attributes_are_removed_at_token_boundaries() {
+        let source = r#"/// ü
+pub fn original() {}
+#[cfg(test)]
+mod tests { fn hidden() { println!("}}"); } }
+#[tokio::test] async fn hidden() {}
+pub fn after() { let password = input(); }
+#[cfg(not(test))] pub fn retained() {}
+"#;
+        let evidence = filter(source, "rust", true);
+        assert!(evidence.masked_tests);
+        assert!(!evidence.text.contains("hidden"));
+        assert!(evidence.text.contains("original"));
+        assert!(evidence.text.lines().nth(5).unwrap().contains("after"));
+        assert!(evidence.text.contains("retained"));
+        assert!(filter(source, "rust", false).text.contains("hidden"));
+    }
+
+    #[test]
+    fn malformed_rust_candidates_and_other_embedded_tests_are_withheld() {
+        for (lang, text) in [
+            ("rust", "#[test] fn hidden() {"),
+            ("python", "class TestFoo:\n    def test_hidden(self): pass"),
+            ("typescript", "describe('hidden', function() {});"),
+            ("java", "@Test\npublic void hidden() {}"),
+            ("text", "## Testing\npytest hidden"),
+        ] {
+            let evidence = filter(text, lang, true);
+            assert!(
+                evidence.masked_tests && !evidence.text.contains("hidden"),
+                "{lang}"
+            );
+        }
+    }
+}
