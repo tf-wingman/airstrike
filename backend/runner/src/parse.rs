@@ -327,6 +327,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
         let mut p = profile(Runner::Playwright);
         p.retries = 1;
         let result = p.parse(&ids, stdout, None, Some(events));
+        assert_eq!(result, p.parse(&ids, stdout, None, Some(events)));
         assert!(result.issues.is_empty(), "{result:?}");
         assert_eq!(result.unknown, ["[two] › sample.spec.js › rename"]);
         assert_eq!(result.attempts.len(), 2);

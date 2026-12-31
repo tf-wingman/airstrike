@@ -51,20 +51,11 @@ async fn exercise(profile: Value, files: &[(&str, &str)], selection: &[&str]) ->
     let command = plan.execution(&selected).unwrap();
     let run = invoke(dir.path(), command.clone()).await;
     assert_eq!(run.code, Some(0), "{run:?}");
-    let result = plan.parse(
-        &selected,
-        &run.stdout,
-        command
-            .report
-            .as_ref()
-            .and_then(|f| run.files.get(f))
-            .map(String::as_str),
-        command
-            .events
-            .as_ref()
-            .and_then(|f| run.files.get(f))
-            .map(String::as_str),
-    );
+    let output = |name: Option<&String>| name.and_then(|f| run.files.get(f)).map(String::as_str);
+    let report = output(command.report.as_ref());
+    let events = output(command.events.as_ref());
+    let result = plan.parse(&selected, &run.stdout, report, events);
+    assert_eq!(result, plan.parse(&selected, &run.stdout, report, events));
     assert!(
         result.issues.is_empty() && result.unknown.is_empty(),
         "{result:?} from {run:?}"
