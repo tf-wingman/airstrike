@@ -950,3 +950,117 @@ The most reusable outputs in this index are the typed graphs, normalized
 observations and verification results. Different providers can supply
 observations to the same workflow when their identity, scope and evidence
 requirements match.
+
+## 12. How agents and tools work together
+
+**REA coordinates tool calls and investigation records.** The reviewed
+catalog exposes no general agent scheduler, agent-to-agent messaging
+service or automatic delegation mechanism. An external agent chooses the
+next action. A separate client can continue the investigation using a
+transferred evidence bundle.
+
+### Agent-facing platform tools
+
+These are the 20 platform operations counted in section 9. The last column
+identifies a corresponding binding, service or state owner.
+
+| MCP operation | What the agent uses it for | Source location |
+| --- | --- | --- |
+| `binary_session` | Reports the active session, catalog identity and capability status. | `src/server/sessionStatusTool.ts#L39` |
+| `close_binary` | Releases the active analysis target while retaining the investigation. | `src/server/sessionLifecycle.ts#L44` |
+| `discover_tools` | Finds and optionally loads matching operations in the progressive catalog. | `src/server/toolCatalogSearch.ts` |
+| `export_evidence_bundle` | Writes a portable bundle of the investigation records. | `src/application/EvidenceBundleFiles.ts#L290` |
+| `get_evidence_bundle` | Returns the investigation records to the caller. | `src/server/sessionToolBindings.ts#L155` |
+| `get_navigation_context` | Reports available document and procedure context for follow-up queries. | `src/application/AnalysisContextQueries.ts#L81` |
+| `guided_workflows` | Retrieves guidance for the workflows available in the current tool scope. | `src/application/GuidedWorkflowAccess.ts#L19` |
+| `import_evidence_bundle` | Validates and merges supplied records for further analysis. | `src/application/investigation/EvidenceLedger.ts#L297` |
+| `inspect_analysis_settings` | Reads active settings and supported controls. | `src/application/AnalysisSettings.ts#L59` |
+| `inspect_analysis_view` | Projects or pages retained results using the parent record identity. | `src/application/analysisView/AnalysisViewService.ts#L260` |
+| `list_unknowns` | Returns outstanding questions or filtered question records. | `src/application/investigation/EvidenceLedger.ts#L858` |
+| `open_binary` | Resolves a target and provider and establishes an active analysis session. | `src/application/binary/AnalysisProviderRegistry.ts#L388` |
+| `open_bundle_resources` | Switches to the resource reader for a supported application bundle. | `src/application/DirectAnalysis.ts#L452` |
+| `read_guidance_section` | Fetches one section identified by the guidance search. | `src/application/GuidanceAccess.ts#L430` |
+| `record_unknown` | Creates a tracked question and its initial evidence links. | `src/application/investigation/EvidenceLedger.ts#L594` |
+| `reset_investigation` | Clears retained investigation records and removes their completion suggestions. | `src/application/binary/BinarySession.ts#L963` |
+| `search_guidance` | Finds relevant sections of the installed REA documentation. | `src/application/GuidanceAccess.ts#L420` |
+| `update_analysis_settings` | Changes supported analysis settings for subsequent calls. | `src/application/AnalysisSettings.ts#L103` |
+| `update_unknown` | Revises a question only when the supplied revision matches the current one. | `src/application/investigation/EvidenceLedger.ts#L725` |
+| `verify_unknown_resolution` | Checks the evidence supporting the proposed resolution of a tracked question. | `src/application/investigation/EvidenceLedger.ts#L890` |
+
+### Guidance and client integration
+
+The CLI's `setup` route can register the MCP server with selected clients
+and install the `reverse-engineer-anything` skill. The skill supplies
+instructions. The MCP server supplies typed operations, guidance search
+and the following six prompt templates.
+
+| MCP prompt | Purpose |
+| --- | --- |
+| `investigate_feature` | Choose starting observations for a feature and follow relevant relationships. |
+| `compare_application_versions` | Compare two versions with optional static and runtime follow-up. |
+| `verify_reconstruction` | Check specific reconstruction claims against retained results. |
+| `trace_crash` | Connect a reported crash to relevant recorded or static facts. |
+| `audit_residual_unknowns` | Review open questions and the proof for proposed answers. |
+| `prepare_bounded_process_capture` | Plan what to observe and which limits to apply before a process capture. |
+
+REA filters prompts by the enabled tool families. Prompt completion can
+suggest session identifiers for supported arguments. The caller still
+chooses which operations to run. A prompt and a tool can share a name,
+as with `verify_reconstruction`. Rendering the prompt gives instructions.
+Calling the tool evaluates evidence.
+
+https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/docs/getting-started/installation.md#skill-destinations
+
+https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/docs/getting-started/mcp-prompts.md#prompt-inventory
+
+### What connects one engine to another
+
+| Component | Concrete responsibility | Source |
+| --- | --- | --- |
+| Contract index | Gives both front ends a canonical operation name and request and result types. | `src/contracts/toolContracts.ts` |
+| Capability declarations | Records which implementations advertise an operation or group. | `src/composition/capabilityDeclarations.ts` |
+| Service factory | Constructs adapters, collects availability probes and registers resource owners. | `src/composition/capabilityServices.ts` |
+| Provider registry and router | Selects a compatible native provider, binds a profile and routes supported calls. | `src/application/binary/SessionProviderRouter.ts` |
+| Request service | Validates input and assigns an evidence confidence policy to the provider's output. | `src/application/ProviderOperationExecution.ts` |
+| Evidence builder | Records the subject, provider and source evidence IDs for a normalized result. | `src/domain/analysisObservation.ts` |
+| Ledger | Deduplicates results and preserves evidence and question revisions across calls. | `src/application/investigation/EvidenceLedger.ts` |
+| Input resolver | Replaces declared references with the exact retained inputs required by a consumer. | `src/application/EvidenceInputResolver.ts` |
+| Derived workflow bindings | Supply compatible comparison and correlation tools with a session evidence lookup. | `src/server/sessionToolBindings.ts` |
+| Result delivery | Fits a result into client response limits and exposes a path back to retained detail. | `src/server/ToolResultDelivery.ts` |
+| Batch CLI | Runs an ordered list of calls in one local session and streams a result for each call. | `src/cli/batchCommands.ts` |
+
+### Concrete producer and consumer relationships
+
+The following are supported compositions. They require compatible inputs,
+and the caller selects the records and the claim to evaluate.
+
+| Producer | Consumer | What crosses the boundary |
+| --- | --- | --- |
+| `list_procedures` on two builds | `match_native_functions` | Two inventories with symbol and location identities. The matcher can use additional observed bytes to distinguish candidates. |
+| `analyze_function` on two selected functions | `compare_functions` | Two full dossiers or accepted references to their retained records. |
+| Several `analyze_function` results | `build_call_path` | Explicit callee relationships and canonical addresses used to search for a path. |
+| `inspect_artifact` | `project_android_application_graph`, `project_apple_application_graph` or `project_harmony_application_graph` | A supported nested inventory, including the identities of the relevant package entries. |
+| `analyze_javascript_application` and `observe_javascript_runtime` | `reconcile_javascript_runtime` | Static assets and runtime script observations, matched by content and location where possible. |
+| `compare_functions`, `compare_artifacts` and `compare_process_captures` | `find_changed_behavior` | Selected differences and their supporting source records. |
+| Static and runtime comparisons | `correlate_static_and_runtime` | Explicit hypotheses paired with the observations that could support or contradict them. |
+| `export_evidence_bundle` in one investigation | `import_evidence_bundle` in another | Portable records, their identities and linked provenance. The recipient does not acquire the sender's running provider process. |
+
+### Sharing work across agents
+
+An agent can collect two function dossiers and export the investigation.
+A second agent with access to that bundle can import it, compare the two
+records and record a question about an unresolved difference. To return
+the findings, it can export the updated records. The person or system
+coordinating the agents must arrange the transfer and choose who does
+which task. A bare evidence ID works only where its record is available.
+
+Standard client registration uses a dedicated stdio process. The optional
+HTTP server accepts **one client at a time** per server instance. The
+provider state and active target can survive a change of HTTP client.
+A new HTTP session therefore does not imply an independent workspace.
+`measure_build_task` is a separate feature that runs solver trials for
+exported practice tasks through AgentEnv.
+
+https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/docs/reference/mcp-contracts.md#transports
+
+https://github.com/morluto/rea/blob/ec47190da03da0f7022cb23c2f8bcf3c95c120a9/src/contracts/desktopBuildMeasureContract.ts#L36
