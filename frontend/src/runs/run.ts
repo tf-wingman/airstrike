@@ -1,0 +1,46 @@
+import type { Selection } from './campaign'
+import type { Outcome, VariantResult } from './results'
+
+export type Counts = Record<Outcome | 'cases' | 'variants' | 'trials' | 'attempts' | 'discovered' | 'collected'
+  | 'selected' | 'started' | 'checked' | 'completed' | 'required_gaps', number>
+
+interface Progress {
+  total: number
+  completed: number
+  blocked: number
+  active: string[]
+  cleanup: string[]
+  event: { source: string; time: string; sequence: number; event: string; case_id: string; variant_id: string; evidence: string }
+}
+
+export interface Run {
+  id: string
+  generation: number
+  created_at: string
+  status: 'queued' | 'running' | 'paused' | 'stopping' | 'stopped' | 'completed' | 'interrupted' | 'failed'
+  trigger: string
+  source_revision: string
+  test_revision: string
+  selection: Selection
+  targets: { id: string; build: string }[]
+  progress: Progress | null
+  result?: {
+    results: VariantResult[]
+    issues: string[]
+    unknown: string[]
+    elapsed_ms: number
+    runner_ms: number
+  } | null
+  error: string
+  files: string[]
+  unavailable: string[]
+  counts: Counts | null
+}
+
+export function active(run: Run) {
+  return ['queued', 'running', 'paused', 'stopping'].includes(run.status)
+}
+
+export function fileUrl(path: string, file: string) {
+  return path + '/file?path=' + encodeURIComponent(file)
+}
