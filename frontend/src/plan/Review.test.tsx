@@ -74,6 +74,17 @@ it('finds an answer, a required behavior and a hidden note beyond the first page
   expect(screen.getByText('Unresolved answers · 537')).toBeTruthy()
 })
 
+it('distinguishes a review with no changes from an absent review', () => {
+  const props = {
+    open: vi.fn(), navigate: vi.fn(),
+    review: { selected: '', select: vi.fn(), filters: {}, setFilters: vi.fn() },
+  }
+  const { rerender } = render(<Maintenance {...props} data={null} />)
+  expect(screen.getByText('No maintenance proposals saved at this revision.')).toBeTruthy()
+  rerender(<Maintenance {...props} data={{ source_revision: 'S', test_revision: 'T', gaps: [], proposals: [] }} />)
+  expect(screen.getByText('This review proposed no changes.')).toBeTruthy()
+})
+
 it('opens a maintenance proposal at the test revision and variant it examined', async () => {
   const user = userEvent.setup()
   const navigate = vi.fn()

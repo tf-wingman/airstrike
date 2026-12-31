@@ -48,7 +48,7 @@ export function Maintenance({ data, open, review, navigate }: {
         <p className="muted">Review the affected records before making changes. See Workflow for run notes.</p>
       </div>
       <Facts values={{ Source: <code>{data.source_revision}</code>, Tests: <code>{revision}</code> }} />
-      <Records name="Proposals" rows={data.proposals} review={review}
+      <Records name="Proposals" rows={data.proposals} review={review} empty="This review proposed no changes."
         id={row => [row.case_id, row.revision, row.variant_id, ...row.check_ids, row.action, row.reason].join('/')}
         title={row => row.action} summary={row => row.reason}
         category={row => row.suite_id || 'Product'} groupLabel="suites"
