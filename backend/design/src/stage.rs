@@ -64,9 +64,22 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     );
     let total = pending.len();
     ctx.progress(0, total, "Select evidence for the planned case families.");
-    if total == 0 {
-        return delivery.finish(ctx).await;
+    if total != 0 {
+        describe_families(ctx, &mut delivery, pending).await?;
     }
+    delivery.batch_procedures(ctx).await?;
+    crate::linking::review(ctx, &plan, &mut delivery).await?;
+    let out = delivery.finish(ctx)?;
+    ctx.progress(total, total, &out.message);
+    Ok(out)
+}
+
+async fn describe_families(
+    ctx: &Stage,
+    delivery: &mut Delivery,
+    pending: Vec<Assignment>,
+) -> Result<()> {
+    let total = pending.len();
     let stage = ctx.clone();
     let evidence = tokio::task::spawn_blocking(move || Evidence::load(&stage)).await??;
     let previous = delivery.cases.clone();
@@ -152,7 +165,5 @@ pub async fn describe(ctx: &Stage) -> Result<Output> {
     if !received && let Some(error) = first_error {
         return Err(error.context("All case design assignments failed."));
     }
-    let out = delivery.finish(ctx).await?;
-    ctx.progress(total, total, &out.message);
-    Ok(out)
+    Ok(())
 }

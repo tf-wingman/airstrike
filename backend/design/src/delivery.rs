@@ -27,13 +27,13 @@ pub(crate) struct Delivery {
     blocked: BTreeSet<String>,
     modified: BTreeSet<String>,
     journeys: BTreeMap<String, Procedure>,
-    output: Output,
+    pub(crate) output: Output,
 }
 
 const FIXTURE_HINT: &str =
     "Use a disposable fixture profile name. Omit credentials and literal credential fields.";
 
-fn public_record(record: &impl Serialize) -> Result<()> {
+pub(crate) fn public_record(record: &impl Serialize) -> Result<()> {
     let text = serde_json::to_string_pretty(record)?;
     ensure!(redact(&text) == text, FIXTURE_HINT);
     Ok(())
@@ -182,6 +182,12 @@ impl Delivery {
             }
             crate::prompt::repair_journey(ctx, &mut journey, &cases, &format!("{error:#}")).await?;
         }
+        self.save_procedure(ctx, journey)
+    }
+
+    /// Both the original assignment and the optional linking pass go through
+    /// the same revision, ownership and removal checks.
+    pub(crate) fn save_procedure(&mut self, ctx: &Stage, mut journey: Procedure) -> Result<()> {
         let path = format!("procedures/{}.json", journey.id);
         journey.revision = 1;
         if ctx.list("procedures")?.contains(&path) {
@@ -280,7 +286,7 @@ impl Delivery {
         errors
     }
 
-    pub async fn finish(mut self, ctx: &Stage) -> Result<Output> {
+    pub async fn batch_procedures(&mut self, ctx: &Stage) -> Result<()> {
         // A referenced case may have needed a second turn. Resolve journeys
         // only against the final set of successfully validated assignments.
         for (id, journey) in std::mem::take(&mut self.journeys) {
@@ -290,6 +296,11 @@ impl Delivery {
                     .push(format!("Journey {id} omitted. {error:#}"));
             }
         }
+        ensure!(!ctx.stopped(), "Description stage stopped.");
+        Ok(())
+    }
+
+    pub fn finish(mut self, ctx: &Stage) -> Result<Output> {
         ensure!(!ctx.stopped(), "Description stage stopped.");
         for path in self.blocked {
             self.index.gaps.push(format!(
@@ -334,6 +345,11 @@ mod tests {
     use serde_json::json;
     use std::fs;
     use tokio::sync::mpsc;
+
+    async fn finish(mut delivery: Delivery, ctx: &Stage) -> Output {
+        delivery.batch_procedures(ctx).await.unwrap();
+        delivery.finish(ctx).unwrap()
+    }
 
     fn stage(root: &std::path::Path) -> Stage {
         Stage::new(
@@ -390,7 +406,7 @@ mod tests {
         let errors = delivery.receive(&[job, omitted], reply);
         assert_eq!(errors.len(), 1);
         assert!(errors.contains_key("missing"));
-        let out = delivery.finish(&ctx).await.unwrap();
+        let out = finish(delivery, &ctx).await;
         assert!(out.gaps.is_empty());
         assert!(out.files.contains_key("cases/rename.json"));
         assert!(out.files.contains_key("suites/files.json"));
@@ -412,7 +428,7 @@ mod tests {
         let (_, mut second) = answer();
         second.procedures.clear();
         assert!(delivery.receive(&jobs, second).is_empty());
-        let out = delivery.finish(&ctx).await.unwrap();
+        let out = finish(delivery, &ctx).await;
         assert!(out.gaps.is_empty(), "{:?}", out.gaps);
         assert!(out.files.contains_key("procedures/journey-rename.json"));
         assert!(!out.files[DESIGN_PATH].contains("bad JSON"));
@@ -434,7 +450,7 @@ mod tests {
         fs::write(ctx.tests.join("suites/other.json"),r#"{"schema_version":1,"id":"other","revision":1,"title":"Other","purpose":"Own","boundary":"CLI","setup":"None","case_ids":["missing"]}"#).unwrap();
         let mut delivery = Delivery::open(&ctx).unwrap();
         assert!(delivery.receive(&[job], reply).is_empty());
-        let out = delivery.finish(&ctx).await.unwrap();
+        let out = finish(delivery, &ctx).await;
         assert!(out.files.contains_key("cases/rename.json"));
         assert!(!out.files.contains_key("procedures/journey-rename.json"));
         assert!(!out.files.contains_key("suites/other.json"));
@@ -456,7 +472,7 @@ mod tests {
                 .receive(std::slice::from_ref(&job), reply)
                 .is_empty()
         );
-        let out = delivery.finish(&ctx).await.unwrap();
+        let out = finish(delivery, &ctx).await;
         assert!(out.gaps[0].contains("Is localization required?"));
         let case = Case::parse(&out.files["cases/rename.json"]).unwrap();
         case.validate(airstrike_cases::Mode::Implement).unwrap();
@@ -494,7 +510,7 @@ mod tests {
         record["variants"][0]["inputs"]["credential_profile"] = json!("viewer");
         safe.drafts[0].record = record.to_string();
         assert!(delivery.receive(&jobs, safe).is_empty());
-        let out = delivery.finish(&ctx).await.unwrap();
+        let out = finish(delivery, &ctx).await;
         assert!(out.files["cases/rename.json"].contains("credential_profile"));
         assert!(
             out.files
@@ -513,7 +529,7 @@ mod tests {
         let mut delivery = Delivery::open(&ctx).unwrap();
         let errors = delivery.receive(&[job], reply);
         assert!(errors["rename"].reason.contains("needs repair"));
-        let out = delivery.finish(&ctx).await.unwrap();
+        let out = finish(delivery, &ctx).await;
         assert_eq!(out.files.len(), 1);
         assert!(out.files.contains_key(DESIGN_PATH));
     }

@@ -20,6 +20,8 @@ pub struct Design {
     families: BTreeMap<String, Family>,
     #[serde(default)]
     pub(crate) procedures: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) journey_review: String,
     pub gaps: Vec<String>,
 }
 
@@ -109,6 +111,7 @@ impl Design {
             source_revision,
             families: BTreeMap::new(),
             procedures: BTreeMap::new(),
+            journey_review: String::new(),
             gaps: vec![],
         }
     }
