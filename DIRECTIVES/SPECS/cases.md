@@ -61,7 +61,7 @@ Group suites by task or purpose. Open a suite to see its cases. Open a case to s
 | Variants | Stable variant IDs, named inputs, applicable combinations and expected differences. One default variant is sufficient for a case without options. |
 | Steps | Bind each action to a product operation, actor, named inputs and captured outputs. Attach checks to the exact step. For delayed effects, state the completion event or deadline with its unit. |
 | Checks | Stable check ID, observed field, comparison, expected value or rule, prohibited effect when relevant and required evidence. Specify units and tolerances. |
-| Cleanup | What to release, restore or verify on success and failure. State when no cleanup is required. |
+| Cleanup | What to release, restore or verify on success and failure. Identify shared lifetimes and resources that need [recovery outside the runner](executor.md). State when no cleanup is required. |
 
 An expected value can refer to a literal, a named variant input, an earlier recorded value or a versioned reference rule. An observation from the operation under test cannot serve as its own independent expectation.
 

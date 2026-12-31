@@ -20,6 +20,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Inventories](inventories.md) | Which questions, testing methods and implementation methods an agent can select. |
 | [Derive a suite](design-rules.md) | How an agent selects useful tests from product behavior alone. |
 | [Test descriptions](cases.md) | The shared case language, review sheet, variants and executable bindings. |
+| [Campaign executor](executor.md) | How AirStrike supervises native runners, manages resources and recovers interrupted work. |
 | [Execution and reports](execution.md) | How a product profile drives collection, execution, parsing, reporting and logs. |
 | [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
 | [Storage and configuration](storage.md) | How Git, local PostgreSQL and centralized TOML configuration work together. |
@@ -46,7 +47,8 @@ Use one monorepo. Build the backend in Rust. Build the frontend in ReactJS and T
 | Frontend | Show product understanding, scope, suites, test descriptions and evidence. Give users direct controls and a collapsible Coordinator chat on the right. |
 | Rust backend | Own records, permissions, work assignments, version checks, budgets and the local Codex app-server connection. |
 | Runtime agents | Analyze evidence, propose decisions, specify tests, implement them in the designated test workspace and interpret gaps. Each role has a limited assignment. |
-| Deterministic programs | Discover what can be enumerated, validate records, select work, run tests, parse evidence and produce reports. The same recorded inputs and rules must give the same selection and interpretation. |
+| Campaign executor | Manage the run and supervise pytest, `cargo test`, Playwright Test or another supported native runner. |
+| Deterministic programs | Discover what can be enumerated, validate records, select work, parse evidence and produce reports. The same recorded inputs and rules must give the same selection and interpretation. |
 
 ### Two different kinds of instruction
 

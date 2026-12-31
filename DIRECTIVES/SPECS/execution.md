@@ -1,6 +1,6 @@
 # Test execution, parsing and reports
 
-**A test result needs evidence.** The executor records what happened. A deterministic parser compares that record with the selected tests. A deterministic renderer produces the report and chronological log. Agents prepare the product templates before the run and can explain gaps afterward.
+**A test result needs evidence.** The [campaign executor](executor.md) records what happened. A deterministic parser compares that record with the selected tests. A deterministic renderer produces the report and chronological log. Agents prepare the product templates before the run and can explain gaps afterward.
 
 Only a user action or a user-enabled [cron schedule](workflow.md) starts a run. Test execution, result parsing and reporting then proceed together. An agent can assist with interpretation independently.
 
