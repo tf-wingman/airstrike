@@ -136,10 +136,19 @@ it('keeps missing actual distinct from null and records a manual judgment on the
   })
 })
 
-it('keeps a native test that never started distinct from a pending manual attempt', () => {
-  const blocked = attempt({ started: false, native_outcome: 'blocked', outcome: 'blocked' })
-  render(<Attempts result={{ ...result, attempts: [blocked] }} evidenceUrl={String} />)
+it('leaves the start unknown when a native attempt has no verdict or start evidence', () => {
+  const unknown = attempt({ started: false, native_attempt: 0, native_outcome: null, outcome: 'unverified' })
+  render(<Attempts result={{ ...result, attempts: [unknown] }} evidenceUrl={String} />)
+  expect(screen.getByText('Start unknown')).toBeTruthy()
+  expect(screen.queryByText('Did not start')).toBeNull()
+  expect(screen.queryByText('Manual check due')).toBeNull()
+})
+
+it.each(['blocked', 'skipped'] as const)('shows a confirmed %s native attempt as unstarted', outcome => {
+  const unstarted = attempt({ started: false, native_outcome: outcome, outcome })
+  render(<Attempts result={{ ...result, attempts: [unstarted] }} evidenceUrl={String} />)
   expect(screen.getByText('Did not start')).toBeTruthy()
+  expect(screen.queryByText('Start unknown')).toBeNull()
   expect(screen.queryByText('Manual check due')).toBeNull()
   expect(screen.queryByText(/Manual evidence applies/)).toBeNull()
 })

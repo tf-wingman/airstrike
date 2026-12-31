@@ -241,6 +241,12 @@ function Check({ check, attempt, ...props }: CheckProps) {
   </div>
 }
 
+function startLabel(nativeId: string, attempt: Attempt) {
+  if (nativeId && !attempt.native_outcome) return 'Start unknown'
+  if (!nativeId && attempt.checks.some(check => check.manual_by && !check.manual)) return 'Manual check due'
+  return 'Did not start'
+}
+
 export function Attempts({ evidenceUrl, focus, observe, onDraft, ...props }: Props) {
   const { result } = props
   const drafts = useRef(new Map<string, ReadDraft>())
@@ -298,8 +304,7 @@ export function Attempts({ evidenceUrl, focus, observe, onDraft, ...props }: Pro
         <h3>Attempt {attempt.attempt}</h3>
         <Status value={attempt.outcome} />
         {firstFailure === attempt && <strong>First failure</strong>}
-        {!attempt.started && <span>{!result.native_id && attempt.checks.some(check => check.manual_by && !check.manual)
-          ? 'Manual check due' : 'Did not start'}</span>}
+        {!attempt.started && <span>{startLabel(result.native_id, attempt)}</span>}
         {attempt.duration_ms != null && <span>{duration(attempt.duration_ms)}</span>}
         {attempt.trials > 0 && <span>Trials · {attempt.trials}</span>}
       </header>
