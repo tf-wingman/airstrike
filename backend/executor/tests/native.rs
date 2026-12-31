@@ -229,6 +229,44 @@ async fn user_retry_keeps_first_failure_and_does_not_repeat_passing_work() {
 
 #[tokio::test]
 #[ignore = "needs the Linux worker with pytest"]
+async fn retry_recreates_the_released_shared_fixture() {
+    let (_root, ws, mut c) = workspace();
+    let consumer = r#"
+def test_after_setup(request):
+    value = int((shared / "value").read_text()) + 1
+    event(request, value)
+    assert value == 42
+"#;
+    file(&ws.tests, "test_api.py", &format!("{PYTHON}{consumer}"));
+    add(
+        &mut c,
+        "prepare",
+        "test_api.py::test_create",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    add(
+        &mut c,
+        "consumer",
+        "test_api.py::test_after_setup",
+        json!({"runner":"pytest","resources":["shared"],"depends_on":["prepare"]}),
+    );
+    let (first, _) = run(&c, &ws, Start::New).await;
+    assert!(!ws.output.join(".executor/resource-shared").exists());
+    let (second, _) = run(&c, &ws, Start::Retry).await;
+    assert!(!ws.output.join(".executor/resource-shared").exists());
+    assert_eq!(second.results[0].outcome, Failed);
+    assert_eq!(second.results[1].outcome, Passed);
+    for (i, expected) in [43, 42].into_iter().enumerate() {
+        let attempts = &second.results[i].attempts;
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[0], first.results[i].attempts[0]);
+        assert_eq!(attempts[1].checks[0].actual, Some(json!(expected)));
+        assert_eq!(attempts[1].cleanup, Some(Passed));
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
 async fn pause_after_collection_then_stop_a_running_process_without_losing_a_failure() {
     let (_root, ws, mut c) = workspace();
     file(

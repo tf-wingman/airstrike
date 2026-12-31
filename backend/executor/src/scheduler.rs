@@ -64,6 +64,7 @@ impl State {
                 batch.phase = Phase::Collect;
             }
         }
+        count += self.retry_fixtures(campaign);
         // A completed manual observation belongs to its attempt. A retry
         // opens a fresh sheet without launching a native process.
         for row in &mut self.run.results {
@@ -88,6 +89,59 @@ impl State {
             "",
         );
         Ok(count > 0)
+    }
+
+    // A successful prerequisite can have prepared a shared directory that
+    // was released at the end of the previous attempt. Recreate it only for
+    // explicitly selected dependencies with the same target and resource.
+    fn retry_fixtures(&mut self, c: &Campaign) -> usize {
+        let mut pending: Vec<_> = self
+            .batches
+            .iter()
+            .enumerate()
+            .filter_map(|(i, batch)| (batch.phase == Phase::Collect).then_some(i))
+            .collect();
+        let mut count = 0;
+        while let Some(index) = pending.pop() {
+            let target = self.batches[index].target;
+            let child = &c.profiles[self.batches[index].profile];
+            if child.resources.is_empty() || child.depends_on.is_empty() {
+                continue;
+            }
+            for (i, setup) in self.batches.iter_mut().enumerate() {
+                let profile = &c.profiles[setup.profile];
+                if setup.phase == Phase::Done
+                    && !setup.held
+                    && setup.target == target
+                    && child.depends_on.contains(&profile.id)
+                    && profile
+                        .resources
+                        .iter()
+                        .any(|id| child.resources.contains(id))
+                    && setup
+                        .members
+                        .iter()
+                        .all(|m| self.run.results[m.row].outcome == Passed)
+                {
+                    setup.remaining.clone_from(&setup.members);
+                    setup.phase = Phase::Collect;
+                    count += setup.remaining.len();
+                    pending.push(i);
+                    self.run.event(
+                        &c.targets[target].id,
+                        None,
+                        0,
+                        "",
+                        format!(
+                            "Recreate shared fixture for {} using {}",
+                            child.id, profile.id
+                        ),
+                        "",
+                    );
+                }
+            }
+        }
+        count
     }
 
     fn notify(&self, c: &Campaign, progress: &mpsc::UnboundedSender<Progress>) {
