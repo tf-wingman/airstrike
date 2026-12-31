@@ -5,9 +5,16 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+airstrike-assessment = { path = "../assessment" }
+airstrike-discovery = { path = "../discovery" }
+airstrike-harness = { path = "../harness" }
+airstrike-methods = { path = "../methods" }
 airstrike-cases = { path = "../cases" }
 airstrike-planner = { path = "../planner" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+
+[dev-dependencies]
+tempfile.workspace = true
