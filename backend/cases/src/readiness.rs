@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::{AUTOMATED_COMPARISONS, Case, Check, MANUAL_COMPARISONS};
+use crate::{AUTOMATED_COMPARISONS, Case, Check, MANUAL_COMPARISONS, Step};
 
 /// Which handoff to validate. A successful check never grants user acceptance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +29,38 @@ impl Diagnostic {
             blocking: false,
         }
     }
+}
+
+/// Cutting steps from a valid case can also cut the matching resume.
+pub(crate) fn control_gaps<'a>(
+    steps: impl IntoIterator<Item = &'a Step>,
+    default_actor: &'a str,
+) -> Vec<Diagnostic> {
+    let mut gaps = vec![];
+    let mut paused = BTreeSet::new();
+    for step in steps {
+        let actor = if step.actor.trim().is_empty() {
+            default_actor
+        } else {
+            &step.actor
+        };
+        let message = match step.control.as_str() {
+            "pause" if !paused.insert(actor) => format!("'{actor}' is already paused."),
+            "resume" if !paused.remove(actor) => format!("'{actor}' has no matching pause."),
+            _ => continue,
+        };
+        gaps.push(Diagnostic::gap(
+            format!("steps[{}].control", step.id),
+            message,
+        ));
+    }
+    for actor in paused {
+        gaps.push(Diagnostic::gap(
+            "steps",
+            format!("Resume '{actor}' after the pause."),
+        ));
+    }
+    gaps
 }
 
 impl Check {
@@ -172,7 +204,7 @@ impl Case {
     }
 
     fn step_gaps(&self, mode: Mode, gaps: &mut Vec<Diagnostic>) {
-        let mut paused = BTreeSet::new();
+        gaps.extend(control_gaps(&self.steps, &self.actor));
         let mut behavior = false;
         let mut ready = false;
         for step in &self.steps {
@@ -182,26 +214,6 @@ impl Case {
                     format!("{path}.action"),
                     "Specify the action.",
                 ));
-            }
-            let actor = if step.actor.trim().is_empty() {
-                &self.actor
-            } else {
-                &step.actor
-            };
-            match step.control.as_str() {
-                "pause" if !paused.insert(actor) => {
-                    gaps.push(Diagnostic::gap(
-                        &path,
-                        format!("'{actor}' is already paused."),
-                    ));
-                }
-                "resume" if !paused.remove(actor) => {
-                    gaps.push(Diagnostic::gap(
-                        &path,
-                        format!("'{actor}' has no matching pause."),
-                    ));
-                }
-                _ => {}
             }
             for check in &step.checks {
                 let missing = check.missing_fields(self.implementation == "manual");
@@ -234,12 +246,6 @@ impl Case {
                     }
                 }
             }
-        }
-        for actor in paused {
-            gaps.push(Diagnostic::gap(
-                "steps",
-                format!("Resume '{actor}' after the pause."),
-            ));
         }
         if mode == Mode::Accept && !behavior {
             gaps.push(Diagnostic::gap(

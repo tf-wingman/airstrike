@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::readiness::control_gaps;
 use crate::resolve::{header, id, reference, unique};
 use crate::{Case, Procedure, ProcedureStep, Step, Suite};
 
@@ -118,6 +119,9 @@ impl Procedure {
                 outputs.push((key, format!("{position}.{capture}")));
             }
             actions.push(action);
+        }
+        if let Some(gap) = control_gaps(actions.iter().map(|action| &action.step), "").first() {
+            bail!("{}: {}", gap.path, gap.message);
         }
         Ok(actions)
     }
@@ -263,6 +267,18 @@ mod tests {
             actions[1].step.checks[0].expected,
             Some(actions[1].inputs["name"].clone())
         );
+    }
+
+    #[test]
+    fn journey_must_include_the_resume_after_a_selected_pause() {
+        let mut case = case();
+        case.steps[0].actor = "Owner".into();
+        case.steps[0].control = "pause".into();
+        case.steps[2].control = "resume".into();
+        let mut plan = procedure();
+        plan.validate(std::slice::from_ref(&case)).unwrap();
+        plan.steps.pop();
+        assert!(plan.validate(&[case]).is_err());
     }
 
     #[test]
