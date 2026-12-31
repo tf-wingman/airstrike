@@ -5,6 +5,7 @@ use crate::{Inventory, Surface, Symbol};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod declarations;
 mod python;
 mod rust;
 mod web;
@@ -38,7 +39,8 @@ impl Calls {
             "rust" => rust::inspect(&mut file, text),
             "python" => python::inspect(&mut file),
             "javascript" | "typescript" | "vue" | "svelte" => web::inspect(&mut file),
-            _ => {}
+            "markup" => file.gap(1, "markup requires interface review"),
+            _ => declarations::inspect(&mut file, lang),
         }
     }
 
