@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Download } from 'lucide-react'
 import { parseJson } from '../json'
 import type { ResolvedCase } from '../suites/records'
@@ -184,7 +184,8 @@ export function Attempts({ evidenceUrl, focus, observe, onDraft, ...props }: Pro
   const [saving, setSaving] = useState<'one' | 'batch' | null>(null)
   const [error, setError] = useState('')
   const selected = useRef<HTMLElement>(null)
-  useEffect(() => {
+  // Focus a linked attempt before the browser paints the new page of results.
+  useLayoutEffect(() => {
     selected.current?.focus()
   }, [focus])
 
