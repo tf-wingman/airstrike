@@ -1,0 +1,327 @@
+//! A matching numeric revision is insufficient after an external Git edit.
+//! Check the design that was present when the binding file was committed.
+//! All variants of a family in one file share that comparison.
+
+use std::collections::BTreeMap;
+
+use airstrike_cases::{Case, Procedure, Suite};
+use airstrike_repo::Repo;
+use airstrike_runner::Binding;
+use anyhow::{Context, Result, ensure};
+
+use super::{Tree, design, edit};
+
+type History = BTreeMap<String, (usize, String)>;
+
+struct Inputs<'a> {
+    repo: &'a Repo,
+    revision: &'a str,
+    history: History,
+    cases: BTreeMap<&'a str, &'a Case>,
+    procedures: BTreeMap<String, &'a Procedure>,
+    designs: BTreeMap<String, Vec<u8>>,
+}
+
+pub(super) fn load(repo: &Repo, tree: &mut Tree, designs: BTreeMap<String, Vec<u8>>) -> Result<()> {
+    let paths: Vec<_> = tree
+        .files
+        .iter()
+        .filter(|path| {
+            path.ends_with(".json")
+                && path.split_once('/').is_some_and(|(dir, _)| {
+                    matches!(
+                        dir,
+                        "bindings" | "cases" | "suites" | "fixtures" | "procedures"
+                    )
+                })
+        })
+        .cloned()
+        .collect();
+    let mut files = paths
+        .iter()
+        .filter(|path| path.starts_with("bindings/"))
+        .peekable();
+    if files.peek().is_none() {
+        return Ok(());
+    }
+    // One history traversal for the snapshot, independent of the variant count.
+    let inputs = Inputs {
+        repo,
+        designs,
+        revision: &tree.revision,
+        history: repo.last_changed(&tree.revision, &paths)?,
+        cases: tree
+            .cases
+            .iter()
+            .map(|case| (case.id.as_str(), case))
+            .collect(),
+        procedures: tree
+            .procedures
+            .iter()
+            .map(|p| (p.execution_id(), p))
+            .filter(|(id, _)| tree.journey_sources.contains_key(id))
+            .collect(),
+    };
+    for path in files {
+        if let Err(error) = inputs.attach(path, &mut tree.bindings, &mut tree.issues) {
+            tree.issues.push(format!("{path}: {error:#}"));
+        }
+    }
+    Ok(())
+}
+
+impl Inputs<'_> {
+    fn attach(&self, path: &str, valid: &mut Vec<Binding>, issues: &mut Vec<String>) -> Result<()> {
+        let bound = self
+            .history
+            .get(path)
+            .context("Cannot establish the binding revision.")?;
+        let bindings: Vec<Binding> = serde_json::from_slice(&self.repo.read(self.revision, path)?)?;
+        for binding in &bindings {
+            binding.validate()?;
+        }
+        let mut checked = BTreeMap::new();
+        for binding in bindings {
+            let key = (binding.case_id.clone(), binding.revision);
+            let keep = checked
+                .entry(key)
+                .or_insert_with(|| match self.matches(&binding, bound) {
+                    Ok(current) => current,
+                    Err(error) => {
+                        issues.push(format!(
+                            "{path}: {} revision {}. {error:#}",
+                            binding.case_id, binding.revision
+                        ));
+                        false
+                    }
+                });
+            if *keep {
+                valid.push(binding);
+            }
+        }
+        Ok(())
+    }
+
+    fn matches(&self, binding: &Binding, bound: &(usize, String)) -> Result<bool> {
+        let id = &binding.case_id;
+        if let Some(procedure) = self.procedures.get(id) {
+            if procedure.revision != binding.revision {
+                return Ok(false);
+            }
+            let path = format!("procedures/{}.json", procedure.id);
+            if self.changed(&path, bound.0) {
+                let previous: Procedure =
+                    serde_json::from_slice(&self.repo.read(&bound.1, &path)?)?;
+                ensure!(
+                    &previous == *procedure,
+                    "Procedure changed. Revise and reimplement it."
+                );
+            }
+            for link in &procedure.steps {
+                let source = self
+                    .cases
+                    .get(link.case_id.as_str())
+                    .context("Missing source case.")?;
+                self.check_case(source, bound)?;
+            }
+        } else {
+            let case = self
+                .cases
+                .get(id.as_str())
+                .context("No current case or executable procedure.")?;
+            if case.revision != binding.revision {
+                return Ok(false); // Older bindings remain versioned in their original snapshots.
+            }
+            self.check_case(case, bound)?;
+        }
+        Ok(true)
+    }
+
+    fn changed(&self, path: &str, distance: usize) -> bool {
+        self.history
+            .get(path)
+            .is_none_or(|(age, _)| *age < distance)
+    }
+
+    fn check_case(&self, case: &Case, (distance, original): &(usize, String)) -> Result<()> {
+        let current = self
+            .designs
+            .get(&case.id)
+            .context("Missing or invalid design references.")?;
+        let touched = |path: String| self.changed(&path, *distance);
+        if touched(format!("cases/{}.json", case.id))
+            || touched(format!("suites/{}.json", case.suite_id))
+            || case
+                .fixtures
+                .keys()
+                .any(|id| touched(format!("fixtures/{id}.json")))
+            || case
+                .rules
+                .keys()
+                .any(|id| touched(format!("fixtures/rules/{id}.json")))
+        {
+            let source = edit::read_case(self.repo, original, &case.id)?;
+            let path = format!("suites/{}.json", source.suite_id);
+            let suite: Suite = serde_json::from_slice(&self.repo.read(original, &path)?)?;
+            ensure!(
+                design::digest(self.repo, original, &source, &suite)? == *current,
+                "Design inputs for {} changed. Revise the description and reimplement the test.",
+                case.id
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::{Acceptance, snapshot::Decisions};
+    use airstrike_repo::Change;
+    use serde_json::json;
+
+    #[test]
+    fn external_edits_do_not_attach_old_code_to_a_new_design_with_the_same_number() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let app = temp.path().join("app");
+        std::fs::create_dir(&app)?;
+        let repo = Repo::open(&app, None, &temp.path().join("tests"))?;
+        let suite = |title: &str, setup: &str| {
+            Change::write(
+                "suites/docs.json",
+                json!({
+                    "schema_version":1,"id":"docs","revision":1,"title":title,
+                    "purpose":"Read","setup":setup,"boundary":"API","case_ids":["read"]
+                })
+                .to_string(),
+            )
+        };
+        let case = |action: &str| {
+            Change::write("cases/read.json",json!({
+            "schema_version":1,"id":"read","revision":1,"suite_id":"docs","title":"Read",
+            "guarantee":"The owner can read.","basis":"Policy.","risk":"Access denied.",
+            "obligation_ids":["access"],"actor":"Owner","operation":"read","method":"example",
+            "implementation":"service","boundary":"API","setup":"Sign in.","cleanup":"Sign out.",
+            "fixtures":{"record":"1"},"rules":{"ok":"1"},"variants":[{"id":"default"}],
+            "steps":[{"id":"fetch","action":action,"checks":[{"id":"status","observed":"HTTP",
+                "comparison":"eq","expected":{"$rule":"ok"},"evidence":"Reply"}]}]
+        }).to_string())
+        };
+        let journey = |outcome: &str| {
+            Change::write("procedures/view.json",json!({
+            "schema_version":1,"id":"view","revision":1,"title":"View","interface":"API",
+            "outcome":outcome,"setup":"Sign in.","cleanup":"Sign out.",
+            "steps":[{"case_id":"read","revision":1,"variant_id":"default","step_id":"fetch",
+                "before":"signed in","after":"displayed"}]
+        }).to_string())
+        };
+        let fixture = |name: &str| {
+            Change::write(
+                "fixtures/record.json",
+                json!({"id":"record","version":"1","name":name}).to_string(),
+            )
+        };
+        let rule = |status: u32| {
+            Change::write(
+                "fixtures/rules/ok.json",
+                json!({"id":"ok","version":"1","expected":status}).to_string(),
+            )
+        };
+        let originals = [
+            suite("Documents", "Create a document."),
+            case("Get document."),
+            journey("Visible"),
+            fixture("Draft"),
+            rule(200),
+        ];
+        let before = repo.commit(
+            &repo.init()?,
+            "Designer",
+            "Describe read access",
+            &originals,
+        )?;
+        let accepted = Acceptance {
+            base: before.clone(),
+            case_id: "read".into(),
+            revision: 1,
+            reason: "OK".into(),
+        };
+        let decisions = Decisions::from([("read".into(), 1, accepted.validate(&repo)?)]);
+        let binding = |id: &str, check: &str| {
+            json!({
+                "profile_id":"reader","case_id":id,"revision":1,"variant_id":"default",
+                "native_id":format!("tests/read.py::{id}"),"check_ids":[check]
+            })
+        };
+        let bound = repo.commit(
+            &before,
+            "Writer",
+            "Implement both tests",
+            &[Change::write(
+                "bindings/reader.json",
+                json!([
+                    binding("read", "status"),
+                    binding("journey.view", "1.status")
+                ])
+                .to_string(),
+            )],
+        )?;
+        let load = || Tree::load(&repo, None, decisions.clone());
+        assert_eq!(load()?.bindings.len(), 2);
+
+        let unrelated = repo.commit(
+            &bound,
+            "Designer",
+            "Rename the suite",
+            &[
+                suite("Records", "Create a document."),
+                Change::write("docs/README.md", "Read records."),
+            ],
+        )?;
+        let unchanged = load()?;
+        assert_eq!(unchanged.accepted["read"], 1);
+        assert_eq!(unchanged.bindings.len(), 2);
+        repo.commit(
+            &unrelated,
+            "Designer",
+            "Edit only the procedure",
+            &[journey("Different outcome")],
+        )?;
+        let independent = load()?;
+        assert_eq!(independent.bindings.len(), 1);
+        assert_eq!(independent.bindings[0].case_id, "read");
+        assert_eq!(independent.accepted["read"], 1);
+        repo.commit(&repo.head()?, "Designer", "Restore", &originals)?;
+
+        for change in [
+            fixture("Final"),
+            rule(204),
+            suite("Documents", "Start empty."),
+            case("Get by name."),
+            Change::delete("fixtures/record.json"),
+            Change::delete("cases/read.json"),
+        ] {
+            let revision = repo.commit(
+                &repo.head()?,
+                "Designer",
+                "Change a pinned input",
+                &[change],
+            )?;
+            let stale = load()?;
+            assert!(stale.accepted.is_empty());
+            assert!(stale.bindings.is_empty(), "{:?}", stale.bindings);
+            assert!(
+                stale
+                    .issues
+                    .iter()
+                    .any(|m| m.contains("bindings/reader.json"))
+            );
+            repo.commit(&revision, "Designer", "Restore", &originals)?;
+            assert_eq!(load()?.bindings.len(), 2);
+        }
+        let frozen = Tree::load(&repo, Some(bound), decisions)?;
+        assert_eq!(frozen.bindings.len(), 2);
+        assert_eq!(frozen.accepted["read"], 1);
+        Ok(())
+    }
+}

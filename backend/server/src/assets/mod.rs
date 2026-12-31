@@ -1,6 +1,7 @@
 //! The test repository owns the versioned files. PostgreSQL owns the review
 //! decisions. Every route resolves the repository through the active account.
 
+mod bindings;
 mod design;
 mod edit;
 mod snapshot;

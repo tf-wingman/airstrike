@@ -8,7 +8,7 @@ use airstrike_runner::{Binding, RunProfile};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
-use super::{design, edit};
+use super::{bindings, design, edit};
 
 /// Project-scoped keys returned from the append-only review ledger.
 pub(super) type Decisions = BTreeSet<(String, i64, Vec<u8>)>;
@@ -53,8 +53,12 @@ impl Tree {
             }
         }
         tree.files = files;
-        tree.link_reviews(repo, decisions);
+        let designs = tree.link_reviews(repo, decisions);
         tree.link_journeys();
+        if let Err(error) = bindings::load(repo, &mut tree, designs) {
+            tree.issues
+                .push(format!("Cannot verify test bindings: {error:#}"));
+        }
         Ok(tree)
     }
 
@@ -97,13 +101,6 @@ impl Tree {
                 ensure!(id == profile.id, "Profile ID does not match the path.");
                 profile.validate()?;
                 self.profiles.push(profile);
-            }
-            "bindings" => {
-                let bindings: Vec<Binding> = serde_json::from_slice(&data()?)?;
-                for binding in &bindings {
-                    binding.validate()?;
-                }
-                self.bindings.extend(bindings);
             }
             _ => {}
         }
@@ -150,10 +147,6 @@ impl Tree {
                 Err(error) => self.journey_gap(id, procedure.id.clone(), &error),
             }
         }
-        self.bindings.retain(|binding| {
-            !binding.case_id.starts_with(super::JOURNEY)
-                || self.journey_sources.contains_key(&binding.case_id)
-        });
     }
 
     fn journey(
@@ -190,7 +183,8 @@ impl Tree {
         procedure.execution_case(&self.cases)
     }
 
-    fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) {
+    fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) -> BTreeMap<String, Vec<u8>> {
+        let mut designs = BTreeMap::new();
         let suites: BTreeMap<_, _> = self.suites.iter().map(|s| (&s.id, s)).collect();
         for suite in &self.suites {
             if let Err(error) = suite.validate_cases(&self.cases) {
@@ -200,26 +194,27 @@ impl Tree {
         }
         for case in &self.cases {
             let mut issues = case.diagnostics();
-            let accepted = suites
+            let fingerprint = suites
                 .get(&case.suite_id)
                 .with_context(|| format!("Missing primary suite {}.", case.suite_id))
-                .and_then(|suite| design::digest(repo, &self.revision, case, suite))
-                .map(|digest| {
-                    decisions.contains(&(case.id.clone(), i64::from(case.revision), digest))
-                });
-            match accepted {
+                .and_then(|suite| design::digest(repo, &self.revision, case, suite));
+            match fingerprint {
                 Err(err) => issues.push(Diagnostic {
                     path: "references".into(),
                     message: err.to_string(),
                     blocking: false,
                 }),
-                Ok(true) if issues.is_empty() => {
-                    self.accepted.insert(case.id.clone(), case.revision);
+                Ok(digest) => {
+                    let identity = (case.id.clone(), i64::from(case.revision), digest);
+                    if issues.is_empty() && decisions.contains(&identity) {
+                        self.accepted.insert(case.id.clone(), case.revision);
+                    }
+                    designs.insert(identity.0, identity.2);
                 }
-                _ => {}
             }
             self.diagnostics.insert(case.id.clone(), issues);
         }
+        designs
     }
 }
 
