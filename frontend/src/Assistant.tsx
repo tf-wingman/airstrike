@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  ChartNoAxesColumn,
+  ListPlus,
+  Play,
+  Sparkles,
+  X,
+  RotateCcw,
+} from 'lucide-react'
+import { api, type Action, type Answer, type Workspace } from './api'
+
+const prompts = [
+  [Play, 'Suggest a test run'],
+  [ChartNoAxesColumn, 'Summarize the latest run'],
+  [ListPlus, 'Which cases could I add?'],
+] as const
+type Message = Answer & { user?: boolean }
+
+export function Assistant({
+  data,
+  visible,
+  close,
+  review,
+}: {
+  data: Workspace
+  visible: boolean
+  close: () => void
+  review: (action: Action) => void
+}) {
+  const [log, save] = useState<Message[]>([])
+  const [text, write] = useState('')
+  const [pending, wait] = useState(false)
+  const stream = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (visible) stream.current?.scrollTo(0, stream.current.scrollHeight)
+  }, [log, pending, visible])
+  async function ask(question: string) {
+    if (!question.trim() || pending) return
+    const messages = log
+      .slice(-6)
+      .map((m) => (m.user ? 'User' : 'Assistant') + ' ' + m.message.slice(0, 1600))
+    save((old) => [...old, { user: true, message: question.trim() }])
+    write('')
+    wait(true)
+    try {
+      const reply = await api<Answer>('chat', { question, messages })
+      save((old) => [...old, reply])
+    } catch (e) {
+      save((old) => [...old, { message: (e as Error).message }])
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <aside hidden={!visible} aria-label="Assistant">
+      <div className="aside-title">
+        <Sparkles size={17} />
+        <strong>Assistant</strong>
+        {log.length > 0 && (
+          <button
+            className="icon"
+            disabled={pending}
+            onClick={() => save([])}
+            title="New conversation"
+            aria-label="New conversation"
+          >
+            <RotateCcw />
+          </button>
+        )}
+        <button className="icon" onClick={close} aria-label="Close assistant">
+          <X />
+        </button>
+      </div>
+      <div className="stream" ref={stream} aria-live="polite">
+        {!log.length ? (
+          <div className="welcome">
+            <div className="emblem">
+              <Sparkles strokeWidth={1.6} size={30} />
+            </div>
+            <h2>Ask AirStrike</h2>
+            <div className="prompts">
+              {prompts.map(([Icon, q]) => (
+                <button key={q} onClick={() => ask(q)}>
+                  <Icon size={16} />
+                  {q}
+                  <ArrowUpRight size={15} />
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          log.map((entry, i) => {
+            const action = entry.action
+            const items = action?.kind === 'enable' ? data.methods : data.cases
+            return (
+              <div className={entry.user ? 'user' : 'answer'} key={i}>
+                <div>{entry.message}</div>
+                {action && i === log.length - 1 && (
+                  <div className="suggestion">
+                    {items
+                      .filter((item) => action.keys.includes(item.key))
+                      .map((item) => (
+                        <p key={item.key}>{item.name}</p>
+                      ))}
+                    <button className="secondary" onClick={() => review(action)}>
+                      {action.kind === 'run'
+                        ? 'Review run'
+                        : action.kind === 'enable'
+                          ? 'Review methods'
+                          : 'Review cases'}
+                      <ArrowUpRight />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })
+        )}
+        {pending && <div className="answer waiting">Thinking…</div>}
+      </div>
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault()
+          ask(text)
+        }}
+      >
+        <div className="compose-box">
+          <textarea
+            aria-label="Ask AirStrike"
+            value={text}
+            maxLength={1000}
+            onChange={(e) => write(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                ask(text)
+              }
+            }}
+            placeholder={'Ask about ' + data.name + ' tests…'}
+            rows={2}
+          />
+          <button className="send" disabled={pending || !text.trim()} aria-label="Send message">
+            <ArrowUp size={17} />
+          </button>
+        </div>
+        <p>Codex receives your chat, inventory and recent run summaries.</p>
+      </form>
+    </aside>
+  )
+}
