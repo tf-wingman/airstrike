@@ -1,0 +1,177 @@
+use super::*;
+use git2::{Commit, ObjectType, Tree, TreeWalkMode, TreeWalkResult};
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+
+/// A test repository change. Time is seconds since the Unix epoch.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Revision {
+    pub revision: String,
+    pub author: String,
+    pub message: String,
+    pub timestamp: i64,
+}
+
+impl Repo {
+    /// Return an asset from the named commit, independent of working tree changes.
+    pub fn read(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
+        ensure!(asset(path), "invalid test asset path");
+        read(&checkout(&self.tests)?, revision, path)
+    }
+
+    pub fn read_source(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
+        ensure!(relative(path), "invalid source path");
+        read(&self.source_git()?, revision, path)
+    }
+
+    /// List versioned assets below a directory. Use an empty prefix for all assets.
+    pub fn list(&self, revision: &str, prefix: &str) -> Result<Vec<String>> {
+        list(&checkout(&self.tests)?, revision, prefix, asset)
+    }
+
+    pub fn list_source(&self, revision: &str, prefix: &str) -> Result<Vec<String>> {
+        list(&self.source_git()?, revision, prefix, relative)
+    }
+
+    /// Copy pinned test files into an empty disposable directory. Never copy Git
+    /// metadata, symlinks, nested repositories, run outputs or untracked files.
+    pub fn materialize(&self, revision: &str, destination: &Path) -> Result<()> {
+        self.export(&checkout(&self.tests)?, revision, destination, |path| {
+            relative(path)
+                && !Path::new(path).starts_with("runs")
+                && !path.to_ascii_lowercase().ends_with(".log")
+        })
+    }
+
+    /// Export regular source files only. Never execute product checkout hooks.
+    pub fn materialize_source(&self, revision: &str, destination: &Path) -> Result<()> {
+        self.export(&self.source_git()?, revision, destination, relative)
+    }
+
+    fn export(
+        &self,
+        git: &Repository,
+        revision: &str,
+        dest: &Path,
+        allowed: fn(&str) -> bool,
+    ) -> Result<()> {
+        let dest = destination(dest)?;
+        separate(&dest, &self.airstrike)?;
+        separate(&dest, &self.tests)?;
+        if let Some(root) = self.source() {
+            separate(&dest, root)?;
+        }
+        if dest.exists() {
+            ensure!(
+                dest.read_dir()?.next().is_none(),
+                "destination must be empty"
+            );
+        } else {
+            fs::create_dir(&dest)?;
+        }
+        for (path, id, _mode) in files(git, revision, "", allowed)? {
+            let file = dest.join(path);
+            fs::create_dir_all(file.parent().unwrap())?;
+            let mut out = fs::File::create_new(file)?;
+            out.write_all(git.find_blob(id)?.content())?;
+            #[cfg(unix)]
+            if _mode == 0o100755 {
+                use std::os::unix::fs::PermissionsExt;
+                out.set_permissions(fs::Permissions::from_mode(0o755))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Newest changes first. Pass an empty path for all changes.
+    pub fn history(&self, path: &str, limit: usize) -> Result<Vec<Revision>> {
+        ensure!(path.is_empty() || asset(path), "invalid asset path");
+        let git = checkout(&self.tests)?;
+        let mut log = git.revwalk()?;
+        log.push_head()?;
+        let mut revisions = Vec::new();
+        for id in log {
+            if revisions.len() == limit {
+                break;
+            }
+            let commit = git.find_commit(id?)?;
+            if path.is_empty() || touches(&commit, path)? {
+                revisions.push(Revision {
+                    revision: commit.id().to_string(),
+                    author: commit.author().name().unwrap_or_default().to_owned(),
+                    message: commit.message().unwrap_or_default().to_owned(),
+                    timestamp: commit.time().seconds(),
+                });
+            }
+        }
+        Ok(revisions)
+    }
+}
+
+fn touches(commit: &Commit, path: &str) -> Result<bool> {
+    let current = entry(&commit.tree()?, path)?;
+    if commit.parent_count() == 0 {
+        return Ok(current.is_some());
+    }
+    Ok(current != entry(&commit.parent(0)?.tree()?, path)?)
+}
+
+pub(super) fn entry(tree: &Tree, path: &str) -> Result<Option<(Oid, i32)>> {
+    match tree.get_path(Path::new(path)) {
+        Ok(entry) => Ok(Some((entry.id(), entry.filemode()))),
+        Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn read(git: &Repository, revision: &str, path: &str) -> Result<Vec<u8>> {
+    let tree = git.find_commit(oid(revision)?)?.tree()?;
+    let (id, mode) = entry(&tree, path)?.context("file missing at this revision")?;
+    ensure!(
+        matches!(mode, 0o100644 | 0o100755),
+        "expected a regular file"
+    );
+    Ok(git.find_blob(id)?.content().to_owned())
+}
+
+fn list(
+    git: &Repository,
+    revision: &str,
+    prefix: &str,
+    allowed: fn(&str) -> bool,
+) -> Result<Vec<String>> {
+    Ok(files(git, revision, prefix, allowed)?
+        .into_iter()
+        .map(|(path, _, _)| path)
+        .collect())
+}
+
+fn files(
+    git: &Repository,
+    revision: &str,
+    prefix: &str,
+    allowed: fn(&str) -> bool,
+) -> Result<Vec<(String, Oid, i32)>> {
+    ensure!(prefix != "/", "invalid prefix");
+    let prefix = prefix.strip_suffix('/').unwrap_or(prefix);
+    ensure!(prefix.is_empty() || relative(prefix), "invalid prefix");
+    let tree = git.find_commit(oid(revision)?)?.tree()?;
+    let mut paths = Vec::new();
+    tree.walk(TreeWalkMode::PreOrder, |base, entry| {
+        if entry.name().is_none() {
+            return TreeWalkResult::Skip;
+        }
+        if entry.kind() == Some(ObjectType::Blob)
+            && matches!(entry.filemode(), 0o100644 | 0o100755)
+            && let Some(name) = entry.name()
+        {
+            let path = format!("{base}{name}");
+            if allowed(&path) && Path::new(&path).starts_with(prefix) {
+                paths.push((path, entry.id(), entry.filemode()));
+            }
+        }
+        TreeWalkResult::Ok
+    })?;
+    paths.sort_unstable();
+    Ok(paths)
+}
