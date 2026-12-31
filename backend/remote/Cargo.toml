@@ -8,6 +8,7 @@ publish.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 tokio.workspace = true
-
-[dev-dependencies]
+airstrike-discovery = { path = "../discovery" }
+airstrike-sandbox = { path = "../sandbox" }
+tempfile.workspace = true
 serde_json.workspace = true

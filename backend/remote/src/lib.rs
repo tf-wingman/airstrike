@@ -1,4 +1,11 @@
 //! Trusted routes to isolated AirStrike workers.
+mod client;
+mod protocol;
+mod transfer;
+mod worker;
+
+pub use client::run;
+pub use worker::worker;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Deserializer, Serialize};
