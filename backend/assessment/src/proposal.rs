@@ -208,6 +208,9 @@ impl Proposal {
             {
                 op.basis = "current behavior".into();
             }
+            if op.expected.trim().is_empty() {
+                op.basis = "unknown".into();
+            }
             subjects.insert(op.area.clone());
             aliases.insert(local, op.id.clone());
             op.questions
@@ -226,7 +229,8 @@ impl Proposal {
             if question(&row.question_id).is_none()
                 || row.question_id == "Q11"
                 || !subjects.contains(&row.subject)
-                || row.answer.trim().is_empty()
+                || (row.answer.trim().is_empty()
+                    && (row.status != "unknown" || row.unresolved.trim().is_empty()))
             {
                 result.gaps.push(format!(
                     "Unresolved subject or answer for {}.",
@@ -280,7 +284,11 @@ impl Proposal {
                         status,
                         evidence: op.evidence.clone(),
                         answer: format!("{} {} {}", op.expected, op.prohibited, op.observation),
-                        unresolved: String::new(),
+                        unresolved: if op.expected.trim().is_empty() {
+                            "What result must this operation produce?".into()
+                        } else {
+                            String::new()
+                        },
                     });
                 } else {
                     result
@@ -354,6 +362,39 @@ mod tests {
         assert_eq!(result.operations[0].surface_ids, ["op_actual"]);
         assert_eq!(result.answers[0].subject, "op_actual");
         assert!(result.answers.iter().any(|a| a.question_id == "Q1"));
+        assert!(result.gaps.iter().any(|g| g.contains("Q6")));
+    }
+
+    #[test]
+    fn preserve_open_questions_without_claiming_an_unstated_result() {
+        let refs = References {
+            inputs: 1,
+            ..Default::default()
+        };
+        let reply = Proposal {
+            operations: vec![Operation {
+                expected: String::new(),
+                evidence: vec!["input:1".into()],
+                ..task()
+            }],
+            answers: vec![Answer {
+                subject: "add".into(),
+                question_id: "Q2".into(),
+                status: "unknown".into(),
+                unresolved: "Is empty input valid?".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let (result, _) = reply.ground(&refs);
+        assert_eq!(result.operations[0].basis, "unknown");
+        assert_eq!(result.answers.len(), 2);
+        assert!(
+            result
+                .answers
+                .iter()
+                .all(|answer| answer.status == "unknown" && !answer.unresolved.is_empty())
+        );
         assert!(result.gaps.iter().any(|g| g.contains("Q6")));
     }
 
