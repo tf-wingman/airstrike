@@ -8,6 +8,7 @@ interface ProcedureAction {
   source: ProcedureStep
   step: Step
   inputs: Values
+  bindings: Record<string, string>
   unresolved: string[]
 }
 
@@ -32,6 +33,7 @@ export function ProcedureSheet({ endpoint, record, revision, navigate }: {
       <ol className="suite-steps">{record.steps.map((ref, index) => {
         const action = actions.data?.[index]
         const step = action?.step
+        const bindings = action?.bindings ?? ref.bindings
         return <li key={index}>
           <div className="stack">
             <h3>Step {index + 1}</h3>
@@ -39,10 +41,12 @@ export function ProcedureSheet({ endpoint, record, revision, navigate }: {
               case_id: ref.case_id, case_revision: String(ref.revision), revision, variant: ref.variant_id, step_id: ref.step_id
             })}>{ref.case_id} · Revision {ref.revision} · {ref.variant_id} · {ref.step_id}</button>
             <Facts rows={[
-              ['Before', ref.before], ['Actor', step?.actor], ['Action', step?.action], ['Control', step?.control],
+              ['Before', ref.before], ['Actor', step?.actor], ['Operation', step?.operation], ['Action', step?.action],
+              ['Inputs', step?.inputs?.join(', ')],
+              ['Bindings', bindings && Object.entries(bindings).map(([input, output]) => input + ' ← ' + output).join('\n')],
+              ['Control', step?.control], ['Wait for', step?.after],
               ['Timeout', step?.timeout_ms ? step.timeout_ms + ' ms' : undefined],
-              ['Outputs', step?.captures?.join(', ')], ['After', ref.after],
-              ['Bindings', ref.bindings && Object.entries(ref.bindings).map(([input, output]) => input + ' ← ' + output).join('\n')]
+              ['Outputs', step?.captures?.join(', ')], ['After', ref.after]
             ]}/>
             {step?.cleanup && <strong>Cleanup step</strong>}
           </div>
