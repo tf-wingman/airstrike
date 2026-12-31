@@ -42,7 +42,8 @@ pub fn schema(
         "observation": {"type":"string","description":"What to inspect and when. Describe the observation in plain words."},
         "existing_tests": references(offered.iter().map(|t| &t.id)),
         "decision": {"type":"string","enum":CONDITIONS},
-        "required": {"type":"boolean"}, "direct_impact": {"type":"boolean"},
+        "required": {"type":"boolean","description":"True when this behavior must be verified. Applies to both old and new obligations, including blocked work. Independent of user acceptance."},
+        "direct_impact": {"type":"boolean"},
         "consequence": {"type":"integer","enum":[1,2,3,4,5]},
         "estimate_secs": {"type":["integer","null"]}
     });
@@ -64,6 +65,9 @@ pub fn schema(
     ] {
         fields[field] = json!({"type":"string"});
     }
+    fields["purpose"]["description"] = json!(
+        "When or why to run this check, such as change review, integration or release. Put priority in required."
+    );
     let required: Vec<_> = fields.as_object().unwrap().keys().collect();
     json!({
         "type":"object", "additionalProperties":false, "required":["obligations","reuse"],
