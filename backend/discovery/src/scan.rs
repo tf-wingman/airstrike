@@ -395,6 +395,36 @@ mod tests {
     }
 
     #[test]
+    fn a_masked_rust_expression_keeps_top_level_declarations_and_the_parse_gap() {
+        let root = fixture(&[(
+            "lib.rs",
+            r#"pub fn load() {
+    let token = "sensitive"
+        .to_owned();
+}
+// pub fn commented() {}
+#[test] fn hidden() {}
+pub async fn save() {}
+"#,
+        )]);
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let entries: Vec<_> = index
+            .surfaces
+            .iter()
+            .map(|s| (s.symbol.as_str(), s.line))
+            .collect();
+        assert_eq!(entries, [("load", 1), ("save", 7)]);
+        assert!(
+            index
+                .gaps
+                .iter()
+                .any(|g| g.reason.contains("could not be parsed"))
+        );
+        let saved = serde_json::to_string(&index).unwrap();
+        assert!(!saved.contains("sensitive") && !saved.contains("hidden"));
+    }
+
+    #[test]
     fn never_follow_links_even_when_a_parent_is_replaced_after_indexing() {
         let root = fixture(&[("src/code.py", "print('hi')")]);
         symlink("src/code.py", root.path().join("alias.py")).unwrap();

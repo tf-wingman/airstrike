@@ -4,6 +4,7 @@ mod registrations;
 
 use super::{Source, role};
 use heck::ToKebabCase;
+use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use syn::{
     Attribute, Expr, Ident, Lit, Meta, Token, Type, UseTree, Visibility,
     punctuated::Punctuated,
@@ -11,19 +12,38 @@ use syn::{
 };
 
 pub(super) fn inspect(source: &mut Source<'_>, text: &str) {
-    match syn::parse_file(text) {
-        Ok(file) => Rust {
-            source,
-            scope: String::new(),
-            caller: String::new(),
-            public_trait: false,
+    let file = match syn::parse_file(text) {
+        Ok(file) => file,
+        Err(error) => {
+            source.gap(
+                error.span().start().line,
+                "Rust declarations could not be parsed in full",
+            );
+            // Withholding a line can leave an incomplete expression. Keep only
+            // top-level declarations from the already filtered token stream.
+            let Ok(tokens) = text.parse::<TokenStream>() else {
+                return;
+            };
+            let outer = tokens
+                .into_iter()
+                .map(|item| match item {
+                    TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
+                        TokenTree::Group(Group::new(Delimiter::Brace, TokenStream::new()))
+                    }
+                    token => token,
+                })
+                .collect();
+            let Ok(file) = syn::parse2(outer) else { return };
+            file
         }
-        .visit_file(&file),
-        Err(error) => source.gap(
-            error.span().start().line,
-            "Rust declarations could not be parsed",
-        ),
+    };
+    Rust {
+        source,
+        scope: String::new(),
+        caller: String::new(),
+        public_trait: false,
     }
+    .visit_file(&file);
 }
 
 struct Rust<'a, 's> {
