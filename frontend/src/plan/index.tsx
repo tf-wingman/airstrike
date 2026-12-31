@@ -158,6 +158,7 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
         {catalog.data && <Catalog data={catalog.data} kind={view as CatalogKind} open={open} review={review} />}
         {tab === 'operations' && plan.data && <Inventory data={plan.data} kind={view as InventoryKind} open={open} review={review} />}
         {tab === 'scope' && plan.data && <Scope scope={plan.data.scope} tree={matchingTree}
+          operations={plan.data.assessment?.operations} surfaces={plan.data.inventory?.surfaces}
           open={open} openCase={openCase} reviewLinks={reviewLinks} review={review} />}
         {tab === 'gaps' && plan.data && <Gaps data={plan.data} tree={matchingTree} open={open} openCase={openCase}
           reviewLinks={reviewLinks} openProcedure={procedure => navigate('suites', { procedure, revision })}

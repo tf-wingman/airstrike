@@ -61,6 +61,25 @@ it('filters missing requirements by behavior and keeps unresolved decisions sear
   expect(screen.getByText('Save · C')).toBeTruthy()
 })
 
+it('links a previous requirement only to tasks and interfaces in this assessment', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const data: ScopeData = { ...scope, obligations: scope.obligations.map(row => row.id === 'B'
+    ? { ...row, decision: 'needs_decision', surface_ids: ['old', 'current'] } : row) }
+  render(<Scope scope={data} open={open} openCase={vi.fn()} reviewLinks={vi.fn()}
+    operations={[{ id: 'edit', title: 'Edit the draft', surface_ids: ['save'] },
+      { id: 'copy', title: 'Save a copy', surface_ids: ['save-as'] }]}
+    surfaces={[{ id: 'current' }]}
+    review={{ selected: 'B', select: vi.fn(), filters: {}, setFilters: vi.fn() }} />)
+  expect(screen.getByRole('button', { name: /Needs a decision · earlier task/ })).toBeTruthy()
+  expect(screen.getByText(/No matching task/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^(old|save|Save a copy)$/ })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Edit the draft' }))
+  expect(open).toHaveBeenCalledWith('operations', 'edit')
+  await user.click(screen.getByRole('button', { name: 'current' }))
+  expect(open).toHaveBeenCalledWith('surfaces', 'current')
+})
+
 it('links only case descriptions that reference the selected obligation', async () => {
   const openCase = vi.fn()
   const reviewLinks = vi.fn()

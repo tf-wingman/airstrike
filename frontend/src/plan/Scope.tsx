@@ -50,6 +50,8 @@ export interface ScopeData {
 
 interface Props {
   scope: ScopeData | null
+  operations?: { id: string; title: string; surface_ids: string[] }[]
+  surfaces?: { id: string }[]
   review: Review
   tree?: Pick<Tree, 'cases' | 'verified_obligations'>
   openCase: (id: string) => void
@@ -69,13 +71,15 @@ function selection(item: Obligation) {
   return (item.required ? 'Required' : 'Optional') + (item.selected ? ' · selected' : ' · omitted')
 }
 
-export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Props) {
+export function Scope({ scope, operations, surfaces, review, tree, openCase, reviewLinks, open }: Props) {
   if (!scope) return <p className="notice">No scope decisions saved at this revision.</p>
   const { budget, obligations, selected, required_obligations: required } = scope
   const order = new Map(selected.map((id, index) => [id, index]))
   const missing = new Set(required.filter(id => !order.has(id)))
   const omitted = missing.size > 0 && review.filters.required === 'omitted'
   const known = new Set(obligations.map(row => row.id))
+  const tasks = new Map(operations?.map(task => [task.id, task]))
+  const interfaces = new Set(surfaces?.map(surface => surface.id))
   const absent = [...missing].filter(id => !known.has(id))
   // Display the backend's selection order. Never recalculate selection in the browser.
   const rows = omitted ? obligations.filter(row => missing.has(row.id))
@@ -86,10 +90,19 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
 
   function detail(row: Obligation) {
     const matches = tree?.cases.filter(item => item.obligation_ids?.includes(row.id))
+    const task = tasks.get(row.operation_id)
+    const related = !task && operations?.filter(item => item.surface_ids.includes(row.operation_id))
+    const present = row.surface_ids.filter(id => interfaces.has(id))
+    const absent = row.surface_ids.filter(id => !interfaces.has(id))
     return (
       <Facts values={{
         Obligation: <code>{row.id}</code>,
-        Operation: <button className="link" onClick={() => open('operations', row.operation_id)}>{row.operation_id}</button>,
+        Operation: task ? <button className="link" onClick={() => open('operations', task.id)}>{task.title} · {task.id}</button>
+          : <span><code>{row.operation_id}</code> · No matching task in this assessment</span>,
+        ...(related && related.length > 0 && {
+          'Tasks using the same interface': <div className="row">{related.map(item =>
+            <button key={item.id} className="link" onClick={() => open('operations', item.id)}>{item.title}</button>)}</div>,
+        }),
         Decision: decisions[row.decision], Reason: row.reason,
         'Budget decision': row.selection_reason || 'No selection recorded',
         ...(row.owner && { Owner: row.owner }),
@@ -104,7 +117,8 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
         Method: row.method && <button className="link" onClick={() => open('methods', row.method)}>{row.method}</button>,
         Implementation: row.implementation && <button className="link" onClick={() => open('implementations', row.implementation)}>{row.implementation}</button>,
         Capabilities: list(row.observations), Evidence: list(row.evidence),
-        Interfaces: <References ids={row.surface_ids} open={id => open('surfaces', id)} />,
+        ...(present.length > 0 && { Interfaces: <References ids={present} open={id => open('surfaces', id)} /> }),
+        ...(absent.length > 0 && { 'Interfaces outside this inventory': list(absent) }),
         'Existing tests': <References ids={row.existing_tests} open={id => open('tests', id)} />,
         'Case descriptions': matches
           ? matches.length ? matches.map(item => {
@@ -150,7 +164,9 @@ export function Scope({ scope, review, tree, openCase, reviewLinks, open }: Prop
       <Records key={omitted ? 'omitted' : 'all'} name="Scope decisions" review={filtered} rows={rows} id={row => row.id}
         title={row => [row.event || row.operation_id, row.variant].filter(Boolean).join(' · ')}
         summary={row => row.selected ? row.expected : row.decision === 'include' ? row.selection_reason || row.reason : row.reason}
-        category={selection} groupLabel="decisions" details={detail} />
+        category={row => operations && !tasks.has(row.operation_id) && row.decision === 'needs_decision'
+          ? 'Needs a decision · earlier task' : selection(row)}
+        groupLabel="decisions" details={detail} />
     </section>
   )
 }
