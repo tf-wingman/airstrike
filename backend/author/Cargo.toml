@@ -11,6 +11,7 @@ airstrike-discovery = { path = "../discovery" }
 airstrike-harness = { path = "../harness" }
 airstrike-methods = { path = "../methods" }
 airstrike-planner = { path = "../planner" }
+airstrike-report = { path = "../report" }
 airstrike-runner = { path = "../runner" }
 anyhow.workspace = true
 serde.workspace = true

@@ -6,6 +6,7 @@ mod playwright;
 pub mod prompt;
 pub mod proposal;
 pub mod render;
+pub mod reporting;
 
 pub use assignment::Assignment;
 
