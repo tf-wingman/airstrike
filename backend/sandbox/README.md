@@ -4,7 +4,7 @@ Local and [remote workers](../remote/) use this crate for collection and executi
 
 ## Prepare a worker
 
-Use an unprivileged account on a Linux host with private temporary storage. Enable user namespaces and unprivileged OverlayFS mounts. Install `/usr/bin/bwrap` with `--disable-userns` and `--tmp-overlay`, and `/usr/bin/prlimit`. This worker expects system tools in `/usr/bin` and libraries in `/usr/lib`.
+Use an unprivileged account on a Linux host with private temporary storage. Enable user namespaces and unprivileged OverlayFS mounts. Install `/usr/bin/bwrap` with `--disable-userns` and `--tmp-overlay`, and `/usr/bin/prlimit`. A [private remote worker](../remote/README.md) can use its own Bubblewrap binary. This worker expects system tools in `/usr/bin` and libraries in `/usr/lib`.
 
 Install only the runners for that host. These examples assume a new worker tools directory.
 
@@ -15,7 +15,7 @@ uv pip install --python "$tools/bin/python3" pytest
 npm install --prefix "$tools" @playwright/test
 ```
 
-- **pytest** uses the worker environment above with the system Python interpreter. Install required plugins there and enable them explicitly. Automatic plugin loading is off.
+- **pytest** uses the worker environment above. Use a system interpreter such as `/usr/bin/python3.14` when `python3` is a version selector. Install required plugins there and enable them explicitly. Automatic plugin loading is off.
 - **Cargo** uses the stable Rustup toolchain for the host architecture on GNU/Linux. The worker mounts its `bin` and `lib` directories. Builds run offline. For public dependencies, provision regular files in `$tools/cargo/registry/{index,cache}/index.crates.io-<16 hex digits>`. Use a separate copy of the public sparse index and matching crate archives. Exclude credentials, links, private registries, local configuration and source caches. Cargo unpacks archives into private temporary storage.
 - **Playwright Test** uses `$tools/node_modules`. Node comes from the active nvm installation under `$HOME/.nvm/versions/node` if `NVM_BIN` is set. Otherwise use the system Node executable. On hosts with system Chromium, select it in the test using `test.use({launchOptions: {executablePath: '/usr/bin/chromium'}})`. The worker cannot read a user's browser profile or browser cache.
 

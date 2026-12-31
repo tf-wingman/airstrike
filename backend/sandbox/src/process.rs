@@ -237,6 +237,23 @@ fn public_registry(cmd: &mut Command, registry: &Path) -> Result<()> {
     Ok(())
 }
 
+// Some system python3 launchers replace argv[0] and lose the virtual
+// environment. Preserve its versioned system interpreter in the sandbox.
+fn system_python(resolved: Option<&Path>) -> &Path {
+    resolved
+        .filter(|path| {
+            path.parent() == Some(Path::new("/usr/bin"))
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(|name| name.strip_prefix("python3."))
+                    .is_some_and(|minor| {
+                        !minor.is_empty() && minor.bytes().all(|b| b.is_ascii_digit())
+                    })
+        })
+        .unwrap_or(Path::new("/usr/bin/python3"))
+}
+
 // The worker selects tool locations. No test profile can add host mounts.
 fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
     let home = env::home_dir().context("worker home unavailable")?;
@@ -245,14 +262,15 @@ fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
     if python {
         bind_tool(cmd, install.join("lib"), "/tools/python/lib")?;
         bind_tool(cmd, install.join("pyvenv.cfg"), "/tools/python/pyvenv.cfg")?;
-        cmd.args([
-            "--symlink",
-            "/usr/bin/python3",
-            "/tools/python/bin/python3",
-            "--symlink",
-            "python3",
-            "/tools/python/bin/python",
-        ]);
+        let interpreter = install.join("bin/python3").canonicalize().ok();
+        cmd.arg("--symlink")
+            .arg(system_python(interpreter.as_deref()))
+            .args([
+                "/tools/python/bin/python3",
+                "--symlink",
+                "python3",
+                "/tools/python/bin/python",
+            ]);
     }
 
     let rust = home
@@ -291,6 +309,23 @@ fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserve_virtual_environment_without_trusting_a_custom_executable() {
+        let versioned = Path::new("/usr/bin/python3.14");
+        assert_eq!(system_python(Some(versioned)), versioned);
+        for other in [
+            "/usr/bin/python-exec2c",
+            "/usr/bin/python3.",
+            "/work/python3.14",
+            "/usr/bin/python3.sh",
+        ] {
+            assert_eq!(
+                system_python(Some(Path::new(other))),
+                Path::new("/usr/bin/python3")
+            );
+        }
+    }
 
     #[test]
     fn private_isolation_requires_a_fixed_worker_and_a_nonshared_executable() -> Result<()> {
