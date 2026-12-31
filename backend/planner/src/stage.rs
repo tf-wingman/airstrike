@@ -185,7 +185,7 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
     });
     let turns = ctx.remaining();
     let batch_size = ops.len().div_ceil(turns.max(1)).clamp(8, 16);
-    let batches = ops.chunks(batch_size);
+    let batches: Vec<_> = ops.chunks(batch_size).collect();
     let total = batches.len();
     ctx.progress(
         0,
@@ -195,8 +195,18 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
     let mut complete = 0;
     let mut failed = 0;
     {
-        let mut workers = stream::iter(batches.take(turns).enumerate())
-            .map(|(n, batch)| propose(ctx, n + 1, batch, &assessment, &existing, &prior, &catalog))
+        let mut workers = stream::iter(0..total.min(turns))
+            .map(|n| {
+                propose(
+                    ctx,
+                    n + 1,
+                    batches[n],
+                    &assessment,
+                    &existing,
+                    &prior,
+                    &catalog,
+                )
+            })
             .buffer_unordered(ctx.project.parallel.max(1));
         while let Some(result) = workers.next().await {
             ensure!(!ctx.stopped(), "Scope stopped.");
@@ -342,7 +352,8 @@ mod tests {
     #[tokio::test]
     async fn zero_turns_preserve_omissions_without_looking_at_hidden_tests() -> Result<()> {
         let (_root, mut stage) = fixture(0)?;
-        let result = scope(&stage).await?;
+        let job = stage.clone();
+        let result = tokio::spawn(async move { scope(&job).await }).await??;
         let plan: Plan = serde_json::from_str(&result.files[SCOPE_PATH])?;
         assert!(plan.selected.is_empty());
         assert!(plan.gaps.iter().any(|g| g.contains("rename")));
