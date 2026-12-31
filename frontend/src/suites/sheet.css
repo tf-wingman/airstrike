@@ -1,0 +1,135 @@
+.suite-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  overflow-wrap: anywhere;
+}
+
+.suite-sheet section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+
+.suite-sheet :is(p, code),
+.suite-facts dd,
+.suite-steps p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.suite-intent {
+  font-size: 16px;
+  max-width: 75ch;
+}
+
+.suite-facts {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(10ch, 17ch) minmax(0, 1fr);
+  gap: 7px 18px;
+  margin: 0;
+}
+
+.suite-facts:empty {
+  display: none;
+}
+
+.suite-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.suite-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.suite-facts button + button {
+  margin-inline-start: 10px;
+}
+
+.suite-file summary {
+  cursor: pointer;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.suite-file pre {
+  white-space: pre;
+  overflow: auto;
+  max-height: 24rem;
+  font: 13px/1.6 var(--mono);
+  padding: 14px;
+}
+
+.suite-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.suite-steps li {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  gap: 20px;
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding-block: 16px;
+}
+
+.suite-steps li > .stack {
+  gap: 7px;
+}
+
+.suite-steps .suite-facts {
+  grid-template-columns: 9ch minmax(0, 1fr);
+  gap: 3px 16px;
+}
+
+.suite-observation {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--line);
+}
+
+.suite-observation .row {
+  font-size: 13px;
+}
+
+.suite-observation + .suite-observation {
+  margin-top: 10px;
+}
+
+.suite-observation.selected {
+  border-left-color: var(--primary);
+}
+
+.suite-observation.selected dt {
+  color: var(--selected-text);
+}
+
+@container workspace (max-width: 760px) {
+  .suite-steps li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .suite-facts {
+    grid-template-columns: minmax(0, 13ch) minmax(0, 1fr);
+    gap: 7px 12px;
+  }
+}
+
+@container workspace (max-width: 450px) {
+  .suite-facts,
+  .suite-steps .suite-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+  }
+
+  .suite-facts dd + dt {
+    margin-top: 6px;
+  }
+}
