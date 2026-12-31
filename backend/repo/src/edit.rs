@@ -244,17 +244,12 @@ fn save(
         let desired = data
             .map(|b| Oid::hash_object(ObjectType::Blob, b))
             .transpose()?;
-        let on_disk = local::file(root, path)?;
-        let disk_id = on_disk
-            .as_ref()
-            .map(|p| Oid::hash_file(ObjectType::Blob, p))
-            .transpose()?;
-        if staged.get_path(name, 0).map(|e| (e.id, e.mode as i32)) != last
-            || disk_id != last.map(|e| e.0)
-        {
+        let previous = last.map(|e| e.0);
+        let on_disk = unchanged(root, path, previous)?;
+        if staged.get_path(name, 0).map(|e| (e.id, e.mode as i32)) != last {
             return Err(Conflict).context(format!("local edit in {path}"));
         }
-        if desired == disk_id {
+        if desired == previous {
             continue;
         }
         if last != before {
@@ -275,16 +270,19 @@ fn save(
                 }
             }
         }
-        let previous = old.map(|e| e.mode);
         if let Some(bytes) = data {
-            let entry = record(path, git.blob(bytes)?, previous.unwrap_or(0o100644));
+            let entry = record(path, git.blob(bytes)?, old.map_or(0o100644, |e| e.mode));
             tree.add(&entry)?;
             staged.add(&entry)?;
         } else {
             tree.remove_path(name)?;
             staged.remove_path(name)?;
         }
-        pending.push((edit, on_disk.map(fs::read).transpose()?));
+        let permissions = on_disk
+            .map(fs::metadata)
+            .transpose()?
+            .map(|m| m.permissions());
+        pending.push((edit, previous, desired, permissions));
     }
     if pending.is_empty() {
         return Ok(current.context("empty initial commit")?.to_string());
@@ -306,17 +304,30 @@ fn save(
     transaction.set_target(branch, revision, Some(&signature), reason)?;
     let mut applied = 0;
     let update = (|| -> Result<()> {
-        for (edit, _) in &pending {
-            replace(root, &edit.path, edit.bytes.as_deref())?;
+        for (edit, previous, _, permissions) in &pending {
+            replace(
+                root,
+                &edit.path,
+                *previous,
+                edit.bytes.as_deref(),
+                permissions,
+            )?;
             applied += 1;
         }
         transaction.commit()?;
         Ok(())
     })();
     if let Err(error) = update {
-        for (edit, previous) in pending[..applied].iter().rev() {
-            replace(root, &edit.path, previous.as_deref())
-                .context("restore checkout after failed commit")?;
+        for (edit, previous, desired, permissions) in pending[..applied].iter().rev() {
+            let old = previous.map(|id| git.find_blob(id)).transpose()?;
+            replace(
+                root,
+                &edit.path,
+                *desired,
+                old.as_ref().map(|b| b.content()),
+                permissions,
+            )
+            .context("restore checkout after failed commit")?;
         }
         return Err(error);
     }
@@ -324,13 +335,35 @@ fn save(
     Ok(revision.to_string())
 }
 
-fn replace(root: &Path, name: &str, data: Option<&[u8]>) -> Result<()> {
+fn unchanged(root: &Path, name: &str, expected: Option<Oid>) -> Result<Option<PathBuf>> {
     let existing = local::file(root, name)?;
-    if let Some(bytes) = data {
-        let temp = local::temporary(root, name, bytes)?;
+    let id = existing
+        .as_ref()
+        .map(|p| Oid::hash_file(ObjectType::Blob, p))
+        .transpose()?;
+    if id != expected {
+        return Err(Conflict).context(format!("local edit in {name}"));
+    }
+    Ok(existing)
+}
+
+fn replace(
+    root: &Path,
+    name: &str,
+    expected: Option<Oid>,
+    data: Option<&[u8]>,
+    permissions: &Option<fs::Permissions>,
+) -> Result<()> {
+    let temp = data
+        .map(|bytes| local::temporary(root, name, bytes))
+        .transpose()?;
+    // A local editor can modify a file while the batch is being prepared.
+    let existing = unchanged(root, name, expected)?;
+    if let Some(temp) = temp {
+        if let Some(permissions) = permissions {
+            temp.as_file().set_permissions(permissions.clone())?;
+        }
         if let Some(path) = existing {
-            temp.as_file()
-                .set_permissions(path.metadata()?.permissions())?;
             temp.persist(path)?;
         } else {
             temp.persist_noclobber(root.join(name))?;
@@ -355,5 +388,25 @@ fn record(path: &str, id: Oid, mode: u32) -> IndexEntry {
         flags: 0,
         flags_extended: 0,
         path: path.as_bytes().to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detect_late_worktree_edits_during_install_and_rollback() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let name = "README.md";
+        let original = Oid::hash_object(ObjectType::Blob, b"original")?;
+        fs::write(root.join(name), "updated locally")?;
+        for next in [Some(&b"candidate"[..]), None] {
+            let error = replace(root, name, Some(original), next, &None).unwrap_err();
+            assert!(error.is::<Conflict>());
+            assert_eq!(fs::read(root.join(name))?, b"updated locally");
+        }
+        Ok(())
     }
 }
