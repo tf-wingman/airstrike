@@ -45,7 +45,7 @@ impl Page<'_> {
         digest(&("handoffs", &self.cases))
     }
 
-    fn resolve(&self, numbers: &[usize]) -> Result<Review> {
+    fn resolve(&self, numbers: &[usize]) -> Result<Option<Review>> {
         ensure!(
             (2..=4).contains(&numbers.len()),
             "Expected two to four cases."
@@ -59,16 +59,20 @@ impl Page<'_> {
             batches.insert(batch);
             cases.push((*case).clone());
         }
-        ensure!(batches.len() >= 2, "These cases already shared a review.");
+        if batches.len() == 1 {
+            // The original batch already accounts for this review, including
+            // its own gap if the reviewer could not finish.
+            return Ok(None);
+        }
         ensure!(
             serde_json::to_vec(&cases)?.len() <= CASE_BYTES,
             "Cases exceed the review limit."
         );
-        Ok(Review {
+        Ok(Some(Review {
             key: digest(&cases)?,
             cases,
             ..Review::default()
-        })
+        }))
     }
 }
 
@@ -112,7 +116,7 @@ pub(super) async fn review(
                 .context("Expected case numbers.")
                 .and_then(|numbers| page.resolve(&numbers));
             match group {
-                Ok(group) if seen.insert(group.key.clone()) => pending.push(group),
+                Ok(Some(group)) if seen.insert(group.key.clone()) => pending.push(group),
                 Ok(_) => (),
                 Err(e) => {
                     valid = false;
@@ -163,10 +167,11 @@ mod tests {
         assert!(pages(&groups[..1]).unwrap().is_empty());
         let page = pages(&groups).unwrap().pop().unwrap();
         assert_eq!(page.rows.len(), 3); // The last batch borrowed one peer.
-        for ids in [&[0, 0][..], &[0, 1], &[1, 3], &[0], &[0, 2, 0]] {
+        for ids in [&[0, 0][..], &[1, 3], &[0], &[0, 2, 0]] {
             assert!(page.resolve(ids).is_err());
         }
-        let proposed = page.resolve(&[2, 0]).unwrap();
+        assert!(page.resolve(&[0, 1]).unwrap().is_none());
+        let proposed = page.resolve(&[2, 0]).unwrap().unwrap();
         assert_eq!(proposed.cases[0], groups[1].cases[0]);
         assert_eq!(proposed.cases[1], groups[0].cases[0]);
     }
