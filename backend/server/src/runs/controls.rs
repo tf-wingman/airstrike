@@ -57,6 +57,19 @@ pub(super) struct Observation {
 
 impl Observation {
     fn signed(self, observer: &str) -> Result<ManualObservation> {
+        // JSON serializers escape NUL. PostgreSQL cannot store one, even in an
+        // object key. Refuse it before the executor records this observation.
+        fn contains_nul(value: &Value) -> bool {
+            match value {
+                Value::String(s) => s.contains('\0'),
+                Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || contains_nul(v)),
+                Value::Array(items) => items.iter().any(contains_nul),
+                _ => false,
+            }
+        }
+        if contains_nul(&self.actual) {
+            return Err(Error::bad("Remove NUL bytes from the observation."));
+        }
         for text in [&self.action, &self.evidence, &self.actual.to_string()] {
             if text.contains('\0') || airstrike_discovery::redact(text) != *text {
                 return Err(Error::bad(
@@ -269,12 +282,25 @@ mod tests {
         input["observer"] = json!("Another person");
         assert!(serde_json::from_value::<Observation>(input.clone()).is_err());
         input.as_object_mut().unwrap().remove("observer");
-        input["actual"] = json!({"password":"private"});
+        for invalid in [
+            json!({"password":"private"}),
+            json!({"key":[{"value":"a\0b"}]}),
+            json!({"a\0b": "value"}),
+        ] {
+            input["actual"] = invalid;
+            assert!(
+                serde_json::from_value::<Observation>(input.clone())
+                    .unwrap()
+                    .signed("Ada")
+                    .is_err()
+            );
+        }
+        input["actual"] = json!(r"literal \u0000");
         assert!(
             serde_json::from_value::<Observation>(input)
                 .unwrap()
                 .signed("Ada")
-                .is_err()
+                .is_ok()
         );
     }
 
