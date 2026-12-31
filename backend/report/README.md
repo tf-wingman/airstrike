@@ -35,6 +35,7 @@ The renderer treats labels as plain text. The executor supplies the verdicts. A 
 ## Read the counts
 
 - **Case IDs and variants** count distinct selections. One variant on two targets gives two assignments. A retry adds an attempt.
+- **Journeys** count once under their own ID. Reusing a step does not verify its entire source case.
 - **Checked** means at least one required behavior check produced a verdict. **Completed** means an attempt produced all required observations and any required cleanup result. A completed test can fail.
 - **Generated trials** count confirmed trials. Unknown generation stays visible. A retry can add trials. It cannot increase the number of distinct factor pairs already exercised.
 - **Required gaps** count obligations in the frozen plan that lack matching evidence. A missing design link, omitted variant or unaccepted revision keeps the obligation open. The original test outcome remains visible.

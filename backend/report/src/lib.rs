@@ -40,6 +40,8 @@ pub struct ReportMeta {
     /// Exact planned links and unresolved scope decisions by obligation ID.
     pub required_links: BTreeMap<String, RequiredLink>,
     pub plan_gaps: BTreeMap<String, String>,
+    /// Derived journey case ID to the source procedure at the test revision.
+    pub journey_sources: BTreeMap<String, String>,
     pub omissions: Vec<String>,
     /// Run-relative paths that the backend found missing.
     pub unavailable: Vec<String>,

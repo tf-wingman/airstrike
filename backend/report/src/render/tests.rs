@@ -354,3 +354,32 @@ fn measurement_units_and_tolerance_belong_to_the_frozen_check() {
         }
     }
 }
+
+#[test]
+fn a_journey_pass_does_not_verify_the_source_case() {
+    let (mut meta, mut plan, mut run) = sample();
+    let mut journey = plan.cases[0].clone();
+    journey.id = "share-and-rename".into();
+    journey.obligation_ids.clear();
+    plan.selected[0].case_id.clone_from(&journey.id);
+    plan.bindings[0].case_id.clone_from(&journey.id);
+    run.results[0].case_id.clone_from(&journey.id);
+    meta.journey_sources
+        .insert(journey.id.clone(), "collaboration".into());
+    plan.cases.push(journey);
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    assert_eq!(output.counts.cases, 1);
+    assert_eq!(output.counts.passed, 1);
+    assert_eq!(output.counts.required_gaps, 1);
+    assert!(
+        output
+            .summary_md
+            .contains("Journey IDs in the case count · 1")
+    );
+    assert!(
+        output
+            .report_html
+            .contains("Source procedure · collaboration")
+    );
+    assert!(output.report_html.contains("refusal / viewer was omitted"));
+}

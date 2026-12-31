@@ -182,6 +182,17 @@ impl View<'_> {
                 text(c.attempts),
             ]],
         );
+        let journeys = self
+            .plan
+            .selected
+            .iter()
+            .filter(|s| meta.journey_sources.contains_key(&s.case_id))
+            .map(|s| &s.case_id)
+            .collect::<BTreeSet<_>>()
+            .len();
+        if journeys > 0 {
+            doc.paragraph(&format!("Journey IDs in the case count · {journeys}. A journey verifies only its own checks. Each source case needs its own evidence."));
+        }
         doc.table(
             &[
                 "Discovered",
@@ -332,6 +343,9 @@ impl View<'_> {
                         row.case_id, row.revision, row.variant_id
                     ),
                 );
+                if let Some(source) = self.meta.journey_sources.get(&row.case_id) {
+                    doc.paragraph(&format!("Source procedure · {source}"));
+                }
                 doc.table(
                     &["Target", "Build", "Review", "Profile", "Outcome", "Reason"],
                     [vec![
