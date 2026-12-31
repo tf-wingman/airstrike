@@ -8,6 +8,8 @@ use airstrike_executor::{AttemptResult, Campaign, Outcome, RunResult, VariantRes
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod methods;
+
 /// Render the pinned campaign without reading the checkout or running tests.
 /// Save the five files together so that local navigation stays revision-specific.
 pub fn render(
@@ -164,7 +166,7 @@ impl View<'_> {
             [vec![
                 text(c.cases),
                 text(c.variants),
-                text(c.trials),
+                text(self.trial_total()),
                 text(c.attempts),
             ]],
         );
@@ -302,6 +304,7 @@ impl View<'_> {
                     ]],
                 );
                 if let Some(case) = case {
+                    self.method(doc, case);
                     if !case.guarantee.is_empty() {
                         doc.paragraph(&case.guarantee)
                     }
@@ -360,7 +363,8 @@ impl View<'_> {
                     optional(attempt.native_outcome),
                     verdict(attempt.outcome),
                     optional(attempt.cleanup),
-                    text(attempt.trials),
+                    self.trial_count(row, attempt)
+                        .map_or_else(|| text("Unknown"), text),
                 ];
                 cells.extend(template.report.columns.iter().map(|col| match col {
                     Column::NativeId => self.field(&row.native_id),

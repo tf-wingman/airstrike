@@ -160,3 +160,38 @@ fn empty_selection_and_all_six_offline_palettes() {
         assert!(output.log_md.contains("No events were recorded."));
     }
 }
+
+#[test]
+fn property_trials_need_the_configured_generator() {
+    let (meta, mut plan, mut run) = sample();
+    plan.cases[0].method = "property".into();
+    plan.cases[0].implementation = "direct".into();
+    plan.cases[0].parameters = serde_json::from_value(json!({
+        "domain":"positive integers","generator":"bounded_int","rule":"x > 0",
+        "trials":10,"replay":"seed 3"
+    }))
+    .unwrap();
+    for (generator, actual, expected) in [
+        ("fixed", 10, "Unknown"),
+        ("bounded_int", 0, "0"),
+        ("bounded_int", 10, "10"),
+    ] {
+        let attempt = &mut run.results[0].attempts[0];
+        attempt.trials = if generator == "fixed" { 0 } else { actual };
+        attempt.checks[0].actual = Some(json!({
+            "generator":generator,"actual":actual,"replay":"seed 3"
+        }));
+        let output = render(&meta, &plan, &run, &layout()).unwrap();
+        assert!(
+            output
+                .summary_md
+                .contains(&format!("| 1 | 1 | {expected} | 1 |"))
+        );
+        assert!(output.report_html.contains("positive integers"));
+        assert!(
+            output
+                .report_html
+                .contains(&format!("data-label=\"Trials\">{expected}</td>"))
+        );
+    }
+}
