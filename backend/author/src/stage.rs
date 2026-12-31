@@ -96,9 +96,8 @@ impl Drafts {
             .collect();
         let result = render::render(job, &proposal, &targets)?;
         crate::cargo::verify(ctx.source.as_deref(), index, &proposal.crates)?;
-        if proposal.runner.is_some() {
-            crate::prior::check_repairs(job, &result)?;
-        }
+        // Compare every touched profile and binding byte for byte. A repair
+        // omitted from this proposal stays a gap without blocking other rows.
         for (path, data) in &result.files {
             if self.paths.contains(path) {
                 ensure!(
@@ -777,6 +776,27 @@ mod tests {
         let job = restore.load(&ctx, &plan).unwrap().remove(0);
         assert!(job.restore.contains_key("empty"));
         assert_eq!(restore.preserved, 0);
+        // A different variant can ship even if this script cannot be restored.
+        let mut partial = Drafts::default();
+        partial.load(&ctx, &plan).unwrap();
+        let mut independent = proposal();
+        independent["rows"][0]["variant_id"] = json!("named");
+        partial
+            .deliver(&ctx, &job, &Default::default(), &[independent])
+            .unwrap();
+        assert_eq!(partial.written, 1);
+        assert_eq!(
+            valid_bindings(&partial.out)["valid_bindings"][0]["variant_id"],
+            "named"
+        );
+        assert!(
+            partial
+                .out
+                .gaps
+                .iter()
+                .any(|g| g.contains("empty has no implementation"))
+        );
+        assert!(!partial.out.files.contains_key(&profile));
         let mut changed = proposal();
         changed["rows"][0]["targets"] = json!([]);
         assert!(

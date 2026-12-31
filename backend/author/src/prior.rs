@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::Case;
 use airstrike_discovery::redact;
-use airstrike_harness::{Output, Stage};
+use airstrike_harness::Stage;
 use airstrike_runner::{Binding, RunProfile, Runner};
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -358,21 +358,6 @@ impl Prior {
     }
 }
 
-/// The normal delivery check then compares the entire binding and profile
-/// with their original bytes. A proposal cannot widen access during a repair.
-pub fn check_repairs(job: &Assignment, output: &Output) -> Result<()> {
-    for pin in job.restore.values().filter(|pin| !pin.replace) {
-        ensure!(
-            output
-                .files
-                .contains_key(&format!("bindings/{}.json", pin.profile_id)),
-            "Restore all variants under the original profile {}",
-            pin.profile_id
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,7 +428,6 @@ mod tests {
                 &serde_json::from_value(proposal())?,
                 &["local"],
             )?;
-            check_repairs(&assignment, &output)?;
             for (path, content) in &output.files {
                 let file = dir.path().join(path);
                 if path.starts_with("bindings/") {
