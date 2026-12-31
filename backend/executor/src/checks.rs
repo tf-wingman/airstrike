@@ -15,19 +15,36 @@ fn compare(
     tolerance: Option<f64>,
     judgment: Option<bool>,
 ) -> Option<bool> {
+    // Both JSON integer ranges fit in i128. Converting either operand to f64
+    // can hide a one-unit violation above 2^53.
+    let integers = || {
+        Some((
+            actual.as_number()?.as_i128()?,
+            expected.as_number()?.as_i128()?,
+        ))
+    };
+    let order = || match integers() {
+        Some((a, e)) => Some(a.cmp(&e)),
+        None => actual.as_f64()?.partial_cmp(&expected.as_f64()?),
+    };
     Some(match comparison {
         "manual" | "judgment" => judgment?,
         "eq" | "ne" => {
             let equal = match tolerance {
-                Some(t) => (actual.as_f64()? - expected.as_f64()?).abs() <= t,
+                Some(t) => match integers() {
+                    // A whole-number difference can use only the whole part
+                    // of the validated nonnegative tolerance.
+                    Some((a, e)) => a.abs_diff(e) <= t as u128,
+                    None => (actual.as_f64()? - expected.as_f64()?).abs() <= t,
+                },
                 None => actual == expected,
             };
             equal == (comparison == "eq")
         }
-        "gt" => actual.as_f64()? > expected.as_f64()?,
-        "ge" => actual.as_f64()? >= expected.as_f64()?,
-        "lt" => actual.as_f64()? < expected.as_f64()?,
-        "le" => actual.as_f64()? <= expected.as_f64()?,
+        "gt" => order()?.is_gt(),
+        "ge" => order()?.is_ge(),
+        "lt" => order()?.is_lt(),
+        "le" => order()?.is_le(),
         "contains" => match actual {
             Value::String(s) => s.contains(expected.as_str()?),
             Value::Array(items) => items.contains(expected),
@@ -581,6 +598,46 @@ mod tests {
             .unwrap();
         assert_eq!(row.outcome, Passed);
         assert_eq!(row.attempts[1].trials, 100);
+    }
+
+    #[test]
+    fn manual_check_cannot_round_a_large_integer_up_to_the_minimum() {
+        let (mut case, _, mut row, _) = sample();
+        let check = &mut case.steps[1].checks[0];
+        check.manual_by = "reviewer".into();
+        check.comparison = "ge".into();
+        check.expected = Some(json!(9_007_199_254_740_993_u64));
+        row.record(&case, None, None, &[]).unwrap();
+        let mut value = observation();
+        value.actual = json!(9_007_199_254_740_992_u64);
+        row.observe(&case, value).unwrap();
+        assert_eq!(row.outcome, Failed);
+    }
+
+    #[test]
+    fn integer_order_and_tolerance_cover_both_ends_of_the_json_range() {
+        for (low, high) in [
+            (json!(i64::MIN), json!(i64::MIN + 1)),
+            (json!(u64::MAX - 1), json!(u64::MAX)),
+        ] {
+            assert_eq!(compare("gt", &low, &high, None, None), Some(true));
+            assert_eq!(compare("lt", &high, &low, None, None), Some(true));
+            assert_eq!(compare("le", &low, &high, None, None), Some(false));
+            assert_eq!(compare("eq", &low, &high, Some(0.5), None), Some(false));
+            assert_eq!(compare("ne", &low, &high, Some(1.0), None), Some(false));
+        }
+        let outside = compare(
+            "eq",
+            &json!(-2),
+            &json!(u64::MAX),
+            Some(2_f64.powi(64)),
+            None,
+        );
+        assert_eq!(outside, Some(false));
+        assert_eq!(
+            compare("ge", &json!(1.5), &json!(1), None, None),
+            Some(false)
+        );
     }
 
     #[test]
