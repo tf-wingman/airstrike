@@ -1,0 +1,319 @@
+"""Lurker adapter. Run one named Rust test or stream this file to a test host."""
+
+import json
+import os
+import platform
+import re
+import shutil
+import string
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+
+def result(status, summary, evidence="", revision=""):
+    return {
+        "status": status,
+        "summary": summary,
+        "evidence": evidence,
+        "revision": revision,
+    }
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, capture_output=True, check=False, **kwargs)
+
+
+def local(root, case):
+    workspace = root / "lurker"
+    if not (workspace / "Cargo.lock").is_file():
+        return result("blocked", "Set AIRSTRIKE_SOURCE to the Lurker checkout.")
+    crate, selector = case["source"].split("::", 1)
+    binary = {
+        "lurker-core": ["--lib"],
+        "lurker-desktop": ["--bin", "lurker-desktop"],
+    }[crate]
+    revision = ""
+    if shutil.which("git"):
+        head = run("git", "rev-parse", "--verify", "HEAD", cwd=root, text=True)
+        if head.returncode == 0:
+            revision = head.stdout.strip()
+            state = run(
+                "git",
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                "--",
+                "lurker",
+                cwd=root,
+            )
+            if state.returncode or state.stdout:
+                revision += " + local changes"
+
+    # Isolate build products from the developer's checkout. Use the existing
+    # dependency cache, without fetching code or updating the lockfile.
+    build = Path(__file__).resolve().parents[2] / "target" / "lurker"
+    process = run(
+        "cargo",
+        "test",
+        "--frozen",
+        "-p",
+        crate,
+        *binary,
+        "--",
+        selector,
+        "--exact",
+        "--format=pretty",
+        cwd=workspace,
+        text=True,
+        errors="replace",
+        env={
+            **os.environ,
+            "CARGO_TARGET_DIR": str(build),
+            "CARGO_PROFILE_TEST_DEBUG": "0",
+            "CARGO_BUILD_JOBS": "10",
+        },
+    )
+    return evaluate_rust(process, selector, case["expected"], revision)
+
+
+def evaluate_rust(process, selector, expected, revision):
+    lines = process.stdout.splitlines()
+    # Rust's test harness exits successfully for filters matching zero tests.
+    label = f"test {selector} ... "
+    evidence = [line for line in lines if line.startswith((label, "test result:"))]
+    if process.returncode == 0 and "running 1 test" in lines and label + "ok" in lines:
+        return result("passed", expected, "\n".join(evidence), revision)
+    if label + "FAILED" in lines:
+        # Keep failure locations without assertion operands or fixture contents.
+        evidence.extend(line[:300] for line in lines if " panicked at " in line)
+        return result("failed", "The Rust test failed.", "\n".join(evidence), revision)
+
+    if process.returncode:
+        errors = [s[:300] for s in process.stderr.splitlines() if s.startswith("error")]
+        evidence.extend(errors[:2])
+        summary = "Cargo could not complete the test."
+    else:
+        summary = "The selected Rust test was absent or skipped."
+    return result("blocked", summary, "\n".join(evidence), revision)
+
+
+def ssh(root, key, host):
+    site = root / "tools/lurker-test-suites/conf/site.toml"
+    try:
+        with site.open("rb") as f:
+            destination = tomllib.load(f)["hosts"][host]["ssh"]
+        if not re.fullmatch(r"[\w.\-]+(?:@[\w.\-]+)?", destination, re.ASCII):
+            raise ValueError
+    except (OSError, KeyError, TypeError, ValueError):
+        return result(
+            "blocked", f"Configure hosts.{host}.ssh in the Lurker test site.toml."
+        )
+    process = run(
+        "ssh",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+        "--",
+        destination,
+        "python3",
+        "-I",
+        "-B",
+        "-S",
+        "-",
+        key,
+        host,
+        input=Path(__file__).read_bytes(),
+        timeout=37,
+    )
+    if process.returncode == 255:
+        return result(
+            "blocked", "SSH failed. Check host availability, host key and login."
+        )
+    if process.returncode:
+        return result("blocked", "The remote runner requires Python 3.11 or later.")
+    try:
+        return json.loads(process.stdout)
+    except ValueError:
+        return result("blocked", "The host did not return a test result.")
+
+
+# Only these operations are exposed to the SSH transport. No product output
+# (especially passphrases or key material) is copied to the evidence log.
+class Mismatch(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise Mismatch(message)
+
+
+def cli(*args, cwd=None):
+    return run("lurker", *args, cwd=cwd, stdin=subprocess.DEVNULL, timeout=6)
+
+
+def age_roundtrip(evidence):
+    with tempfile.TemporaryDirectory(prefix="airstrike-", dir="/tmp") as directory:
+        work = Path(directory)
+        data = bytes(range(256)) * 16
+        (work / "input").write_bytes(data)
+        for action, args in [
+            ("generateKeyPair", ["--output", "identity"]),
+            ("recipientExport", ["--private-key", "identity", "--output", "recipient"]),
+            ("encrypt", ["--recipient", "recipient", "input", "encrypted"]),
+            ("decrypt", ["--private-key", "identity", "encrypted", "recovered"]),
+        ]:
+            process = cli(action, "--method", "age", *args, cwd=work)
+            require(
+                process.returncode == 0, f"{action} exited with {process.returncode}."
+            )
+            evidence.append(f"{action} succeeded")
+        encrypted, recovered = work / "encrypted", work / "recovered"
+        require(
+            encrypted.is_file()
+            and encrypted.read_bytes().startswith(b"age-encryption.org/v1\n"),
+            "The output did not have an age header.",
+        )
+        require(
+            recovered.is_file() and recovered.read_bytes() == data,
+            "The recovered file did not match the original.",
+        )
+    evidence.append("Temporary directory removed")
+    return "Decryption restored all 4,096 bytes."
+
+
+def length_limits(evidence):
+    for length in (0, 1, 4096, 4097):
+        process = cli("generatePassphrase", "--length", str(length))
+        if 1 <= length <= 4096:
+            require(
+                process.returncode == 0
+                and len(process.stdout.removesuffix(b"\n")) == length,
+                f"The CLI did not produce {length} characters.",
+            )
+            evidence.append(f"Accepted length {length}")
+        else:
+            require(
+                process.returncode == 1
+                and not process.stdout
+                and b"1 to 4096 characters" in process.stderr,
+                f"Expected a range error for length {length}.",
+            )
+            evidence.append(f"Rejected length {length} with a range error")
+    return "Accepted 1 and 4,096 characters. Rejected 0 and 4,097."
+
+
+def character_sets(evidence):
+    classes = {
+        "uppercase": set(string.ascii_uppercase.encode()),
+        "lowercase": set(string.ascii_lowercase.encode()),
+        "numbers": set(string.digits.encode()),
+        "special-characters": set(string.punctuation.encode()),
+        "space": {32},
+    }
+    for mask in range(1, 1 << len(classes)):
+        flags = [name for i, name in enumerate(classes) if mask & (1 << i)]
+        if flags == ["space"]:
+            continue
+        policy = ", ".join(flags)
+        args = ["--" + name for name in flags]
+        process = cli("generatePassphrase", "--length", "16", *args)
+        value = process.stdout.removesuffix(b"\n")
+        require(
+            process.returncode == 0 and len(value) == 16,
+            f"Expected 16 characters for {policy}.",
+        )
+        allowed = set().union(*(classes[name] for name in flags))
+        require(
+            set(value) <= allowed
+            and all(classes[name].intersection(value) for name in flags),
+            f"Character policy mismatch for {policy}.",
+        )
+        evidence.append(f"Verified {policy}")
+    return "All 30 character policies held."
+
+
+def command_help(evidence):
+    for action in ("create", "open", "close", "encrypt", "decrypt"):
+        variants = [cli(action, "--help"), cli(action, "-h"), cli("help", action)]
+        usage = variants[0].stdout
+        require(
+            usage.startswith(f"lurker {action} ".encode())
+            and all(p.returncode == 0 and p.stdout == usage for p in variants),
+            f"The three help commands did not all show the same usage for {action}.",
+        )
+        evidence.append(f"{action} · three matching help responses")
+    return "All five actions returned identical help across three spellings."
+
+
+PROBES = {
+    "age-roundtrip": age_roundtrip,
+    "character-sets": character_sets,
+    "passphrase-length": length_limits,
+    "command-help": command_help,
+}
+
+
+def probe(key, host):
+    system = platform.system()
+    platform_id = (
+        platform.freedesktop_os_release()["ID"] if system == "Linux" else system.lower()
+    )
+    expected = {"fedora": "fedora", "netbsd": "netbsd", "opensuse": "opensuse-leap"}
+    if platform_id != expected[host]:
+        return result(
+            "blocked", "The SSH host does not match its configured operating system."
+        )
+    if not shutil.which("lurker"):
+        return result("blocked", "The Lurker CLI is missing from the host’s PATH.")
+    version = cli("--version")
+    if version.returncode or not re.fullmatch(
+        rb"lurker [0-9A-Za-z.+-]+\n?", version.stdout
+    ):
+        return result("blocked", "Could not identify the installed Lurker version.")
+    revision = version.stdout.decode().strip()
+    evidence = [f"{platform_id} · {platform.machine()}"]
+    try:
+        summary = PROBES[key](evidence)
+    except Mismatch as error:
+        return result("failed", str(error), "\n".join(evidence), revision)
+    return result("passed", summary, "\n".join(evidence), revision)
+
+
+def execute(key, host):
+    if sys.argv[0] == "-":  # Streamed over SSH.
+        return probe(key, host)
+    here = Path(__file__).resolve().parent
+    root = Path(os.getenv("AIRSTRIKE_SOURCE", here.parents[2] / "lurker")).resolve()
+    catalog = json.loads((here / "target.json").read_bytes())
+    case = next((c for c in catalog["cases"] if c["key"] == key), None)
+    if not case or host not in case["hosts"]:
+        return result("blocked", "This case and host are not in the target inventory.")
+    if host == "local":
+        return local(root, case)
+    if key not in PROBES or not re.fullmatch(r"[a-z0-9-]+", host):
+        return result("blocked", "No SSH probe is registered for this case.")
+    return ssh(root, key, host)
+
+
+if __name__ == "__main__":
+    try:
+        observation = execute(*sys.argv[1:])
+    except subprocess.TimeoutExpired:
+        observation = result("blocked", "The host or command exceeded its time limit.")
+    except OSError as error:
+        observation = result(
+            "blocked", f"Test setup or cleanup failed. {error.strerror}."
+        )
+    print(json.dumps(observation))
