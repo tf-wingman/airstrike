@@ -32,12 +32,19 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("app");
         fs::create_dir(&root).unwrap();
-        let app = App::fixture(&root, db).await.unwrap();
+        let mut app = App::fixture(&root, db).await.unwrap();
+        app.targets.push(airstrike_executor::Target {
+            id: "device".into(),
+            build: "viewer-v2".into(),
+            runners: vec![],
+            capabilities: vec![],
+            resources: vec![],
+        });
         let router = routes().with_state(app.clone());
         let product=ok(&router,"POST","/api/projects",json!({
             "name":"Viewer","source":"","tests":dir.path().join("tests"),
             "inputs":[{"kind":"application","location":"viewer","description":"View a record"}],
-            "include":[],"exclude":[],"inspect_tests":false,"notes":"","targets":["local"],
+            "include":[],"exclude":[],"inspect_tests":false,"notes":"","targets":["local","device"],
             "budget":{"max_cases":10,"max_agent_turns":1,"parallel":1,"timeout_secs":60,"runner_secs":30,"max_bytes":1048576}
         })).await;
         let project: Uuid = serde_json::from_value(product["id"].clone()).unwrap();
@@ -170,7 +177,11 @@ async fn a_manual_rule_uses_the_pinned_value_even_after_the_file_changes(db: PgP
     assert_eq!(unresolved["counts"]["passed"], 0);
     let (status, report) = f.file(&format!("{path}/files/report.md")).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(String::from_utf8(report).unwrap().contains("unresolved rule"));
+    assert!(
+        String::from_utf8(report)
+            .unwrap()
+            .contains("unresolved rule")
+    );
 }
 
 #[sqlx::test(migrations = "../db/migrations")]
@@ -273,6 +284,44 @@ fn automated(script: &str) -> Vec<Change> {
         }]).to_string()),
         Change::write("tests/test_probe.py",script),
     ]
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn a_manual_target_records_its_own_build_and_never_dispatches_a_runner(db: PgPool) {
+    let f = Fixture::new(db, &[case(true)]).await;
+    let mut request = f.selection();
+    request["targets"] = json!(["device"]);
+    let start = f.post("/runs", request).await;
+    let path = format!("/runs/{}", start["id"].as_str().unwrap());
+    let pending = f.done(&path).await;
+    assert_eq!(pending["targets"][0]["build"], "viewer-v2");
+    assert_eq!(pending["counts"]["unverified"], 1);
+    let observed = f.post(&format!("{path}/observe"), json!({
+        "generation":1,"case_id":"read","revision":1,"variant_id":"default","target":"device",
+        "attempt":1,"check_id":"value","action":"Read the page","actual":42,
+        "evidence":"Visible number","judgment":null
+    })).await;
+    assert_eq!(observed["counts"]["passed"], 1);
+    assert_eq!(observed["result"]["results"][0]["target"], "device");
+    assert_eq!(observed["result"]["results"][0]["build"], "viewer-v2");
+
+    f.repo
+        .commit(
+            &f.repo.head().unwrap(),
+            "Editor",
+            "Replace manual procedure with a native test",
+            &automated("def test_value(): raise AssertionError()"),
+        )
+        .unwrap();
+    let mut request = f.selection();
+    request["targets"] = json!(["device"]);
+    let start = f.post("/runs", request).await;
+    let path = format!("/runs/{}", start["id"].as_str().unwrap());
+    let blocked = f.done(&path).await;
+    assert_eq!(blocked["counts"]["blocked"], 1);
+    assert_eq!(blocked["counts"]["started"], 0);
+    assert_eq!(blocked["result"]["runner_ms"], 0);
 }
 
 #[cfg(target_os = "linux")]

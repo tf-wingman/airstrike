@@ -37,12 +37,17 @@ pub(super) struct Frozen {
 fn routes(app: &App, targets: &[Target]) -> BTreeMap<String, AuthorizedRemote> {
     targets
         .iter()
+        .filter(|target| !target.runners.is_empty())
         .filter_map(|t| {
             app.remote
                 .get(&t.id)
                 .map(|route| (t.id.clone(), route.clone()))
         })
         .collect()
+}
+
+fn manual_only(targets: &[Target]) -> bool {
+    targets.iter().all(|target| target.runners.is_empty())
 }
 
 fn limits(project: &Project) -> Limits {
@@ -215,7 +220,7 @@ impl Frozen {
             }
             selection.check_variants(&tree.cases)?;
         }
-        let package = app.package(project);
+        let package = app.package(project).filter(|_| !manual_only(&targets));
         let repo = project.repo.clone();
         let theme = app.profile().await?.theme;
         let mut frozen = Self {
@@ -288,7 +293,8 @@ impl Frozen {
             || self.inspect_tests != settings.inspect_tests
             || self.campaign.limits != limits(project)
             || self.version != env!("CARGO_PKG_VERSION")
-            || self.package_sha256.is_some() != app.package(project).is_some()
+            || self.package_sha256.is_some()
+                != (!manual_only(&targets) && app.package(project).is_some())
         {
             return Err(Error::conflict(
                 "The target, scope or execution configuration changed. Start a new run.",
@@ -310,6 +316,12 @@ impl Frozen {
             .tempdir_in(scratch)?;
         let tests = guard.path().join("tests");
         let campaign = &self.campaign;
+        let output = repo.output_dir(&campaign.run_id)?;
+        if manual_only(&campaign.targets) {
+            // Manual targets need a checkpoint and a log, no executable inputs.
+            std::fs::create_dir(&tests)?;
+            return Ok((guard, Workspace::new(tests, None, output)));
+        }
         // Workers need executable code and fixtures. Keep planning records,
         // credentials and reviewer context outside their mount namespace.
         repo.materialize_if(&campaign.test_revision, &tests, |path| {
@@ -318,7 +330,7 @@ impl Frozen {
                 Some("tests" | "scripts" | "fixtures")
             ) && !airstrike_discovery::credential_path(path)
         })?;
-        let mut workspace = Workspace::new(tests, None, repo.output_dir(&campaign.run_id)?);
+        let mut workspace = Workspace::new(tests, None, output);
         if !campaign.source_revision.is_empty() {
             let source = guard.path().join("source");
             let scope = ExecutionScope::new(&Options {
