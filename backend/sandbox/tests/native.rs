@@ -80,6 +80,7 @@ def test_fixture():
     (Path(os.environ["AIRSTRIKE_RESOURCE"]) / "shared" / "result").write_text("ok")
     out = Path(os.environ["AIRSTRIKE_OUTPUT"])
     (out / "invalid").symlink_to("/source/input")
+    os.mkfifo(out / "pipe")
     (out / "notes").write_text("diagnostic secret=example")
     print("private-literal")
 "#,
@@ -95,12 +96,19 @@ def test_fixture():
         "junit.xml".into(),
         "notes".into(),
         "invalid".into(),
+        "pipe".into(),
         "optional".into(),
     ];
     spec.redact.push("private-literal".into());
     let result = execute(&spec).await;
     assert_eq!(result.code, Some(0), "{result:?}");
-    assert_eq!(result.issues, ["invalid: expected a regular file"]);
+    assert_eq!(
+        result.issues,
+        [
+            "invalid: expected a regular file",
+            "pipe: expected a regular file"
+        ]
+    );
     assert!(result.cleanup_error.is_none());
     assert!(result.files["junit.xml"].contains("test_fixture"));
     assert_eq!(result.files.len(), 2);

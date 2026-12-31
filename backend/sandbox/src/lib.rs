@@ -127,7 +127,9 @@ fn check_dir(dir: &Path) -> Result<()> {
         "expected a resolved private directory"
     );
     ensure!(
-        !dir.join(".git").try_exists()?,
+        dir.join(".git")
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
         "a live checkout cannot be mounted"
     );
     Ok(())

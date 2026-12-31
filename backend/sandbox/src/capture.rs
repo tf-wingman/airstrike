@@ -110,27 +110,25 @@ impl Outcome {
     }
 
     pub(crate) async fn collect(&mut self, dir: &Path, spec: &Invocation) {
-        // The namespace has stopped. No producer can swap a checked entry.
+        // Inspect the opened file itself. A producer can leave a link, FIFO
+        // or socket where the adapter expects ordinary text.
+        let mut open = std::fs::OpenOptions::new();
+        open.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
         for name in &spec.outputs {
-            let path = dir.join(name);
-            let meta = match path.symlink_metadata() {
+            match open.open(dir.join(name)) {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Ok(meta) if meta.is_file() => meta,
-                _ => {
-                    self.issues.push(format!("{name}: expected a regular file"));
-                    continue;
-                }
-            };
-            if meta.len() > spec.max_bytes as u64 {
-                self.truncated = true;
-            }
-            match tokio::fs::File::open(path).await {
-                Ok(file) => {
+                Ok(file) if file.metadata().is_ok_and(|meta| meta.is_file()) => {
+                    let file = tokio::fs::File::from_std(file);
                     let capture = read(file.take(spec.max_bytes as u64 + 1), spec).await;
                     let text = self.record(name, capture);
                     self.files.insert(name.clone(), text);
                 }
-                Err(_) => self.issues.push(format!("{name}: cannot read output")),
+                _ => self.issues.push(format!("{name}: expected a regular file")),
             }
         }
     }
