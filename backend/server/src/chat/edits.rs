@@ -104,7 +104,16 @@ impl Proposal {
                     .any(|prior| { within(&prior.field, field) || within(field, &prior.field) }),
                 "A change overlaps another change in this request."
             );
-            if let ["variants", id, ..] = parts.as_slice() {
+            // Appending a new item does not retarget edits to the selected
+            // item. change_field rejects attempts to replace existing items.
+            let append = change.action == Action::Set
+                && matches!(
+                    parts.as_slice(),
+                    ["variants", _] | ["steps", _, "checks", _]
+                );
+            if let ["variants", id, ..] = parts.as_slice()
+                && !append
+            {
                 ensure!(
                     variant.is_empty() || variant == *id,
                     "Select the intended variant first."
@@ -112,6 +121,7 @@ impl Proposal {
             }
             if let ["steps", _, "checks", id, ..] | ["variants", _, "expected", id] =
                 parts.as_slice()
+                && !append
             {
                 ensure!(
                     check.is_empty() || check == *id,
@@ -376,7 +386,16 @@ mod tests {
     #[test]
     fn overlap_and_identity_replacements_are_rejected() {
         let mut request = edit("/variants/V3", json!({"id":"V3"}));
-        assert!(request.preview(record(), "", "").is_ok());
+        let preview = request.preview(record(), "V2", "reply").unwrap();
+        assert_eq!(preview.value["variants"][2]["id"], "V3");
+        assert_eq!(preview.value["variants"][0], record()["variants"][0]);
+        let new_check = edit("/steps/request/checks/saved", json!({"id":"saved"}));
+        assert!(new_check.preview(record(), "V2", "reply").is_ok());
+        assert!(
+            edit("/variants/V1", json!({"id":"V1"}))
+                .preview(record(), "V2", "reply")
+                .is_err()
+        );
         request
             .changes
             .extend(edit("/variants/V3/setup", json!("Prepare")).changes);
