@@ -216,9 +216,6 @@ impl Proposal {
             op.questions
                 .retain(|id| id.starts_with('Q') && id != "Q11" && question(id).is_some());
             op.questions.push("Q1".into());
-            if op.configurations.len() > 1 {
-                op.questions.push("Q9".into());
-            }
             result.operations.push(op);
         }
         let mut answered = BTreeSet::new();
@@ -396,6 +393,34 @@ mod tests {
                 .all(|answer| answer.status == "unknown" && !answer.unresolved.is_empty())
         );
         assert!(result.gaps.iter().any(|g| g.contains("Q6")));
+    }
+
+    #[test]
+    fn two_input_classes_alone_do_not_establish_an_option_interaction() {
+        let refs = References {
+            inputs: 1,
+            ..Default::default()
+        };
+        let candidate = Operation {
+            evidence: vec!["input:1".into()],
+            configurations: vec!["Empty text".into(), "Nonempty text".into()],
+            ..task()
+        };
+        let reply = Proposal {
+            operations: vec![candidate.clone()],
+            ..Default::default()
+        };
+        let (result, _) = reply.ground(&refs);
+        assert!(!result.gaps.iter().any(|g| g.contains("Q9")));
+
+        let mut interactive = candidate;
+        interactive.questions.push("Q9".into());
+        let reply = Proposal {
+            operations: vec![interactive],
+            ..Default::default()
+        };
+        let (result, _) = reply.ground(&refs);
+        assert!(result.gaps.iter().any(|g| g.contains("Q9")));
     }
 
     #[test]
