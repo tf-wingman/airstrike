@@ -101,6 +101,8 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
   })
   const runVariant = journey?.variants?.[0]?.id ?? selected.variant
   const current = tree.head === tree.revision
+  const issue = family && tree.link_issues && Object.hasOwn(tree.link_issues, family.id)
+    ? tree.link_issues[family.id] : ''
   const details: Params = locationOf(record, tree.revision)
   if (suite) details.suite = suite
   if (selected.variant) details.variant = selected.variant
@@ -139,10 +141,14 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
       <button aria-current={tab === 'sheet' ? 'page' : undefined} onClick={() => setTab('sheet')}>
         {family ? 'Review sheet' : kind === 'suites' ? 'Suite' : 'Procedure'}
       </button>
+      {family && <button onClick={() => navigate('suites', { ...details, action: 'links' })}>Obligation links</button>}
       {executable && <button aria-current={tab === 'links' ? 'page' : undefined} onClick={() => setTab('links')}>Implementation and runs</button>}
       <button aria-current={tab === 'history' ? 'page' : undefined} onClick={() => setTab('history')}><HistoryIcon/>History</button>
     </nav>
     <div hidden={tab !== 'sheet'}>
+      {issue && <p className="notice suite-review-panel">{issue}{' '}
+        <button className="link" onClick={() => navigate('suites', { ...details, action: 'links' })}>Review links</button>
+      </p>}
       {family && !accepted && <Acceptance {...{ record: family, endpoint, tree, refresh }}/>}
       {family && <CaseSheet {...{ record: family, tree, endpoint, selected, select, navigate }}/>}
       {'case_ids' in record && <SuiteSheet {...{ suite: record, tree, navigate, search, setSearch }}/>}

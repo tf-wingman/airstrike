@@ -1,0 +1,17 @@
+.suite-obligation {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.suite-obligation summary,
+.suite-obligation legend {
+  font-weight: 600;
+}
+
+.suite-obligation > .stack {
+  margin-block: 12px;
+}
+
+.suite-obligation .stack > button {
+  justify-self: start;
+}

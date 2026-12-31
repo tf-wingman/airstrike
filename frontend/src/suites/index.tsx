@@ -4,6 +4,7 @@ import type { PageProps } from '../types'
 import { Directory } from './Directory'
 import { create } from './draft'
 import { Editor, locationOf } from './Editor'
+import { ObligationLinks } from './ObligationLinks'
 import { Review } from './Review'
 import type { Tree } from './records'
 import type { AssetFile } from './Sheet'
@@ -33,7 +34,9 @@ function Workspace({ tree, endpoint, ...props }: PageProps & { tree: Tree, endpo
     </p>}
     {record ? editing
       ? <Editor {...props} {...{ endpoint, tree, record }}/>
-      : <Review key={tree.revision} {...props} {...{ endpoint, tree, record }}/>
+      : action === 'links' && 'suite_id' in record
+        ? <ObligationLinks {...props} {...{ endpoint, tree, record }}/>
+        : <Review key={tree.revision} {...props} {...{ endpoint, tree, record }}/>
       : selected || editing ? <div className="empty">
         <h1>Record unavailable</h1>
         <p>This snapshot does not include the requested design. Check the repository issues or open the latest suites.</p>
