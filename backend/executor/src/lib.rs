@@ -8,7 +8,9 @@ mod checks;
 mod fixture;
 mod plan;
 mod reconcile;
+mod scheduler;
 mod worker;
+pub use scheduler::execute;
 
 use airstrike_cases::Case;
 pub use airstrike_runner::{Binding, Outcome, RunProfile, Runner};

@@ -1,0 +1,488 @@
+//! A single owner updates the checkpoint. Parallel tasks supervise isolated
+//! invocations. Pausing stops new dispatches. Stopping drains active workers
+//! before cleanup, including workers still collecting tests.
+
+use anyhow::{Result, ensure};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+use tokio::{
+    sync::{mpsc, watch},
+    task::{Id, JoinSet},
+};
+
+use crate::{
+    Campaign, Control,
+    Outcome::*,
+    Progress, RunResult, Start, Workspace,
+    checkpoint::{State, Store},
+    plan::Phase,
+    worker::{Receipt, Worker},
+};
+
+impl State {
+    fn recover(&mut self, c: &Campaign, ws: &Workspace) -> Result<bool> {
+        let mut interrupted = false;
+        for index in 0..self.batches.len() {
+            if let Some(serial) = self.batches[index].active {
+                match Receipt::load(ws, serial, c.limits.max_bytes) {
+                    Ok(receipt) => self.receive(c, index, receipt)?,
+                    Err(_) => {
+                        self.uncertain(c, index);
+                        interrupted = true;
+                    }
+                }
+            }
+        }
+        Ok(interrupted)
+    }
+
+    fn retry(&mut self) -> Result<()> {
+        ensure!(self.run.terminal(), "Recover pending work before retrying");
+        let mut count = 0;
+        for batch in self.batches.iter_mut().filter(|b| !b.held) {
+            batch.remaining = batch
+                .members
+                .iter()
+                .copied()
+                .filter(|m| {
+                    let row = &self.run.results[m.row];
+                    row.outcome != Passed
+                        && row.attempts.last().is_none_or(|a| {
+                            a.outcome != Passed
+                                && a.cleanup.is_none_or(|o| o == Passed)
+                                && !a
+                                    .checks
+                                    .iter()
+                                    .any(|c| !c.manual_by.is_empty() && c.manual.is_none())
+                        })
+                })
+                .collect();
+            if !batch.remaining.is_empty() {
+                count += batch.remaining.len();
+                batch.phase = Phase::Collect;
+            }
+        }
+        self.run.event(
+            "executor",
+            None,
+            0,
+            "",
+            format!("Retry requested for {count} eligible assignments"),
+            "",
+        );
+        Ok(())
+    }
+
+    fn notify(&self, c: &Campaign, progress: &mpsc::UnboundedSender<Progress>) {
+        let run = &self.run;
+        let Some(event) = run.events.last() else {
+            return;
+        };
+        let pending: usize = self.batches.iter().map(|b| b.remaining.len()).sum();
+        let active = self
+            .batches
+            .iter()
+            .filter(|b| b.active.is_some())
+            .map(|batch| {
+                let first = &run.results[batch.remaining[0].row];
+                format!(
+                    "{} / {} / {:?} / {} · {} ({} selected)",
+                    c.targets[batch.target].id,
+                    c.profiles[batch.profile].id,
+                    batch.phase,
+                    first.case_id,
+                    first.variant_id,
+                    batch.remaining.len()
+                )
+            })
+            .collect();
+        let _ = progress.send(Progress {
+            state: run.state.clone(),
+            total: run.results.len(),
+            completed: run.results.len().saturating_sub(pending),
+            blocked: run.results.iter().filter(|r| r.outcome == Blocked).count(),
+            active,
+            cleanup: run
+                .issues
+                .iter()
+                .filter(|s| s.contains("cleanup") || s.contains("Cleanup"))
+                .cloned()
+                .collect(),
+            event: event.clone(),
+        });
+    }
+
+    fn block(&mut self, c: &Campaign, index: usize, reason: &str) {
+        let batch = &mut self.batches[index];
+        self.run.event(
+            &c.targets[batch.target].id,
+            None,
+            0,
+            "",
+            format!("Blocked {}. {reason}", c.profiles[batch.profile].id),
+            "",
+        );
+        batch.finish(&mut self.run, Blocked, reason);
+    }
+
+    fn dispatchable(&mut self, c: &Campaign) -> Option<usize> {
+        // Any acyclic chain has a ready member once earlier batches finish.
+        // A missing dependency blocks only its own downstream work.
+        loop {
+            let mut changed = false;
+            for index in 0..self.batches.len() {
+                let batch = &self.batches[index];
+                if batch.phase == Phase::Done || batch.active.is_some() {
+                    continue;
+                }
+                match batch.ready(c, &self.batches, &self.run) {
+                    Ok(true) => return Some(index),
+                    Ok(false) => (),
+                    Err(error) => {
+                        self.block(c, index, &error.to_string());
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                return None;
+            }
+        }
+    }
+}
+
+fn remaining(
+    c: &Campaign,
+    run: &RunResult,
+    active: &BTreeMap<Id, (usize, Instant)>,
+) -> (Duration, Duration) {
+    let wall = Duration::from_secs(c.limits.timeout_secs)
+        .saturating_sub(Duration::from_millis(run.elapsed_ms));
+    let mut runner = Duration::from_secs(c.limits.runner_secs)
+        .saturating_sub(Duration::from_millis(run.runner_ms));
+    for (_, started) in active.values() {
+        runner = runner.saturating_sub(started.elapsed());
+    }
+    (wall, runner)
+}
+
+/// Start, resume after interruption or retry one frozen campaign. A user or
+/// enabled schedule must have authorized the run before calling this API.
+pub async fn execute(
+    campaign: Campaign,
+    workspace: Workspace,
+    start: Start,
+    mut control: watch::Receiver<Control>,
+    progress: mpsc::UnboundedSender<Progress>,
+) -> Result<RunResult> {
+    let c = &campaign;
+    let ws = &workspace;
+    let (store, mut state) = match start {
+        Start::New => Store::create(c, ws)?,
+        Start::Recover | Start::Retry => Store::open(c, ws)?,
+    };
+    let mut interrupted = false;
+    match start {
+        Start::New => state
+            .run
+            .event("executor", None, 0, "", "Frozen selection ready", ""),
+        Start::Recover if state.run.terminal() => return Ok(state.run),
+        Start::Recover => {
+            interrupted = state.recover(c, ws)?;
+            state.run.event(
+                "executor",
+                None,
+                0,
+                "",
+                "Recovered saved work without replaying dispatched actions",
+                "",
+            );
+        }
+        Start::Retry => state.retry()?,
+    }
+    let initial = Duration::from_millis(state.run.elapsed_ms);
+    let began = Instant::now();
+    let mut active = BTreeMap::<Id, (usize, Instant)>::new();
+    let mut tasks = JoinSet::new();
+    let (cancel, _) = watch::channel(false);
+    let mut stopping = None;
+    let mut closed = false;
+    loop {
+        state.run.elapsed_ms = (initial + began.elapsed()).as_millis() as u64;
+        let request = *control.borrow_and_update();
+        let (wall, runner) = remaining(c, &state.run, &active);
+        if stopping.is_none() {
+            stopping = if request == Control::Stop || closed && request == Control::Pause {
+                Some((Skipped, "User stopped the run"))
+            } else if wall.is_zero() {
+                Some((Blocked, "Campaign time limit reached"))
+            } else if runner.is_zero() {
+                Some((Blocked, "Runner time budget exhausted"))
+            } else {
+                None
+            };
+            if let Some((outcome, reason)) = stopping {
+                let _ = cancel.send(true);
+                if outcome == Blocked {
+                    state.run.issues.push(reason.into());
+                }
+                for batch in &mut state.batches {
+                    if batch.active.is_none() && batch.phase != Phase::Done {
+                        batch.finish(&mut state.run, outcome, reason);
+                    }
+                }
+                state.run.event("executor", None, 0, "", reason, "");
+            }
+        }
+        let finished = state.batches.iter().all(|b| b.phase == Phase::Done);
+        let status = if finished {
+            match stopping {
+                Some((Skipped, _)) => "stopped",
+                Some(_) => "interrupted",
+                None if interrupted => "interrupted",
+                None => "completed",
+            }
+        } else if request == Control::Pause && stopping.is_none() {
+            "paused"
+        } else {
+            "running"
+        };
+        if status != state.run.state {
+            state.run.state = status.into();
+            state
+                .run
+                .event("executor", None, 0, "", format!("Run {status}"), "");
+        }
+        state.release_unused(c, &store);
+        store.save(&state)?;
+        state.notify(c, &progress);
+        if finished {
+            return Ok(state.run);
+        }
+
+        if stopping.is_none() && request == Control::Run && active.len() < c.limits.parallel {
+            if let Some(index) = state.dispatchable(c) {
+                let worker =
+                    match Worker::prepare(c, ws, &store, &mut state, index, wall.min(runner)) {
+                        Ok(worker) => worker,
+                        Err(error) => {
+                            state.block(c, index, &error.to_string());
+                            continue;
+                        }
+                    };
+                if *control.borrow() != Control::Run {
+                    continue;
+                }
+                state.serial += 1;
+                let batch = &mut state.batches[index];
+                batch.active = Some(state.serial);
+                state.run.event(
+                    &c.targets[batch.target].id,
+                    None,
+                    0,
+                    "",
+                    format!(
+                        "{:?} {} (invocation {})",
+                        batch.phase, c.profiles[batch.profile].id, state.serial
+                    ),
+                    "",
+                );
+                // Record ownership and the intended invocation before starting it.
+                store.save(&state)?;
+                let child = tasks.spawn(worker.run(cancel.subscribe()));
+                active.insert(child.id(), (index, Instant::now()));
+                continue;
+            }
+            if active.is_empty() {
+                for index in 0..state.batches.len() {
+                    if state.batches[index].phase != Phase::Done {
+                        state.block(c, index, "Circular prerequisite dependency");
+                    }
+                }
+                continue;
+            }
+        }
+
+        // Charge each concurrently active native process against runner time.
+        let deadline = wall.min(runner / active.len().max(1) as u32);
+        tokio::select! {
+            changed = control.changed(), if !closed && stopping.is_none() => { closed = changed.is_err(); }
+            _ = tokio::time::sleep(deadline), if stopping.is_none() => {}
+            Some(joined) = tasks.join_next_with_id(), if !active.is_empty() => {
+                match joined {
+                    Ok((id, result)) => {
+                        let (index, _) = active.remove(&id).unwrap();
+                        let serial = state.batches[index].active.unwrap();
+                        match result {
+                            Ok(receipt) => {
+                                if let Err(error) = receipt.persist(ws, serial) {
+                                    state.run.issues.push(format!("Cannot save evidence for invocation {serial}. {error}"));
+                                }
+                                state.receive(c, index, receipt)?;
+                            }
+                            Err(error) => state.block(c, index, &format!("Worker unavailable. {error}")),
+                        }
+                    }
+                    Err(error) => {
+                        let (index, _) = active.remove(&error.id()).unwrap();
+                        state.uncertain(c, index);
+                        interrupted = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::campaign;
+    use std::path::PathBuf;
+
+    fn sandbox() -> (tempfile::TempDir, Workspace) {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspace::new(PathBuf::new(), None, root.path().into());
+        (root, ws)
+    }
+
+    async fn run(c: Campaign, ws: Workspace, start: Start, control: Control) -> RunResult {
+        let (_tx, rx) = watch::channel(control);
+        let (progress, _) = mpsc::unbounded_channel();
+        execute(c, ws, start, rx, progress).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn stop_prevents_dispatch_and_budget_gaps_are_explicit() {
+        for (request, limit, outcome, status) in [
+            (Control::Stop, 5, Skipped, "stopped"),
+            (Control::Run, 0, Blocked, "interrupted"),
+        ] {
+            let (_root, ws) = sandbox();
+            let mut c = campaign();
+            c.limits.runner_secs = limit;
+            let result = run(c, ws.clone(), Start::New, request).await;
+            assert_eq!(result.state, status);
+            assert_eq!(result.results[0].outcome, outcome);
+            assert!(result.results[0].attempts.is_empty());
+            assert!(!ws.output.join("invocation-1").exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_leave_work_pending_until_user_releases_it() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.targets[0].id = "unconfigured".into();
+        let (sender, rx) = watch::channel(Control::Pause);
+        let (progress, mut events) = mpsc::unbounded_channel();
+        let task = tokio::spawn(execute(c, ws.clone(), Start::New, rx, progress));
+        let paused = events.recv().await.unwrap();
+        assert_eq!(paused.state, "paused");
+        assert_eq!(paused.completed, 0);
+        assert!(paused.active.is_empty());
+        assert!(!task.is_finished());
+        sender.send(Control::Run).unwrap();
+        let result = task.await.unwrap().unwrap();
+        assert_eq!(result.state, "completed");
+        assert!(result.results[0].reason.contains("No authorized route"));
+        assert!(!ws.output.join("invocation-1").exists());
+    }
+
+    #[tokio::test]
+    async fn cycles_block_only_affected_profiles() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.targets[0].id = "unconfigured".into();
+        for (i, id) in ["child", "independent"].into_iter().enumerate() {
+            let mut profile = c.profiles[0].clone();
+            profile.id = id.into();
+            if i == 0 {
+                profile.depends_on.push("api".into());
+            }
+            c.profiles.push(profile);
+            let mut case = c.cases[0].clone();
+            case.id = id.into();
+            c.cases.push(case);
+            let mut binding = c.bindings[0].clone();
+            binding.case_id = id.into();
+            binding.profile_id = id.into();
+            c.bindings.push(binding);
+            let mut selected = c.selected[0].clone();
+            selected.case_id = id.into();
+            c.selected.push(selected);
+        }
+        c.profiles[0].depends_on.push("child".into());
+        let result = run(c, ws, Start::New, Control::Run).await;
+        assert_eq!(
+            result
+                .results
+                .iter()
+                .filter(|r| r.reason.contains("Circular"))
+                .count(),
+            2
+        );
+        assert!(
+            result
+                .results
+                .iter()
+                .any(|r| r.reason.contains("No authorized route"))
+        );
+    }
+
+    #[tokio::test]
+    async fn recovery_uses_the_original_receipt_without_repeating_product_actions() {
+        let (_root, ws) = sandbox();
+        let c = campaign();
+        let (store, mut state) = Store::create(&c, &ws).unwrap();
+        state.batches[0].active = Some(1);
+        state.batches[0].phase = Phase::Execute;
+        state.batches[0].collected.insert(0);
+        state.serial = 1;
+        store.save(&state).unwrap();
+        drop(store);
+        let mut receipt = Receipt {
+            elapsed_ms: 5,
+            process: airstrike_sandbox::Outcome {
+                code: Some(0),
+                ..Default::default()
+            },
+        };
+        receipt.process.files.insert(
+            "junit.xml".into(),
+            r#"<testsuite><testcase classname="test_api" name="test_rename"/></testsuite>"#.into(),
+        );
+        receipt.process.files.insert("events.jsonl".into(),r#"{"native_id":"test_api.py::test_rename","step_id":"request","check_id":"status","actual":403,"outcome":"passed"}"#.into());
+        receipt.persist(&ws, 1).unwrap();
+        let result = run(c.clone(), ws.clone(), Start::Recover, Control::Run).await;
+        assert_eq!(result.results[0].outcome, Passed);
+        assert_eq!(result.results[0].attempts.len(), 1);
+        let second = run(c, ws.clone(), Start::Recover, Control::Run).await;
+        assert_eq!(result, second);
+        assert!(!ws.output.join("invocation-2").exists());
+    }
+
+    #[tokio::test]
+    async fn uncertain_dispatch_holds_resources_and_is_ineligible_for_retry() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.profiles[0].resources.push("temp".into());
+        c.targets[0].resources.push("temp".into());
+        let (store, mut state) = Store::create(&c, &ws).unwrap();
+        let resource = store.acquire(&mut state, "temp").unwrap();
+        state.batches[0].active = Some(1);
+        state.batches[0].phase = Phase::Execute;
+        state.serial = 1;
+        store.save(&state).unwrap();
+        drop(store);
+        let result = run(c.clone(), ws.clone(), Start::Recover, Control::Run).await;
+        assert_eq!(result.state, "interrupted");
+        assert_eq!(result.results[0].outcome, Unverified);
+        assert!(resource.exists());
+        let retry = run(c, ws.clone(), Start::Retry, Control::Run).await;
+        assert_eq!(retry.results, result.results);
+        assert!(!ws.output.join("invocation-2").exists());
+    }
+}
