@@ -31,11 +31,34 @@ pub struct Extract {
     pub path: String,
     pub lines: BTreeMap<usize, String>,
     pub partial: bool,
+    // First omitted source line after a visible declaration, before the
+    // next one. Only selected offers enter an agent assignment.
+    #[serde(skip)]
+    pub(crate) continuations: BTreeMap<usize, String>,
 }
 
 impl Extract {
     fn bytes(&self) -> usize {
         self.lines.values().map(|s| s.len() + LINE_OVERHEAD).sum()
+    }
+
+    fn locate_continuations(&mut self, index: &Inventory, lines: &[&str]) {
+        let declarations: BTreeMap<_, _> = index
+            .symbols
+            .iter()
+            .filter(|s| s.path == self.path && (1..=lines.len()).contains(&s.line))
+            .map(|s| (s.line, &s.name))
+            .collect();
+        let mut end = lines.len();
+        for (start, name) in declarations.into_iter().rev() {
+            if self.lines.contains_key(&start)
+                && let Some(n) = (start + 1..=end)
+                    .find(|n| !lines[n - 1].trim().is_empty() && !self.lines.contains_key(n))
+            {
+                self.continuations.insert(n, name.clone());
+            }
+            end = start - 1;
+        }
     }
 }
 
@@ -377,6 +400,7 @@ pub fn extract(
         path: path.to_owned(),
         lines: BTreeMap::new(),
         partial: false,
+        continuations: BTreeMap::new(),
     };
     if file.lines == 0 {
         return Ok(out);
@@ -427,6 +451,9 @@ pub fn extract(
         } else {
             out.partial = true;
         }
+    }
+    if out.partial && index.blind {
+        out.locate_continuations(index, &lines);
     }
     Ok(out)
 }

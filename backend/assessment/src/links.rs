@@ -19,7 +19,7 @@ pub fn related(index: &Inventory, excerpts: &[Extract]) -> BTreeMap<String, Stri
                 .filter(|name| name.len() >= 4)
         })
         .collect();
-    index
+    let definitions = index
         .symbols
         .iter()
         .filter(|s| {
@@ -29,8 +29,19 @@ pub fn related(index: &Inventory, excerpts: &[Extract]) -> BTreeMap<String, Stri
                     .iter()
                     .any(|file| file.path == s.path && file.lines.contains_key(&s.line))
         })
+        .map(|s| (format!("{}:{}", s.path, s.line), s.name.clone()));
+    // A partial body is already in scope, even for short names like run.
+    // Leave room for definitions in other files.
+    excerpts
+        .iter()
+        .flat_map(|file| {
+            file.continuations
+                .iter()
+                .map(|(n, name)| (format!("{}:{n}", file.path), format!("{name} (continued)")))
+        })
+        .take(48)
+        .chain(definitions)
         .take(96)
-        .map(|s| (format!("{}:{}", s.path, s.line), s.name.clone()))
         .collect()
 }
 
@@ -69,6 +80,28 @@ mod tests {
     use super::*;
     use airstrike_discovery::{Options, Symbol, scan};
     use std::fs;
+
+    #[test]
+    fn a_visible_declaration_can_still_need_the_rest_of_its_body() {
+        let root = tempfile::tempdir().unwrap();
+        let source = format!(
+            "def ready():\n    return True\n\ndef run():\n{}    return finish()\n",
+            "    item = take_next_item()\n".repeat(155),
+        );
+        fs::write(root.path().join("main.py"), source).unwrap();
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let first = extract(root.path(), &index, "main.py", &[1, 4], 160).unwrap();
+        assert!(first.partial && first.lines.contains_key(&4));
+        let next = first.lines.last_key_value().unwrap().0 + 1;
+        let key = format!("main.py:{next}");
+        let offered = related(&index, &[first]);
+        assert_eq!(offered.len(), 1);
+        assert!(offered[&key].contains("run"));
+        let extra = requested(root.path(), &index, &offered, &[key]);
+        assert_eq!(extra[0].lines[&160].trim(), "return finish()");
+        let whole = extract(root.path(), &index, "main.py", &[4], 8192).unwrap();
+        assert!(related(&index, &[whole]).is_empty());
+    }
 
     #[test]
     fn only_offered_definitions_expand_the_blind_context() {
