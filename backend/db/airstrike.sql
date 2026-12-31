@@ -216,6 +216,7 @@ CREATE TABLE execution.report (
     report_md text NOT NULL,
     report_html text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
+    parser_revision text NOT NULL CHECK (parser_revision <> ''),
     UNIQUE (run_id, generation)
 );
 
