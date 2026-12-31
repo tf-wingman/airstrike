@@ -81,7 +81,7 @@ pub async fn serve(config: &Config, url: &str) -> Result<()> {
     let service = Service::connect(config, url).await?;
     let mut router = api::router(service.clone()).layer(web::cors(&config.origins)?);
     if let Some(web) = public {
-        router = router.merge(web)
+        router = router.merge(web.with_state(service.auth.clone()))
     }
     let listener = TcpListener::bind(config.listen)
         .await

@@ -1,14 +1,17 @@
 //! The built web client uses fragment routes. Serve only a snapshot of the
 //! public build, never an arbitrary path supplied by a browser.
 
+use crate::auth::Auth;
 use anyhow::{Result, ensure};
 use axum::{
     Router,
     body::Bytes,
-    http::{HeaderValue, Method, header},
+    extract::State,
+    http::{HeaderMap, HeaderValue, Method, header},
+    response::IntoResponse,
     routing::get,
 };
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path, sync::Arc, time::Duration};
 use tower_http::{cors::CorsLayer, set_header::SetResponseHeaderLayer};
 
 /// An installation can also serve the client from a separate static host.
@@ -53,7 +56,7 @@ fn read(path: &Path, budget: &mut u64) -> Result<Bytes> {
     Ok(bytes.into())
 }
 
-pub fn bundle(directory: &Path) -> Result<Router> {
+pub fn bundle(directory: &Path) -> Result<Router<Arc<Auth>>> {
     let mut budget = 64 * 1024 * 1024;
     let html = read(&directory.join("index.html"), &mut budget)?;
     let index = get(move || async move { axum::response::Html(html) });
@@ -61,13 +64,26 @@ pub fn bundle(directory: &Path) -> Result<Router> {
         .route("/", index.clone())
         .route("/index.html", index);
     let settings = directory.join("airstrike.json");
-    if settings.try_exists()? {
-        let data = read(&settings, &mut budget)?;
-        router = router.route(
-            "/airstrike.json",
-            get(move || async move { ([(header::CONTENT_TYPE, "application/json")], data) }),
-        );
-    }
+    let data = if settings.try_exists()? {
+        read(&settings, &mut budget)?
+    } else {
+        Bytes::from_static(br#"{"apiOrigin":""}"#)
+    };
+    router = router.route(
+        "/airstrike.json",
+        get(
+            move |State(auth): State<Arc<Auth>>, headers: HeaderMap| async move {
+                let mut response =
+                    ([(header::CONTENT_TYPE, "application/json")], data).into_response();
+                if auth.open_principal(&headers).is_some() {
+                    response
+                        .headers_mut()
+                        .insert("x-airstrike-access", HeaderValue::from_static("open"));
+                }
+                response
+            },
+        ),
+    );
     for folder in ["assets", "licenses"] {
         let parent = directory.join(folder);
         if !parent.try_exists()? {
@@ -108,6 +124,7 @@ pub fn bundle(directory: &Path) -> Result<Router> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::Principal;
     use axum::{
         body::Body,
         http::{Request, StatusCode},
@@ -129,7 +146,8 @@ mod tests {
         ] {
             fs::write(root.join(file), "public")?;
         }
-        let app = bundle(root)?;
+        let (user, _) = Principal::issue("Operator".into(), true);
+        let app: Router = bundle(root)?.with_state(Arc::new(Auth::new(&[user])?));
         for path in [
             "/",
             "/index.html",
@@ -154,6 +172,38 @@ mod tests {
                 } else {
                     StatusCode::NOT_FOUND
                 }
+            );
+            assert!(!response.headers().contains_key("x-airstrike-access"));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn advertise_open_access_only_for_matching_requests() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        fs::write(temp.path().join("index.html"), "app")?;
+        let (mut user, _) = Principal::issue("Operator".into(), true);
+        user.open_access = vec!["http://localhost:8484".into()];
+        let app: Router = bundle(temp.path())?.with_state(Arc::new(Auth::new(&[user])?));
+        for (host, expected) in [("localhost:8484", Some("open")), ("localhost:8485", None)] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get("/airstrike.json")
+                        .header(header::HOST, host)
+                        .body(Body::empty())?,
+                )
+                .await?;
+            assert_eq!(
+                response
+                    .headers()
+                    .get("x-airstrike-access")
+                    .map(|v| v.to_str().unwrap()),
+                expected
+            );
+            assert_eq!(
+                axum::body::to_bytes(response.into_body(), 128).await?,
+                r#"{"apiOrigin":""}"#
             );
         }
         Ok(())
