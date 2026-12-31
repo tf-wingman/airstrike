@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useResource } from '../api'
-import type { AssetFile } from './Sheet'
+import { FilePreview, type AssetFile } from './Sheet'
 import type { Value, Values } from './records'
 import { entry, literal } from './variants'
 
@@ -66,10 +66,12 @@ interface Props {
   endpoint: string
   path: string
   revision: string
+  references?: string[]
   open: (revision: string) => void
 }
 
-export function History({ endpoint, path, revision, open }: Props) {
+export function History({ endpoint, path: primary, revision, references = [], open }: Props) {
+  const [path, setPath] = useState(primary)
   const history = useResource<Revision[]>(endpoint + '/history?' + new URLSearchParams({ path, revision }))
   const [compare, setCompare] = useState('')
   const prior = compare || history.data?.[1]?.revision
@@ -80,6 +82,14 @@ export function History({ endpoint, path, revision, open }: Props) {
   const loading = history.loading || before.loading || current.loading
   return <section className="stack">
     <h2>Revision history</h2>
+    {references.length > 0 && <label className="field">Design file
+      <select value={path} onChange={event => {
+        setPath(event.target.value)
+        setCompare('')
+      }}>
+        {[primary, ...references].map(file => <option key={file} value={file}>{file}</option>)}
+      </select>
+    </label>}
     {error && <p role="alert" className="error">{error}</p>}
     {loading && <p role="status">Loading history…</p>}
     {history.data?.length === 0 && <p>No history available.</p>}
@@ -98,9 +108,12 @@ export function History({ endpoint, path, revision, open }: Props) {
       <table aria-label="Record history">
         <thead><tr><th>Test commit</th><th>Reason</th><th>Author</th><th>Time</th></tr></thead>
         <tbody>{history.data.map((item, index) => <tr key={item.revision}>
-          <th scope="row"><button className="link mono" title={item.revision} onClick={() => open(item.revision)}>
-            {item.revision.slice(0, 10)}
-          </button>{index === 0 && ' · Displayed'}</th>
+          <th scope="row">
+            {path === primary ? <button className="link mono" title={item.revision} onClick={() => open(item.revision)}>
+              {item.revision.slice(0, 10)}
+            </button> : <FilePreview endpoint={endpoint} path={path} revision={item.revision} label={item.revision.slice(0, 10)}/>}
+            {index === 0 && ' · Displayed'}
+          </th>
           <td>{item.message}</td>
           <td>{item.author}</td>
           <td><time dateTime={item.time}>{new Date(item.time).toLocaleString()}</time></td>

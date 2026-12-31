@@ -35,3 +35,22 @@ it('compares pinned assets and opens past snapshots by full Git revision', async
   view.unmount()
   query.mockRestore()
 })
+
+it('reveals fixture content changes even when the version label is unchanged', async () => {
+  const user = userEvent.setup()
+  const query = vi.spyOn(api, 'get').mockImplementation(async path => {
+    const url = new URL(path, 'http://localhost')
+    const fixture = url.searchParams.get('path') === 'fixtures/owner.json'
+    if (url.pathname.endsWith('/history')) return (fixture ? ['latest', 'past'] : ['latest']).map(revision =>
+      ({ revision, author: 'dev', message: 'change', time: '2026-01-01T12:00:00Z' }))
+    return { content: JSON.stringify({ version: '1', role: url.searchParams.get('revision') === 'latest' ? 'editor' : 'owner' }) }
+  })
+  const view = render(<History endpoint="/api" path="cases/rename.json" revision="latest"
+    references={['fixtures/owner.json']} open={vi.fn()}/>)
+  await user.selectOptions(screen.getByLabelText('Design file'), 'fixtures/owner.json')
+  expect(await screen.findByText('"editor"')).toBeTruthy()
+  expect(screen.getByText('"owner"')).toBeTruthy()
+  expect(screen.queryByText('version')).toBeNull()
+  view.unmount()
+  query.mockRestore()
+})

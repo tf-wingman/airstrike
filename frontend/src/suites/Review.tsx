@@ -147,6 +147,11 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
     </div>
     {tab === 'links' && executable && <CaseLinks {...{ record: executable, tree, endpoint, navigate, refreshKey }}/>}
     {tab === 'history' && <History endpoint={endpoint} path={kind + '/' + record.id + '.json'} revision={tree.revision}
+      references={family ? [
+        'suites/' + family.suite_id + '.json',
+        ...Object.keys(family.fixtures ?? {}).map(id => 'fixtures/' + id + '.json'),
+        ...Object.keys(family.rules ?? {}).map(id => 'fixtures/rules/' + id + '.json')
+      ] : []}
       open={revision => navigate('suites', { ...details, revision })}/>}
   </>
 }
