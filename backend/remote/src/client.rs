@@ -2,7 +2,7 @@ use crate::{
     AuthorizedRemote,
     protocol::{self, MAX_REPLY, Reply, START},
 };
-use airstrike_sandbox::{Invocation, Outcome, scrub};
+use airstrike_sandbox::{Invocation, Outcome, decode_screenshot, is_screenshot, scrub};
 use anyhow::{Context, Result, bail, ensure};
 use std::{env, process::Stdio, time::Duration};
 use tokio::{
@@ -136,11 +136,30 @@ async fn exchange(
             .all(|name| invocation.outputs.contains(name)),
         "unexpected remote result file"
     );
+    sanitize(invocation, &mut out);
+    Ok(out)
+}
+
+fn sanitize(invocation: &Invocation, out: &mut Outcome) {
+    // Text replacement would corrupt base64. Only a requested, bounded PNG
+    // can take this path. A lost image must not erase other observations.
+    out.files.retain(|name, value| {
+        if is_screenshot(name) && decode_screenshot(value, invocation.max_bytes).is_err() {
+            out.issues
+                .push(format!("Invalid remote screenshot: {name}"));
+            return false;
+        }
+        true
+    });
     // Keep private redaction literals on the controller. Apply them before
     // returning any text to the executor, including partial output.
     for text in [&mut out.stdout, &mut out.stderr]
         .into_iter()
-        .chain(out.files.values_mut())
+        .chain(
+            out.files
+                .iter_mut()
+                .filter_map(|(name, value)| (!is_screenshot(name)).then_some(value)),
+        )
         .chain(out.issues.iter_mut())
         .chain(out.cleanup_error.iter_mut())
     {
@@ -150,7 +169,6 @@ async fn exchange(
             out.truncated = true;
         }
     }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -160,6 +178,23 @@ mod tests {
     use std::fs;
     use tempfile::tempdir;
     use tokio::io::{AsyncReadExt, duplex};
+
+    #[test]
+    fn preserve_a_valid_png_during_text_redaction_and_keep_other_evidence() {
+        let mut spec = Invocation::new("/work".into(), None, "playwright".into(), vec![], GRACE);
+        spec.redact.push("iVBORw0KGgo".into());
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC";
+        let mut out = Outcome::default();
+        out.files.insert("screenshot-1-1.png".into(), png.into());
+        out.files
+            .insert("screenshot-2-1.png".into(), "invalid".into());
+        out.files.insert("trace.txt".into(), "iVBORw0KGgo".into());
+        sanitize(&spec, &mut out);
+        assert_eq!(out.files["screenshot-1-1.png"], png);
+        assert_eq!(out.files["trace.txt"], "[redacted]");
+        assert!(!out.files.contains_key("screenshot-2-1.png"));
+        assert!(out.issues[0].contains("screenshot-2-1.png"));
+    }
 
     #[test]
     fn ssh_takes_one_alias_and_one_fixed_remote_command() {
