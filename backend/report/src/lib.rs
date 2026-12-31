@@ -1,9 +1,11 @@
 //! Deterministic reports from frozen inputs. Product templates contain data only.
 //! The caller owns revision selection, evidence availability and persistence.
 
+mod coverage;
 mod template;
 mod timeline;
 
+pub use coverage::{Coverage, coverage};
 pub use template::*;
 pub use timeline::render_log;
 
