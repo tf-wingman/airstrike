@@ -42,7 +42,7 @@
 }
 
 .as-chat-trigger { flex-shrink: 0; }
-.as-chat-trigger[aria-expanded=true] { visibility: hidden; }
+.as-chat-trigger[aria-expanded=true] { display: none; }
 .as-mobile { display: none; }
 #workspace {
   overflow: auto;

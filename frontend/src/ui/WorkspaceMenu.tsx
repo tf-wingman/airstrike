@@ -156,7 +156,7 @@ export function ProductPicker({ product, products, selectProduct, navigate }: Pi
     </Menu>
     <span className="as-revision muted" title={source || undefined}>
       {source ? <>
-        <GitCommitHorizontal size={17} />Source
+        <GitCommitHorizontal size={17} />Current source
         <code>{source.slice(0, 12)}</code>
       </> : product.source ? 'Revision unavailable' : 'External target'}
     </span>

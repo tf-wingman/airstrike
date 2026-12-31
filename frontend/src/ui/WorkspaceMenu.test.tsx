@@ -33,7 +33,8 @@ test('the product picker targets a stable record even when names match', async (
     id, name: 'Viewer', source_revision: 'abcdef123456789', tests: '/tests/' + id,
   } as Product))
   render(<ProductPicker product={products[0]} products={products} selectProduct={selectProduct} navigate={vi.fn()} />)
-  expect(screen.getByText('abcdef123456').parentElement?.title).toBe('abcdef123456789')
+  expect(screen.getByText('Current source').title).toBe('abcdef123456789')
+  expect(screen.getByText('abcdef123456')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Switch product from Viewer' }))
   await user.click(screen.getByTitle('/tests/second'))
   expect(selectProduct).toHaveBeenCalledWith(products[1])
