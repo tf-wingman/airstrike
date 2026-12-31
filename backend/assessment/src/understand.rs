@@ -1,5 +1,5 @@
 use super::{
-    ASSESSMENT_PATH, Assessment, INVENTORY_PATH,
+    ASSESSMENT_PATH, Answer, Assessment, INVENTORY_PATH, Operation,
     evidence::{Batch, Extract, batches, extract},
     links::{READ_LIMIT, related, requested},
     proposal::{Proposal, References, schema},
@@ -162,6 +162,39 @@ async fn review(
     Ok(proposal.ground(&refs))
 }
 
+fn extend_unique(values: &mut Vec<String>, additional: Vec<String>) {
+    for value in additional {
+        if !values.contains(&value) {
+            values.push(value);
+        }
+    }
+}
+
+/// The review sheet links to a question by subject and catalog ID. Keep all
+/// evidence at that single address when several workers examine the same area.
+fn merge_answer(current: &mut Answer, additional: Answer) {
+    for (text, extra) in [
+        (&mut current.answer, additional.answer),
+        (&mut current.unresolved, additional.unresolved),
+    ] {
+        if !extra.is_empty() && !text.lines().any(|line| line == extra) {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&extra);
+        }
+    }
+    extend_unique(&mut current.evidence, additional.evidence);
+    if current.status != additional.status {
+        current.status = match (current.status.as_str(), additional.status.as_str()) {
+            ("conflicting", _) | (_, "conflicting") => "conflicting",
+            ("unknown", _) | (_, "unknown") => "unknown",
+            _ => "conflicting",
+        }
+        .into();
+    }
+}
+
 /// Keep a stable order even when independent Codex turns finish out of order.
 fn combine(
     index: &mut Inventory,
@@ -170,9 +203,8 @@ fn combine(
     mut gaps: Vec<String>,
 ) -> Assessment {
     let mut summary = String::new();
-    let mut operations = BTreeMap::new();
-    let mut answers = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut operations = BTreeMap::<String, Operation>::new();
+    let mut answers = BTreeMap::new();
     let mut surfaces: BTreeSet<_> = index.surfaces.iter().map(|s| s.id.clone()).collect();
     for (part, extra) in parts {
         if summary.is_empty() {
@@ -180,23 +212,28 @@ fn combine(
         }
         gaps.extend(part.gaps);
         for op in part.operations {
-            if operations.contains_key(&op.id) {
-                gaps.push(format!(
-                    "Multiple assignments identified {}. Review the original task.",
-                    op.id
-                ));
+            if let Some(original) = operations.get_mut(&op.id) {
+                extend_unique(&mut original.evidence, op.evidence);
+                extend_unique(&mut original.surface_ids, op.surface_ids);
+                extend_unique(&mut original.questions, op.questions);
+                extend_unique(&mut original.configurations, op.configurations);
+                if original.expected != op.expected || original.prohibited != op.prohibited {
+                    original.basis = "conflicting".into();
+                    gaps.push(format!(
+                        "Reconcile the expected effects for {} before specifying a check.",
+                        op.id
+                    ));
+                }
             } else {
                 operations.insert(op.id.clone(), op);
             }
         }
         for answer in part.answers {
-            let key = (
-                answer.subject.clone(),
-                answer.question_id.clone(),
-                answer.answer.clone(),
-            );
-            if seen.insert(key) {
-                answers.push(answer);
+            let key = (answer.subject.clone(), answer.question_id.clone());
+            if let Some(original) = answers.get_mut(&key) {
+                merge_answer(original, answer);
+            } else {
+                answers.insert(key, answer);
             }
         }
         for s in extra {
@@ -205,6 +242,15 @@ fn combine(
             }
         }
     }
+    for op in operations.values().filter(|op| op.basis == "conflicting") {
+        if let Some(row) = answers.get_mut(&(op.id.clone(), "Q1".into())) {
+            row.status = "conflicting".into();
+            if row.unresolved.is_empty() {
+                row.unresolved = "Which effect is required for this task?".into();
+            }
+        }
+    }
+    let answers: Vec<_> = answers.into_values().collect();
     for q in QUESTIONS.iter().filter(|q| q.id.starts_with('P')) {
         if !answers
             .iter()
@@ -340,6 +386,41 @@ mod tests {
     use airstrike_harness::Project;
     use std::fs;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn competing_effects_have_one_review_address_with_both_sources() {
+        let part = |expected: &str, source: &str| Assessment {
+            operations: vec![Operation {
+                id: "task".into(),
+                expected: expected.into(),
+                evidence: vec![source.into()],
+                ..Default::default()
+            }],
+            answers: vec![Answer {
+                subject: "task".into(),
+                question_id: "Q1".into(),
+                status: "supported".into(),
+                answer: expected.into(),
+                evidence: vec![source.into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let result = combine(
+            &mut Inventory::default(),
+            "v2",
+            vec![
+                (part("Refused.", "a.py:1"), vec![]),
+                (part("Accepted.", "b.py:1"), vec![]),
+            ],
+            vec![],
+        );
+        assert_eq!(result.operations[0].basis, "conflicting");
+        assert_eq!(result.answers.len(), 1);
+        assert_eq!(result.answers[0].status, "conflicting");
+        assert_eq!(result.answers[0].answer, "Refused.\nAccepted.");
+        assert_eq!(result.answers[0].evidence, ["a.py:1", "b.py:1"]);
+    }
 
     #[tokio::test]
     async fn zero_turns_still_deliver_a_blind_inventory_and_account_for_omissions() {
