@@ -303,6 +303,17 @@ impl VariantResult {
         {
             self.outcome = attempt.outcome;
             self.reason.clone_from(&attempt.reason);
+            // The last attempt can complete before the operator confirms
+            // cleanup of an earlier attempt. Use the same hold as the batch.
+            if self.outcome == Passed
+                && let Some(pending) = self
+                    .attempts
+                    .iter()
+                    .find(|a| a.cleanup.is_some_and(|state| state != Passed))
+            {
+                self.outcome = Incomplete;
+                self.reason = format!("Cleanup is unconfirmed for attempt {}.", pending.attempt);
+            }
         }
     }
 
@@ -666,6 +677,38 @@ mod tests {
             .unwrap();
         assert_eq!(row.attempts[4].reason, native.reason);
         assert_eq!(row.attempts[4].cleanup, Some(Failed));
+    }
+
+    #[test]
+    fn a_passing_retry_waits_for_cleanup_of_every_attempt() {
+        let (mut case, binding, mut row, mut native) = sample();
+        let mut cleanup = case.steps[1].clone();
+        cleanup.id = "restore".into();
+        cleanup.cleanup = true;
+        cleanup.checks[0].id = "released".into();
+        cleanup.checks[0].manual_by = "operator".into();
+        case.steps.push(cleanup);
+        native.outcome = Incomplete;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        native.attempt = 2;
+        native.outcome = Passed;
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+
+        let mut review = observation();
+        review.check_id = "released".into();
+        review.attempt = 2;
+        row.observe(&case, review.clone()).unwrap();
+        assert_eq!(row.attempts[1].outcome, Passed);
+        assert_eq!(row.attempts[0].cleanup, Some(Unverified));
+        assert_eq!(row.outcome, Incomplete);
+        assert!(row.reason.contains("attempt 1"));
+
+        review.attempt = 1;
+        row.observe(&case, review).unwrap();
+        assert_eq!(row.attempts[0].cleanup, Some(Passed));
+        assert_eq!(row.outcome, Passed);
     }
 
     #[test]
