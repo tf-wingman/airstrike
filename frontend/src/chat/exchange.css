@@ -1,0 +1,98 @@
+.chat-context {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.chat-context summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-context summary::-webkit-details-marker { display: none; }
+.chat-context summary:hover { color: var(--panel-text); }
+.chat-context summary > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-context summary svg { flex: none; }
+.chat-context[open] summary svg { transform: rotate(180deg); }
+.chat-context dl { margin: 8px 0 0; }
+.chat-context dl > div {
+  display: grid;
+  grid-template-columns: minmax(54px, 25%) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.chat-context dt { color: var(--muted); }
+.chat-context dd { margin: 0; }
+.chat-exchange {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.chat-exchange + .chat-exchange {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.chat-exchange header {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.chat-exchange strong { font-size: 13px; }
+.chat-exchange p { white-space: pre-wrap; }
+.chat-reply { display: grid; gap: 8px; margin-top: 18px; }
+.chat-reply > .link { justify-self: start; text-align: left; white-space: normal; }
+.chat-status { display: flex; align-items: center; gap: 6px; }
+.chat-status svg { flex: none; }
+.chat-status button { margin-left: auto; }
+.chat-status .lucide-check { color: var(--pass); }
+.chat-status .lucide-x { color: var(--fail); }
+
+.chat-change {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.chat-change strong { font: 600 12px var(--mono); }
+.chat-change > div {
+  display: grid;
+  grid-template-columns: 45px minmax(0, 1fr);
+  gap: 6px;
+  align-items: baseline;
+  margin-top: 5px;
+}
+
+.chat-change code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-context summary svg { transition: transform 130ms ease; }
+  .chat-working { animation: chat-spin 1s linear infinite; }
+  .chat-exchange:last-child { animation: chat-enter 160ms ease-out; }
+}
+
+@keyframes chat-spin { to { transform: rotate(360deg); } }
+@keyframes chat-enter { from { transform: translateY(6px); } }
