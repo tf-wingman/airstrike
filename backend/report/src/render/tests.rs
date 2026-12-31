@@ -63,6 +63,14 @@ fn both_formats_preserve_failure_retry_and_cleanup() {
         assert!(doc.find("First failure") < doc.rfind("Passed"));
     }
     assert!(output.summary_md.contains("](report.md#case-1)"));
+    assert_eq!(
+        output
+            .report_md
+            .matches("| Attempt | Step | Check |")
+            .count(),
+        1
+    );
+    assert!(output.report_md.contains("2 · Native 1"));
     assert!(output.summary_html.contains("href=\"report.html#case-1\""));
 }
 

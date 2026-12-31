@@ -164,7 +164,11 @@ pub fn coverage(meta: &ReportMeta, plan: &Campaign, run: &RunResult) -> Result<C
 // Check identity and completeness. Only the executor evaluates comparisons.
 fn missing_evidence(plan: &Campaign, case: &Case, row: &VariantResult) -> Option<String> {
     if row.outcome != Passed {
-        return Some(format!("{:?} {}", row.outcome, row.reason).trim().into());
+        return Some(if row.reason.is_empty() {
+            format!("{:?}", row.outcome)
+        } else {
+            format!("{:?} · {}", row.outcome, row.reason)
+        });
     }
     if case.revision != row.revision
         || !plan

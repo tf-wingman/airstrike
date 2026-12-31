@@ -186,7 +186,7 @@ impl View<'_> {
                 text(c.completed),
             ]],
         );
-        doc.paragraph("Selection counts each variant on each target once. A checked assignment has a behavior observation. Completion requires all required observations and a known cleanup result when applicable.");
+        doc.paragraph("One assignment is one variant on one target. Checked means the runner observed a required behavior. Completed means it recorded all required checks and any required cleanup.");
         let by = template.summary.group_by;
         let mut groups = BTreeMap::<String, Counts>::new();
         for row in &run.results {
@@ -345,13 +345,16 @@ impl View<'_> {
         doc.table(
             &headings,
             row.attempts.iter().map(|attempt| {
-                let label = if first_failure == Some(attempt.attempt) {
+                let mut label = if first_failure == Some(attempt.attempt) {
                     format!("{} · First failure", attempt.attempt)
                 } else if !attempt.started {
                     format!("{} · Did not start", attempt.attempt)
                 } else {
                     attempt.attempt.to_string()
                 };
+                if attempt.native_attempt > 0 && attempt.native_attempt != attempt.attempt {
+                    label.push_str(&format!(" · Native {}", attempt.native_attempt));
+                }
                 let mut cells = vec![
                     text(label),
                     optional(attempt.native_outcome),
@@ -379,9 +382,7 @@ impl View<'_> {
                 .filter(|a| !a.reason.is_empty() && a.reason != row.reason)
                 .map(|a| vec![text(a.attempt), text(&a.reason)]),
         );
-        for attempt in &row.attempts {
-            self.checks(doc, attempt);
-        }
+        self.checks(doc, &row.attempts);
         doc.table(
             &["Attempt", &template.links.evidence],
             row.attempts.iter().flat_map(|attempt| {
@@ -393,13 +394,19 @@ impl View<'_> {
         );
     }
 
-    fn checks(&self, doc: &mut Document, attempt: &AttemptResult) {
+    fn checks(&self, doc: &mut Document, attempts: &[AttemptResult]) {
         let missing = &self.template.missing;
+        let observations = attempts.iter().flat_map(|attempt| {
+            attempt
+                .checks
+                .iter()
+                .map(move |check| (attempt.attempt, check))
+        });
         doc.table(
             &[
                 "Attempt", "Step", "Check", "Expected", "Observed", "Outcome", "Reason",
             ],
-            attempt.checks.iter().map(|check| {
+            observations.clone().map(|(number, check)| {
                 let name = format!(
                     "{} · {}",
                     check.check_id,
@@ -420,7 +427,7 @@ impl View<'_> {
                 );
                 let actual = check.actual.as_ref().map_or_else(|| text(missing), text);
                 vec![
-                    text(attempt.attempt),
+                    text(number),
                     text(checkpoint),
                     text(name),
                     expected,
@@ -432,6 +439,7 @@ impl View<'_> {
         );
         doc.table(
             &[
+                "Attempt",
                 "Manual check",
                 "Assigned to",
                 "Observer",
@@ -440,11 +448,9 @@ impl View<'_> {
                 "Judgment",
                 &self.template.links.evidence,
             ],
-            attempt
-                .checks
-                .iter()
-                .filter(|c| !c.manual_by.is_empty())
-                .map(|check| {
+            observations
+                .filter(|(_, c)| !c.manual_by.is_empty())
+                .map(|(number, check)| {
                     let manual = check.manual.as_ref();
                     let judgment = match manual.and_then(|m| m.judgment) {
                         Some(true) => "Confirmed",
@@ -452,6 +458,7 @@ impl View<'_> {
                         None => missing,
                     };
                     vec![
+                        text(number),
                         text(&check.check_id),
                         text(&check.manual_by),
                         text(manual.map_or(missing, |m| &m.observer)),

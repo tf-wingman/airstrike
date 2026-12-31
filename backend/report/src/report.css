@@ -69,11 +69,10 @@ a { color:inherit; text-underline-offset:.2em }
 nav a:first-of-type { color:var(--on-primary); background:var(--primary); padding:.42rem .8rem; border-radius:.35rem }
 a:hover { text-decoration-thickness:2px }
 a:focus-visible { outline:3px solid var(--primary); outline-offset:4px }
-h1,h2,h3,h4 { line-height:1.25; margin-bottom:.65rem; break-after:avoid }
+h1,h2,h3 { line-height:1.25; margin-bottom:.65rem; break-after:avoid }
 h1 { font-size:clamp(1.65rem,4vw,2.25rem); letter-spacing:-.035em; margin-top:2rem }
 h2 { font-size:1.3rem; letter-spacing:-.02em; margin-top:2.25rem }
 h3 { font-size:1.08rem; border-top:2px solid var(--primary); margin-top:1.75rem; padding-block:.75rem; scroll-margin-top:1rem }
-h4 { font-size:1rem; margin-top:1.25rem }
 p { margin:.5rem 0; max-width:90ch }
 table { border-collapse:collapse; width:100%; font-size:.92rem; margin:.8rem 0 1.1rem }
 th, td { text-align:left; vertical-align:top; padding:.62rem .8rem; border-bottom:1px solid var(--line) }
@@ -85,7 +84,12 @@ tbody tr:hover { color:var(--panel-text); background:var(--panel) }
 .pass { color:var(--pass) }
 .fail { color:var(--fail) }
 footer { margin:2.5rem 0; border-top:1px solid var(--line); padding-top:1rem }
-@media (max-width:48rem) {
+@media screen and (min-width:62rem) {
+  th { overflow-wrap:normal }
+  td[data-label="Native ID"] { max-width:19rem }
+  td[data-label="Suite"] { min-width:7rem }
+}
+@media screen and (width < 62rem) {
   nav { gap:.85rem; font-size:.9rem }
   nav strong { width:100% }
   table, tbody, tr { display:block }
