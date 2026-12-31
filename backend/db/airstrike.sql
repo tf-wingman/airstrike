@@ -189,6 +189,7 @@ CREATE TABLE execution.run (
     error text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
+    stop_requested_at timestamptz,
     CHECK ((schedule_id IS NULL) = (due_at IS NULL)),
     CHECK (schedule_id IS NULL OR request_id IS NULL),
     UNIQUE (account_id, project_id, request_id),

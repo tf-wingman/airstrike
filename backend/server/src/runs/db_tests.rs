@@ -908,6 +908,47 @@ async fn a_run_claimed_during_shutdown_waits_for_explicit_recovery(db: PgPool) {
 }
 
 #[cfg(target_os = "linux")]
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL, the Linux sandbox and pytest"]
+async fn recovery_preserves_a_stop_before_the_worker_received_it(db: PgPool) {
+    let mut f = Fixture::new(db, &automated("def test_value(): pass")).await;
+    f.app.drain_runs().await;
+    let started = f.post("/runs", f.selection()).await;
+    let id = started["id"].as_str().unwrap();
+    let path = format!("/runs/{id}");
+    assert_eq!(f.done(&path).await["status"], "interrupted");
+
+    // The stop transaction committed. The server exited before the executor
+    // could replace the initial checkpoint with a stopped one.
+    let id = Uuid::parse_str(id).unwrap();
+    sqlx::query("UPDATE execution.run SET status='stopping', stop_requested_at=now() WHERE id=$1")
+        .bind(id)
+        .execute(&f.app.db)
+        .await
+        .unwrap();
+    f.app.runs = Default::default();
+    f.router = routes().with_state(f.app.clone());
+    super::start(f.app.clone()).await.unwrap();
+    assert_eq!(f.get(&path).await["status"], "interrupted");
+    f.post(
+        &format!("{path}/control"),
+        json!({"action":"recover","generation":0}),
+    )
+    .await;
+    let stopped = f.done(&path).await;
+    assert_eq!(stopped["status"], "stopped");
+    assert_eq!(stopped["counts"]["started"], 0);
+    assert_eq!(stopped["counts"]["skipped"], 1);
+    let cleared: bool =
+        sqlx::query_scalar("SELECT stop_requested_at IS NULL FROM execution.run WHERE id=$1")
+            .bind(id)
+            .fetch_one(&f.app.db)
+            .await
+            .unwrap();
+    assert!(cleared);
+}
+
+#[cfg(target_os = "linux")]
 async fn start_and_wait_for_execution(f: &Fixture) -> String {
     let started = f.post("/runs", f.selection()).await;
     let path = format!("/runs/{}", started["id"].as_str().unwrap());

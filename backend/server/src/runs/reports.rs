@@ -248,7 +248,8 @@ pub(super) async fn save(
     let output = snapshot.output;
     let mut tx = app.db.begin().await?;
     let changed = sqlx::query(
-        "UPDATE execution.run SET generation=$4, status=$5, error=$6, updated_at=now()
+        "UPDATE execution.run SET generation=$4, status=$5, error=$6, updated_at=now(),
+                stop_requested_at=NULL
          WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$7
            AND status IN ('queued','running','paused','stopping')",
     )

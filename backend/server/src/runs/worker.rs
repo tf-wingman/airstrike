@@ -140,7 +140,8 @@ impl Job {
             Control::Suspend => return Err(changed()),
         };
         let result = sqlx::query(
-            "UPDATE execution.run SET status=$5,updated_at=now()
+            "UPDATE execution.run SET status=$5,updated_at=now(),
+                    stop_requested_at=CASE WHEN $5='stopping' THEN now() ELSE stop_requested_at END
              WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status=ANY($6)",
         )
         .bind(app.account_id)
@@ -235,21 +236,27 @@ impl Job {
         .await??;
         // Check the permission boundary again after copying potentially large inputs.
         frozen.authorize(app, &app.project(self.project).await?, &selection)?;
-        let active = sqlx::query(
-            "UPDATE execution.run SET status=CASE WHEN status='queued' THEN 'running' ELSE status END,
+        let stopping = sqlx::query_scalar::<_, bool>(
+            "UPDATE execution.run SET status=CASE WHEN stop_requested_at IS NOT NULL
+                    OR status='stopping' THEN 'stopping' ELSE 'running' END,
                     progress=NULL,error='',updated_at=now()
-             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status IN ('queued','stopping')",
+             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status IN ('queued','stopping')
+             RETURNING status='stopping'",
         )
         .bind(app.account_id)
         .bind(self.project)
         .bind(self.id)
         .bind(self.generation)
-        .execute(&app.db)
-        .await?;
-
-        if active.rows_affected() != 1 {
-            return Err(changed());
-        }
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or_else(changed)?;
+        // A crash can separate the committed Stop from its in-memory signal.
+        // Recover the evidence without dispatching any pending assignments.
+        let control = if stopping {
+            watch::channel(Control::Stop).1
+        } else {
+            control
+        };
         let (progress, updates) = mpsc::unbounded_channel();
         let writer = tokio::spawn(self.progress(app.clone(), updates));
         let outcome = execute(frozen.campaign.clone(), workspace, start, control, progress).await;
