@@ -67,7 +67,7 @@ pub fn work(
     let mut anchors = BTreeMap::<&str, BTreeSet<usize>>::new();
     for reference in obligations.iter().flat_map(|o| &o.evidence) {
         if let Some((path, n)) = reference.rsplit_once(':')
-            && path != "input"
+            && !matches!(path, "input" | "notes" | "targets")
             && let Ok(line) = n.parse()
         {
             anchors.entry(path).or_default().insert(line);

@@ -3,10 +3,12 @@
 mod assignment;
 mod cargo;
 mod playwright;
-pub mod prompt;
-pub mod proposal;
-pub mod render;
-pub mod reporting;
+mod prompt;
+mod proposal;
+mod render;
+mod reporting;
+mod stage;
+pub use stage::implement;
 
 pub use assignment::Assignment;
 
