@@ -78,6 +78,8 @@ The planner proposes the obligations, priority and reasons. The backend applies 
 
 Only two actions can start a test run. A user selects **Run now**, or a cron schedule enabled by a user becomes due. Agents cannot start runs or manage schedules. Saving a draft, approving a workflow stage, opening a pull request and merging code never start a run by themselves.
 
+The [campaign executor](executor.md) supervises the selected runners and manages recovery. A pause, resume or retry stays within the run's original selection. Changing the build or tests requires a new run.
+
 A **cron schedule** tells AirStrike when to repeat a selected run. For example, `0 2 * * *` means every day at 02:00 in the selected time zone. A nightly run is one use of this feature. There are no initial schedules.
 
 A manual start can run fully automated tests. A **manual check** requires a person to perform an action or judge a result, regardless of how the run started.

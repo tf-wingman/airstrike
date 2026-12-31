@@ -4,7 +4,7 @@ The proposals below are for review. They give no runtime permission. Move an agr
 
 | Question | Suggested first choice | Why it matters |
 | --- | --- | --- |
-| Which runner and result format should come first? | Choose one native runner from the first pilot. Start with its machine-readable output. | Prove that a writer can collect, run and trace a real check before adding adapters. |
+| Which product and operation should be the first pilot? | Pick a reproducible defect with a known fix. Start with the [native runner](execution.md) and result format the product already uses. | This determines which adapter to implement first. |
 | How should the product team publish test changes? | Keep drafts local. Let the team select its review branch and publication rights. | Publication applies only to versioned test assets. |
 
 ## First evaluation
