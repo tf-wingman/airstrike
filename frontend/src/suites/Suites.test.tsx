@@ -91,7 +91,9 @@ it.each(routes)('opens the source procedure from %j without crediting the linked
   expect(page.setContext).toHaveBeenLastCalledWith({
     object_id: 'journey', revision: 'latest', filters: { view: 'procedures' }
   })
-  expect(page.navigate).toHaveBeenCalledWith('runs', { action: 'new', case_id: 'linked', variant: 'default' })
+  expect(page.navigate).toHaveBeenCalledWith('runs', {
+    action: 'new', case_id: 'linked', variant: 'default', revision: 'latest'
+  })
   expect(post).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /Accept revision/ })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Implementation and runs' }))

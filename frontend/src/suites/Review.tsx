@@ -145,7 +145,9 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
       {current && <div className="actions">
         <button onClick={() => navigate('suites', { ...details, action: 'edit' })}><Edit3/>Edit {names[kind]}</button>
         {executable && runVariant && executable.variants?.some(v => v.id === runVariant) &&
-          <button onClick={() => navigate('runs', { action: 'new', case_id: executable.id, variant: runVariant })}>Set up run</button>}
+          <button onClick={() => navigate('runs', {
+            action: 'new', case_id: executable.id, variant: runVariant, revision: tree.revision
+          })}>Set up run</button>}
       </div>}
     </header>
     <nav className="tabs" aria-label="Record views">

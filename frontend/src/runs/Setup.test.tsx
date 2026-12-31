@@ -90,6 +90,43 @@ it('offers refresh on revision conflict without automatically resending the run'
   expect(changes).toHaveLength(1)
 })
 
+it.each([true, false])('keeps the manual design until the user loads newer tests (from Suites %s)', async linked => {
+  const user = userEvent.setup()
+  const props = page(linked ? { action: 'new', case_id: 'edit', variant: 'owner', revision: 'old' } : { action: 'new' })
+  let head = linked ? 'next' : 'old'
+  const start = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/targets')) return Response.json([{ id: 'host', build: '4', runners: ['pytest'] }])
+    if (path.includes('/tree')) {
+      const revision = new URLSearchParams(path.split('?')[1]).get('revision') || head
+      return Response.json({
+        revision, head, profiles: [], bindings: [], suites: [], accepted: {},
+        cases: [{ id: 'edit', revision: revision === 'old' ? 1 : 2, title: 'Edit', variants: [{ id: 'owner' }] }],
+      })
+    }
+    start(JSON.parse(String(init.body)))
+    return Response.json({ id: 'started' })
+  }))
+  const { rerender } = render(<Setup {...props} />)
+  await user.click(await screen.findByLabelText(/host/))
+  await user.selectOptions(screen.getByLabelText('Run purpose'), 'merge')
+  if (!linked) {
+    await user.click(screen.getByLabelText('edit/owner'))
+    head = 'next'
+    rerender(<Setup {...props} refreshKey={1} />)
+  }
+  const latest = await screen.findByText('Load latest tests')
+  expect(screen.getByText('edit · r1')).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('edit/owner').checked).toBe(true)
+  const run = screen.getByRole<HTMLButtonElement>('button', { name: 'Run now' })
+  expect(run.disabled).toBe(true)
+  await user.click(latest)
+  await screen.findByText('edit · r2')
+  expect(start).not.toHaveBeenCalled()
+  await user.click(run)
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ ...selection, base: 'next' }))
+})
+
 it('ignores a late start reply after leaving the run editor', async () => {
   let send!: (value: Response) => void
   const response = new Promise<Response>(resolve => { send = resolve })

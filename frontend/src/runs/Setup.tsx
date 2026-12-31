@@ -26,11 +26,23 @@ function ProductInputs({ product }: Pick<PageProps, 'product'>) {
 export function Setup(props: PageProps) {
   const { product, params, navigate, refreshKey } = props
   const base = projectPath(product.id)
-  const tree = useResource<Tree>(base + '/tree', refreshKey)
+  const scheduled = params.action === 'schedule'
+  const [revision, setRevision] = useState(scheduled ? '' : params.revision)
+  const tree = useResource<Tree>(base + '/tree' + (revision ? '?' + new URLSearchParams({ revision }) : ''), refreshKey)
+  // Keep the manual selection mounted while loading a requested revision.
+  // Background refreshes may update review decisions, but cannot switch designs.
+  const [snapshot, setSnapshot] = useState<Tree>()
+  useEffect(() => {
+    if (!scheduled && tree.data && (!snapshot || tree.data.revision === (revision || snapshot.revision))) {
+      setSnapshot(tree.data)
+    }
+  }, [scheduled, tree.data, snapshot, revision])
+  const visible = scheduled ? tree.data : snapshot ?? tree.data
+  const head = tree.data?.head ?? tree.data?.revision
+  const changed = !scheduled && !!head && !!visible && head !== visible.revision
   const targets = useResource<Target[]>('/api/targets', refreshKey)
   const schedules = useResource<Schedule[]>(params.schedule ? base + '/schedules' : null, refreshKey)
   const existing = schedules.data?.find(item => item.id === params.schedule)
-  const scheduled = params.action === 'schedule'
   const back = () => navigate('runs', scheduled ? { view: 'schedules' } : {})
   const failure = tree.error || targets.error || schedules.error ||
     (params.schedule && schedules.data && !existing ? 'Schedule unavailable.' : null)
@@ -40,17 +52,20 @@ export function Setup(props: PageProps) {
       <div>
         <h1>{scheduled ? (existing ? 'Edit schedule' : 'New schedule') : 'New run'}</h1>
         <p className="muted">{product.name} · {scheduled ? 'Uses the latest test revision when due.' :
-          'Tests ' + (tree.data?.revision?.slice(0, 12) || 'unavailable')}</p>
+          'Tests ' + (visible?.revision?.slice(0, 12) || 'unavailable')}</p>
       </div>
       <button onClick={back}>Cancel</button>
     </header>
     {!scheduled && <ProductInputs product={product} />}
+    {changed && <p className="notice" role="alert">Tests changed. Review the latest revision before starting a run.{' '}
+      <button className="link" disabled={tree.loading} onClick={() => setRevision(head)}>Load latest tests</button>
+    </p>}
     {failure && <p role="alert" className="error">{failure}{' '}
       <button className="link" onClick={() => { tree.reload(); targets.reload(); schedules.reload() }}>Refresh</button>
     </p>}
-    {tree.data && targets.data && (!params.schedule || existing)
-      ? <Editor {...props} tree={tree.data} targets={targets.data} existing={existing} scheduled={scheduled}
-          stale={!!failure || tree.loading || targets.loading || schedules.loading} />
+    {visible && targets.data && (!params.schedule || existing)
+      ? <Editor {...props} tree={visible} targets={targets.data} existing={existing} scheduled={scheduled}
+          stale={!!failure || changed || tree.loading || targets.loading || schedules.loading} />
       : !failure && <p role="status">Loading tests and targets…</p>}
   </div>
 }
