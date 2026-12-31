@@ -158,6 +158,7 @@ export interface Tree {
 export interface CaseResult {
   case_id: string
   revision: number
+  matches_design: boolean
   variant_id: string
   target: string
   outcome: string

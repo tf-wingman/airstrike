@@ -8,10 +8,14 @@ export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
   endpoint: string, tree: Tree, record: CaseRecord, navigate: Navigate, refreshKey: number
 }) {
   const data = implementation(record, tree)
-  const query = new URLSearchParams({ case_id: record.id, revision: String(record.revision) })
+  const query = new URLSearchParams({
+    case_id: record.id, revision: String(record.revision), test_revision: tree.revision
+  })
   const results = useResource<CaseResult[]>(endpoint + '/case-results?' + query, refreshKey)
   const sources = tree.files.filter(file => file.startsWith('tests/'))
   const latest = results.data?.filter(r => r.case_id === record.id && r.revision === record.revision)
+  const matching = latest?.filter(r => r.matches_design === true) ?? []
+  const previous = latest?.filter(r => r.matches_design !== true) ?? []
 
   function openRun(result: CaseResult) {
     const params: Params = {
@@ -19,6 +23,26 @@ export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
     }
     if (result.attempt) params.attempt = String(result.attempt)
     navigate('runs', params)
+  }
+
+  function table(rows: CaseResult[], label: string) {
+    return <div className="table-wrap">
+      <table aria-label={label}>
+        <thead><tr><th>Variant</th><th>Target</th><th>Outcome</th><th>Attempt</th><th>Run</th></tr></thead>
+        <tbody>{rows.map(result => <tr key={JSON.stringify([result.variant_id, result.target])}>
+          <th scope="row">{result.variant_id}</th>
+          <td>{result.target || 'No matching target'}</td>
+          <td><Status value={result.outcome}/></td>
+          <td>{result.attempt || 'None'}</td>
+          <td>
+            <button className="link" onClick={() => openRun(result)}>
+              <time dateTime={result.created_at}>{new Date(result.created_at).toLocaleString()}</time>
+            </button>
+            <div className="mono muted" title={result.test_revision}>{result.test_revision.slice(0, 10)}</div>
+          </td>
+        </tr>)}</tbody>
+      </table>
+    </div>
   }
 
   return <div className="suite-sheet">
@@ -61,26 +85,15 @@ export function CaseLinks({ endpoint, tree, record, navigate, refreshKey }: {
       {results.error && <p className="error" role="alert">{results.error}</p>}
       {results.loading && <p role="status">Loading outcomes…</p>}
       {latest?.length === 0 && <p>No recorded results for revision {record.revision}.</p>}
-      {!!latest?.length && <>
-        <p className="muted">Latest result for each variant and target at revision {record.revision}.</p>
-        <div className="table-wrap">
-          <table aria-label="Latest results">
-            <thead><tr><th>Variant</th><th>Target</th><th>Outcome</th><th>Attempt</th><th>Run</th></tr></thead>
-            <tbody>{latest.map(result => <tr key={JSON.stringify([result.variant_id, result.target])}>
-              <th scope="row">{result.variant_id}</th>
-              <td>{result.target || 'No matching target'}</td>
-              <td><Status value={result.outcome}/></td>
-              <td>{result.attempt || 'None'}</td>
-              <td>
-                <button className="link" onClick={() => openRun(result)}>
-                  <time dateTime={result.created_at}>{new Date(result.created_at).toLocaleString()}</time>
-                </button>
-                <div className="mono muted" title={result.test_revision}>{result.test_revision.slice(0, 10)}</div>
-              </td>
-            </tr>)}</tbody>
-          </table>
-        </div>
+      {matching.length > 0 && <>
+        <p className="muted">Latest result for each variant and target that matches this design.</p>
+        {table(matching, 'Latest results')}
       </>}
+      {previous.length > 0 && <div className="stack notice">
+        <h3>Other designs · {previous.length}</h3>
+        <p>These variants and targets have no result for this design. The case number alone cannot verify the setup, fixtures or rules. Run the current design to collect evidence.</p>
+        {table(previous, 'Results without a matching design')}
+      </div>}
     </section>
   </div>
 }
