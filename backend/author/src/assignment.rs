@@ -128,13 +128,17 @@ impl Assignment {
                 automated.insert(id.clone(), checks);
                 continue;
             }
-            preserved += 1;
-            let bound: BTreeSet<_> = existing.iter().flat_map(|b| &b.check_ids).collect();
-            for c in checks.iter().filter(|c| !bound.contains(*c)) {
-                gaps.push(format!(
-                    "{} / {id} / {c} is absent from the existing binding. Review the native test.",
-                    case.id
-                ));
+            // Each target runs one binding. A different profile's checks
+            // cannot supply the observations missing from this one.
+            for binding in existing {
+                preserved += 1;
+                let bound: BTreeSet<_> = binding.check_ids.iter().collect();
+                for c in checks.iter().filter(|c| !bound.contains(*c)) {
+                    gaps.push(format!(
+                        "{} / {id} / {c} is absent from profile {}. Review the native test.",
+                        case.id, binding.profile_id
+                    ));
+                }
             }
         }
         Ok(Self {
@@ -217,6 +221,28 @@ pub(crate) mod tests {
         assert_eq!(a.automated.len(), 1);
         assert_eq!(a.preserved, 1);
         assert!(a.automated.contains_key("empty"));
+    }
+
+    #[test]
+    fn report_missing_checks_per_profile_even_when_together_they_cover_the_variant() {
+        let mut case = sample();
+        case.steps[0].checks[2].expected = Some(json!("saved"));
+        let binding = |profile: &str, check: &str| Binding {
+            profile_id: profile.into(),
+            case_id: "save".into(),
+            revision: 3,
+            variant_id: "named".into(),
+            native_id: "save_title".into(),
+            check_ids: vec![check.into()],
+        };
+        let bound = [binding("linux", "title"), binding("macos", "state")];
+        let job = Assignment::prepare(case, &bound, |_| unreachable!()).unwrap();
+        assert_eq!(job.preserved, 2);
+        assert!(!job.automated.contains_key("named"));
+        assert_eq!(job.automated["empty"], ["title", "state"]);
+        assert_eq!(job.gaps.len(), 2);
+        assert!(job.gaps[0].contains("save / named / state is absent from profile linux"));
+        assert!(job.gaps[1].contains("save / named / title is absent from profile macos"));
     }
 
     #[test]
