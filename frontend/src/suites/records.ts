@@ -115,3 +115,77 @@ export interface Diagnostic {
 }
 
 export type Asset = Suite | Procedure | CaseRecord
+
+export interface Binding {
+  profile_id: string
+  case_id: string
+  revision: number
+  variant_id: string
+  native_id: string
+  check_ids: string[]
+}
+
+export interface RunProfile {
+  schema_version: number
+  id: string
+  runner: 'pytest' | 'cargo' | 'playwright'
+  timeout_secs: number
+  args: string[]
+  env: Record<string, string>
+  targets: string[]
+  resources: string[]
+  prerequisites: string[]
+  depends_on: string[]
+  retries: number
+}
+
+export interface Tree {
+  head: string
+  revision: string
+  suites: Suite[]
+  cases: CaseRecord[]
+  procedures: Procedure[]
+  profiles: RunProfile[]
+  bindings: Binding[]
+  accepted: Record<string, number>
+  diagnostics: Record<string, Diagnostic[]>
+  files: string[]
+  issues?: string[]
+}
+
+export interface CaseResult {
+  case_id: string
+  revision: number
+  variant_id: string
+  target: string
+  outcome: string
+  test_revision: string
+  run_id: string
+  created_at: string
+  attempt: number
+}
+
+export function suiteCases(suite: Suite, cases: CaseRecord[]) {
+  const members = new Set(suite.case_ids)
+  return cases.filter(c => c.suite_id === suite.id || members.has(c.id))
+}
+
+export function isAccepted(record: CaseRecord, tree: Tree) {
+  return tree.accepted[record.id] === record.revision
+}
+
+export function implementation(record: CaseRecord, tree: Tree) {
+  const checks = record.steps?.flatMap(step => step.checks ?? []) ?? []
+  const manual = checks.filter(c => c.manual_by)
+  const automated = checks.filter(c => !c.manual_by)
+  const bindings = tree.bindings.filter(b => b.case_id === record.id && b.revision === record.revision)
+  const profiles = new Set(tree.profiles.map(p => p.id))
+  const variants = (record.variants ?? []).map(v => {
+    const matches = bindings.filter(b => b.variant_id === v.id)
+    const mapped = new Set(matches.filter(b => profiles.has(b.profile_id)).flatMap(b => b.check_ids))
+    return { id: v.id, matches, missing: automated.filter(c => !mapped.has(c.id)) }
+  })
+  const total = automated.length * variants.length
+  const linked = total - variants.reduce((sum, v) => sum + v.missing.length, 0)
+  return { variants, linked, total, manual }
+}
