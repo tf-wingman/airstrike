@@ -95,7 +95,9 @@ async fn describe_families(
     let mut first_error = None;
     for round in 0..2 {
         let turns = ctx.remaining();
-        let size = group_cases(&mut jobs, turns, |job| &job.suite_id);
+        let retry_slots = (round > 0 || (!previous.is_empty() && ctx.instruction.is_empty()))
+            .then_some(ctx.project.parallel);
+        let size = group_cases(&mut jobs, turns, retry_slots, |job| &job.suite_id);
         let batches: Vec<_> = jobs.chunks(size).take(turns).collect();
         let assigned = batches.iter().map(|b| b.len()).sum::<usize>();
         for job in &jobs[assigned..] {
@@ -190,7 +192,7 @@ mod tests {
                 obligations: vec![],
             })
             .collect();
-        assert_eq!(group_cases(&mut jobs, 1, |job| &job.suite_id), 6);
+        assert_eq!(group_cases(&mut jobs, 1, None, |job| &job.suite_id), 6);
         let ids: Vec<_> = jobs.iter().map(|job| job.id.as_str()).collect();
         assert_eq!(ids, ["0", "2", "5", "1", "4", "3", "6", "7"]);
     }

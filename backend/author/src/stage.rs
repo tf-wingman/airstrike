@@ -184,7 +184,8 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
             break;
         }
         let turns = ctx.remaining();
-        let size = group_cases(&mut jobs, turns, |job| &job.case.suite_id);
+        let retry_slots = (round > 0 || state.preserved > 0).then_some(ctx.project.parallel);
+        let size = group_cases(&mut jobs, turns, retry_slots, |job| &job.case.suite_id);
         let batches: Vec<_> = jobs.chunks(size).take(turns).collect();
         let assigned = batches.iter().map(|b| b.len()).sum::<usize>();
         for job in &jobs[assigned..] {
@@ -300,7 +301,7 @@ mod tests {
             })
             .collect();
         let mut jobs: Vec<_> = tasks.iter().collect();
-        assert_eq!(group_cases(&mut jobs, 1, |job| &job.case.suite_id), 6);
+        assert_eq!(group_cases(&mut jobs, 1, None, |job| &job.case.suite_id), 6);
         let ids: Vec<_> = jobs.iter().map(|job| job.case.id.as_str()).collect();
         assert_eq!(
             ids,

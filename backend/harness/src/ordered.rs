@@ -8,7 +8,17 @@ pub const MAX_CASE_BATCH: usize = 6;
 
 /// Only group the highest priority cases that fit the available turns.
 /// Preserve first-seen order for suites and for the cases within each suite.
-pub fn group_cases<T>(jobs: &mut [T], turns: usize, suite: impl Fn(&T) -> &str) -> usize {
+pub fn group_cases<T>(
+    jobs: &mut [T],
+    turns: usize,
+    retry_slots: Option<usize>,
+    suite: impl Fn(&T) -> &str,
+) -> usize {
+    // A repeat timeout should not lose the same neighboring cases again.
+    // Split only when the remainder fits in one wave with correction turns left.
+    if retry_slots.is_some_and(|slots| jobs.len() <= slots) && jobs.len() <= turns / 2 {
+        return 1;
+    }
     let size = jobs.len().div_ceil(turns.max(1)).clamp(3, MAX_CASE_BATCH);
     let count = jobs.len().min(size.saturating_mul(turns));
     let mut first = BTreeMap::new();
@@ -51,6 +61,18 @@ mod tests {
         sync::Notify,
         time::{Duration, timeout},
     };
+
+    #[test]
+    fn separate_small_retries_when_each_case_has_time_for_a_correction() {
+        let batch = |turns, slots| {
+            let mut jobs = ["edit", "list", "edit"];
+            group_cases(&mut jobs, turns, slots, |name| name)
+        };
+        assert_eq!(batch(6, Some(3)), 1);
+        assert_eq!(batch(6, None), 3);
+        assert_eq!(batch(6, Some(2)), 3);
+        assert_eq!(batch(5, Some(3)), 3);
+    }
 
     #[tokio::test]
     async fn a_free_worker_starts_the_third_turn_while_the_first_is_pending() {
