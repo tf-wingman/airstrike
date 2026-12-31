@@ -295,6 +295,55 @@ test('render', async ({page}) => {
 }
 
 #[tokio::test]
+#[ignore = "requires bubblewrap, Playwright Test and /usr/bin/chromium"]
+async fn an_opted_in_browser_failure_can_return_one_requested_image() {
+    let tests = tempdir().unwrap();
+    fs::write(
+        tests.path().join("failure.spec.js"),
+        r#"
+const {test, expect} = require('@playwright/test');
+test.use({launchOptions: {executablePath: '/usr/bin/chromium'}});
+test.afterEach(async ({page}, info) => {
+    if (info.status === 'failed') {
+        await page.screenshot({path: '/output/screenshot-1-1.png'});
+    }
+});
+test('failure', async ({page}) => {
+    await page.setContent('<h1>Observed</h1>');
+    expect(await page.textContent('h1')).toBe('Expected');
+});
+"#,
+    )
+    .unwrap();
+    let mut job = command(
+        &tests,
+        "playwright",
+        &[
+            "test",
+            "--workers=1",
+            "--test-list",
+            "airstrike-list.txt",
+            "--reporter=json",
+        ],
+    );
+    job.inputs.insert(
+        "airstrike-list.txt".into(),
+        "[] › failure.spec.js › failure".into(),
+    );
+    job.env
+        .insert("TEST_CAPTURE_SCREENSHOTS".into(), "1".into());
+    job.outputs.push("screenshot-1-1.png".into());
+    let result = execute(&job).await;
+    assert_eq!(result.code, Some(1));
+    assert!(result.issues.is_empty(), "{:?}", result.issues);
+    let png =
+        airstrike_sandbox::decode_screenshot(&result.files["screenshot-1-1.png"], job.max_bytes)
+            .unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    assert!(!tests.path().join("screenshot-1-1.png").exists());
+}
+
+#[tokio::test]
 #[ignore = "requires bubblewrap and a worker's offline crates.io copy of anyhow"]
 async fn cargo_resolves_an_offline_public_dependency() {
     let tests = tempdir().unwrap();

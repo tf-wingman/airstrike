@@ -4,9 +4,52 @@
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use png::{BitDepth, ColorType};
-use std::io::Cursor;
+use std::{
+    fs::File,
+    io::{Cursor, Read},
+};
 
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
+
+impl crate::Invocation {
+    pub(crate) fn validate_screenshots(&self) -> Result<()> {
+        let mut count = 0;
+        for name in &self.outputs {
+            if name.starts_with("screenshot-") || name.to_ascii_lowercase().ends_with(".png") {
+                ensure!(is_screenshot(name), "invalid screenshot slot");
+                count += 1;
+            }
+        }
+        if count > 0 {
+            ensure!(
+                count <= 6
+                    && self.program == "playwright"
+                    && self
+                        .env
+                        .get("TEST_CAPTURE_SCREENSHOTS")
+                        .is_some_and(|flag| flag == "1")
+                    && self
+                        .args
+                        .windows(2)
+                        .any(|pair| pair == ["--test-list", "airstrike-list.txt"])
+                    && !self.args.iter().any(|arg| arg == "--list")
+                    && self.inputs.contains_key("airstrike-list.txt"),
+                "screenshots require an opted-in Playwright selection"
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) async fn capture(file: File, max_bytes: usize) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let limit = max_bytes.min(MAX_BYTES);
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        encode_screenshot(&bytes, limit)
+    })
+    .await?
+}
 
 /// A predeclared slot uses the one-based selection row and attempt number.
 pub fn is_screenshot(name: &str) -> bool {
@@ -80,6 +123,62 @@ fn clean(data: &[u8], limit: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Invocation, Outcome};
+    use std::{fs, time::Duration};
+
+    #[test]
+    fn only_predeclared_execution_slots_can_request_screenshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = Invocation::new(
+            dir.path().into(),
+            None,
+            "playwright".into(),
+            vec!["--test-list".into(), "airstrike-list.txt".into()],
+            Duration::from_secs(10),
+        );
+        job.inputs
+            .insert("airstrike-list.txt".into(), "sample".into());
+        job.outputs.push("screenshot-1-1.png".into());
+        assert!(job.validate().is_err());
+        job.env
+            .insert("TEST_CAPTURE_SCREENSHOTS".into(), "1".into());
+        job.validate().unwrap();
+        job.args.push("--list".into());
+        assert!(job.validate().is_err());
+        job.args.pop();
+        job.program = "pytest".into();
+        assert!(job.validate().is_err());
+        job.program = "playwright".into();
+        job.outputs = (1..=7).map(|n| format!("screenshot-1-{n}.png")).collect();
+        assert!(job.validate().is_err());
+        job.outputs = vec!["other.png".into()];
+        assert!(job.validate().is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ignore_unrequested_images_and_refuse_links_or_false_pngs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut job = Invocation::new(
+            root.into(),
+            None,
+            "playwright".into(),
+            vec![],
+            Duration::from_secs(10),
+        );
+        job.outputs = (1..=4).map(|n| format!("screenshot-1-{n}.png")).collect();
+        fs::write(root.join("other.png"), sample(4)).unwrap();
+        fs::hard_link(root.join("other.png"), root.join(&job.outputs[0])).unwrap();
+        std::os::unix::fs::symlink("other.png", root.join(&job.outputs[1])).unwrap();
+        fs::write(root.join(&job.outputs[2]), "placeholder").unwrap();
+        fs::write(root.join(&job.outputs[3]), sample(8)).unwrap();
+        let mut out = Outcome::default();
+        out.collect(root, &job).await;
+        assert_eq!(out.issues.len(), 3);
+        assert_eq!(out.files.len(), 1);
+        assert!(out.files.contains_key("screenshot-1-4.png"));
+    }
 
     #[test]
     fn only_canonical_slot_names_are_valid() {

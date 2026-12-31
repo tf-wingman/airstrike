@@ -1,7 +1,7 @@
 //! Drain both pipes even after reaching the limit. Never let an optional
 //! artifact obscure a verdict already captured from another source.
 
-use super::{Invocation, Outcome};
+use super::{Invocation, Outcome, screenshot};
 use regex::Regex;
 use std::{io::ErrorKind, path::Path, sync::LazyLock};
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -100,6 +100,17 @@ pub(crate) async fn read(mut reader: impl AsyncRead + Unpin, spec: &Invocation) 
     capture
 }
 
+fn regular(meta: std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 {
+            return false;
+        }
+    }
+    meta.is_file()
+}
+
 impl Outcome {
     pub(crate) fn record(&mut self, name: &str, capture: Capture) -> String {
         self.truncated |= capture.truncated;
@@ -122,7 +133,18 @@ impl Outcome {
         for name in &spec.outputs {
             match open.open(dir.join(name)) {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Ok(file) if file.metadata().is_ok_and(|meta| meta.is_file()) => {
+                Ok(file) if file.metadata().is_ok_and(regular) => {
+                    if screenshot::is_screenshot(name) {
+                        match screenshot::capture(file, spec.max_bytes).await {
+                            Ok(data) => {
+                                self.files.insert(name.clone(), data);
+                            }
+                            Err(_) => self
+                                .issues
+                                .push(format!("{name}: invalid or oversized screenshot")),
+                        }
+                        continue;
+                    }
                     let file = tokio::fs::File::from_std(file);
                     let capture = read(file.take(spec.max_bytes as u64 + 1), spec).await;
                     let text = self.record(name, capture);

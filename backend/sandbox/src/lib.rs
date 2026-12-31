@@ -75,6 +75,7 @@ pub struct Outcome {
     pub stdout: String,
     pub stderr: String,
     pub truncated: bool,
+    /// Text evidence, except that approved screenshot names carry base64 PNG.
     pub files: BTreeMap<String, String>,
     pub issues: Vec<String>,
     pub cleanup_error: Option<String>,
@@ -189,6 +190,7 @@ impl Invocation {
             self.outputs.iter().all(|name| valid_name(name)),
             "invalid output name"
         );
+        self.validate_screenshots()?;
         ensure!(
             self.cwd
                 .components()
