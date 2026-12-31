@@ -22,7 +22,7 @@ export function Text({ label, value = '', set, required, multiline, hint, readOn
     {multiline
       ? <textarea {...props} onChange={e => set(e.target.value)} rows={2}/>
       : <input {...props} list={choices?.length ? id : undefined} onChange={e => set(e.target.value)}/>}
-    {choices && <datalist id={id}>{choices.map(c => <option key={c} value={c}/>)}</datalist>}
+    {choices && <datalist id={id}>{[...new Set(choices.filter(Boolean))].map(c => <option key={c} value={c}/>)}</datalist>}
     {hint && <span className="muted">{hint}</span>}
   </label>
 }

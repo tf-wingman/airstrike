@@ -85,3 +85,19 @@
     padding-left: 10px;
   }
 }
+
+.suite-edit details summary {
+  min-height: 34px;
+  padding-block: 6px;
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+
+.suite-edit details[open] summary {
+  margin-bottom: 10px;
+}
+
+.suite-edit pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
