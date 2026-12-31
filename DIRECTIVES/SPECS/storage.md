@@ -18,11 +18,11 @@ Use the existing local PostgreSQL service. Do not provision another instance for
 | --- | --- |
 | Host | `localhost` |
 | Port | `5432` |
-| Supplied administrator | `dbo`, a superuser |
+| Development backend account | `dbo`, the supplied local superuser |
 | Password | The supplied local credential. Read it from private configuration only. |
-| Database name | A required configuration value. The name is open. |
+| Database name | `airstrike` |
 
-The supplied administrator account describes the local installation. The runtime database role and grants remain open. Runtime agents and generated tests must never receive the AirStrike administrator credential. They use only authorized backend operations or isolated test resources.
+Use this account for the backend in the local development environment. Keep the credential private to the backend. Runtime agents and generated tests use only authorized backend operations or isolated test resources.
 
 ## What each store owns
 

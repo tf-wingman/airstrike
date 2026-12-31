@@ -6,7 +6,6 @@ The proposals below are for review. They give no runtime permission. Move an agr
 | --- | --- | --- |
 | How should the product team store a case family? | Try one versioned JSON record per family. See the proposal below. | The user and the writer need the same inputs, actions and checks for each variant. |
 | Which runner and result format should come first? | Choose one native runner from the first pilot. Start with its machine-readable output. | Prove that a writer can collect, run and trace a real check before adding adapters. |
-| Which database and permissions should AirStrike use? | Give the backend a dedicated database role. Reserve the supplied administrator for setup. Confirm the database name and grants before installation. | The connection address is known. The runtime privileges are open. |
 | How should the product team publish test changes? | Keep drafts local. Let the team select its review branch and publication rights. | Publication applies only to versioned test assets. |
 
 ## Proposal for review · One record per case family
