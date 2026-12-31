@@ -8,7 +8,12 @@ use axum::{
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-async fn send(app: &Router, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+pub(crate) async fn send(
+    app: &Router,
+    method: &str,
+    path: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let request = Request::builder()
         .uri(path)
         .method(method)
@@ -26,7 +31,7 @@ async fn send(app: &Router, method: &str, path: &str, body: Value) -> (StatusCod
     )
 }
 
-async fn ok(app: &Router, method: &str, path: &str, body: Value) -> Value {
+pub(crate) async fn ok(app: &Router, method: &str, path: &str, body: Value) -> Value {
     let (status, body) = send(app, method, path, body).await;
     assert!(status.is_success(), "{path} {status} {body}");
     body
