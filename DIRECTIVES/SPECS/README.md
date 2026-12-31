@@ -4,18 +4,26 @@ AirStrike helps a team decide what to test, write the tests and verify the resul
 
 These files are the source of truth for coding tools that build and maintain AirStrike. Keep product decisions here. A new team must be able to rebuild the same behavior from this directory.
 
+## How it works
+
+1. Discover the product's operations and inspect available tests independently.
+2. Decide what to verify. Choose the smallest test that can expose each failure.
+3. Write one test description for the user and the test writer.
+4. Implement, collect and run the selected checks. Report the evidence and any gaps.
+5. Revisit affected decisions when the product, requirements or tests change.
+
 ## Read in this order
 
 | Specification | Decision it controls |
 | --- | --- |
 | [Workflow](workflow.md) | How work moves from product discovery to release evidence. |
-| [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
 | [Inventories](inventories.md) | Which questions, testing methods and implementation methods an agent can select. |
-| [Storage and configuration](storage.md) | How Git, local PostgreSQL and centralized TOML configuration work together. |
-| [Test descriptions](cases.md) | The shared case language, review sheet, variants and executable bindings. |
 | [Derive a suite](design-rules.md) | How an agent selects useful tests from product behavior alone. |
-| [Runtime agents](runtime.md) | How the Rust harness builds context and controls local Codex agents. |
+| [Test descriptions](cases.md) | The shared case language, review sheet, variants and executable bindings. |
 | [Execution and reports](execution.md) | How a product profile drives collection, execution, parsing, reporting and logs. |
+| [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
+| [Storage and configuration](storage.md) | How Git, local PostgreSQL and centralized TOML configuration work together. |
+| [Runtime agents](runtime.md) | How the Rust harness builds context and controls local Codex agents. |
 | [User workspace](workspace.md) | Navigation, review views, visual context and Coordinator permissions. |
 | [Themes](themes.md) | Six reference palettes, color roles and contrast requirements. |
 | [Evaluate AirStrike](evaluation.md) | How to measure independent discovery and compare it with 17 public suites. |
@@ -53,6 +61,6 @@ Use one monorepo. Build the backend in Rust. Build the frontend in ReactJS and T
 2. Permit a writer to implement complete checks in a draft immediately. Require acceptance of the exact design revision before its evidence can support a release decision.
 3. The Coordinator can edit only test suites and test descriptions. It can explain other information that the user is allowed to see.
 4. Preserve results and earlier revisions. A correction creates a new record linked to the earlier one.
-5. Start with the smallest test that can expose the failure. Increase the scope only for an identified risk, contract or evidence gap.
+5. Keep the product's test assets and raw logs in its separate test repository. Store application state, settings, result summaries and reports in PostgreSQL.
 
 Examples illustrate decisions. They do not supply defaults for a new target. Keep unresolved decisions out of runtime policy.
