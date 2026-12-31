@@ -39,7 +39,11 @@ fn ssh(remote: &AuthorizedRemote) -> Command {
             "-oServerAliveCountMax=2",
             "--",
             &remote.alias,
-            "airstrike-worker",
+            if remote.user_install {
+                ".local/share/airstrike/bin/airstrike-worker"
+            } else {
+                "airstrike-worker"
+            },
         ]);
     for name in ["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK"] {
         if let Some(value) = env::var_os(name) {
@@ -166,6 +170,12 @@ mod tests {
             .map(|x| x.to_str().unwrap())
             .collect();
         assert!(args.ends_with(&["--", "approved", "airstrike-worker"]));
+        let private: AuthorizedRemote =
+            serde_json::from_str(r#"{"alias":"approved","user_install":true}"#).unwrap();
+        assert_eq!(
+            ssh(&private).as_std().get_args().last().unwrap(),
+            ".local/share/airstrike/bin/airstrike-worker"
+        );
         for option in [
             "-oBatchMode=yes",
             "-oStrictHostKeyChecking=yes",

@@ -12,7 +12,9 @@ package snapshots. Approve a host only for products it can receive.
    `--disable-userns` and `--tmp-overlay`. Install each selected native runner
    and its offline dependencies for this account.
 2. Build the binary for that host from the same AirStrike revision as the server.
-   Install it on the account's noninteractive SSH `PATH`. Keep the login shell
+   Install it on the account's noninteractive SSH `PATH`, or use
+   `$HOME/.local/share/airstrike/bin/airstrike-worker` with `user_install = true`
+   when SSH opens in the account's home directory. Keep the login shell
    quiet on standard output. The worker uses this stream for its protocol.
 
    ```sh
@@ -21,8 +23,8 @@ package snapshots. Approve a host only for products it can receive.
 
 3. On the controller, use an existing SSH alias with noninteractive key access
    and a verified host key. AirStrike refuses unknown host keys and disables
-   SSH agent, display and port forwarding. The remote command is always
-   `airstrike-worker`. Routes are private to the controller.
+   SSH agent, display and port forwarding. The controller uses one of the two
+   fixed worker paths. Routes are private to the controller.
 4. Add the target and its route to `conf/airstrike.conf`. Replace both example
    names. List only runners and capabilities available on that host.
 

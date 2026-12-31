@@ -16,6 +16,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub struct AuthorizedRemote {
     #[serde(deserialize_with = "read_alias")]
     alias: String,
+    /// Launch the private installation relative to the SSH login directory.
+    #[serde(default)]
+    user_install: bool,
 }
 
 impl AuthorizedRemote {
@@ -30,7 +33,10 @@ impl AuthorizedRemote {
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
             "expected one SSH alias of at most 128 characters"
         );
-        Ok(Self { alias })
+        Ok(Self {
+            alias,
+            user_install: false,
+        })
     }
 }
 
