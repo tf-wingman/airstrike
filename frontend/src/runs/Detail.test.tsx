@@ -323,7 +323,7 @@ it('saves only edited observations across attempts in one revision and keeps eve
     attempt, started: true, outcome: 'unverified', evidence: [],
     checks: [{ step_id: 'read', check_id: 'count', comparison: 'eq', expected: 5, outcome: 'unverified', manual_by: 'Operator' }],
   }))
-  const snapshot = { ...run, status: 'completed', retry_candidate: false,
+  const snapshot = { ...run, status: 'completed', retry_candidate: false, reparse_revision: 'saved',
     result: { issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4,
       results: [{ ...run.selection.selected[0], revision: 4, target: 'host', outcome: 'unverified', attempts }] } }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
@@ -398,18 +398,31 @@ it('offers recovery until the executor has accounted for interrupted work', asyn
   expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull()
 })
 
+it('does not offer to parse a run with only manual observations', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    ...run, status: 'completed', parser_revision: 'old-parser',
+    result: { state: 'completed', issues: [], unknown: [], results: [], elapsed_ms: 3, runner_ms: 0 },
+  })))
+  render(<Runs {...page({ run: 'r1' })} />)
+  expect(await screen.findByText('old-parser')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Reparse saved evidence' })).toBeNull()
+  expect(screen.queryByText(/before release review/)).toBeNull()
+})
+
 it('requests a new report from saved evidence without starting a test', async () => {
   const writes: unknown[] = []
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
     if (init.method !== 'GET') writes.push({ path, body: JSON.parse(String(init.body)) })
     return Response.json({
-      ...run, status: 'completed', parser_revision: writes.length ? 'new-parser' : 'old-parser',
+      ...run, status: 'completed', reparse_revision: 'new-parser', parser_revision: writes.length ? 'new-parser' : 'old-parser',
       result: { state: 'completed', issues: [], unknown: [], results: [], elapsed_ms: 3, runner_ms: 2 },
     })
   }))
   render(<Runs {...page({ run: 'r1' })} />)
+  expect(await screen.findByText(/before release review/)).toBeTruthy()
   await userEvent.click(await screen.findByRole('button', { name: 'Reparse saved evidence' }))
   expect(await screen.findByText('new-parser')).toBeTruthy()
+  expect(screen.queryByText(/before release review/)).toBeNull()
   expect(writes).toEqual([{
     path: '/api/projects/sample/runs/r1/control', body: { action: 'reparse', generation: 7 },
   }])

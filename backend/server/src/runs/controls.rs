@@ -217,6 +217,11 @@ async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> 
         if !finished(&current) {
             return Err(Error::conflict("Wait for the campaign to finish."));
         }
+        if manual.is_none() && current.reparse_revision.is_none() {
+            return Err(Error::conflict(
+                "This run has no native evidence to reparse.",
+            ));
+        }
         let (project, frozen, _) = job.inputs(&app).await?;
         // Adding an observation never reinterprets the worker receipts.
         let (known, parser_revision) = if manual.is_none() {

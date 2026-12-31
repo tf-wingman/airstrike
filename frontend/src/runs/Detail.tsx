@@ -80,7 +80,7 @@ function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refre
       {run.status === 'paused' && <button onClick={() => control('resume')}><Play aria-hidden="true" />Resume</button>}
       {active(run) && run.status !== 'stopping' && <button className="danger" onClick={() => control('stop')}><Square aria-hidden="true" />Stop</button>}
       {needsRecovery(run) && <button onClick={() => control('recover')}><RefreshCw aria-hidden="true" />Recover</button>}
-      {finished && <button onClick={() => control('reparse')}
+      {finished && run.reparse_revision && <button onClick={() => control('reparse')}
         title="Create a new report from recorded evidence. No tests will run.">
         <FileSearch aria-hidden="true" />Reparse saved evidence
       </button>}
@@ -120,6 +120,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
     : <div className="page" role="status">Loading run…</div>
 
   const { result, selection } = run
+  const outdated = run.reparse_revision && run.reparse_revision !== run.parser_revision
   const queryText = search.toLowerCase().trim()
   const selected = params.case_id && result?.results.find(row => row.case_id === params.case_id &&
     row.variant_id === params.variant && row.target === (params.target ?? ''))
@@ -174,7 +175,9 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         {run.parser_revision && <p>Latest report parser · <code>{run.parser_revision}</code></p>}
       </div>
       {run.files.length > 0 && <Reports key={run.generation} run={run} path={path} />}
-      {run.counts && result && run.status === 'completed' && run.generation > 0 &&
+      {run.status === 'completed' && outdated &&
+        <p className="notice">The parser has changed. Reparse saved evidence before release review. No tests will run.</p>}
+      {!outdated && run.counts && result && run.status === 'completed' && run.generation > 0 &&
         <EvidenceReview key={path + '/' + run.generation} run={run} path={path} />}
       {!!run.unavailable?.length && <div className="error"><Issues title="Unavailable evidence" items={run.unavailable} inline /></div>}
       {!!result?.issues.length && <div className="notice"><Issues title="Run issues" items={result.issues} /></div>}

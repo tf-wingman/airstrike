@@ -23,6 +23,7 @@ export interface Run {
   id: string
   generation: number
   parser_revision: string
+  reparse_revision?: string
   retry_candidate?: boolean
   created_at: string
   status: 'queued' | 'running' | 'paused' | 'stopping' | 'stopped' | 'completed' | 'interrupted' | 'failed'

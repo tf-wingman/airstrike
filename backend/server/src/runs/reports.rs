@@ -90,8 +90,12 @@ fn native_attempts(result: &RunResult) -> impl Iterator<Item = &VariantResult> {
         .filter(|r| !r.native_id.is_empty() && !r.attempts.is_empty())
 }
 
+pub(super) fn reparse_revision(result: &RunResult) -> Option<&'static str> {
+    native_attempts(result).next().map(|_| PARSER_REVISION)
+}
+
 pub(super) fn needs_reparse(result: &RunResult, parser_revision: &str) -> bool {
-    parser_revision != PARSER_REVISION && native_attempts(result).next().is_some()
+    reparse_revision(result).is_some_and(|available| available != parser_revision)
 }
 
 pub(super) fn worker_path(path: &str) -> bool {

@@ -346,6 +346,16 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     let retry = format!("{}{path}/control", f.root);
     // A pending manual sheet has no completed attempt to repeat.
     assert_eq!(before["retry_candidate"], false);
+    assert!(before.get("reparse_revision").is_none());
+    let (status, _) = send(
+        &f.router,
+        "POST",
+        &retry,
+        json!({"action":"reparse","generation":1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(f.get(&path).await["status"], "completed");
     let (status, _) = send(
         &f.router,
         "POST",
@@ -675,6 +685,10 @@ async fn carried_native_attempts_need_an_actual_reparse_for_release(db: PgPool) 
             "evidence":"Visible number","judgment":null
         })).await;
         assert_eq!(observed["parser_revision"], "previous");
+        assert_eq!(
+            observed["reparse_revision"],
+            airstrike_executor::PARSER_REVISION
+        );
         assert_eq!(observed["counts"]["passed"], usize::from(actual == 42));
         assert_eq!(observed["counts"]["required_gaps"], 1);
         let report = String::from_utf8(f.repo.read_output(id, "v2/report.md").unwrap()).unwrap();
@@ -826,6 +840,7 @@ def test_value(request):
     let original = f.done(&path).await;
     assert_eq!(original["counts"]["failed"], 1, "{original}");
     assert_eq!(original["retry_candidate"], true);
+    assert_eq!(original["reparse_revision"], original["parser_revision"]);
     let attempt = &original["result"]["results"][0]["attempts"][0];
     assert_eq!(attempt["checks"][0]["actual"], 43);
     let raw = attempt["evidence"][0].as_str().unwrap();
