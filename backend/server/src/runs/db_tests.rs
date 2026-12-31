@@ -398,6 +398,59 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     assert_eq!(f.repo.head().unwrap(), body["base"]);
 }
 
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn manual_batch_saves_one_report_or_leaves_every_observation_pending(db: PgPool) {
+    let f = Fixture::new(db, &[case(true)]).await;
+    let mut request = f.selection();
+    request["targets"] = json!(["local", "device"]);
+    let start = f.post("/runs", request).await;
+    let id = start["id"].as_str().unwrap();
+    let path = format!("/runs/{id}");
+    let before = f.done(&path).await;
+    assert_eq!(before["counts"]["unverified"], 2);
+    let out = f.repo.output_dir(id).unwrap();
+    let checkpoint = out.join(".executor/checkpoint.json");
+    let original = fs::read(&checkpoint).unwrap();
+    let report = fs::read(out.join("report.md")).unwrap();
+    let endpoint = format!("{path}/observe");
+    let item = |target: &str, value: u32| {
+        json!({
+            "case_id":"read","revision":1,"variant_id":"default","target":target,
+            "attempt":1,"check_id":"value","action":"Read the page",
+            "actual":value,"evidence":"Visible page","judgment":null
+        })
+    };
+    let batch = |second| json!({"generation":1,"observations":[item("local",42),second]});
+    let status = |body| async {
+        send(&f.router, "POST", &format!("{}{endpoint}", f.root), body)
+            .await
+            .0
+    };
+    let mut stale = item("device", 43);
+    stale["revision"] = json!(2);
+    for invalid in [item("local", 43), stale] {
+        assert_eq!(status(batch(invalid)).await, StatusCode::BAD_REQUEST);
+        assert_eq!(fs::read(&checkpoint).unwrap(), original);
+        assert_eq!(f.get(&path).await["generation"], 1);
+    }
+    let input = batch(item("device", 43));
+    let saved = f.post(&endpoint, input.clone()).await;
+    assert_eq!(saved["generation"], 2);
+    assert_eq!(saved["counts"]["passed"], 1);
+    assert_eq!(saved["counts"]["failed"], 1);
+    for row in saved["result"]["results"].as_array().unwrap() {
+        let entry = &row["attempts"][0]["checks"][0]["manual"];
+        assert_eq!(entry["observer"], f.app.user);
+        assert_eq!(entry["target"], row["target"]);
+        assert!(entry["time"].is_string());
+    }
+    assert_eq!(status(input).await, StatusCode::CONFLICT);
+    assert_eq!(fs::read(out.join("report.md")).unwrap(), report);
+    assert!(out.join("v2/report.md").is_file());
+    assert!(!out.join("v3").exists());
+}
+
 fn automated(script: &str) -> Vec<Change> {
     vec![
         case(false),

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{App, Error, Result};
 use airstrike_executor::{
-    Control, Event, ManualObservation, PARSER_REVISION, RunResult, Start, Workspace, observe,
+    Control, Event, ManualObservation, PARSER_REVISION, RunResult, Start, Workspace, observe_batch,
     read_checkpoint, reinterpret,
 };
 use anyhow::{Context, ensure};
@@ -40,9 +40,22 @@ pub(super) struct Command {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Observation {
     generation: i32,
+    #[serde(flatten)]
+    entries: Entries,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Entries {
+    Single(Entry),
+    Batch { observations: Vec<Entry> },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
     case_id: String,
     revision: u32,
     variant_id: String,
@@ -56,6 +69,22 @@ pub(super) struct Observation {
 }
 
 impl Observation {
+    fn signed(self, observer: &str) -> Result<Vec<ManualObservation>> {
+        let entries = match self.entries {
+            Entries::Single(entry) => vec![entry],
+            Entries::Batch { observations } => observations,
+        };
+        if entries.is_empty() {
+            return Err(Error::bad("Supply at least one observation."));
+        }
+        entries
+            .into_iter()
+            .map(|entry| entry.signed(observer))
+            .collect()
+    }
+}
+
+impl Entry {
     fn signed(self, observer: &str) -> Result<ManualObservation> {
         if reports::contains_nul(&self.actual) {
             return Err(Error::bad("Remove NUL bytes from the observation."));
@@ -171,14 +200,18 @@ pub(super) async fn observation(
 
 /// Do not abandon an accepted correction when the browser disconnects. The
 /// manual path changes the checkpoint. The parser path reads evidence only.
-async fn correct(app: App, job: Job, manual: Option<ManualObservation>) -> Result<()> {
+async fn correct(app: App, job: Job, manual: Option<Vec<ManualObservation>>) -> Result<()> {
     tokio::spawn(async move {
         let current = queries::lookup(&app, job.project, job.id).await?;
         if !finished(&current) {
             return Err(Error::conflict("Wait for the campaign to finish."));
         }
         let (project, frozen, _) = job.inputs(&app).await?;
-        let known = reports::digests(&app, job.project, job.id).await?;
+        let known = if manual.is_none() {
+            reports::digests(&app, job.project, job.id).await?
+        } else {
+            Default::default()
+        };
         let saved = current
             .result
             .ok_or_else(|| Error::conflict("No saved report."))?;
@@ -190,10 +223,9 @@ async fn correct(app: App, job: Job, manual: Option<ManualObservation>) -> Resul
             let workspace = Workspace::new(Default::default(), None, repo.output_dir(&id)?);
             let campaign = &review.campaign;
             if let Some(manual) = manual {
-                let mut result = read_checkpoint(campaign, &workspace)?;
-                ensure_current(&saved, &result)?;
-                observe(campaign, &workspace, &mut result, manual)?;
-                return Ok(result);
+                return observe_batch(campaign, &workspace, manual, |current| {
+                    Ok(ensure_current(&saved, current)?)
+                });
             }
             let mut previous = saved.0;
             if let Ok(checkpoint) = read_checkpoint(campaign, &workspace) {
@@ -267,8 +299,9 @@ mod tests {
             .unwrap()
             .signed("Ada")
             .unwrap();
-        assert_eq!(signed.observer, "Ada");
-        assert_eq!(signed.actual, Value::Null);
+        assert_eq!(signed.len(), 1);
+        assert_eq!(signed[0].observer, "Ada");
+        assert_eq!(signed[0].actual, Value::Null);
         input["observer"] = json!("Another person");
         assert!(serde_json::from_value::<Observation>(input.clone()).is_err());
         input.as_object_mut().unwrap().remove("observer");
@@ -292,6 +325,36 @@ mod tests {
                 .signed("Ada")
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn require_one_generation_and_validate_every_entry_in_a_batch() {
+        let entry = json!({
+            "case_id":"read","revision":1,"variant_id":"one","target":"local",
+            "attempt":1,"check_id":"text","action":"Read the saved value","actual":null,
+            "evidence":"Saw an empty field","judgment":null
+        });
+        let mut input = json!({"generation":1,"observations":[entry,entry]});
+        input["observations"][1]["target"] = json!("device");
+        let decode = |value| serde_json::from_value::<Observation>(value);
+        let signed = decode(input.clone()).unwrap().signed("Ada").unwrap();
+        assert_eq!(signed.len(), 2);
+        assert!(signed.iter().all(|item| item.observer == "Ada"));
+        assert!(
+            decode(json!({"generation":1,"observations":[]}))
+                .unwrap()
+                .signed("Ada")
+                .is_err()
+        );
+        for key in ["generation", "observer", "time"] {
+            let mut extra = input.clone();
+            extra["observations"][1][key] = json!(1);
+            assert!(decode(extra).is_err());
+        }
+        input["observations"][1]["actual"] = json!({"password":"private"});
+        assert!(decode(input.clone()).unwrap().signed("Ada").is_err());
+        input["case_id"] = json!("read");
+        assert!(decode(input).is_err());
     }
 
     #[test]
