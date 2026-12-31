@@ -1,6 +1,6 @@
 //! A matching numeric revision is insufficient after an external Git edit.
-//! Check the design that was present when the binding file was committed.
-//! All variants of a family in one file share that comparison.
+//! Check the design that was present when each binding was introduced.
+//! Editing a sibling row or reformatting the file cannot renew a binding.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,8 @@ use anyhow::{Context, Result, ensure};
 
 use super::{Tree, design, design_digest};
 
-type History = BTreeMap<String, (usize, String)>;
+type ChangePoint = (usize, String);
+type History = BTreeMap<String, Vec<ChangePoint>>;
 type StaleBindings = BTreeMap<(String, u32, String), String>;
 
 fn variant(binding: &Binding) -> (String, u32, String) {
@@ -24,7 +25,6 @@ fn variant(binding: &Binding) -> (String, u32, String) {
 
 struct Inputs<'a> {
     repo: &'a Repo,
-    revision: &'a str,
     history: History,
     cases: BTreeMap<&'a str, &'a Case>,
     procedures: BTreeMap<String, &'a Procedure>,
@@ -54,7 +54,14 @@ pub(super) fn load(repo: &Repo, tree: &mut Tree) -> Result<()> {
         return Ok(());
     }
     // One history traversal for the snapshot, independent of the variant count.
-    let history = repo.last_changed(&tree.revision, &paths)?;
+    let mut history = History::new();
+    repo.visit_changes(&tree.revision, &paths, |path, distance, revision| {
+        history
+            .entry(path.to_owned())
+            .or_default()
+            .push((distance, revision.to_owned()));
+        path.starts_with("bindings/")
+    })?;
     ensure!(
         history.len() == paths.len(),
         "Incomplete binding or design history."
@@ -63,7 +70,6 @@ pub(super) fn load(repo: &Repo, tree: &mut Tree) -> Result<()> {
     let inputs = Inputs {
         repo,
         designs: &tree.design_digests,
-        revision: &tree.revision,
         history,
         cases: tree
             .cases
@@ -94,20 +100,58 @@ pub(super) fn load(repo: &Repo, tree: &mut Tree) -> Result<()> {
 }
 
 impl Inputs<'_> {
+    /// Follow a row only through consecutive versions that contain it. Most
+    /// generated files have a single commit and need no historical reads.
+    fn origins(&self, path: &str, bindings: &[Binding]) -> Result<Vec<&ChangePoint>> {
+        fn key(b: &Binding) -> (&str, u32, &str, &str, &str, &[String]) {
+            (
+                &b.case_id,
+                b.revision,
+                &b.variant_id,
+                &b.profile_id,
+                &b.native_id,
+                &b.check_ids,
+            )
+        }
+        let changes = &self.history[path];
+        let mut origins = vec![&changes[0]; bindings.len()];
+        let mut pending: Vec<_> = (0..bindings.len()).collect();
+        for prior in &changes[1..] {
+            if pending.is_empty() {
+                break;
+            }
+            let bytes = self.repo.read(&prior.1, path)?;
+            let Ok(rows) = serde_json::from_slice::<Vec<Binding>>(&bytes) else {
+                // A broken intermediate file cannot establish a replacement.
+                continue;
+            };
+            let present: BTreeSet<_> = rows.iter().map(key).collect();
+            pending.retain(|&i| {
+                if !present.contains(&key(&bindings[i])) {
+                    return false;
+                }
+                origins[i] = prior;
+                true
+            });
+        }
+        Ok(origins)
+    }
+
     fn attach(
         &self,
         path: &str,
         valid: &mut Vec<Binding>,
         stale: &mut StaleBindings,
     ) -> Result<()> {
-        let bound = &self.history[path];
-        let bindings: Vec<Binding> = serde_json::from_slice(&self.repo.read(self.revision, path)?)?;
+        let latest = &self.history[path][0];
+        let bindings: Vec<Binding> = serde_json::from_slice(&self.repo.read(&latest.1, path)?)?;
         for binding in &bindings {
             binding.validate()?;
         }
         let mut checked = BTreeMap::new();
-        for binding in bindings {
-            let key = (binding.case_id.clone(), binding.revision);
+        let origins = self.origins(path, &bindings)?;
+        for (binding, bound) in bindings.into_iter().zip(origins) {
+            let key = (binding.case_id.clone(), binding.revision, bound.0);
             match checked
                 .entry(key)
                 .or_insert_with(|| self.matches(&binding, bound))
@@ -128,7 +172,7 @@ impl Inputs<'_> {
         Ok(())
     }
 
-    fn matches(&self, binding: &Binding, bound: &(usize, String)) -> Result<bool> {
+    fn matches(&self, binding: &Binding, bound: &ChangePoint) -> Result<bool> {
         let id = &binding.case_id;
         if let Some(procedure) = self.procedures.get(id) {
             if procedure.revision != binding.revision {
@@ -166,10 +210,10 @@ impl Inputs<'_> {
     fn changed(&self, path: &str, distance: usize) -> bool {
         self.history
             .get(path)
-            .is_none_or(|(age, _)| *age < distance)
+            .is_none_or(|changes| changes[0].0 < distance)
     }
 
-    fn check_case(&self, case: &Case, (distance, original): &(usize, String)) -> Result<()> {
+    fn check_case(&self, case: &Case, (distance, original): &ChangePoint) -> Result<()> {
         let current = self
             .designs
             .get(&case.id)
@@ -191,6 +235,93 @@ mod tests {
     use crate::assets::{Acceptance, edit, snapshot::Decisions};
     use airstrike_repo::Change;
     use serde_json::json;
+
+    #[test]
+    fn edits_to_a_shared_binding_file_only_rebind_changed_rows() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let app = temp.path().join("app");
+        std::fs::create_dir(&app)?;
+        let repo = Repo::open(&app, None, &temp.path().join("tests"))?;
+        let suite = |id: &str, setup: &str| {
+            Change::write(
+                format!("suites/{id}.json"),
+                json!({
+                    "schema_version":1,"id":id,"revision":1,"title":id,
+                    "purpose":"Read","setup":setup,"boundary":"API","case_ids":[id]
+                })
+                .to_string(),
+            )
+        };
+        let case = |id: &str| {
+            Change::write(
+                format!("cases/{id}.json"),
+                json!({
+                    "schema_version":1,"id":id,"revision":1,"suite_id":id,"title":id,
+                    "variants":[{"id":"owner"},{"id":"guest"}],
+                    "steps":[{"id":"get","action":"Read","checks":[{"id":"status",
+                        "observed":"HTTP","comparison":"eq","expected":200,"evidence":"Reply"}]}]
+                })
+                .to_string(),
+            )
+        };
+        let row = |id: &str, variant: &str, test: &str| {
+            json!({"profile_id":"api","case_id":id,"revision":1,"variant_id":variant,
+                "native_id":format!("tests/read.py::{test}"),"check_ids":["status"]})
+        };
+        let file = "bindings/api.json";
+        let owner = row("docs", "owner", "test_owner");
+        let guest = row("docs", "guest", "test_guest");
+        let other = row("notes", "owner", "test_note");
+        let initial = json!([owner, guest, other]);
+        let bound = repo.commit(
+            &repo.init()?,
+            "Writer",
+            "Bind both suites",
+            &[
+                suite("docs", "Create a document."),
+                case("docs"),
+                suite("notes", "Create a note."),
+                case("notes"),
+                Change::write(file, initial.to_string()),
+            ],
+        )?;
+        let load = |revision| Tree::load(&repo, Some(revision), Decisions::new());
+        assert_eq!(load(bound.clone())?.bindings.len(), 3);
+        let changed = repo.commit(
+            &bound,
+            "Designer",
+            "Change document setup",
+            &[suite("docs", "Start with an archived document.")],
+        )?;
+        let formatted = repo.commit(
+            &changed,
+            "Writer",
+            "Format bindings",
+            &[Change::write(file, serde_json::to_vec_pretty(&initial)?)],
+        )?;
+        assert_eq!(json!(load(formatted.clone())?.bindings), json!([other]));
+
+        // The two document variants now have different implementation dates.
+        let replacement = row("docs", "guest", "test_archived_guest");
+        let revised = repo.commit(
+            &formatted,
+            "Writer",
+            "Replace only the guest test",
+            &[Change::write(
+                file,
+                json!([replacement, other, owner]).to_string(),
+            )],
+        )?;
+        let tree = load(revised)?;
+        assert_eq!(json!(tree.bindings), json!([replacement, other]));
+        assert!(
+            tree.issues
+                .iter()
+                .any(|s| s.contains("Design inputs for docs changed"))
+        );
+        assert_eq!(load(bound)?.bindings.len(), 3);
+        Ok(())
+    }
 
     #[test]
     fn external_edits_do_not_attach_old_code_to_a_new_design_with_the_same_number() -> Result<()> {

@@ -127,12 +127,27 @@ impl Repo {
         revision: &str,
         paths: &[String],
     ) -> Result<BTreeMap<String, (usize, String)>> {
+        let mut found = BTreeMap::new();
+        self.visit_changes(revision, paths, |path, distance, revision| {
+            found.insert(path.to_owned(), (distance, revision.to_owned()));
+            false
+        })?;
+        Ok(found)
+    }
+
+    /// Visit first-parent changes newest first, starting at the given revision.
+    /// Return true to follow a path further, up to its most recent creation.
+    pub fn visit_changes(
+        &self,
+        revision: &str,
+        paths: &[String],
+        mut visit: impl FnMut(&str, usize, &str) -> bool,
+    ) -> Result<()> {
         ensure!(
             paths.iter().all(|path| asset(path)),
             "invalid test asset path"
         );
         let mut pending: BTreeSet<_> = paths.iter().map(String::as_str).collect();
-        let mut found = BTreeMap::new();
         let git = checkout(&self.tests)?;
         let mut commit = git.find_commit(oid(revision)?)?;
         let mut distance = 0;
@@ -144,8 +159,13 @@ impl Repo {
             for path in changed_paths(&git, before.as_ref(), &commit.tree()?, |p| {
                 pending.contains(p)
             })? {
+                if visit(&path, distance, &commit.id().to_string())
+                    && let Some(tree) = &before
+                    && matches!(entry(tree, &path)?, Some((_, 0o100644 | 0o100755)))
+                {
+                    continue;
+                }
                 pending.remove(path.as_str());
-                found.insert(path, (distance, commit.id().to_string()));
             }
             let Some(first) = parent else {
                 break;
@@ -153,7 +173,7 @@ impl Repo {
             commit = first;
             distance += 1;
         }
-        Ok(found)
+        Ok(())
     }
 
     /// Follow the history of a frozen test revision, even if HEAD has moved.
