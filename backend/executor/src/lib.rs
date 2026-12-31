@@ -16,6 +16,7 @@ pub use scheduler::execute;
 
 use airstrike_cases::Case;
 pub use airstrike_runner::{Binding, Outcome, RunProfile, Runner};
+pub use airstrike_sandbox::is_screenshot;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
