@@ -61,6 +61,25 @@ async fn budget_shortfall_keeps_issue_references_outside_git() {
 }
 
 #[tokio::test]
+async fn a_review_only_commit_keeps_both_revisions_without_a_test_change_warning() -> Result<()> {
+    let (mut ctx, _dir) = assignment(0);
+    ctx.project.test_revision = "T2".into();
+    let warns = |output: &Output| {
+        output
+            .gaps
+            .iter()
+            .any(|g| g.contains("another test snapshot"))
+    };
+    assert!(warns(&maintain(&ctx).await?));
+    ctx.evidence["review_only_change"] = json!(true);
+    let output = maintain(&ctx).await?;
+    assert!(!warns(&output));
+    assert_eq!(ctx.evidence["current"]["test_revision"], "T");
+    assert_eq!(ctx.project.test_revision, "T2");
+    Ok(())
+}
+
+#[tokio::test]
 async fn clean_review_supersedes_prior_proposals_only_once() -> Result<()> {
     let (mut ctx, _dir) = assignment(0);
     let prior = maintain(&ctx).await?;

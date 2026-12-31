@@ -116,7 +116,7 @@ pub async fn maintain(ctx: &Stage) -> Result<Output> {
         design.changed(paths, &mut review);
     }
     if let Some(run) = &evidence.current {
-        if run.test_revision != ctx.project.test_revision {
+        if run.test_revision != ctx.project.test_revision && !evidence.review_only_change {
             output.gaps.push(format!(
                 "Run {} used another test snapshot. Review changed bindings, fixtures and rules before acting.",
                 run.id

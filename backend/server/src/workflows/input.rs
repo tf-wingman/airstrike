@@ -1,7 +1,7 @@
 //! Build one disposable input snapshot per assignment. The agent sees only the
 //! project metadata and the evidence a stage selects from this snapshot.
 use super::{
-    proposal::permits_input,
+    proposal::{MAINTENANCE, permits_input},
     state::{Assignment, Kind},
     store::Workflow,
 };
@@ -47,6 +47,13 @@ fn test_input(kind: Kind, original: &str, current: &str) -> String {
         Kind::Understand | Kind::Inspect => original.to_owned(),
         _ => current.to_owned(),
     }
+}
+
+// A preceding review can commit its own proposal while later reports wait.
+// Keep both commit IDs. Any other managed change still needs review.
+fn review_only(repo: &Repo, base: &str, head: &str) -> bool {
+    repo.diff_paths(base, head)
+        .is_ok_and(|paths| paths.iter().all(|path| path == MAINTENANCE))
 }
 
 fn export(
@@ -108,6 +115,12 @@ pub(super) fn prepare(
         runner_secs: flow.budget.runner_secs,
         timeout_secs: flow.budget.timeout_secs,
     };
+    if item.stage == Kind::Maintain
+        && let Some(base) = evidence["current"]["test_revision"].as_str()
+        && base != project.test_revision
+    {
+        evidence["review_only_change"] = review_only(repo, base, &project.test_revision).into();
+    }
     if item.stage == Kind::Maintain
         && let Some(current) = repo.source_head()?
     {
@@ -188,6 +201,31 @@ mod tests {
         assert!(!tree.unwrap().join("tests/old.py").exists());
         assert!(tests.join("analysis/assessment.json").exists());
         assert!(!tests.join("tests/old.py").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_review_commit_does_not_hide_a_changed_test() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = dir.path().join("app");
+        fs::create_dir(&app)?;
+        let repo = Repo::open(&app, None, &dir.path().join("tests"))?;
+        let start = repo.init()?;
+        let review = repo.commit(
+            &start,
+            "Test",
+            "Review",
+            &[Change::write(MAINTENANCE, "{}")],
+        )?;
+        let edit = repo.commit(
+            &review,
+            "Test",
+            "Edit",
+            &[Change::write("tests/case.py", "pass")],
+        )?;
+        assert!(review_only(&repo, &start, &review));
+        assert!(!review_only(&repo, &start, &edit));
+        assert!(!review_only(&repo, "unknown", &review));
         Ok(())
     }
 

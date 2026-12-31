@@ -11,6 +11,7 @@ pub struct Evidence {
     pub current: Option<Run>,
     pub comparison: Option<Run>,
     pub changed_paths: Option<Vec<String>>,
+    pub review_only_change: bool,
 }
 
 #[derive(Debug, Deserialize)]
