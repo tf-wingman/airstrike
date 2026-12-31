@@ -443,6 +443,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn complete_draft_survives_open_questions_but_cannot_be_accepted() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, mut reply) = answer();
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        let mut record: serde_json::Value = serde_json::from_str(&reply.drafts[0].record).unwrap();
+        record["open_questions"] = json!(["Is localization required?"]);
+        reply.drafts[0].record = record.to_string();
+        assert!(
+            delivery
+                .receive(std::slice::from_ref(&job), reply)
+                .is_empty()
+        );
+        let out = delivery.finish(&ctx).await.unwrap();
+        assert!(out.gaps[0].contains("Is localization required?"));
+        let case = Case::parse(&out.files["cases/rename.json"]).unwrap();
+        case.validate(airstrike_cases::Mode::Implement).unwrap();
+        assert!(case.validate(airstrike_cases::Mode::Accept).is_err());
+        let (_, _, link) = fixture();
+        record["steps"][1]["checks"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("expected");
+        assert!(job.validate(&record.to_string(), &[link]).is_err());
+    }
+
+    #[tokio::test]
     async fn reject_literal_credentials_without_echoing_them_in_a_correction() {
         let temp = tempfile::tempdir().unwrap();
         let ctx = stage(temp.path());

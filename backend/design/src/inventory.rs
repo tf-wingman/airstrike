@@ -174,7 +174,11 @@ impl Design {
             };
             match self.existing(&mut work, cases, revise) {
                 Ok(true) => pending.push(work),
-                Ok(false) => {}
+                Ok(false) => {
+                    if let Some(case) = cases.get(&work.id) {
+                        self.note_questions(&work, case);
+                    }
+                }
                 Err(e) => self.gaps.push(work.gap(&e.to_string())),
             }
         }
@@ -287,8 +291,18 @@ impl Design {
         Ok(&saved.links)
     }
 
+    fn note_questions(&mut self, work: &Assignment, case: &Case) {
+        for question in &case.open_questions {
+            self.gaps.push(work.gap(&format!(
+                "Open question. {}",
+                airstrike_discovery::redact(question)
+            )));
+        }
+    }
+
     /// Store the links only after the saved case has passed validation.
     pub fn record(&mut self, work: &Assignment, case: &Case, links: Vec<Link>) -> Result<()> {
+        self.note_questions(work, case);
         self.families.insert(
             case.id.clone(),
             Family {

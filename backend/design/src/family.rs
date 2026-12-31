@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use airstrike_cases::{Case, Mode};
+use airstrike_cases::Case;
 use airstrike_planner::Obligation;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -59,7 +59,15 @@ impl Assignment {
                 item.id
             );
         }
-        case.validate(Mode::Accept)?;
+        // An open question still blocks release acceptance. Preserve it on
+        // a usable draft when every required check has its own expectation.
+        if let Some(issue) = case
+            .diagnostics()
+            .into_iter()
+            .find(|d| d.path != "open_questions")
+        {
+            anyhow::bail!("{}: {}", issue.path, issue.message);
+        }
 
         // A cleanup observation cannot establish the promised product effect.
         let checks: BTreeSet<_> = case
