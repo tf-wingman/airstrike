@@ -27,6 +27,16 @@ function setup(mobile = false) {
   return { ...view, props, user: userEvent.setup() }
 }
 
+test('keyboard users can skip navigation before the first work-area control', async () => {
+  const { user } = setup()
+  await user.tab()
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Skip to work area' }))
+  await user.keyboard('{Enter}')
+  expect(document.activeElement).toBe(screen.getByRole('main'))
+  await user.tab()
+  expect(document.activeElement).toBe(screen.getByLabelText('Draft'))
+})
+
 test('collapse and palette changes preserve the message, edits and scroll position', async () => {
   const { user, props, rerender } = setup()
   const main = screen.getByRole('main')

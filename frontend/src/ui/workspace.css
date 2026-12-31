@@ -46,7 +46,7 @@
 .as-mobile { display: none; }
 #workspace {
   overflow: auto;
-  outline: none;
+  outline-offset: -2px;
   flex: 1;
   container: workspace / inline-size;
   isolation: isolate;

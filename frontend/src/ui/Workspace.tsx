@@ -48,8 +48,11 @@ export function Workspace(props: WorkspaceProps) {
   const overlay = narrow && expanded
 
   useLayoutEffect(() => {
-    main.current!.scrollTop = 0
-    main.current!.focus({ preventScroll: true })
+    const area = main.current!
+    area.scrollTop = 0
+    if (document.activeElement !== document.body && !area.contains(document.activeElement)) {
+      area.focus({ preventScroll: true })
+    }
   }, [product?.id, section, params.action])
 
   useLayoutEffect(() => {
