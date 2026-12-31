@@ -1,6 +1,36 @@
 use crate::{Budget, Obligation, Plan, reconcile, unique};
 use std::{cmp::Reverse, collections::BTreeMap};
 
+fn unsupported(row: &Obligation) -> String {
+    let Some(boundary) = airstrike_methods::implementation(&row.implementation) else {
+        return "No recognized implementation was selected.".into();
+    };
+    if row.method.is_empty() {
+        return "A testing method is missing.".into();
+    }
+    if !boundary.methods.contains(&row.method) {
+        return format!(
+            "{} does not support the {} method.",
+            boundary.title, row.method
+        );
+    }
+    let problem = if row.observations.is_empty() {
+        "No observation capability was specified.".into()
+    } else {
+        let missing: Vec<_> = row
+            .observations
+            .iter()
+            .filter(|id| !boundary.observations.contains(id))
+            .map(String::as_str)
+            .collect();
+        format!("{} cannot observe {}.", boundary.title, missing.join(", "))
+    };
+    format!(
+        "{problem} Supported observations are {}.",
+        boundary.observations.join(", ")
+    )
+}
+
 /// Rank the complete proposal set. This function does not call an agent or run a test.
 /// A missing price cannot consume the remaining allowance implicitly.
 pub fn select(
@@ -27,12 +57,7 @@ pub fn select(
         if row.decision != "include" {
             row.selection_reason = format!("{} — {}", row.decision, row.reason);
         } else if !row.supported() {
-            row.selection_reason = format!(
-                "{} cannot observe {} with {}.",
-                row.implementation,
-                row.observations.join(", "),
-                row.method
-            );
+            row.selection_reason = unsupported(row);
         } else if row.estimate_secs.unwrap_or(0) == 0 {
             budget.unpriced += 1;
             row.selection_reason = "No runner time estimate or explicit allowance.".into();
@@ -218,6 +243,17 @@ mod tests {
         assert_eq!(plan.selected.len(), 2);
         assert_eq!(plan.budget.estimated_secs, 5);
         assert_eq!(plan.gaps.len(), 1);
+    }
+
+    #[test]
+    fn omitted_cli_check_identifies_only_the_missing_capability() {
+        let mut cli = example("command", 1);
+        cli.implementation = "cli".into();
+        cli.observations = vec!["output".into(), "return".into()];
+        let plan = select("s", "t", 1, 1, vec![cli], vec![]);
+        assert!(plan.selected.is_empty());
+        assert!(plan.gaps[0].contains("cannot observe return."));
+        assert!(plan.gaps[0].contains("Supported observations are output"));
     }
 
     #[test]

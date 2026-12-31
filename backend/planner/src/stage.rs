@@ -338,12 +338,23 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
     );
     let mut out = Output::default();
     out.put_json(SCOPE_PATH, &plan)?;
-    out.message = format!(
-        "Selected {} of {} obligations. Estimated runner time is {} s.",
-        plan.selected.len(),
-        plan.obligations.len(),
-        plan.budget.estimated_secs
-    );
+    out.message = if plan.selected.is_empty() {
+        let reason = plan
+            .obligations
+            .iter()
+            .filter(|row| row.decision == "include")
+            .max_by_key(|row| (row.required, row.consequence))
+            .map(|row| row.selection_reason.as_str())
+            .unwrap_or("No included scope decision. Review the assessment and scope gaps.");
+        format!("No checks reached case design. {reason}")
+    } else {
+        format!(
+            "Selected {} of {} obligations. Estimated runner time is {} s.",
+            plan.selected.len(),
+            plan.obligations.len(),
+            plan.budget.estimated_secs
+        )
+    };
     out.gaps = plan.gaps;
     Ok(out)
 }
@@ -428,6 +439,7 @@ mod tests {
         let (_root, mut stage) = fixture(0)?;
         let job = stage.clone();
         let result = tokio::spawn(async move { scope(&job).await }).await??;
+        assert!(result.message.contains("No checks reached case design."));
         let plan: Plan = serde_json::from_str(&result.files[SCOPE_PATH])?;
         assert!(plan.selected.is_empty());
         assert!(plan.gaps.iter().any(|g| g.contains("rename")));
