@@ -4,6 +4,16 @@ A case description is the contract between the reviewer and the test writer. It 
 
 Use **one structured record** with short, descriptive sentences and named fields. Save it in the product test repository. The domain language is the set of fields, their relationships and their meaning. The file syntax remains open.
 
+## Suites and end-to-end procedures
+
+A suite groups cases by task. Store its ID, revision, purpose, boundary, shared setup and case references. Show the same case wherever it is used. Count distinct case IDs once. Put host, build and configuration in the variant when they change the setup or expected result.
+
+An end-to-end procedure joins actions from one or more cases into a user journey. Record the real starting interface, final observable result and any replaced services. Reference the exact case revisions, steps and variants. Give each step its required starting state and name the outputs the next step uses.
+
+Before execution, check that the previous step supplies the next step's inputs and state. If a case removes its document during cleanup, a later case cannot read that document. Specify a shared fixture and final cleanup, or create a new document. Do not silently omit cleanup.
+
+Credit only the checks that actually ran. Reusing two steps does not prove either source case passed. If the journey adds a new guarantee, give that guarantee its own case and checks.
+
 ## What a user sees
 
 Group suites by task or purpose. Open a suite to see its cases. Open a case to see the review sheet below. The example is a fictional document service.
@@ -82,7 +92,20 @@ For a generated selection, save the factors, constraints, selection rule, versio
 
 A manual check identifies the required action, observation, evidence and person responsible. Use the same case and variant IDs as for automation. Do not invent a native test ID.
 
-Only an authorized user can accept a design revision for release. Require a defined expectation for each required check and at least one required behavior check per variant. An incomplete design stays in draft. Acceptance of a complete design does not establish that it was implemented or executed. No agent can grant acceptance. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
+Only an authorized user can accept a design revision for release. Require a defined expectation for each required check and at least one required behavior check per variant. An incomplete design stays in draft. No agent can grant acceptance.
+
+Acceptance of a complete design does not establish that it was implemented or executed. A test run on a draft remains labeled with its original review state. It can support a release decision only after acceptance of that exact revision and verification that the recorded bindings and target match the release.
+
+## Trace one result
+
+For the document example, the scope record requires a viewer's refusal to preserve the saved name. The planner selects V2. The writer binds C1 to the response and C2 and C3 to the fresh read.
+
+| Observed on V2 | What the report can say |
+| --- | --- |
+| HTTP 403, same ID, name `Draft`, cleanup confirmed | All four checks passed on this variant. |
+| HTTP 403, same ID, name `Final` | C1 and C2 passed. C3 failed. A refusal changed the document. |
+| HTTP 403, no record of a read | C1 passed. The saved state remains unverified. |
+| Only V1 ran | V2 has no evidence. An editor's result cannot satisfy the viewer requirement. |
 
 ## Reconstruction test
 
