@@ -18,8 +18,13 @@ export function TargetPicker({ selected, onChange }: TargetPickerProps) {
   return (
     <section aria-labelledby="target-heading" className="stack">
       <div>
-        <h2 id="target-heading">Authorized targets</h2>
-        <p className="muted">Select the configured hosts that can run this product’s tests. Leave all unchecked to plan without running tests.</p>
+        <div className="row">
+          <h2 id="target-heading">Authorized targets</h2>
+          {data && data.length > 0 && (
+            <span className="muted" aria-live="polite">{selected.length - missing.length} of {data.length} selected</span>
+          )}
+        </div>
+        <p className="muted">Select hosts for test runs. Leave all unchecked to plan without running tests.</p>
       </div>
       {loading && <p role="status">Loading targets…</p>}
       {error && (
