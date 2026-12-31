@@ -90,12 +90,23 @@ impl Assignment {
         for row in &resolved {
             let id = &row.variant.id;
             let mut checks = vec![];
-            for step in &row.steps {
-                for check in &step.checks {
+            for (step, original) in row.steps.iter().zip(&case.steps) {
+                for (check, source) in step.checks.iter().zip(&original.checks) {
                     let at = format!("{} / {id} / {}", case.id, check.id);
+                    // Inspect the design, never a resolved input that happens
+                    // to look like a rule reference.
+                    let rule = source
+                        .expected
+                        .as_ref()
+                        .or_else(|| row.variant.expected.get(&check.id))
+                        .and_then(|v| v["$rule"].as_str());
                     if row.unresolved.contains(&check.id) {
                         gaps.push(format!(
                             "{at} needs an observation, comparison, expectation and evidence."
+                        ));
+                    } else if let Some(rule) = rule {
+                        gaps.push(format!(
+                            "{at} cannot evaluate rule '{rule}'. Supply a supported expectation."
                         ));
                     } else if !check.manual_by.trim().is_empty() {
                         manual += 1;
@@ -207,6 +218,37 @@ pub(crate) mod tests {
         assert_eq!(a.automated.len(), 1);
         assert_eq!(a.preserved, 1);
         assert!(a.automated.contains_key("empty"));
+    }
+
+    #[test]
+    fn unresolved_rules_cannot_be_bound_as_expected_literals() {
+        let mut case = sample();
+        case.rules.insert("visible".into(), "1".into());
+        let reference = json!({"$rule":"visible"});
+        case.steps[0].checks[1].expected = Some(reference.clone());
+        case.variants[0]
+            .expected
+            .insert("state".into(), reference.clone());
+        case.variants[1]
+            .inputs
+            .insert("title".into(), reference.clone());
+        let a = Assignment::prepare(case, &[], |_| {
+            Ok(json!({
+                "id":"visible", "version":"1", "predicate":"custom"
+            }))
+        })
+        .unwrap();
+        assert_eq!(a.automated["empty"], ["title"]);
+        assert_eq!(a.automated["named"], ["title"]);
+        assert_eq!(a.resolved[1].steps[0].checks[0].expected, Some(reference));
+        assert_eq!(
+            a.gaps
+                .iter()
+                .filter(|m| m.contains("rule 'visible'"))
+                .count(),
+            3
+        );
+        assert_eq!(a.manual, 0);
     }
 
     #[test]
