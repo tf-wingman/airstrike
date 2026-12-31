@@ -150,10 +150,11 @@ fn group(kind: Kind, path: &str, body: &str) -> Result<Group> {
             }
             (Implement, ["bindings" | "profiles", name]) => Group::Profile(record(name)?),
             (Implement, ["fixtures", profile, _])
-                if matches!(
-                    suffix,
-                    "txt" | "json" | "csv" | "xml" | "html" | "yaml" | "dat"
-                ) =>
+                if !profile.eq_ignore_ascii_case("rules")
+                    && matches!(
+                        suffix,
+                        "txt" | "json" | "csv" | "xml" | "html" | "yaml" | "dat"
+                    ) =>
             {
                 Group::Profile(id(profile)?)
             }
@@ -283,6 +284,7 @@ mod tests {
             }
         }
         assert!(group(Implement, "cases/abc.json", "{}").is_err());
+        assert!(group(Implement, "fixtures/rules/release.json", "{}").is_err());
         assert!(group(Understand, EXISTING, "{}").is_err());
         assert!(group(Describe, "cases/one.json", r#"{"id":"two","suite_id":"s"}"#).is_err());
         assert!(!permits_input(Understand, SOFTWARE));
@@ -330,5 +332,43 @@ mod tests {
         );
         assert!(proposal.groups[1].0.contains(" p profile"));
         assert_eq!(proposal.receipt.as_object().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn publishing_aborts_if_the_writer_read_an_older_description() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("app");
+        std::fs::create_dir(&root)?;
+        let repo = Repo::open(&root, None, &dir.path().join("product-tests"))?;
+        let mut item = Assignment::new(Implement);
+        item.base = repo.init()?;
+        let proposal = Proposal::prepare(
+            &item,
+            [
+                ("tests/support/observe.py".into(), "pass".into()),
+                ("tests/profile/test_module.py".into(), "pass".into()),
+            ]
+            .into(),
+        )?;
+        let edited = repo.commit(
+            &item.base,
+            "Reviewer",
+            "Edit a case",
+            &[Change::write("cases/one.json", "{}")],
+        )?;
+        let protected = inputs(item.stage)
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>();
+        assert!(
+            repo.commit_groups_if(&item.base, "Writer", &proposal.groups, &protected)
+                .is_err()
+        );
+        assert_eq!(repo.head()?, edited);
+        assert!(repo.list(&edited, "tests")?.is_empty());
+        let revision = repo.commit_groups_if(&edited, "Writer", &proposal.groups, &protected)?;
+        item.pending_write = Some(proposal.receipt);
+        assert_eq!(recover(&repo, &item)?, Some(revision));
+        Ok(())
     }
 }
