@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use airstrike_assessment::evidence::extract;
-use airstrike_discovery::{Inventory, Options, scan};
+use airstrike_discovery::{Inventory, Options, redact, scan};
 use airstrike_harness::Stage;
 use airstrike_methods::{IMPLEMENTATIONS, METHODS};
 use airstrike_planner::Plan;
@@ -119,7 +119,7 @@ pub fn work(
     }
     let limit = 80_000 / anchors.len().max(1);
     let mut excerpts = vec![];
-    let mut omitted = vec![];
+    let mut omitted = 0;
     for (path, lines) in anchors {
         let points: Vec<_> = lines.into_iter().collect();
         if let Some(root) = root
@@ -127,17 +127,28 @@ pub fn work(
         {
             excerpts.push(section);
         } else {
-            omitted.push(path);
+            omitted += 1;
         }
     }
+    // A saved scope can predate a change to inspection permission. Expose
+    // only current, authorized candidates and the relevant product intent.
+    let intent: Vec<_> = obligations
+        .iter()
+        .map(|o| {
+            json!({
+                "id":o.id, "purpose":redact(&o.purpose), "prohibited":redact(&o.prohibited),
+                "risk":redact(&o.risk), "reason":redact(&o.reason)
+            })
+        })
+        .collect();
     let correction: BTreeMap<_, _> = batch
         .iter()
         .filter_map(|a| errors.get_key_value(&a.case.id))
         .collect();
     json!({
         "assignments":batch, "source_revision":plan.source_revision,
-        "obligations":obligations, "upstream_candidates":upstream,
-        "source_excerpts":excerpts, "unavailable_sources":omitted,
+        "obligations":intent, "upstream_candidates":upstream,
+        "source_excerpts":excerpts, "unavailable_source_count":omitted,
         "correct_these_errors":correction
     })
 }
@@ -180,6 +191,9 @@ mod tests {
             obligations: vec![Obligation {
                 id: "keep".into(),
                 selected: true,
+                purpose: "Save and read back".into(),
+                reason: "password = confidential-example".into(),
+                existing_tests: vec!["prior-private-test".into()],
                 evidence: vec![
                     "catalog.py:1".into(),
                     "test_catalog.py:1".into(),
@@ -196,10 +210,12 @@ mod tests {
         let job = Assignment::prepare(case, &[], |_| unreachable!()).unwrap();
         let data = work(Some(root.path()), &index, &plan, &[&job], &BTreeMap::new());
         assert_eq!(data["assignments"][0]["case"], json!(job.case));
-        assert_eq!(
-            data["unavailable_sources"],
-            json!(["forbidden.py", "test_catalog.py"])
-        );
+        assert_eq!(data["unavailable_source_count"], 2);
+        assert_eq!(data["obligations"][0]["purpose"], "Save and read back");
+        assert!(!data.to_string().contains("prior-private-test"));
+        assert!(!data.to_string().contains("confidential-example"));
+        assert!(!data.to_string().contains("test_catalog.py"));
+        assert!(!data.to_string().contains("forbidden.py"));
         assert!(data.to_string().contains("def save(title)"));
         assert!(!data.to_string().contains("hidden-test"));
         assert!(!data.to_string().contains("never-read"));
