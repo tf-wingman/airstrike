@@ -3,7 +3,7 @@
 use super::{
     input,
     proposal::{self, Proposal},
-    state::{Kind, Status},
+    state::{Assignment, Kind, Status},
     store::{self, Workflow},
 };
 use crate::{App, Error, Result};
@@ -92,6 +92,58 @@ async fn invoke(kind: Kind, ctx: &Stage) -> anyhow::Result<Output> {
     }
 }
 
+impl Assignment {
+    /// A later item can succeed after a failed turn. Keep a short account in
+    /// the workflow even after progress and the final summary replace the title.
+    fn observe(&mut self, event: &mut Event) {
+        match event {
+            Event::Progress {
+                completed,
+                total,
+                message,
+            } => {
+                *message = redact(message);
+                self.completed = *completed as i64;
+                self.total = *total as i64;
+                self.message = message.clone();
+            }
+            Event::Started { item, .. } => self.message = format!("Working on {}.", redact(item)),
+            Event::Finished { item, .. } => self.message = format!("Checking {}.", redact(item)),
+            Event::Failed { item, reason } => {
+                const LIMIT: usize = 12;
+                fn short(value: &str, limit: usize) -> String {
+                    if value.len() <= limit {
+                        return value.into();
+                    }
+                    format!("{}…", &value[..value.floor_char_boundary(limit)])
+                }
+                *item = redact(item);
+                *reason = redact(reason);
+                self.message = format!(
+                    "Agent error · {} · {}",
+                    short(item, 160),
+                    short(reason, 480)
+                );
+                if !self.gaps.contains(&self.message) {
+                    match self.gaps.len() {
+                        n if n < LIMIT => self.gaps.push(self.message.clone()),
+                        LIMIT => self.gaps.push(
+                            "Additional agent errors are recorded in the assignment history."
+                                .into(),
+                        ),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn summarize(&mut self, message: &str, gaps: &[String]) {
+        self.message = redact(message);
+        self.gaps.extend(gaps.iter().map(|gap| redact(gap)));
+    }
+}
+
 impl Job {
     async fn lock(self, app: &App) -> Result<(Transaction<'static, Postgres>, Workflow)> {
         let mut tx = store::lock(app, self.project_id).await?;
@@ -173,8 +225,7 @@ impl Job {
             return Ok(());
         };
         row.pending_write = Some(proposal.receipt);
-        row.message = redact(&result.message);
-        row.gaps.0 = result.gaps.into_iter().map(|gap| redact(&gap)).collect();
+        row.summarize(&result.message, &result.gaps);
         let spent = stage.spent() as i32;
         let used = spent - row.spent;
         row.spent = spent;
@@ -200,24 +251,7 @@ impl Job {
         let spent = stage.spent() as i32;
         let used = spent - row.spent;
         row.spent = spent;
-        match &mut event {
-            Event::Progress {
-                completed,
-                total,
-                message,
-            } => {
-                *message = redact(message);
-                row.completed = *completed as i64;
-                row.total = *total as i64;
-                row.message = message.clone();
-            }
-            Event::Started { item, .. } => row.message = format!("Working on {}.", redact(item)),
-            Event::Finished { item, .. } => row.message = format!("Checking {}.", redact(item)),
-            Event::Failed { reason, .. } => {
-                *reason = redact(reason);
-                row.message = reason.clone();
-            }
-        }
+        row.observe(&mut event);
         flow.turns += used;
         store::event(&mut tx, self.id, "progress", event).await?;
         flow.save(&mut tx, Some(self.id)).await?;
@@ -317,5 +351,54 @@ impl Job {
         tx.commit().await?;
         launch(app.clone(), &flow, ids);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_turn_failure_survives_later_progress_and_completion() {
+        let mut row = Assignment::new(Kind::Describe);
+        let mut error = Event::Failed {
+            item: "describe-read".into(),
+            reason: "Model unavailable\nAuthorization: Bearer fake-private-credential".into(),
+        };
+        row.observe(&mut error);
+        row.observe(&mut error);
+        row.observe(&mut Event::Progress {
+            completed: 2,
+            total: 2,
+            message: "Finished the write case.".into(),
+        });
+        row.summarize(
+            "One case saved.",
+            &["The read case needs a description.".into()],
+        );
+        row.status = Status::Completed;
+        let visible = json!(row);
+        assert_eq!(visible["message"], "One case saved.");
+        assert_eq!(visible["gaps"].as_array().unwrap().len(), 2);
+        assert!(row.gaps[0].contains("describe-read · Model unavailable"));
+        assert_eq!(row.gaps[1], "The read case needs a description.");
+        assert!(!visible.to_string().contains("fake-private"));
+        assert!(!json!(error).to_string().contains("fake-private"));
+    }
+
+    #[test]
+    fn large_failures_cannot_hide_the_final_stage_gaps() {
+        let mut row = Assignment::new(Kind::Scope);
+        for index in 0..30 {
+            row.observe(&mut Event::Failed {
+                item: format!("operation-{index}"),
+                reason: "文".repeat(300),
+            });
+        }
+        row.summarize("Done.", &["Missing contract.".into()]);
+        assert_eq!(row.gaps.len(), 14);
+        assert!(row.gaps[0].ends_with('…'));
+        assert!(row.gaps[12].contains("Additional agent errors"));
+        assert_eq!(row.gaps[13], "Missing contract.");
     }
 }
