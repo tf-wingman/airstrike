@@ -1,0 +1,101 @@
+//! Local workstation API. Verify the HTTP host independently of the TCP bind address.
+use crate::{App, Error, routes};
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, Request},
+    http::{HeaderMap, HeaderValue, Method, header, uri::Authority},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use tower_http::services::ServeDir;
+
+fn local(host: &str) -> bool {
+    host.parse::<Authority>().is_ok_and(|a| {
+        !host.contains('@') && matches!(a.host(), "127.0.0.1" | "localhost" | "[::1]")
+    })
+}
+
+fn allowed(headers: &HeaderMap, method: &Method) -> bool {
+    let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .filter(|h| local(h))
+    else {
+        return false;
+    };
+    if let Some(origin) = headers.get(header::ORIGIN)
+        && origin.to_str().ok().and_then(|v| v.strip_prefix("http://")) != Some(host)
+    {
+        return false;
+    }
+    if matches!(*method, Method::GET | Method::HEAD) {
+        return true;
+    }
+    headers.get("x-airstrike").is_some_and(|value| value == "1")
+}
+
+async fn local_only(request: Request, next: Next) -> Response {
+    if !allowed(request.headers(), request.method()) {
+        return Error::forbidden("Open the local AirStrike workspace to make this request.")
+            .into_response();
+    }
+    let api = request.uri().path().starts_with("/api/");
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    // Report routes can supply a stricter sandbox policy of their own.
+    headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static(
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+    if api {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+pub fn workspace(app: App) -> Router {
+    let frontend = ServeDir::new(app.root.join("frontend/dist"));
+    routes()
+        .route(
+            "/api/health",
+            get(|| async { axum::Json(serde_json::json!({"ready":true})) }),
+        )
+        .route(
+            "/api/{*rest}",
+            get(|| async { Error::not_found("Unknown API path.") }),
+        )
+        .fallback_service(frontend)
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
+        .layer(middleware::from_fn(local_only))
+        .with_state(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_write_needs_a_local_request() {
+        let mut headers = HeaderMap::new();
+        assert!(!allowed(&headers, &Method::GET));
+        headers.insert(header::HOST, "localhost:8711".parse().unwrap());
+        assert!(allowed(&headers, &Method::GET));
+        assert!(!allowed(&headers, &Method::POST));
+        headers.insert("x-airstrike", "1".parse().unwrap());
+        assert!(allowed(&headers, &Method::POST));
+        headers.insert(header::ORIGIN, "http://localhost:8711".parse().unwrap());
+        assert!(allowed(&headers, &Method::PATCH));
+        headers.insert(header::ORIGIN, "http://localhost:9123".parse().unwrap());
+        assert!(!allowed(&headers, &Method::DELETE));
+        headers.remove(header::ORIGIN);
+        headers.insert(header::HOST, "localhost.example.org".parse().unwrap());
+        assert!(!allowed(&headers, &Method::GET));
+    }
+}
