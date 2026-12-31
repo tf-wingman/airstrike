@@ -19,8 +19,10 @@
 .as-brand svg { color: var(--primary); flex-shrink: 0; }
 .as-nav, .as-personal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .as-nav { margin-top: 14px; }
-.as-hint { padding: 8px 12px; font-size: 12px; }
 .as-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin: 14px 12px 2px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
@@ -42,7 +44,6 @@
 }
 
 .as-nav button.selected, .as-personal button.selected { font-weight: 640; }
-.as-nav button:disabled { border-style: dashed; border-color: var(--line); }
 .as-personal { margin-top: auto; padding-top: 28px; }
 .as-personal .as-menu > button > svg:last-child { margin-inline-start: auto; }
 .as-personal > button { padding-inline: 9px; }
@@ -108,7 +109,7 @@
 @media (min-width: 760px) and (max-width: 1080px) {
   .as-nav button, .as-personal > button, .as-personal .as-menu > button { justify-content: center; padding-inline: 0; }
   .as-nav button span, .as-personal .as-account, .as-personal .as-menu > button > :not(:first-child),
-  .as-hint, .as-identity .as-brand span { display: none; }
+  .as-group svg, .as-identity .as-brand span { display: none; }
   .as-identity { margin: 0; justify-content: center; }
   .as-group { height: 1px; font-size: 0; padding-top: 0; margin: 8px; }
 }

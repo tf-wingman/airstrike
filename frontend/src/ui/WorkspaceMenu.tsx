@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Blocks, Box, Check, ChevronDown, ChevronsUpDown, CircleUserRound, GitCommitHorizontal,
-  Layers, ListChecks, Palette, Play, Plus, X,
+  Layers, ListChecks, LockKeyhole, Palette, Play, Plus, X,
 } from 'lucide-react'
 import { themes, type Theme } from '../theme'
 import './menu.css'
@@ -93,12 +93,12 @@ export function Navigation({ section, product, navigate, close, theme, setTheme,
     </div>
     <nav aria-label="Products and testing" className="as-nav">
       <button {...item('projects')} aria-label="Products" title="Products"><Blocks size={18} /><span>Products</span></button>
-      <div className="as-group">Workspace</div>
+      <div className="as-group">Workspace{!product && <LockKeyhole size={13} />}</div>
       {workspace.map(({ section: name, name: label, Icon }) =>
-        <button key={name} {...item(name)} aria-label={label} title={label} disabled={!product}>
+        <button key={name} {...item(name)} aria-label={label}
+          title={product ? label : 'Select a product first'} disabled={!product}>
           <Icon size={18} /><span>{label}</span>
         </button>)}
-      {!product && <p className="as-hint muted">Select a product to open its workspace.</p>}
     </nav>
     <div className="as-personal">
       <Menu name="Theme" trigger={<>
@@ -156,8 +156,8 @@ export function ProductPicker({ product, products, selectProduct, navigate }: Pi
     </Menu>
     <span className="as-revision muted" title={source || undefined}>
       {source ? <>
-        <GitCommitHorizontal size={17} /><span className="sr-only">Source revision</span>
-        <code>{source.slice(0, 9)}</code>
+        <GitCommitHorizontal size={17} />Source
+        <code>{source.slice(0, 12)}</code>
       </> : product.source ? 'Revision unavailable' : 'External target'}
     </span>
   </div>
