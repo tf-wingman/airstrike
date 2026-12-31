@@ -57,6 +57,7 @@ fn inputs(obligations: &[Obligation]) -> Result<String> {
             .map(|o| {
                 (
                     &o.id,
+                    o.identity(),
                     &o.method,
                     &o.implementation,
                     &o.boundary,
@@ -378,6 +379,9 @@ mod tests {
         assert!(index.verified_links(&case, &changed).is_err());
         changed = plan.clone();
         changed.obligations[0].expected = "new result".into();
+        assert!(index.verified_links(&case, &changed).is_err());
+        changed = plan.clone();
+        changed.obligations[0].actor = "Another operator".into();
         assert!(index.verified_links(&case, &changed).is_err());
         changed = plan.clone();
         changed.selected.clear();
