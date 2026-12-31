@@ -55,11 +55,7 @@ impl Assignment {
             for step in &row.steps {
                 for check in &step.checks {
                     let at = format!("{} / {id} / {}", case.id, check.id);
-                    if check.expected.is_none()
-                        || [&check.observed, &check.comparison, &check.evidence]
-                            .iter()
-                            .any(|v| v.trim().is_empty())
-                    {
+                    if row.unresolved.contains(&check.id) {
                         gaps.push(format!(
                             "{at} needs an observation, comparison, expectation and evidence."
                         ));

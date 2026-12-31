@@ -199,11 +199,11 @@ pub fn schema() -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::assignment::tests::sample;
 
-    fn proposal() -> Value {
+    pub(crate) fn proposal() -> Value {
         json!({
             "case_id":"save","revision":3,"runner":"pytest",
             "code":"def exercise(probe):\n    probe.check('title', read_title())",

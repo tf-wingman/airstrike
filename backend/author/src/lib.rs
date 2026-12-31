@@ -2,5 +2,9 @@
 
 mod assignment;
 pub mod proposal;
+pub mod render;
 
 pub use assignment::Assignment;
+
+#[cfg(all(test, target_os = "linux"))]
+mod native_tests;

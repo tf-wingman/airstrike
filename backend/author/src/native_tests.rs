@@ -1,0 +1,113 @@
+//! Opt in on Linux with cargo test -p airstrike-author -- --ignored.
+//! Exercise only fixed development fixtures through the worker sandbox.
+use airstrike_runner::{Binding, Invocation, Outcome, RunProfile};
+use airstrike_sandbox as sandbox;
+use serde_json::json;
+use std::{fs, path::Path, time::Duration};
+use tokio::sync::watch;
+
+use super::{Assignment, assignment::tests::sample, proposal::tests::proposal, render::render};
+
+async fn invoke(root: &Path, cmd: Invocation) -> sandbox::Outcome {
+    let mut request = sandbox::Invocation::new(
+        root.to_owned(),
+        None,
+        cmd.program,
+        cmd.args,
+        Duration::from_secs(60),
+    );
+    request.outputs = cmd.report.into_iter().chain(cmd.events).collect();
+    request.env = cmd.env;
+    request.inputs = cmd.files;
+    let (_tx, rx) = watch::channel(false);
+    let output = sandbox::run(&request, rx).await.unwrap();
+    assert!(
+        output.issues.is_empty() && !output.truncated && output.cleanup_error.is_none(),
+        "{output:?}"
+    );
+    output
+}
+
+async fn exercise(runner: &str, code: &str) {
+    let mut input = proposal();
+    input["runner"] = json!(runner);
+    input["code"] = json!(code);
+    input["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"variant_id":"named","check_ids":["title"],"targets":["local"]}));
+    let job = Assignment::prepare(sample(), &[], |_| unreachable!()).unwrap();
+    let output = render(&job, &serde_json::from_value(input).unwrap(), &["local"]).unwrap();
+    let profile: RunProfile = serde_json::from_str(
+        output
+            .files
+            .iter()
+            .find(|(path, _)| path.starts_with("profiles/"))
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    let bindings: Vec<Binding> =
+        serde_json::from_str(&output.files[&format!("bindings/{}.json", profile.id)]).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    for (name, value) in output.files {
+        let path = temp.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, value).unwrap();
+    }
+    let selection: Vec<_> = bindings.iter().map(|b| b.native_id.clone()).collect();
+    let list = invoke(temp.path(), profile.collection().unwrap()).await;
+    assert_eq!(list.code, Some(0), "{list:?}");
+    let discovered = profile.discover(&list.stdout).unwrap();
+    assert_eq!(discovered.len(), 2);
+    assert!(
+        selection.iter().all(|id| discovered.contains(id)),
+        "{discovered:?} != {selection:?}"
+    );
+    let run = invoke(temp.path(), profile.execution(&selection).unwrap()).await;
+    // An intentional mismatch in the second row must survive the failure.
+    assert_ne!(run.code, Some(0), "{run:?}");
+    let parsed = profile.parse(
+        &selection,
+        &run.stdout,
+        run.files.get("junit.xml").map(String::as_str),
+        run.files.get("events.jsonl").map(String::as_str),
+    );
+    assert!(
+        parsed.issues.is_empty() && parsed.unknown.is_empty(),
+        "{parsed:?} {run:?}"
+    );
+    assert_eq!(parsed.attempts.len(), 2, "{run:?}");
+    for b in bindings {
+        let result = parsed
+            .attempts
+            .iter()
+            .find(|a| a.native_id == b.native_id)
+            .unwrap();
+        let verdict = if b.variant_id == "empty" {
+            Outcome::Passed
+        } else {
+            Outcome::Failed
+        };
+        assert_eq!(result.outcome, verdict, "{run:?}");
+        assert_eq!(result.observations.len(), 1, "{run:?}");
+        let o = &result.observations[0];
+        assert_eq!(o.check_id, "title");
+        assert_eq!(o.step_id, "send");
+        assert_eq!(o.actual, json!(null));
+        assert_eq!(o.outcome, verdict);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Linux worker with pytest"]
+async fn generated_pytest_selectors_and_assertions() {
+    exercise(
+        "pytest",
+        r#"def exercise(probe):
+    assert (probe.fixtures / "sample.json").is_file()
+    probe.check("title", None)
+"#,
+    )
+    .await;
+}
