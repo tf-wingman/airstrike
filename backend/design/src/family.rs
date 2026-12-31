@@ -230,6 +230,7 @@ pub(crate) mod tests {
             ("implementation", json!("service")),
             ("fixtures", json!({"data":"1"})),
             ("failure_check", json!("removed")),
+            ("failure_check", json!("saved must equal the original name")),
         ] {
             let mut changed = case.clone();
             changed[key] = bad;
