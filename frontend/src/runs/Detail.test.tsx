@@ -25,6 +25,37 @@ it('keeps millisecond precision in short attempts and long parallel runs', () =>
   ])
 })
 
+it('reviews saved evidence on request and drops stale answers without rewriting original counts', async () => {
+  const user = userEvent.setup()
+  let reviews = 0
+  const counts = { selected: 2, attempts: 2, trials: 0, required_gaps: 2, required_obligations: 2 }
+  const saved = { ...run, status: 'completed', source_revision: 'source', counts,
+    result: { results: [], elapsed_ms: 55, runner_ms: 21, issues: [], unknown: [] } }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    expect(init.method).toBe('GET')
+    if (!url.endsWith('/review?generation=7')) return Response.json(saved)
+    reviews++
+    if (reviews === 2) return Response.json({ error: 'The target build changed.' }, { status: 409 })
+    return Response.json({ ...saved, generation: reviews === 1 ? 7 : 8,
+      counts: { ...counts, required_gaps: 1 }, unavailable_count: 1,
+      obligations: { 'refusal': [], 'fresh-read': ['Missing process record'] } })
+  }))
+  render(<Runs {...page({ run: 'r1' })} />)
+  const review = await screen.findByRole('button', { name: 'Review release evidence' })
+  expect(reviews).toBe(0)
+  await user.click(review)
+  expect(await screen.findByText('At review · Required evidence gaps · 1 of 2')).toBeTruthy()
+  expect(screen.getByText('fresh-read · Missing process record')).toBeTruthy()
+  expect(screen.getByText('1 unavailable evidence file')).toBeTruthy()
+  expect(screen.queryByText(/refusal/)).toBeNull()
+  await user.click(review)
+  expect(await screen.findByText('The target build changed.')).toBeTruthy()
+  expect(screen.queryByText(/At review/)).toBeNull()
+  await user.click(review)
+  expect(await screen.findByText('The review refers to another run revision.')).toBeTruthy()
+  expect(screen.getByText('Required evidence gaps · 2 of 2')).toBeTruthy()
+})
+
 it('finds assignments by frozen title while retaining their distinct IDs and variants', async () => {
   const user = userEvent.setup()
   const selected = ['case-a', 'case-b', 'case-c'].map(case_id => ({ case_id, variant_id: 'viewer' }))

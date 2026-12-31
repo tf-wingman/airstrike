@@ -5,6 +5,7 @@ import { pageOf, pageRows, Paging } from '../Paging'
 import type { ResolvedCase } from '../suites/records'
 import type { PageProps } from '../types'
 import { Attempts } from './Attempts'
+import { EvidenceReview } from './EvidenceReview'
 import { Reports } from './Reports'
 import { Issues, SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
@@ -170,6 +171,8 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
         {run.parser_revision && <p>Latest report parser · <code>{run.parser_revision}</code></p>}
       </div>
       {run.files.length > 0 && <Reports key={run.generation} run={run} path={path} />}
+      {run.counts && result && run.status === 'completed' && run.generation > 0 &&
+        <EvidenceReview key={path + '/' + run.generation} run={run} path={path} />}
       {!!run.unavailable?.length && <div className="error"><Issues title="Unavailable evidence" items={run.unavailable} inline /></div>}
       {!!result?.issues.length && <div className="notice"><Issues title="Run issues" items={result.issues} /></div>}
       {!!result?.unknown.length && <div className="notice"><Issues title="Unmatched results" items={result.unknown} inline /></div>}
