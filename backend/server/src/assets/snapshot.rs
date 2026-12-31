@@ -24,6 +24,8 @@ pub(crate) struct Tree {
     pub journey_sources: BTreeMap<String, String>,
     pub profiles: Vec<RunProfile>,
     pub bindings: Vec<Binding>,
+    #[serde(skip)]
+    pub(crate) bindings_unavailable: bool,
     pub accepted: BTreeMap<String, u32>,
     pub design_digests: BTreeMap<String, String>,
     pub diagnostics: BTreeMap<String, Vec<Diagnostic>>,
@@ -57,6 +59,7 @@ impl Tree {
         tree.link_reviews(repo, decisions);
         tree.link_journeys();
         if let Err(error) = bindings::load(repo, &mut tree) {
+            tree.bindings_unavailable = true;
             tree.issues
                 .push(format!("Cannot verify test bindings: {error:#}"));
         }
@@ -140,11 +143,13 @@ impl Tree {
         for index in 0..self.procedures.len() {
             let procedure = &self.procedures[index];
             let id = procedure.execution_id();
+            if !conflicts.contains(&id) {
+                // A stale pin can still link a reviewer to the original procedure.
+                self.journey_sources
+                    .insert(id.clone(), procedure.id.clone());
+            }
             match self.journey(procedure, &id, &conflicts) {
-                Ok(case) => {
-                    self.journey_sources.insert(id, procedure.id.clone());
-                    self.journeys.push(case);
-                }
+                Ok(case) => self.journeys.push(case),
                 Err(error) => self.journey_gap(id, procedure.id.clone(), &error),
             }
         }
@@ -327,6 +332,7 @@ mod tests {
         review.revision = 2;
         assert!(review.validate(&repo).is_err());
         assert_eq!(current.procedures.len(), 1);
+        assert_eq!(current.journey_sources["journey.journey"], "journey");
         assert!(current.journeys.is_empty());
         assert!(
             current.diagnostics["journey.journey"][0]
@@ -363,6 +369,7 @@ mod tests {
             .unwrap();
         let conflicted = Tree::load(&repo, Some(collision), Decisions::new()).unwrap();
         assert!(conflicted.journeys.is_empty());
+        assert!(conflicted.journey_sources.is_empty());
         assert_eq!(conflicted.cases.len(), 1);
         assert!(
             conflicted

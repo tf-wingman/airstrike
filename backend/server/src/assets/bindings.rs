@@ -2,7 +2,7 @@
 //! Check the design that was present when the binding file was committed.
 //! All variants of a family in one file share that comparison.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::{Case, Procedure};
 use airstrike_repo::Repo;
@@ -12,6 +12,15 @@ use anyhow::{Context, Result, ensure};
 use super::{Tree, design_digest};
 
 type History = BTreeMap<String, (usize, String)>;
+type StaleBindings = BTreeMap<(String, u32, String), String>;
+
+fn variant(binding: &Binding) -> (String, u32, String) {
+    (
+        binding.case_id.clone(),
+        binding.revision,
+        binding.variant_id.clone(),
+    )
+}
 
 struct Inputs<'a> {
     repo: &'a Repo,
@@ -45,11 +54,17 @@ pub(super) fn load(repo: &Repo, tree: &mut Tree) -> Result<()> {
         return Ok(());
     }
     // One history traversal for the snapshot, independent of the variant count.
+    let history = repo.last_changed(&tree.revision, &paths)?;
+    ensure!(
+        history.len() == paths.len(),
+        "Incomplete binding or design history."
+    );
+    let executable: BTreeSet<_> = tree.journeys.iter().map(|case| &case.id).collect();
     let inputs = Inputs {
         repo,
         designs: &tree.design_digests,
         revision: &tree.revision,
-        history: repo.last_changed(&tree.revision, &paths)?,
+        history,
         cases: tree
             .cases
             .iter()
@@ -59,23 +74,33 @@ pub(super) fn load(repo: &Repo, tree: &mut Tree) -> Result<()> {
             .procedures
             .iter()
             .map(|p| (p.execution_id(), p))
-            .filter(|(id, _)| tree.journey_sources.contains_key(id))
+            .filter(|(id, _)| executable.contains(id))
             .collect(),
     };
+    let mut stale = StaleBindings::new();
     for path in files {
-        if let Err(error) = inputs.attach(path, &mut tree.bindings, &mut tree.issues) {
+        if let Err(error) = inputs.attach(path, &mut tree.bindings, &mut stale) {
             tree.issues.push(format!("{path}: {error:#}"));
         }
     }
+    // Reimplementation writes a new profile. Old files remain as history;
+    // only variants that still lack a current binding need attention.
+    for binding in &tree.bindings {
+        stale.remove(&variant(binding));
+    }
+    tree.issues
+        .extend(stale.into_values().collect::<BTreeSet<_>>());
     Ok(())
 }
 
 impl Inputs<'_> {
-    fn attach(&self, path: &str, valid: &mut Vec<Binding>, issues: &mut Vec<String>) -> Result<()> {
-        let bound = self
-            .history
-            .get(path)
-            .context("Cannot establish the binding revision.")?;
+    fn attach(
+        &self,
+        path: &str,
+        valid: &mut Vec<Binding>,
+        stale: &mut StaleBindings,
+    ) -> Result<()> {
+        let bound = &self.history[path];
         let bindings: Vec<Binding> = serde_json::from_slice(&self.repo.read(self.revision, path)?)?;
         for binding in &bindings {
             binding.validate()?;
@@ -83,20 +108,21 @@ impl Inputs<'_> {
         let mut checked = BTreeMap::new();
         for binding in bindings {
             let key = (binding.case_id.clone(), binding.revision);
-            let keep = checked
+            match checked
                 .entry(key)
-                .or_insert_with(|| match self.matches(&binding, bound) {
-                    Ok(current) => current,
-                    Err(error) => {
-                        issues.push(format!(
+                .or_insert_with(|| self.matches(&binding, bound))
+            {
+                Ok(true) => valid.push(binding),
+                Ok(false) => (),
+                Err(error) => {
+                    stale.insert(
+                        variant(&binding),
+                        format!(
                             "{path}: {} revision {}. {error:#}",
                             binding.case_id, binding.revision
-                        ));
-                        false
-                    }
-                });
-            if *keep {
-                valid.push(binding);
+                        ),
+                    );
+                }
             }
         }
         Ok(())
@@ -323,6 +349,29 @@ mod tests {
             repo.commit(&revision, "Designer", "Restore", &originals)?;
             assert_eq!(load()?.bindings.len(), 2);
         }
+        let revised = repo.commit(
+            &repo.head()?,
+            "Designer",
+            "Change setup",
+            &[fixture("Published")],
+        )?;
+        let mut replacement = binding("read", "status");
+        replacement["profile_id"] = json!("replacement");
+        repo.commit(
+            &revised,
+            "Writer",
+            "Reimplement read after setup changed",
+            &[Change::write(
+                "bindings/replacement.json",
+                json!([replacement]).to_string(),
+            )],
+        )?;
+        let updated = load()?;
+        assert!(!updated.bindings_unavailable);
+        assert_eq!(updated.bindings.len(), 1);
+        assert_eq!(updated.bindings[0].profile_id, "replacement");
+        assert_eq!(updated.issues.len(), 1, "{:?}", updated.issues);
+        assert!(updated.issues[0].contains("journey.view"));
         let invalid = repo.commit(
             &repo.head()?,
             "Designer",
