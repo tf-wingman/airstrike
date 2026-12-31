@@ -418,6 +418,55 @@ fn automated(script: &str) -> Vec<Change> {
 
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn budgets_govern_execution_but_target_access_also_applies_to_review(db: PgPool) {
+    let mut other = description(true);
+    other["id"] = json!("other");
+    let f = Fixture::new(
+        db,
+        &[
+            case(true),
+            Change::write("cases/other.json", other.to_string()),
+        ],
+    )
+    .await;
+    let mut selection = f.selection();
+    selection["selected"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"case_id":"other","variant_id":"default"}));
+    let run = f.post("/runs", selection).await;
+    let path = format!("/runs/{}", run["id"].as_str().unwrap());
+    f.done(&path).await;
+    let review = format!("{path}/review?generation=1");
+    let original = f.get(&review).await;
+    assert_eq!(original["counts"]["cases"], 2);
+
+    let mut settings = f.app.project(f.project).await.unwrap().settings;
+    settings.budget.timeout_secs = 10;
+    settings.budget.parallel = 2;
+    settings.budget.runner_secs = 15;
+    settings.budget.max_cases = 1;
+    ok(&f.router, "PUT", &f.root, json!(settings)).await;
+    assert_eq!(f.get(&review).await, original);
+    let retry = format!("{}{path}/control", f.root);
+    let command = json!({"action":"retry","generation":1});
+    assert_eq!(
+        send(&f.router, "POST", &retry, command.clone()).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    settings.budget.max_cases = 10;
+    ok(&f.router, "PUT", &f.root, json!(settings)).await;
+    assert_eq!(
+        send(&f.router, "POST", &retry, command).await.0,
+        StatusCode::CONFLICT
+    );
+    settings.targets.retain(|id| id != "local");
+    ok(&f.router, "PUT", &f.root, json!(settings)).await;
+    assert_eq!(f.file(&review).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn a_manual_target_records_its_own_build_and_never_dispatches_a_runner(db: PgPool) {
     let f = Fixture::new(db, &[case(true)]).await;
     let mut request = f.selection();

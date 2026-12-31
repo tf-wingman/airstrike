@@ -322,22 +322,27 @@ impl Frozen {
         let settings = &project.settings;
         let targets =
             selection.authorize(&app.targets, &settings.targets, settings.budget.max_cases)?;
-        if self.campaign.targets != targets
-            || self.routes != routes(app, &targets)
-            || self.include != settings.include
-            || self.inputs != settings.inputs
-            || self.exclude != settings.exclude
-            || self.inspect_tests != settings.inspect_tests
+        if !self.same_inputs(app, project, &targets)
             || self.campaign.limits != limits(project)
             || self.version != env!("CARGO_PKG_VERSION")
-            || self.package_sha256.is_some()
-                != (!manual_only(&targets) && app.package(project).is_some())
         {
             return Err(Error::conflict(
                 "The target, scope or execution configuration changed. Start a new run.",
             ));
         }
         Ok(())
+    }
+
+    fn same_inputs(&self, app: &App, project: &Project, targets: &[Target]) -> bool {
+        let settings = &project.settings;
+        self.campaign.targets == targets
+            && self.routes == routes(app, targets)
+            && self.include == settings.include
+            && self.inputs == settings.inputs
+            && self.exclude == settings.exclude
+            && self.inspect_tests == settings.inspect_tests
+            && self.package_sha256.is_some()
+                == (!manual_only(targets) && app.package(project).is_some())
     }
 
     /// Keep the original scope, test code and bindings. Only the acceptance
@@ -348,7 +353,13 @@ impl Frozen {
         project: &Project,
         selection: &Selection,
     ) -> Result<ReportMeta> {
-        self.authorize(app, project, selection)?;
+        selection.validate()?;
+        let targets = selection.authorized_targets(&app.targets, &project.settings.targets)?;
+        if !self.same_inputs(app, project, &targets) {
+            return Err(Error::conflict(
+                "The target or product scope differs from the saved run.",
+            ));
+        }
         let campaign = &self.campaign;
         let tree = assets::tree(app, project.id, Some(&campaign.test_revision)).await?;
         if tree.bindings_unavailable

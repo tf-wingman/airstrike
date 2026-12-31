@@ -65,6 +65,15 @@ impl Selection {
                 "The selection exceeds the {max_cases} case limit."
             )));
         }
+        self.authorized_targets(pool, allowed)
+    }
+
+    /// A saved run can still be reviewed after the dispatch budget changes.
+    pub(super) fn authorized_targets(
+        &self,
+        pool: &[Target],
+        allowed: &[String],
+    ) -> Result<Vec<Target>> {
         self.targets
             .iter()
             .map(|id| {
