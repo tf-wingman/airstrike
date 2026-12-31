@@ -64,7 +64,7 @@ waits for an earlier item.
 | --- | --- |
 | A worker stopped | Review the inputs. Choose **Retry stage** to continue. |
 | A decision lacks an observation method or a time estimate | Choose **Reassess scope**. The selected work can change. |
-| Some case descriptions are missing | Choose **Retry missing descriptions**. AirStrike keeps unchanged cases and can update procedure links. |
+| Some case descriptions are missing | Choose **Retry missing descriptions**. AirStrike keeps valid cases with unchanged inputs. It can revise invalid generated cases and update procedure links. User edits stay intact. |
 | Some executable tests are missing | Choose **Retry missing tests**. AirStrike keeps valid bindings. |
 | The instructions need to change | Choose **Request changes** and describe the change. |
 

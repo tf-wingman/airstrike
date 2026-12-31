@@ -249,6 +249,7 @@ impl Design {
         );
         work.id.clone_from(&case.id);
         work.suite_id.clone_from(&case.suite_id);
+        work.revision = case.revision;
         let saved = self
             .families
             .get_mut(&case.id)
@@ -262,7 +263,6 @@ impl Design {
                     && saved.behavior_digest == behavior(case)?,
                 "Case changed outside this stage. Confirm its check links."
             );
-            work.revision = case.revision;
             work.validate_case(case, &saved.links)?;
             // Refresh the derived links only. A new revision still needs new
             // executable bindings and separate user acceptance.
@@ -276,9 +276,12 @@ impl Design {
                 same_plan,
                 "Scope changed for a user-managed case. Confirm its check links."
             );
+            work.validate_case(case, &saved.links)?;
             return Ok(false);
         }
-        if !revise && same_plan {
+        // A saved draft can predate a required observation in this method.
+        // Only generated records can be revised on a retry.
+        if !revise && same_plan && work.validate_case(case, &saved.links).is_ok() {
             return Ok(false);
         }
         work.revision = case
@@ -652,6 +655,66 @@ mod tests {
         assert_eq!(index.verified_links(&case, &plan).unwrap(), updated);
     }
 
+    fn saved_case(job: &Assignment) -> (Case, Link) {
+        let (_, record, mut link) = crate::family::tests::fixture();
+        let mut case = Case::parse(&record.to_string()).unwrap();
+        let row = &job.obligations[0];
+        case.id.clone_from(&job.id);
+        case.suite_id.clone_from(&job.suite_id);
+        case.revision = job.revision;
+        case.method.clone_from(&row.method);
+        case.implementation.clone_from(&row.implementation);
+        case.obligation_ids = vec![row.id.clone()];
+        link.obligation_id.clone_from(&row.id);
+        (case, link)
+    }
+
+    #[test]
+    fn retry_an_obsolete_generated_design_without_replacing_user_edits() {
+        let plan = select(
+            "s",
+            "r",
+            1,
+            10,
+            vec![Obligation {
+                method: "schedule".into(),
+                ..item("viewer")
+            }],
+            vec![],
+        );
+        let mut index = Design::new("s".into());
+        let empty = BTreeMap::new();
+        let job = index
+            .pending(&plan, &BTreeMap::new(), &empty, false)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let (mut case, link) = saved_case(&job);
+        case.parameters = serde_json::from_value(
+            airstrike_methods::method("schedule")
+                .unwrap()
+                .example
+                .clone(),
+        )
+        .unwrap();
+        // A previous catalog accepted this schedule without the two signals.
+        index.record(&job, &case, vec![link]).unwrap();
+        let cases = BTreeMap::from([(job.id.clone(), case.clone())]);
+        assert!(index.verified_links(&case, &plan).is_err());
+        let pending = index.pending(&plan, &cases, &empty, false).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, case.id);
+        assert_eq!(pending[0].revision, case.revision + 1);
+        index.families.get_mut(&case.id).unwrap().user_managed = true;
+        assert!(
+            index
+                .pending(&plan, &cases, &empty, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(index.gaps.iter().any(|g| g.contains("pause")));
+    }
+
     #[test]
     fn keep_user_changes_and_only_revise_affected_cases() {
         let mut plan = select("s", "r", 1, 10, vec![item("one")], vec![]);
@@ -662,12 +725,8 @@ mod tests {
             .unwrap()
             .pop()
             .unwrap();
-        let case: Case = serde_json::from_value(serde_json::json!({
-            "schema_version":1,"revision":1,"id":job.id,"suite_id":job.suite_id,
-            "title":"Read file","obligation_ids":plan.selected
-        }))
-        .unwrap();
-        index.record(&job, &case, vec![]).unwrap();
+        let (case, link) = saved_case(&job);
+        index.record(&job, &case, vec![link]).unwrap();
         let mut cases = BTreeMap::from([(job.id.clone(), case)]);
         plan.obligations[0].estimate_secs = Some(3);
         assert!(

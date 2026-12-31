@@ -87,7 +87,7 @@ function gapRetry(item: Assignment) {
   if (item.instruction.trim()) return
   if (item.stage === 'describe') return {
     label: 'Retry missing descriptions',
-    detail: 'AirStrike keeps saved case families with unchanged inputs. Procedure links can change.',
+    detail: 'AirStrike keeps valid cases with unchanged inputs. It can revise invalid generated cases. It preserves user edits. Procedure links can change.',
   }
   if (item.stage === 'implement') return {
     label: 'Retry missing tests',
