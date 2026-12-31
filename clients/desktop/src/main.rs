@@ -4,8 +4,8 @@ use airstrike_desktop::app::Desktop;
 use clap::Parser;
 use eframe::egui::ViewportBuilder;
 
-/// Open the native AirStrike workspace. Set AIRSTRIKE_TOKEN or
-/// AIRSTRIKE_TOKEN_FILE to connect immediately, or sign in from the window.
+/// Open the native AirStrike workspace. Shared servers open directly.
+/// For sign-in use AIRSTRIKE_TOKEN, AIRSTRIKE_TOKEN_FILE or the window.
 #[derive(Parser)]
 #[command(version)]
 struct Options {

@@ -83,6 +83,10 @@ impl<S: 'static> Network<S> {
         self.pending.contains_key(&slot)
     }
 
+    pub fn has_credentials(&self) -> bool {
+        self.client.has_credentials()
+    }
+
     pub fn cancel(&mut self, slot: Slot) {
         if let Some((_, task)) = self.pending.remove(&slot) {
             task.abort();

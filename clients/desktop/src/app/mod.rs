@@ -12,7 +12,6 @@ use eframe::egui::{
     TextEdit, Ui,
 };
 use std::{
-    env,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -93,22 +92,12 @@ impl Desktop {
             error: None,
             session: None,
         };
-        if env::var_os("AIRSTRIKE_TOKEN").is_some() || env::var_os("AIRSTRIKE_TOKEN_FILE").is_some()
-        {
-            match airstrike_sdk::token_from_env() {
-                Ok(token) => {
-                    app.token = token;
-                    app.connect(ctx);
-                }
-                Err(e) => app.error = Some(e.to_string()),
-            }
-        }
+        app.connect(ctx, Client::from_env_at(app.url.trim()));
         app
     }
 
-    fn connect(&mut self, ctx: &Context) {
-        let token = std::mem::take(&mut self.token);
-        match Client::new(self.url.trim(), token.trim()) {
+    fn connect(&mut self, ctx: &Context, client: Result<Client, Error>) {
+        match client {
             Ok(client) => {
                 self.error = None;
                 self.url = client.base_url().to_owned();
@@ -139,35 +128,6 @@ impl Desktop {
                             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                                 navigation::brand(ui);
                                 ui.add_space(14.);
-                                ui.heading("Connect to a server");
-                                ui.weak("Use your AirStrike access token for this session.");
-                                ui.add_space(8.);
-                                ui.add_enabled_ui(!pending, |ui| {
-                                    let name = ui.strong("Server URL");
-                                    ui.add(
-                                        TextEdit::singleline(&mut self.url)
-                                            .desired_width(f32::INFINITY)
-                                            .hint_text(airstrike_sdk::DEFAULT_URL),
-                                    )
-                                    .labelled_by(name.id);
-                                    let label = ui.strong("Access token");
-                                    let response = ui
-                                        .add(
-                                            TextEdit::singleline(&mut self.token)
-                                                .password(true)
-                                                .desired_width(f32::INFINITY),
-                                        )
-                                        .labelled_by(label.id);
-                                    if response.lost_focus()
-                                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                    {
-                                        submit = true;
-                                    }
-                                });
-                                if let Some(error) = &self.error {
-                                    ui.colored_label(ui.visuals().error_fg_color, error);
-                                }
-                                ui.add_space(10.);
                                 if pending {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
@@ -176,22 +136,46 @@ impl Desktop {
                                             self.session = None;
                                         }
                                     });
-                                } else {
-                                    let button = Button::new((
-                                        egui::Atom::grow(),
-                                        RichText::new("Connect")
-                                            .color(ui.visuals().selection.stroke.color),
-                                        egui::Atom::grow(),
-                                    ))
-                                    .fill(ui.visuals().hyperlink_color)
-                                    .min_size(egui::vec2(ui.available_width(), 35.));
-                                    submit |= ui
-                                        .add_enabled(
-                                            !self.token.is_empty() && !self.url.is_empty(),
-                                            button,
-                                        )
-                                        .clicked();
+                                    return;
                                 }
+                                ui.heading("Connect to a server");
+                                ui.weak("Leave the token blank for shared access.");
+                                ui.add_space(8.);
+                                let name = ui.strong("Server URL");
+                                ui.add(
+                                    TextEdit::singleline(&mut self.url)
+                                        .desired_width(f32::INFINITY)
+                                        .hint_text(airstrike_sdk::DEFAULT_URL),
+                                )
+                                .labelled_by(name.id);
+                                let label = ui.strong("Access token");
+                                let response = ui
+                                    .add(
+                                        TextEdit::singleline(&mut self.token)
+                                            .password(true)
+                                            .desired_width(f32::INFINITY),
+                                    )
+                                    .labelled_by(label.id);
+                                if response.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                {
+                                    submit = true;
+                                }
+                                if let Some(error) = &self.error {
+                                    ui.colored_label(ui.visuals().error_fg_color, error);
+                                }
+                                ui.add_space(10.);
+                                let button = Button::new((
+                                    egui::Atom::grow(),
+                                    RichText::new("Connect")
+                                        .color(ui.visuals().selection.stroke.color),
+                                    egui::Atom::grow(),
+                                ))
+                                .fill(ui.visuals().hyperlink_color)
+                                .min_size(egui::vec2(ui.available_width(), 35.));
+                                submit |= ui
+                                    .add_enabled(!self.url.trim().is_empty(), button)
+                                    .clicked();
                             });
                         });
                     ui.add_space(12.);
@@ -199,7 +183,13 @@ impl Desktop {
                 });
             });
         if submit && !pending {
-            self.connect(ui.ctx());
+            let token = std::mem::take(&mut self.token);
+            let client = if token.is_empty() {
+                Client::open(self.url.trim())
+            } else {
+                Client::new(self.url.trim(), token.trim())
+            };
+            self.connect(ui.ctx(), client);
         }
     }
 
@@ -335,6 +325,10 @@ impl Session {
     fn failed(&mut self, slot: Slot, error: Error) {
         if slot == Slot::Login || error.is_unauthorized() {
             self.signed_out = true;
+            if slot == Slot::Login && error.is_unauthorized() && !self.net.has_credentials() {
+                self.error = Some("This server requires an access token.".into());
+                return;
+            }
         } else if matches!(slot, Slot::Snapshot | Slot::Events)
             && (error.is_forbidden() || error.status() == Some(404))
         {
@@ -612,7 +606,12 @@ impl Session {
                         {
                             self.toggle_chat();
                         }
-                        if ui.button("Sign out").clicked() {
+                        let disconnect = if self.net.has_credentials() {
+                            "Sign out"
+                        } else {
+                            "Switch server"
+                        };
+                        if ui.button(disconnect).clicked() {
                             self.error = None;
                             self.signed_out = true;
                         }
@@ -635,6 +634,9 @@ impl Session {
                         (p.green, "Connected")
                     };
                     ui.colored_label(rgb(color), message);
+                    if !self.net.has_credentials() {
+                        ui.weak("Shared access");
+                    }
                     ui.weak(url);
                     if let Some(me) = &self.me {
                         ui.weak(format!("•   {}", me.name));
@@ -753,6 +755,43 @@ mod tests {
         owner.selected = Some(detail.target.id);
         owner.work.detail = Some(Arc::new(detail));
         owner
+    }
+
+    #[test]
+    fn shared_access_skips_the_token_prompt_and_offers_server_switching() {
+        let ctx = Context::default();
+        let url = airstrike_sdk::DEFAULT_URL;
+        let client = Client::open(url).unwrap();
+        let mut app = Desktop {
+            appearance: Appearance::read(None, &ctx),
+            url: url.into(),
+            token: String::new(),
+            error: None,
+            session: Some(Session::new(
+                Network::new(&ctx, client),
+                Theme::MaterialLight,
+            )),
+        };
+        let labels = |app: &mut Desktop| {
+            let mut frame = ctx.run_ui(Default::default(), |ui| app.draw(ui));
+            frame.textures_delta.clear();
+            frame
+                .shapes
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let pending = labels(&mut app);
+        assert!(pending.iter().any(|label| label == "Connecting…"));
+        assert!(!pending.iter().any(|label| label == "Access token"));
+        app.session.as_mut().unwrap().me = Some(Me::default());
+        let connected = labels(&mut app);
+        assert!(connected.iter().any(|label| label == "Switch server"));
+        assert!(connected.iter().any(|label| label == "Shared access"));
+        assert!(!connected.iter().any(|label| label == "Sign out"));
     }
 
     #[test]
