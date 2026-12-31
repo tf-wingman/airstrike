@@ -2,7 +2,7 @@
 //! support code and spread a limited number of turns across components.
 
 use airstrike_discovery::{Inventory, excerpt};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -135,10 +135,10 @@ impl Batch {
         let mut refs = BTreeMap::<&str, Vec<usize>>::new();
         for &i in &self.entries {
             let (path, line) = if index.blind {
-                let s = &index.surfaces[i];
+                let s = index.surfaces.get(i).context("Unassigned surface")?;
                 (s.path.as_str(), s.line)
             } else {
-                let t = &index.tests[i];
+                let t = index.tests.get(i).context("Unassigned test")?;
                 (t.path.as_str(), t.line)
             };
             refs.entry(path).or_default().push(line);
@@ -184,7 +184,6 @@ pub fn extract(
     let raw = excerpt(root, index, path, 1, file.lines - 1)?;
     let lines: Vec<_> = raw.lines().collect();
     let mut points: BTreeSet<usize> = anchors.iter().copied().collect();
-    points.insert(1);
     if anchors.is_empty() {
         points.extend((1..=lines.len()).step_by((lines.len() / 6).max(1)));
     }
@@ -208,7 +207,9 @@ pub fn extract(
                 .next()
                 .map(|p| p - n)
                 .unwrap_or(usize::MAX);
-            Some((before.min(after), n))
+            // Include the header after explicit anchors. A tight allowance
+            // must not spend the last bytes on imports instead of the call.
+            Some((before.min(after).min(n), n))
         })
         .collect();
     order.sort_unstable();
@@ -272,8 +273,9 @@ mod tests {
         text.push_str("send_message()\ndef test_hidden():\n  assert 'held out'\n");
         fs::write(&path, text).unwrap();
         let index = scan(root.path(), &Options::default()).unwrap();
-        let sample = extract(root.path(), &index, "app.py", &[101], 50).unwrap();
+        let sample = extract(root.path(), &index, "app.py", &[101], 26).unwrap();
         assert!(sample.partial);
+        assert_eq!(sample.lines.len(), 1);
         assert_eq!(sample.lines.get(&101).unwrap(), "send_message()");
         let full = extract(root.path(), &index, "app.py", &[], SOURCE_BYTES).unwrap();
         assert!(!full.lines.contains_key(&102));
