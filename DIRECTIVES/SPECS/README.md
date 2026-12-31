@@ -10,6 +10,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | --- | --- |
 | [Workflow](workflow.md) | How work moves from product discovery to release evidence. |
 | [Repositories](repositories.md) | What belongs to AirStrike and what belongs to each product test repository. |
+| [Inventories](inventories.md) | Which questions, testing methods and implementation methods an agent can select. |
 
 ## Product boundary
 
