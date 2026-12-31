@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AirStrike case family, version 1",
+  "description": "Draft structure. Save one case with all its explicit variants. Review and implementation readiness are checked separately.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "revision", "title", "suite_id"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "revision": {"$ref": "#/$defs/revision"},
+    "title": {"$ref": "#/$defs/text"},
+    "suite_id": {"$ref": "#/$defs/id"},
+    "obligation_ids": {"$ref": "#/$defs/ids"},
+    "guarantee": {"type": "string"},
+    "basis": {"type": "string"},
+    "risk": {"type": "string"},
+    "failure_check": {"type": "string"},
+    "open_questions": {"$ref": "#/$defs/notes"},
+    "actor": {"type": "string"},
+    "operation": {"type": "string"},
+    "boundary": {"type": "string"},
+    "real_components": {"$ref": "#/$defs/notes"},
+    "replacements": {"$ref": "#/$defs/notes"},
+    "exclusions": {"$ref": "#/$defs/notes"},
+    "method": {"type": "string"},
+    "method_version": {"const": 1, "default": 1},
+    "implementation": {"type": "string"},
+    "implementation_version": {"const": 1, "default": 1},
+    "parameters": {"type": "object"},
+    "setup": {"type": "string"},
+    "prerequisites": {"$ref": "#/$defs/notes"},
+    "resources": {"$ref": "#/$defs/notes"},
+    "fixtures": {"$ref": "#/$defs/pins"},
+    "rules": {"$ref": "#/$defs/pins"},
+    "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}},
+    "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+    "cleanup": {"type": "string"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+    "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "text": {"type": "string", "pattern": "\\S"},
+    "notes": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "pins": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/text"}
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "inputs": {"type": "object", "propertyNames": {"$ref": "#/$defs/id"}},
+        "expected": {
+          "description": "Map of check IDs to expected values for this variant.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"}
+        },
+        "setup": {"type": "string"},
+        "required": {"type": "boolean", "default": true}
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "action": {"type": "string"},
+        "actor": {"type": "string"},
+        "operation": {"type": "string"},
+        "inputs": {"$ref": "#/$defs/ids"},
+        "captures": {"$ref": "#/$defs/ids"},
+        "after": {"type": "string"},
+        "timeout_ms": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "control": {"enum": ["", "pause", "resume"]},
+        "cleanup": {"type": "boolean", "default": false},
+        "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}}
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "observed": {"type": "string"},
+        "comparison": {"type": "string"},
+        "expected": {
+          "description": "Shared literal (including null), or a single-key object naming $input, $output or $rule. Omit when supplied by variant or unresolved."
+        },
+        "evidence": {"type": "string"},
+        "required": {"type": "boolean", "default": true},
+        "manual_by": {"type": "string"},
+        "prohibited": {"type": "string"},
+        "unit": {"type": "string"},
+        "tolerance": {"type": ["number", "null"], "minimum": 0}
+      }
+    }
+  }
+}
