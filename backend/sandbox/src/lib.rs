@@ -1,6 +1,11 @@
 //! The local Linux worker runs one approved native command per private sandbox.
 //! Only the worker supplies host paths. Never deserialize an Invocation from a profile.
 
+mod capture;
+mod process;
+pub use capture::scrub;
+pub use process::run;
+
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,6 +20,8 @@ use std::{
 pub struct Invocation {
     pub test_dir: PathBuf,
     pub source_dir: Option<PathBuf>,
+    /// Worker-provisioned build files, separate from both repositories.
+    pub product_dir: Option<PathBuf>,
     pub program: String,
     pub args: Vec<String>,
     pub timeout: Duration,
@@ -42,6 +49,7 @@ impl Invocation {
         Self {
             test_dir,
             source_dir,
+            product_dir: None,
             program,
             args,
             timeout,
@@ -117,6 +125,32 @@ fn check_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn check_product(dir: &Path) -> Result<()> {
+    check_dir(dir)?;
+    let mut dirs = vec![dir.to_owned()];
+    while let Some(path) = dirs.pop() {
+        for item in std::fs::read_dir(path)? {
+            let item = item?;
+            let kind = item.file_type()?;
+            ensure!(
+                !item.file_name().as_encoded_bytes().starts_with(b"."),
+                "hidden build entry"
+            );
+            if kind.is_dir() {
+                dirs.push(item.path());
+            } else {
+                ensure!(kind.is_file(), "build must contain only regular files");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    ensure!(item.metadata()?.nlink() == 1, "linked build file");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Invocation {
     /// Check the worker's inputs before mounting any paths or starting a child.
     pub fn validate(&self) -> Result<()> {
@@ -169,6 +203,10 @@ impl Invocation {
         let mut roots = vec![&self.test_dir];
         if let Some(dir) = &self.source_dir {
             check_dir(dir)?;
+            roots.push(dir);
+        }
+        if let Some(dir) = &self.product_dir {
+            check_product(dir)?;
             roots.push(dir);
         }
         for (id, dir) in &self.resources {
