@@ -18,7 +18,7 @@ const LINE_OVERHEAD: usize = 12;
 
 /// Each candidate belongs to one assignment. Entries are indices into the
 /// surface list for blind scans and the test list for authorized test scans.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Batch {
     pub paths: Vec<String>,
     pub entries: Vec<usize>,
@@ -235,6 +235,49 @@ pub fn batches(index: &Inventory) -> Vec<Batch> {
         }
     }
     batches
+}
+
+/// Keep the original first pass intact under tight limits. When definitions
+/// are available, leave room for one follow-up per review before splitting.
+pub(crate) fn product_batches(index: &Inventory, turns: usize) -> Vec<Batch> {
+    let work = batches(index);
+    let reviews = if index.symbols.is_empty() {
+        turns
+    } else {
+        turns / 2
+    };
+    let mut spare = reviews.saturating_sub(work.len());
+    if !index.blind || spare == 0 {
+        return work;
+    }
+    let mut groups = Vec::new();
+    for batch in work {
+        if spare == 0 || batch.paths.len() == 1 {
+            groups.push(batch);
+            continue;
+        }
+        let mut group = Batch::default();
+        let mut bytes = 0;
+        // Entries follow the path order within this batch. A file with more
+        // than MAX_ENTRIES surfaces already has separate assignments.
+        let mut entries = batch.entries.into_iter().peekable();
+        for path in batch.paths {
+            let size = estimated_bytes(index, &path);
+            if spare > 0 && !group.paths.is_empty() && bytes + size > SOURCE_BYTES {
+                groups.push(std::mem::take(&mut group));
+                spare -= 1;
+                bytes = 0;
+            }
+            while let Some(i) = entries.next_if(|&i| index.surfaces[i].path == path) {
+                group.entries.push(i);
+            }
+            group.paths.push(path);
+            bytes += size;
+        }
+        debug_assert!(entries.next().is_none());
+        groups.push(group);
+    }
+    groups
 }
 
 impl Batch {
@@ -509,7 +552,11 @@ mod tests {
                 ..Default::default()
             })
             .collect();
-        let work = batches(&index);
+        for file in &mut index.files {
+            file.bytes = SOURCE_BYTES;
+        }
+        let work = product_batches(&index, 10);
+        assert_eq!(work.len(), 5);
         assert_eq!(work[0].paths, [main]);
         assert!(work[1].paths.contains(&public.into()));
         let mut ids: Vec<_> = work
@@ -577,6 +624,72 @@ mod tests {
         assert_eq!(files[0].lines.len(), 3000);
         assert!(files.iter().all(|f| !f.partial));
         assert!(files.iter().map(|f| &f.path).eq(&work[0].paths));
+    }
+
+    #[test]
+    fn surplus_turns_cover_numbered_source_lines_and_keep_tests_hidden() {
+        let root = tempfile::tempdir().unwrap();
+        let text = "value = 1\n".repeat(3000) + "def test_hidden():\n  assert False\n";
+        for name in ["a.py", "b.py", "test_hidden.py"] {
+            fs::write(root.path().join(name), &text).unwrap();
+        }
+        let index = scan(root.path(), &Options::default()).unwrap();
+        assert!(index.files.iter().map(|f| f.bytes).sum::<usize>() < SOURCE_BYTES);
+        let tight = product_batches(&index, 1);
+        assert_eq!(tight.len(), 1);
+        let files = tight[0].extract(root.path(), &index).unwrap();
+        assert!(files.iter().all(|f| f.partial));
+        assert!(files.iter().map(Extract::bytes).sum::<usize>() <= SOURCE_BYTES);
+
+        let roomy = product_batches(&index, 2);
+        assert_eq!(roomy.len(), 2);
+        for (batch, name) in roomy.iter().zip(["a.py", "b.py"]) {
+            assert_eq!(batch.paths, [name]);
+            let files = batch.extract(root.path(), &index).unwrap();
+            assert_eq!(files[0].lines.len(), 3000);
+            assert!(!files[0].partial);
+        }
+    }
+
+    #[test]
+    fn splits_preserve_public_assignments_and_reserve_definition_reads() {
+        let root = tempfile::tempdir().unwrap();
+        for n in 0..=MAX_FILES {
+            fs::write(
+                root.path().join(format!("file{n:02}.py")),
+                format!("@cli.command()\ndef run{n}(): pass\n"),
+            )
+            .unwrap();
+        }
+        let mut index = scan(root.path(), &Options::default()).unwrap();
+        for file in index.files.iter_mut().take(3) {
+            file.bytes = 50_000;
+        }
+        let original = batches(&index);
+        assert_eq!(original.len(), 2);
+        for turns in 0..=4 {
+            assert_eq!(product_batches(&index, turns), original);
+        }
+        let split = product_batches(&index, 6);
+        assert_eq!(split.len(), 3);
+        assert_eq!(split[0].paths, ["file00.py"]);
+        assert_eq!(split[2], original[1]);
+        assert!(
+            split
+                .iter()
+                .flat_map(|b| &b.entries)
+                .copied()
+                .eq(0..=MAX_FILES)
+        );
+        for batch in split {
+            assert!(
+                batch
+                    .entries
+                    .iter()
+                    .map(|&i| &index.surfaces[i].path)
+                    .eq(&batch.paths)
+            );
+        }
     }
 
     #[test]

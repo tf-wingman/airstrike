@@ -1,6 +1,6 @@
 use super::{
     ASSESSMENT_PATH, Answer, Assessment, INVENTORY_PATH, Operation,
-    evidence::{Batch, Extract, batches, extract},
+    evidence::{Batch, Extract, extract, product_batches},
     links::{READ_LIMIT, related, requested},
     proposal::{Proposal, References, schema},
 };
@@ -367,7 +367,7 @@ fn combine(
 pub async fn understand(ctx: &Stage) -> Result<Output> {
     ctx.progress(0, 0, "Discovering product entry points");
     let index = Arc::new(discover(ctx, true).await?);
-    let mut work = batches(&index);
+    let mut work = product_batches(&index, ctx.remaining());
     if work.is_empty()
         && (ctx.project.inputs.as_array().is_some_and(|v| !v.is_empty())
             || !ctx.project.notes.trim().is_empty())
