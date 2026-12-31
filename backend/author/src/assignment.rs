@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use airstrike_cases::{Case, Mode, ResolvedCase};
+use airstrike_discovery::{credential_path, redact};
 use airstrike_runner::Binding;
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -27,6 +28,11 @@ impl Assignment {
         bindings: &[Binding],
         read: impl Fn(&str) -> Result<Value>,
     ) -> Result<Self> {
+        let raw = serde_json::to_string_pretty(&case)?;
+        ensure!(
+            redact(&raw) == raw,
+            "Replace credential-like fields with disposable fixture references."
+        );
         case.validate(Mode::Implement)?;
         let mut references = BTreeMap::new();
         for (folder, pins) in [
@@ -35,10 +41,19 @@ impl Assignment {
         ] {
             for (id, version) in pins {
                 let path = format!("{folder}/{id}.json");
+                ensure!(
+                    !credential_path(&path),
+                    "A credential file cannot supply test data."
+                );
                 let data = read(&path).with_context(|| format!("Missing reference {path}"))?;
                 ensure!(
                     data["id"] == *id && data["version"] == *version,
                     "Expected {path} at version {version}"
+                );
+                let raw = serde_json::to_string_pretty(&data)?;
+                ensure!(
+                    redact(&raw) == raw,
+                    "A reference contains credential-like values."
                 );
                 references.insert(path, data);
             }
@@ -152,6 +167,26 @@ pub(crate) mod tests {
         assert_eq!(a.automated.len(), 1);
         assert_eq!(a.preserved, 1);
         assert!(a.automated.contains_key("empty"));
+    }
+
+    #[test]
+    fn withhold_credential_files_and_values_from_the_writer() {
+        let mut case = sample();
+        case.fixtures.insert("credentials".into(), "v1".into());
+        assert!(Assignment::prepare(case, &[], |_| panic!("must not read")).is_err());
+        let mut case = sample();
+        case.fixtures.insert("doc".into(), "v1".into());
+        assert!(
+            Assignment::prepare(case, &[], |_| Ok(
+                json!({"id":"doc","version":"v1","password":"example"})
+            ))
+            .is_err()
+        );
+        let mut case = sample();
+        case.variants[0]
+            .inputs
+            .insert("token".into(), json!("example"));
+        assert!(Assignment::prepare(case, &[], |_| unreachable!()).is_err());
     }
 
     #[test]

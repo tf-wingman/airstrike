@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 airstrike-cases = { path = "../cases" }
+airstrike-discovery = { path = "../discovery" }
 airstrike-harness = { path = "../harness" }
 airstrike-runner = { path = "../runner" }
 anyhow.workspace = true

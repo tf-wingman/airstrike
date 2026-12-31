@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use airstrike_discovery::{credential_path, redact};
 use airstrike_runner::Runner;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,10 @@ impl Proposal {
         ensure!(
             self.case_id == job.case.id && self.revision == job.case.revision,
             "Wrong case ID or revision"
+        );
+        ensure!(
+            redact(&self.code) == self.code && self.gaps.iter().all(|s| redact(s) == *s),
+            "Use synthetic data and remove credential-like fields in code or notes."
         );
         let Some(runner) = self.runner else {
             ensure!(
@@ -130,6 +135,10 @@ impl Proposal {
             ensure!(
                 !fixture.text.contains('\0') && fixture.text.len() <= 256 * 1024,
                 "Invalid fixture text"
+            );
+            ensure!(
+                !credential_path(&fixture.name) && redact(&fixture.text) == fixture.text,
+                "Replace credential-like fixture names and data."
             );
             if fixture.name.ends_with(".json") {
                 serde_json::from_str::<Value>(&fixture.text).context("Invalid fixture JSON")?;
@@ -235,6 +244,8 @@ pub(crate) mod tests {
             ("/rows/0/check_ids", json!(["title", "title"])),
             ("/fixtures/0/name", json!("../assets.json")),
             ("/fixtures/0/name", json!(".git")),
+            ("/fixtures/0/name", json!("credentials.json")),
+            ("/fixtures/0/text", json!("{\"token\":\"example\"}")),
             ("/fixtures/0/name", json!("output.log")),
             ("/fixtures/0/text", json!("[oops")),
             ("/crates", json!([{"name":"product","path":"../private"}])),
