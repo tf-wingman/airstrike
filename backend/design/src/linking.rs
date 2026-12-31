@@ -1,4 +1,4 @@
-//! A final optional turn can see related cases from different assignments.
+//! Optional review turns can see related cases from different assignments.
 //! It may propose procedures only. Every source case stays immutable.
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -6,12 +6,14 @@ use airstrike_cases::{Case, PROCEDURE_SCHEMA, Procedure};
 use airstrike_harness::Stage;
 use airstrike_planner::Plan;
 use anyhow::{Context, Result, ensure};
+use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 
 use crate::delivery::{Delivery, public_record};
 use crate::inventory::digest;
 
 const INSTRUCTIONS: &str = include_str!("linking.md");
+const CASE_BYTES: usize = 96_000;
 
 /// A change of revision, title or handoff wording does not create a second
 /// user task. A different variant or step sequence can.
@@ -41,18 +43,7 @@ impl Review {
                 delivery.index.verified_links(c, plan).is_ok() && public_record(*c).is_ok()
             })
             .collect();
-        // Use the full selected set in stable order. A successful repair
-        // changes which cases have priority, not the review inputs.
-        let key = digest(
-            &active
-                .values()
-                .map(|c| (&c.id, c.revision))
-                .collect::<Vec<_>>(),
-        )?;
-        let mut review = Self {
-            key,
-            ..Self::default()
-        };
+        let mut review = Self::default();
         let mut candidates = BTreeSet::new();
         let paths: BTreeSet<_> = ctx
             .list("procedures")?
@@ -85,7 +76,7 @@ impl Review {
                 && delivery.index.procedures.get(&record.id) == Some(&digest(&record)?)
                 && public_record(&record).is_ok()
             {
-                candidates.extend(record.steps.iter().map(|s| (0, "", s.case_id.clone())));
+                candidates.extend(record.steps.iter().map(|s| s.case_id.clone()));
                 review.stale.insert(record.id.clone(), record);
             }
         }
@@ -101,29 +92,90 @@ impl Review {
                         || case.method == "workflow"
                         || other.method == "workflow")
             }) {
-                candidates.insert((
-                    if case.method == "workflow" { 1 } else { 2 },
-                    case.suite_id.as_str(),
-                    case.id.clone(),
-                ));
+                candidates.insert(case.id.clone());
             }
         }
-        // Offer complete cases, never truncated variants or observations.
-        let mut bytes = 96_000usize;
-        let mut offered = BTreeSet::new();
-        for (_, _, id) in candidates {
-            if offered.contains(&id) {
+        review.cases = candidates
+            .into_iter()
+            .map(|id| active[&id].clone())
+            .collect();
+        review.key = digest(&review.cases)?;
+        Ok(review)
+    }
+
+    /// Keep each complete record in the assignment. Give existing journeys
+    /// all their source cases together even if they span different suites.
+    fn groups(&self, gaps: &mut Vec<String>) -> Result<Vec<Self>> {
+        let mut groups = Vec::new();
+        for (id, p) in &self.stale {
+            let cases: Vec<_> = self
+                .cases
+                .iter()
+                .filter(|c| p.steps.iter().any(|s| c.id == s.case_id))
+                .cloned()
+                .collect();
+            if serde_json::to_vec(&cases)?.len() <= CASE_BYTES
+                && serde_json::to_vec(p)?.len() <= 12_000
+            {
+                groups.push(Self {
+                    key: digest(&(p, &cases))?,
+                    cases,
+                    stale: BTreeMap::from([(id.clone(), p.clone())]),
+                    ..Self::default()
+                });
+            }
+        }
+        let mut ordered: Vec<_> = self.cases.iter().collect();
+        ordered.sort_by_key(|c| (&c.suite_id, c.method != "workflow", &c.id));
+        let mut bytes = 2;
+        let mut pending = Vec::new();
+        let mut batches = Vec::new();
+        for case in ordered {
+            let size = serde_json::to_vec(case)?.len() + 1;
+            if size + 2 > CASE_BYTES {
+                gaps.push(format!(
+                    "{} exceeds the procedure review input limit.",
+                    case.id
+                ));
                 continue;
             }
-            let case = active[&id];
-            let size = serde_json::to_vec(case)?.len();
-            if size <= bytes {
-                bytes -= size;
-                review.cases.push(case.clone());
-                offered.insert(id);
+            if bytes + size > CASE_BYTES {
+                batches.push(std::mem::take(&mut pending));
+                bytes = 2;
             }
+            bytes += size;
+            pending.push(case.clone());
         }
-        Ok(review)
+        if !pending.is_empty() {
+            batches.push(pending);
+        }
+        for mut cases in batches {
+            // A final case on its own has no other action to connect.
+            if let [single] = cases.as_slice() {
+                let peer = self
+                    .cases
+                    .iter()
+                    .filter(|c| c.id != single.id)
+                    .filter(|c| {
+                        serde_json::to_vec(&[single, c]).is_ok_and(|b| b.len() <= CASE_BYTES)
+                    })
+                    .min_by_key(|c| (c.suite_id != single.suite_id, c.method != "workflow"));
+                let Some(peer) = peer else {
+                    gaps.push(format!(
+                        "{} could not fit with another case for procedure review.",
+                        single.id
+                    ));
+                    continue;
+                };
+                cases.push(peer.clone());
+            }
+            groups.push(Self {
+                key: digest(&cases)?,
+                cases,
+                ..Self::default()
+            });
+        }
+        Ok(groups)
     }
 
     fn apply(&mut self, ctx: &Stage, delivery: &mut Delivery, raw: &str) -> Result<()> {
@@ -179,29 +231,23 @@ impl Review {
     }
 
     fn accept(&mut self, ctx: &Stage, delivery: &mut Delivery, records: Vec<String>) {
+        let mut valid = records.len() <= 4;
         for raw in records.iter().take(4) {
             if let Err(error) = self.apply(ctx, delivery, raw) {
+                valid = false;
                 delivery
                     .index
                     .gaps
                     .push(format!("Procedure link omitted. {error:#}"));
             }
         }
-        delivery.index.journey_review.clone_from(&self.key);
+        if valid {
+            delivery.index.reviewed_groups.insert(self.key.clone());
+        }
     }
 
     async fn ask(&self, ctx: &Stage) -> Result<Vec<String>> {
-        let offered: Vec<_> = self
-            .stale
-            .values()
-            .filter(|p| {
-                serde_json::to_vec(*p).is_ok_and(|bytes| bytes.len() <= 12_000)
-                    && p.steps
-                        .iter()
-                        .all(|s| self.cases.iter().any(|c| c.id == s.case_id))
-            })
-            .take(4)
-            .collect();
+        let offered: Vec<_> = self.stale.values().collect();
         let schema = json!({"type":"object","additionalProperties":false,"required":["procedures"],
             "properties":{"procedures":{"type":"array","items":{"type":"string"}}}});
         let result = ctx
@@ -219,19 +265,46 @@ impl Review {
 
 pub(crate) async fn review(ctx: &Stage, plan: &Plan, delivery: &mut Delivery) -> Result<()> {
     let mut review = Review::collect(ctx, plan, delivery)?;
-    if (review.cases.len() >= 2 || !review.cases.is_empty() && !review.stale.is_empty())
-        && ctx.remaining() > 0
-        && delivery.index.journey_review != review.key
-    {
-        match review.ask(ctx).await {
-            Ok(records) => review.accept(ctx, delivery, records),
-            Err(_) => delivery
-                .index
-                .gaps
-                .push("No complete procedure review. See the workflow event.".into()),
+    if review.cases.len() >= 2 || !review.stale.is_empty() {
+        let groups = review.groups(&mut delivery.index.gaps)?;
+        let keys: BTreeSet<_> = groups.iter().map(|g| g.key.clone()).collect();
+        delivery
+            .index
+            .reviewed_groups
+            .retain(|key| keys.contains(key));
+        let pending: Vec<_> = groups
+            .into_iter()
+            .filter(|g| !delivery.index.reviewed_groups.contains(&g.key))
+            .collect();
+        let mut jobs = stream::iter(pending.into_iter().take(ctx.remaining()))
+            .map(|group| async move {
+                let reply = group.ask(ctx).await;
+                (group, reply)
+            })
+            .buffered(ctx.project.parallel.max(1));
+        while let Some((mut group, response)) = jobs.next().await {
+            ensure!(!ctx.stopped(), "Procedure review stopped.");
+            if let Ok(records) = response {
+                group.known = std::mem::take(&mut review.known);
+                group.accept(ctx, delivery, records);
+                review.known = group.known;
+            }
+        }
+        let missing = keys.len() - delivery.index.reviewed_groups.len();
+        if missing > 0 {
+            delivery.index.gaps.push(format!(
+                "Procedure review incomplete for {missing} groups. Check limits, rejected links and workflow events."
+            ));
         }
     }
     for id in review.stale.keys() {
+        if delivery
+            .output
+            .files
+            .contains_key(&format!("procedures/{id}.json"))
+        {
+            continue;
+        }
         delivery.index.gaps.push(format!(
             "Procedure {id} still references an older case revision."
         ));
@@ -340,6 +413,65 @@ mod tests {
         .unwrap();
         assert_eq!(procedures.len(), 1);
         procedures.pop().unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_reviewed_groups_can_skip_the_next_assignment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = context(tmp.path(), 0);
+        let (plan, mut delivery) = pair(&ctx);
+        review(&ctx, &plan, &mut delivery).await.unwrap();
+        assert!(delivery.index.reviewed_groups.is_empty());
+        assert!(
+            delivery
+                .index
+                .gaps
+                .iter()
+                .any(|gap| gap.contains("review incomplete"))
+        );
+
+        let mut assignment = Review::collect(&ctx, &plan, &delivery).unwrap();
+        assignment.accept(&ctx, &mut delivery, vec!["invalid".into()]);
+        assert!(delivery.index.reviewed_groups.is_empty());
+        assignment.accept(&ctx, &mut delivery, vec![]);
+        assert!(delivery.index.reviewed_groups.contains(&assignment.key));
+        let mut legacy = serde_json::to_value(&delivery.index).unwrap();
+        let value = legacy.as_object_mut().unwrap();
+        value.remove("reviewed_groups");
+        value.insert("journey_review".into(), json!("old unsplit selection"));
+        let old: crate::Design = serde_json::from_value(legacy).unwrap();
+        assert!(old.reviewed_groups.is_empty());
+    }
+
+    #[test]
+    fn large_reviews_offer_complete_cases_and_name_oversized_omissions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = context(tmp.path(), 3);
+        let (plan, delivery) = pair(&ctx);
+        let mut review = Review::collect(&ctx, &plan, &delivery).unwrap();
+        review.cases = (0..10)
+            .map(|i| {
+                let mut case = review.cases[i % 2].clone();
+                case.id = format!("case-{i}");
+                case.setup = "x".repeat(if i == 9 { CASE_BYTES } else { 32_000 });
+                case
+            })
+            .collect();
+        let mut gaps = vec![];
+        let groups = review.groups(&mut gaps).unwrap();
+        assert_eq!(gaps.len(), 1);
+        assert!(gaps[0].contains("case-9"));
+        assert_eq!(groups.len(), 5);
+        let mut ids = BTreeSet::new();
+        for group in groups {
+            assert_eq!(group.cases.len(), 2);
+            assert!(serde_json::to_vec(&group.cases).unwrap().len() <= CASE_BYTES);
+            for case in group.cases {
+                assert_eq!(case.setup.len(), 32_000);
+                ids.insert(case.id);
+            }
+        }
+        assert_eq!(ids.len(), 9);
     }
 
     #[tokio::test]

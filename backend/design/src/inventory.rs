@@ -20,9 +20,23 @@ pub struct Design {
     families: BTreeMap<String, Family>,
     #[serde(default)]
     pub(crate) procedures: BTreeMap<String, String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub(crate) journey_review: String,
+    #[serde(
+        default,
+        alias = "journey_review",
+        deserialize_with = "reviewed",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub(crate) reviewed_groups: BTreeSet<String>,
     pub gaps: Vec<String>,
+}
+
+// The old single digest covered cases that might never have reached a
+// reviewer. Only per-group digests can suppress a new review.
+fn reviewed<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<String>, D::Error> {
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(_) => Ok(BTreeSet::new()),
+        v => serde_json::from_value(v).map_err(serde::de::Error::custom),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -111,7 +125,7 @@ impl Design {
             source_revision,
             families: BTreeMap::new(),
             procedures: BTreeMap::new(),
-            journey_review: String::new(),
+            reviewed_groups: BTreeSet::new(),
             gaps: vec![],
         }
     }
