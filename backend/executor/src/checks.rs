@@ -78,7 +78,10 @@ fn observations(
     native: Option<&Attempt>,
 ) -> Result<Vec<CheckResult>> {
     let mut checks = vec![];
+    let controlled = case.steps.iter().any(|step| !step.control.is_empty());
+    let mut prior_step_end = 0;
     for step in case.resolve(variant)?.steps {
+        let mut step_end = prior_step_end;
         for check in step.checks {
             let mut expected = check.expected;
             // Only resolve a reference declared in the design. A literal input
@@ -147,6 +150,15 @@ fn observations(
                     if result.outcome == Failed {
                         break;
                     }
+                    // Only an explicitly controlled sequence constrains the
+                    // order of evidence. Checks within one step may interleave.
+                    if controlled && check.required {
+                        if offset < prior_step_end && result.outcome == Passed {
+                            result.outcome = Unverified;
+                            result.reason = "Evidence precedes an earlier controlled step".into();
+                        }
+                        step_end = step_end.max(offset + 1);
+                    }
                     if seen {
                         result.actual = None;
                         result.outcome = Unverified;
@@ -157,6 +169,7 @@ fn observations(
             }
             checks.push(result);
         }
+        prior_step_end = step_end;
     }
     Ok(checks)
 }
@@ -456,6 +469,32 @@ mod tests {
         assert_eq!(row.attempts[1].outcome, Incomplete);
         assert_eq!(row.attempts[2].attempt, 3);
         assert_eq!(row.attempts[2].outcome, Passed);
+    }
+
+    #[test]
+    fn required_evidence_must_follow_declared_pause_and_resume_order() {
+        let (mut case, mut binding, mut row, mut native) = sample();
+        let mut first = case.steps[1].checks[0].clone();
+        first.id = "initial".into();
+        case.steps[0].checks.push(first);
+        binding.check_ids.push("initial".into());
+        let mut initial = native.observations[0].clone();
+        initial.step_id = "read".into();
+        initial.check_id = "initial".into();
+        native.observations.push(initial);
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Passed);
+        case.steps[0].control = "pause".into();
+        case.steps[1].control = "resume".into();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert!(row.reason.contains("controlled"));
+        native.observations.reverse();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Passed);
     }
 
     #[test]
