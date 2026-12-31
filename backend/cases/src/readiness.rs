@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::{Case, Check};
+use crate::{AUTOMATED_COMPARISONS, Case, Check, MANUAL_COMPARISONS};
 
 /// Which handoff to validate. A successful check never grants user acceptance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,18 +32,29 @@ impl Diagnostic {
 }
 
 impl Check {
+    /// Drafts can retain a proposed comparison until the designer chooses a supported ID.
+    pub fn supported_comparison(&self) -> bool {
+        AUTOMATED_COMPARISONS.contains(&self.comparison.as_str())
+            || MANUAL_COMPARISONS.contains(&self.comparison.as_str())
+    }
+
     pub(crate) fn missing_fields(&self, manual: bool) -> Vec<&'static str> {
         let mut fields = vec![];
-        for (field, value) in [
-            ("observed", &self.observed),
-            ("comparison", &self.comparison),
-            ("evidence", &self.evidence),
-        ] {
+        for (field, value) in [("observed", &self.observed), ("evidence", &self.evidence)] {
             if value.trim().is_empty() {
                 fields.push(field);
             }
         }
-        if manual && self.manual_by.trim().is_empty() {
+        if !self.supported_comparison() {
+            fields.push("comparison");
+        }
+        if self.tolerance.is_some() && !matches!(self.comparison.as_str(), "eq" | "ne") {
+            fields.push("tolerance");
+        }
+        let needs_owner = manual
+            || !self.manual_by.is_empty()
+            || MANUAL_COMPARISONS.contains(&self.comparison.as_str());
+        if needs_owner && self.manual_by.trim().is_empty() {
             fields.push("manual_by");
         }
         fields
@@ -133,6 +144,19 @@ impl Case {
                     "Resolve the open questions.",
                 ));
             }
+            if !self.failure_check.is_empty()
+                && !self
+                    .steps
+                    .iter()
+                    .filter(|step| !step.cleanup)
+                    .flat_map(|step| &step.checks)
+                    .any(|check| check.required && check.id == self.failure_check)
+            {
+                gaps.push(Diagnostic::gap(
+                    "failure_check",
+                    "Name the required behavior check that exposes the failure.",
+                ));
+            }
         }
         if !self.method.is_empty()
             && !self.implementation.is_empty()
@@ -183,9 +207,15 @@ impl Case {
                 let missing = check.missing_fields(self.implementation == "manual");
                 if mode == Mode::Accept {
                     for field in &missing {
+                        let reason = match *field {
+                            "comparison" => "Choose a supported comparison.",
+                            "tolerance" => "Only eq and ne use a tolerance.",
+                            "manual_by" => "Assign a person to judge this observation.",
+                            _ => "Provide a value.",
+                        };
                         gaps.push(Diagnostic::gap(
                             format!("{path}.checks[{}].{field}", check.id),
-                            "Provide a value.",
+                            reason,
                         ));
                     }
                 }
@@ -279,7 +309,25 @@ mod tests {
         case.steps[1].checks[0].required = false;
         assert!(case.validate(Mode::Accept).is_err());
         case.steps[1].checks[0].required = true;
+        assert!(case.validate(Mode::Accept).is_err());
+        case.failure_check = "status".into();
         assert!(case.validate(Mode::Accept).is_ok());
+    }
+
+    #[test]
+    fn proposed_comparisons_remain_visible_until_supported_or_assigned() {
+        let mut case = example();
+        case.steps[2].checks[1].comparison = "looks right".into();
+        assert!(case.validate(Mode::Draft).is_ok());
+        assert!(case.validate(Mode::Implement).is_ok());
+        assert_eq!(case.resolve("viewer").unwrap().unresolved, ["saved"]);
+        assert!(case.validate(Mode::Accept).is_err());
+        case.steps[2].checks[1].comparison = "judgment".into();
+        assert!(case.validate(Mode::Accept).is_err());
+        case.steps[2].checks[1].manual_by = "Reviewer".into();
+        assert!(case.validate(Mode::Accept).is_ok());
+        case.steps[2].checks[1].tolerance = Some(0.1);
+        assert!(case.validate(Mode::Accept).is_err());
     }
 
     #[test]

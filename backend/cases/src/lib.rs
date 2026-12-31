@@ -18,6 +18,12 @@ pub const CASE_SCHEMA: &str = include_str!("../schemas/case.json");
 pub const SUITE_SCHEMA: &str = include_str!("../schemas/suite.json");
 pub const PROCEDURE_SCHEMA: &str = include_str!("../schemas/procedure.json");
 
+/// Comparisons supported by the evidence interpreter.
+pub const AUTOMATED_COMPARISONS: &[&str] =
+    &["eq", "ne", "gt", "ge", "lt", "le", "contains", "matches"];
+/// These comparisons need an assigned human judgment.
+pub const MANUAL_COMPARISONS: &[&str] = &["manual", "judgment"];
+
 fn version_one() -> u32 {
     1
 }
