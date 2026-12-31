@@ -68,6 +68,24 @@ test('a browser without JSON source context cannot display an unsafe integer', (
   expect(() => parseJson('{"actual":9007199254740993}', 'response')).toThrow('cannot display')
 })
 
+test('a delayed refresh cannot replace the report returned by a newer observation', async () => {
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ generation: 1 }))
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({ generation: 3 })))
+  const { result } = renderHook(() => useResource<{ generation: number }>('/api/projects/p/runs/r'))
+  await waitFor(() => expect(result.current.data?.generation).toBe(1))
+  act(result.current.reload)
+  expect(result.current.loading).toBe(true)
+  act(() => result.current.replace({ generation: 2 }))
+  await act(async () => finish(Response.json({ generation: 1 })))
+  expect(result.current).toMatchObject({ data: { generation: 2 }, loading: false, error: null })
+  act(result.current.reload)
+  await waitFor(() => expect(result.current.data?.generation).toBe(3))
+})
+
 test('switching products discards previous data and late responses', async () => {
   let resolveLate!: (response: Response) => void
   const late = new Promise<Response>(resolve => { resolveLate = resolve })
