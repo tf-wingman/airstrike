@@ -1,6 +1,9 @@
 //! User-managed cron schedules. Changes affect future starts only.
 
 mod clock;
+mod worker;
+
+pub use worker::start;
 
 use crate::{
     App, Error, Result,
