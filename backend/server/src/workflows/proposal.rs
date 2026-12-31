@@ -54,6 +54,7 @@ pub(super) fn inputs(stage: Kind) -> &'static [&'static str] {
             PLAN,
             "cases",
             "suites",
+            "procedures",
             "fixtures",
             "bindings",
             MAINTENANCE,
@@ -291,6 +292,8 @@ mod tests {
         assert!(!permits_input(Inspect, ASSESSMENT));
         assert!(permits_input(Describe, "cases/existing.json"));
         assert!(!permits_input(Describe, "cases-hidden/existing.json"));
+        assert!(permits_input(Maintain, "procedures/rename.json"));
+        assert!(group(Maintain, "procedures/rename.json", "{}").is_err());
     }
 
     #[test]
