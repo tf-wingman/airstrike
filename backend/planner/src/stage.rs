@@ -1,6 +1,6 @@
 use crate::{Obligation, Plan, SCOPE_PATH, proposal, select};
 use airstrike_assessment::{
-    ASSESSMENT_PATH, Assessment, EXISTING_PATH, Existing, INVENTORY_PATH, Operation,
+    ASSESSMENT_PATH, Assessment, EXISTING_PATH, Existing, ExistingSuite, INVENTORY_PATH, Operation,
 };
 use airstrike_discovery::{ExistingTest, Inventory};
 use airstrike_harness::{Output, Stage};
@@ -43,6 +43,46 @@ fn upstream<'a>(ops: &[&Operation], tests: &'a [ExistingTest]) -> Vec<&'a Existi
         .take(ops.len() * 3)
         .map(|(_, test)| test)
         .collect()
+}
+
+/// Keep inspector findings at suite level. Raw assertions belong only to the
+/// specific offered test that contains them, never to its neighbors in a file.
+fn suite_findings(existing: &Existing, offered: &[&ExistingTest]) -> Vec<ExistingSuite> {
+    if existing.access != "source" || offered.is_empty() {
+        return vec![];
+    }
+    let ids: BTreeSet<_> = offered.iter().map(|t| &t.id).collect();
+    let paths: BTreeSet<_> = offered.iter().map(|t| &t.path).collect();
+    let raw_checks: BTreeSet<_> = existing
+        .tests
+        .iter()
+        .filter(|t| paths.contains(&t.path))
+        .flat_map(|t| &t.checks)
+        .collect();
+    existing
+        .suites
+        .iter()
+        .filter(|s| s.test_ids.iter().any(|id| ids.contains(id)))
+        .cloned()
+        .map(|mut suite| {
+            suite.test_ids.retain(|id| ids.contains(id));
+            suite.checks.retain(|check| !raw_checks.contains(check));
+            suite
+        })
+        .collect()
+}
+
+fn unavailable_companions(existing: &Existing) -> usize {
+    if existing.access != "source" {
+        return 0;
+    }
+    existing
+        .companions
+        .iter()
+        .filter(|c| c.access != "source")
+        .map(|c| &c.reference)
+        .collect::<BTreeSet<_>>()
+        .len()
 }
 
 fn load(ctx: &Stage) -> Result<(Inventory, Assessment, Existing, Vec<Obligation>)> {
@@ -178,6 +218,8 @@ async fn propose(
         "operations":ops, "answers":answers, "reusable":reusable,
         "required_identities":required_identities,
         "existing_access":existing.access, "upstream_candidates":offered,
+        "upstream_suites":suite_findings(existing, &offered),
+        "unavailable_companions":unavailable_companions(existing),
         "upstream_total":existing.tests.len()
     });
     let response = ctx
@@ -253,6 +295,17 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
         ));
     } else if existing.access != "source" {
         gaps.push(format!("Existing test evidence is {}.", existing.access));
+    }
+    let unavailable = unavailable_companions(&existing);
+    if unavailable > 0 {
+        let sources = if unavailable == 1 {
+            "source"
+        } else {
+            "sources"
+        };
+        gaps.push(format!(
+            "Companion checks and results are unknown for {unavailable} distinct external {sources} in {EXISTING_PATH}."
+        ));
     }
     if ops.is_empty() {
         gaps.push("No assessed operation is available for scope.".into());
@@ -463,6 +516,74 @@ mod tests {
         assert_eq!(stage.spent(), 0);
         stage.project.source_revision = "different".into();
         assert!(scope(&stage).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn inspector_findings_follow_offered_ids_and_companions_stay_unknown() -> Result<()> {
+        let (_root, mut stage) = fixture(0)?;
+        stage.project.inspect_tests = true;
+        let assessment: Assessment = stage.json(ASSESSMENT_PATH)?;
+        let test = |name: &str, path: &str| ExistingTest {
+            id: name.into(),
+            native_id: format!("test_{name}"),
+            path: path.into(),
+            runner: "pytest".into(),
+            checks: vec![format!("assert {name}()")],
+            ..Default::default()
+        };
+        let companion = |line| airstrike_discovery::Companion {
+            reference: "owner/external-tests".into(),
+            owner: "owner".into(),
+            access: "unknown".into(),
+            path: "ci.yml".into(),
+            line,
+            evidence: "external tests".into(),
+        };
+        let index = Inventory {
+            blind: false,
+            tests: vec![
+                test("rename", "api.py"),
+                test("delete", "api.py"),
+                test("publish", "post.py"),
+            ],
+            companions: vec![companion(1), companion(5)],
+            ..Default::default()
+        };
+        let mut existing = Existing::from_inventory("notes", "source-1", index)?;
+        let suite = &mut existing.suites[0];
+        suite.owner = "Notes team".into();
+        suite.implementation = "service".into();
+        suite.fixtures.push("client".into());
+        suite.checks.push("Checks response [api.py:7]".into());
+        suite.limits.push("No fresh read.".into());
+        let offered = upstream(&[&assessment.operations[0]], &existing.tests);
+        let findings = suite_findings(&existing, &offered);
+        assert_eq!(findings.len(), 1);
+        let found = &findings[0];
+        assert_eq!(found.test_ids, ["rename"]);
+        assert_eq!(found.checks, ["Checks response [api.py:7]"]);
+        assert_eq!(found.implementation, "service");
+        assert_eq!(found.owner, "Notes team");
+        assert_eq!(found.fixtures, ["client"]);
+        assert!(found.limits.iter().any(|s| s == "No fresh read."));
+        assert_eq!(offered[0].checks, ["assert rename()"]);
+
+        fs::write(
+            stage.tests.join(EXISTING_PATH),
+            serde_json::to_vec(&existing)?,
+        )?;
+        let output = scope(&stage).await?;
+        let plan: Plan = serde_json::from_str(&output.files[SCOPE_PATH])?;
+        assert!(plan.selected.is_empty());
+        assert!(
+            plan.gaps
+                .iter()
+                .any(|g| g.contains("1 distinct external source"))
+        );
+        existing.access = "withheld".into();
+        assert!(suite_findings(&existing, &offered).is_empty());
+        assert_eq!(unavailable_companions(&existing), 0);
         Ok(())
     }
 
