@@ -2,7 +2,7 @@
 //! It may propose procedures only. Every source case stays immutable.
 use std::collections::{BTreeMap, BTreeSet};
 
-use airstrike_cases::{Case, PROCEDURE_SCHEMA, Procedure};
+use airstrike_cases::{Case, PROCEDURE_SCHEMA, Procedure, ProcedureStep};
 use airstrike_harness::{Stage, ordered};
 use airstrike_planner::Plan;
 use anyhow::{Context, Result, ensure};
@@ -20,12 +20,34 @@ const CASE_BYTES: usize = 96_000;
 /// A change of revision, title or handoff wording does not create a second
 /// user task. A different variant or step sequence can.
 pub(crate) fn chain(p: &Procedure) -> Result<String> {
+    sequence(&p.steps)
+}
+
+fn sequence(steps: &[ProcedureStep]) -> Result<String> {
     digest(
-        &p.steps
+        &steps
             .iter()
             .map(|s| (&s.case_id, &s.variant_id, &s.step_id))
             .collect::<Vec<_>>(),
     )
+}
+
+/// A procedure already requires final cleanup. Repeating that cleanup as
+/// an unchecked last step does not add a second behavior to test. Keep the
+/// actual steps and the stored ID intact, including all checked cleanup.
+fn reviewed_actions(p: &Procedure, cases: &BTreeMap<String, Case>) -> Result<String> {
+    let mut steps = p.steps.as_slice();
+    while let Some((last, rest)) = steps.split_last() {
+        let step = cases
+            .get(&last.case_id)
+            .filter(|c| c.revision == last.revision)
+            .and_then(|c| c.steps.iter().find(|s| s.id == last.step_id));
+        if !step.is_some_and(|s| s.cleanup && s.checks.is_empty()) {
+            break;
+        }
+        steps = rest;
+    }
+    sequence(steps)
 }
 
 pub(crate) fn linked_id(signature: &str) -> String {
@@ -71,7 +93,10 @@ impl Review {
                     _ => continue,
                 },
             };
-            review.known.insert(chain(&record)?, record.id.clone());
+            review.known.insert(
+                reviewed_actions(&record, &delivery.cases)?,
+                record.id.clone(),
+            );
             // An edited or removed procedure belongs to its author. A
             // narrowed plan must not draw an excluded case back into scope.
             if record.steps.iter().all(|s| active.contains_key(&s.case_id))
@@ -181,7 +206,7 @@ impl Review {
 
     fn apply(&mut self, ctx: &Stage, delivery: &mut Delivery, raw: &str) -> Result<()> {
         let mut proposal: Procedure = serde_json::from_str(raw)?;
-        let signature = chain(&proposal)?;
+        let signature = reviewed_actions(&proposal, &delivery.cases)?;
         let sources = |p: &Procedure| {
             p.steps
                 .iter()
@@ -196,7 +221,7 @@ impl Review {
             if self.known.contains_key(&signature) {
                 return Ok(());
             }
-            proposal.id = linked_id(&signature);
+            proposal.id = linked_id(&chain(&proposal)?);
             ensure!(
                 !delivery.index.procedures.contains_key(&proposal.id),
                 "Preserved earlier procedure."
@@ -570,6 +595,41 @@ mod tests {
             }
         }
         assert_eq!(ids.len(), 9);
+    }
+
+    #[test]
+    fn only_an_unchecked_final_cleanup_is_redundant_for_link_review() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = context(tmp.path(), 0);
+        let (plan, mut delivery) = pair(&ctx);
+        let mut review = Review::collect(&ctx, &plan, &delivery).unwrap();
+        let plain: Procedure = serde_json::from_str(&proposal()).unwrap();
+        let mut longer = plain.clone();
+        let mut cleanup = longer.steps[1].clone();
+        cleanup.step_id = "clean".into();
+        cleanup.before = "verified".into();
+        cleanup.after = "removed".into();
+        longer.steps.push(cleanup);
+        let key = chain(&plain).unwrap();
+        assert_ne!(reviewed_actions(&longer, &delivery.cases).unwrap(), key);
+        delivery.cases.get_mut("inspect").unwrap().steps[2]
+            .checks
+            .clear();
+        assert_eq!(reviewed_actions(&longer, &delivery.cases).unwrap(), key);
+        review.apply(&ctx, &mut delivery, &proposal()).unwrap();
+        review
+            .apply(
+                &ctx,
+                &mut delivery,
+                &serde_json::to_string(&longer).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(delivery.index.procedures.len(), 1);
+        longer.steps.swap(1, 2);
+        assert_eq!(
+            reviewed_actions(&longer, &delivery.cases).unwrap(),
+            chain(&longer).unwrap()
+        );
     }
 
     #[tokio::test]
