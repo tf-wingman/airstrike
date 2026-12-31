@@ -385,4 +385,33 @@ mod tests {
             .insert("name".into(), json!("Different"));
         assert!(case.validate(Mode::Accept).is_err());
     }
+
+    #[test]
+    fn verify_pairwise_claims_against_saved_rows_and_property_replay_parameters() {
+        let mut case = example();
+        case.method = "pairwise".into();
+        case.parameters = serde_json::from_value(json!({
+            "factors":{"role":["editor","viewer"], "name":["Final","Other"]},
+            "constraints":[], "selection":"pairwise"
+        }))
+        .unwrap();
+        assert!(case.validate(Mode::Draft).is_ok());
+        let error = case.validate(Mode::Accept).unwrap_err();
+        assert!(error.to_string().contains("incomplete pairwise"));
+        case.parameters.insert("selection".into(), json!("sample"));
+        assert!(case.validate(Mode::Accept).is_ok());
+        case.parameters
+            .insert("required".into(), json!([{"role":"viewer","name":"Other"}]));
+        assert!(case.validate(Mode::Accept).is_err());
+
+        case.method = "property".into();
+        case.parameters = serde_json::from_value(json!({
+            "domain":"Valid document names", "generator":"names",
+            "rule":"Viewer cannot change a name", "trials":10, "replay":"seed 7"
+        }))
+        .unwrap();
+        assert!(case.validate(Mode::Implement).is_ok());
+        case.parameters.remove("replay");
+        assert!(case.validate(Mode::Implement).is_err());
+    }
 }
