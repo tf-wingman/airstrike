@@ -54,6 +54,7 @@
 }
 
 .chat-exchange strong { font-size: 13px; }
+.chat-exchange header > strong { flex: none; }
 .chat-exchange p { white-space: pre-wrap; }
 .chat-reply { display: grid; gap: 8px; margin-top: 18px; }
 .chat-reply > .link { justify-self: start; text-align: left; white-space: normal; }
