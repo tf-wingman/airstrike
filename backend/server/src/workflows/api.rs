@@ -1,0 +1,439 @@
+//! The only controls here start or interrupt an agent assignment. Running tests
+//! and accepting a release design have separate endpoints and separate authority.
+use super::{
+    proposal::{self, ASSESSMENT, EXISTING, MAINTENANCE, PLAN, SOFTWARE},
+    state::{self, Gates, Kind, Status},
+    store::{self, Workflow},
+    worker,
+};
+use crate::{App, Error, Profile, Result, Settings};
+use airstrike_discovery::redact;
+use airstrike_repo::Repo;
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+pub(crate) fn routes() -> Router<App> {
+    Router::new()
+        .route("/api/projects/{id}/plan", get(plan))
+        .route("/api/projects/{id}/workflows", get(list).post(create))
+        .route("/api/projects/{id}/workflows/{wid}", get(detail))
+        .route("/api/projects/{id}/workflows/{wid}/control", post(control))
+}
+
+#[derive(Deserialize)]
+struct Revision {
+    revision: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    revision: String,
+    inventory: Option<airstrike_discovery::Inventory>,
+    assessment: Option<airstrike_assessment::Assessment>,
+    existing: Option<airstrike_assessment::Existing>,
+    scope: Option<airstrike_planner::Plan>,
+    maintenance: Option<airstrike_maintenance::impact::Review>,
+}
+
+fn snapshot(repo: &Repo, revision: Option<String>) -> Result<Snapshot> {
+    let revision = match revision.filter(|r| !r.is_empty()) {
+        Some(sha) => sha,
+        None => repo.head()?,
+    };
+    let files = repo.list(&revision, "")?;
+    fn read<T: serde::de::DeserializeOwned>(
+        repo: &Repo,
+        revision: &str,
+        files: &[String],
+        path: &str,
+    ) -> Result<Option<T>> {
+        if files.iter().any(|file| file == path) {
+            serde_json::from_slice(&repo.read(revision, path)?)
+                .map(Some)
+                .map_err(|_| Error::bad(format!("Invalid record at {path}.")))
+        } else {
+            Ok(None)
+        }
+    }
+    let data = Snapshot {
+        inventory: read(repo, &revision, &files, SOFTWARE)?,
+        assessment: read(repo, &revision, &files, ASSESSMENT)?,
+        existing: read(repo, &revision, &files, EXISTING)?,
+        scope: read(repo, &revision, &files, PLAN)?,
+        maintenance: read(repo, &revision, &files, MAINTENANCE)?,
+        revision,
+    };
+    for (path, version) in [
+        (SOFTWARE, data.inventory.as_ref().map(|r| r.version)),
+        (EXISTING, data.existing.as_ref().map(|r| r.schema_version)),
+        (
+            ASSESSMENT,
+            data.assessment.as_ref().map(|r| r.schema_version),
+        ),
+        (PLAN, data.scope.as_ref().map(|r| r.schema_version)),
+        (
+            MAINTENANCE,
+            data.maintenance.as_ref().map(|r| r.schema_version),
+        ),
+    ] {
+        if version.is_some_and(|n| n != 1) {
+            return Err(Error::bad(format!("Unsupported record version at {path}.")));
+        }
+    }
+    Ok(data)
+}
+
+async fn plan(
+    State(app): State<App>,
+    Path(project): Path<Uuid>,
+    Query(query): Query<Revision>,
+) -> Result<Json<Snapshot>> {
+    let product = app.project(project).await?;
+    let value =
+        tokio::task::spawn_blocking(move || snapshot(&product.repo, query.revision)).await??;
+    Ok(Json(value))
+}
+
+async fn list(State(app): State<App>, Path(project): Path<Uuid>) -> Result<Json<Vec<Workflow>>> {
+    app.project(project).await?;
+    let mut db = app.db.acquire().await?;
+    Ok(Json(
+        store::list(&mut db, app.account_id, project, None).await?,
+    ))
+}
+
+async fn detail(
+    State(app): State<App>,
+    Path((project, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Workflow>> {
+    let mut db = app.db.acquire().await?;
+    Ok(Json(
+        store::load(&mut db, app.account_id, project, id).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Begin {
+    request_id: Option<Uuid>,
+    #[serde(default)]
+    instruction: String,
+}
+
+fn check_instruction(text: &str) -> Result<()> {
+    if text.contains('\0') || text.len() > 16_384 {
+        return Err(Error::bad("Use a text instruction up to 16 KiB."));
+    }
+    if redact(text) != text {
+        return Err(Error::bad("Remove credentials from the instruction."));
+    }
+    Ok(())
+}
+
+impl Workflow {
+    /// Revalidate the effective permissions while the project row is locked.
+    pub(super) async fn authorize(
+        &self,
+        db: &mut PgConnection,
+        repo: &Repo,
+        maintenance: bool,
+    ) -> Result<()> {
+        let row = sqlx::query("SELECT * FROM workspace.project WHERE id=$1")
+            .bind(self.project_id)
+            .fetch_one(db)
+            .await?;
+        if Settings::from_row(&row)? != self.settings {
+            return Err(Error::conflict(
+                "The project settings changed. Start a new assessment.",
+            ));
+        }
+        if !maintenance && repo.source_head()?.unwrap_or_default() != self.source_revision {
+            return Err(Error::conflict(
+                "The product revision changed. Start a new assessment.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn dispatch(
+        &mut self,
+        db: &mut PgConnection,
+        profile: &Profile,
+        approved: Option<Kind>,
+    ) -> Result<Vec<Uuid>> {
+        let ids = Gates {
+            automatic: &profile.workflow,
+            approved,
+            head: &self.head,
+            max_turns: self.budget.max_agent_turns as i32,
+            used: self.turns,
+            parallel: self.budget.parallel,
+            inspect_tests: self.settings.inspect_tests,
+        }
+        .dispatch(&mut self.stages);
+        if approved.is_some_and(|kind| !ids.contains(&self.assignment(kind).id)) {
+            return Err(Error::conflict(
+                "This stage cannot start yet. Check its inputs and available workers.",
+            ));
+        }
+        self.save(db, None).await?;
+        for assignment in self.stages.iter().filter(|s| ids.contains(&s.id)) {
+            store::event(db,assignment.id,"assigned", json!({
+                "revision":assignment.base, "source_revision":self.source_revision,
+                "input_paths":proposal::inputs(assignment.stage), "turn_limit":assignment.allowance,
+                "automatic":approved!=Some(assignment.stage),
+                "catalog_version":airstrike_methods::VERSION,
+                "model": airstrike_codex::MODEL, "effort":airstrike_codex::EFFORT,
+            })).await?;
+        }
+        Ok(ids)
+    }
+}
+
+async fn create(
+    State(app): State<App>,
+    Path(project): Path<Uuid>,
+    Json(request): Json<Begin>,
+) -> Result<Json<Workflow>> {
+    check_instruction(&request.instruction)?;
+    let product = app.project(project).await?;
+    let profile = app.profile().await?;
+    let mut tx = store::lock(&app, project).await?;
+    if let Some(key) = request.request_id
+        && let Some(id) = sqlx::query_scalar(
+            "SELECT id FROM planning.workflow WHERE account_id=$1 AND project_id=$2 AND request_id=$3",
+        ).bind(app.account_id).bind(project).bind(key).fetch_optional(&mut *tx).await?
+    {
+        let existing = store::load(&mut tx,app.account_id,project,id).await?;
+        if existing.instruction != request.instruction {
+            return Err(Error::conflict("This request ID already identifies a different assessment."));
+        }
+        tx.commit().await?;
+        return Ok(Json(existing));
+    }
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM planning.workflow WHERE project_id=$1 AND status='running')",
+    )
+    .bind(project)
+    .fetch_one(&mut *tx)
+    .await?;
+    if active {
+        return Err(Error::conflict("This project has an active workflow."));
+    }
+    let mut flow = Workflow::new(&app, &product, request.instruction)?;
+    flow.authorize(&mut tx, &product.repo, false).await?;
+    flow.insert(&mut tx, app.account_id, request.request_id)
+        .await?;
+    let ids = flow.dispatch(&mut tx, &profile, None).await?;
+    tx.commit().await?;
+    worker::launch(app, &flow, ids);
+    Ok(Json(flow))
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Action {
+    Approve,
+    Stop,
+    Retry,
+    Steer,
+    Changes,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Command {
+    action: Action,
+    stage: Kind,
+    assignment_id: Option<Uuid>,
+    base: Option<String>,
+    #[serde(default)]
+    active_turns: Vec<String>,
+    #[serde(default)]
+    instruction: String,
+}
+
+impl Command {
+    fn validate(&self, flow: &Workflow) -> Result<()> {
+        use Action::*;
+        check_instruction(&self.instruction)?;
+        let item = flow.assignment(self.stage);
+        if self.assignment_id.is_some_and(|id| item.id != id) || item.pending_write.is_some() {
+            return Err(Error::conflict(
+                "The assignment changed. Refresh the workflow.",
+            ));
+        }
+        if !matches!(
+            (self.action, item.status),
+            (Approve, Status::Waiting)
+                | (Stop | Steer, Status::Running)
+                | (Retry, Status::Failed | Status::Stopped)
+                | (Changes, Status::Completed)
+        ) {
+            return Err(Error::conflict(
+                "The stage cannot accept this control in its current state.",
+            ));
+        }
+        if matches!(self.action, Changes | Steer) && self.instruction.trim().is_empty() {
+            return Err(Error::bad("Describe the requested change."));
+        }
+        Ok(())
+    }
+}
+
+async fn control(
+    State(app): State<App>,
+    Path((project, id)): Path<(Uuid, Uuid)>,
+    Json(command): Json<Command>,
+) -> Result<Json<Workflow>> {
+    let product = app.project(project).await?;
+    let profile = app.profile().await?;
+    let mut tx = store::lock(&app, project).await?;
+    if store::latest(&mut tx, app.account_id, project).await? != Some(id) {
+        return Err(Error::conflict("Older workflows are read-only."));
+    }
+    let mut flow = store::load(&mut tx, app.account_id, project, id).await?;
+    command.validate(&flow)?;
+    let kind = command.stage;
+    let key = flow.assignment(kind).id;
+    let mut claimed = vec![];
+    let mut interrupt = None;
+    match command.action {
+        Action::Steer => {
+            let stage = app
+                .workflows
+                .active(key)
+                .await
+                .ok_or_else(|| Error::conflict("The worker is not in an active turn."))?;
+            stage
+                .steer_active(&command.active_turns, &command.instruction)
+                .map_err(|e| Error::conflict(e.to_string()))?;
+        }
+        Action::Stop => {
+            interrupt = app.workflows.active(key).await;
+            let assignment = &mut flow.stages[kind as usize];
+            if let Some(stage) = &interrupt {
+                let spent = stage.spent() as i32;
+                flow.turns += spent - assignment.spent;
+                assignment.spent = spent;
+            }
+            assignment.finish(
+                Status::Stopped,
+                "Stopped by the user. Earlier commits are unchanged.",
+            );
+            claimed = flow.dispatch(&mut tx, &profile, None).await?;
+        }
+        Action::Approve | Action::Retry | Action::Changes => {
+            flow.authorize(&mut tx, &product.repo, kind == Kind::Maintain)
+                .await?;
+            flow.head = product.repo.head()?;
+            if command.base.as_ref().is_some_and(|base| base != &flow.head) {
+                return Err(Error::conflict(
+                    "The test repository changed. Review the new revision first.",
+                ));
+            }
+            if command.action == Action::Approve {
+                flow.stages[kind as usize].instruction = command.instruction.clone();
+            } else {
+                state::reopen(&mut flow.stages, kind, &command.instruction)
+                    .map_err(Error::conflict)?;
+            }
+            claimed = flow.dispatch(&mut tx, &profile, Some(kind)).await?;
+        }
+    }
+    store::event(&mut tx, key, "control", command).await?;
+    tx.commit().await?;
+    if let Some(stage) = interrupt {
+        stage.stop();
+    }
+    worker::launch(app, &flow, claimed);
+    Ok(Json(flow))
+}
+
+/// A run report supplies evidence to the maintenance gate. The flow never starts a run.
+pub(crate) async fn on_report(app: &App, project: Uuid, run: Uuid) -> Result<()> {
+    let product = app.project(project).await?;
+    let profile = app.profile().await?;
+    let mut tx = store::lock(app, project).await?;
+    let Some(id) = store::latest(&mut tx, app.account_id, project).await? else {
+        return Ok(());
+    };
+    let mut flow = store::load(&mut tx, app.account_id, project, id).await?;
+    if flow.assignment(Kind::Implement).status != Status::Completed
+        || flow.assignment(Kind::Maintain).status == Status::Running
+    {
+        return Ok(());
+    }
+    flow.authorize(&mut tx, &product.repo, true).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM execution.run WHERE id=$1 AND project_id=$2 AND account_id=$3)",
+    )
+    .bind(run)
+    .bind(project)
+    .bind(app.account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        return Err(Error::not_found("Unknown run."));
+    }
+    let item = &mut flow.stages[Kind::Maintain as usize];
+    if item.run_id.is_some() {
+        item.replace();
+    }
+    item.run_id = Some(run);
+    flow.head = product.repo.head()?;
+    let ids = flow.dispatch(&mut tx, &profile, None).await?;
+    tx.commit().await?;
+    worker::launch(app.clone(), &flow, ids);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_repo::Change;
+
+    #[test]
+    fn plan_reads_only_the_selected_snapshot() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let app = temp.path().join("app");
+        std::fs::create_dir(&app)?;
+        let repo = Repo::open(&app, None, &temp.path().join("tests"))?;
+        let initial = repo.init()?;
+        let prior = repo.commit(
+            &initial,
+            "Tester",
+            "Record scope",
+            &[Change::write(
+                SOFTWARE,
+                serde_json::to_vec(&airstrike_discovery::Inventory::default())?,
+            )],
+        )?;
+        repo.commit(
+            &prior,
+            "Tester",
+            "Change scope",
+            &[Change::write(PLAN, r#"{"version":2}"#)],
+        )?;
+        assert!(snapshot(&repo, None).is_err());
+        assert_eq!(snapshot(&repo, Some(prior))?.inventory.unwrap().version, 1);
+        assert!(snapshot(&repo, Some(initial))?.inventory.is_none());
+        assert!(snapshot(&repo, Some("main".into())).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_input_never_grants_execution_authority() {
+        let command = json!({"action":"run","stage":"implement"});
+        assert!(serde_json::from_value::<Command>(command).is_err());
+        assert!(serde_json::from_value::<Begin>(json!({"execute":true})).is_err());
+        assert!(check_instruction("Authorization: Bearer fake-private-credential").is_err());
+    }
+}
