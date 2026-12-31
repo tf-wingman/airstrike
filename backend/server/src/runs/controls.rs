@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{App, Error, Result};
 use airstrike_executor::{
-    Control, Event, ManualObservation, PARSER_REVISION, Start, Workspace, observe, read_checkpoint,
-    reinterpret,
+    Control, Event, ManualObservation, PARSER_REVISION, RunResult, Start, Workspace, observe,
+    read_checkpoint, reinterpret,
 };
 use anyhow::{Context, ensure};
 use axum::{
@@ -91,6 +91,17 @@ fn finished(run: &Run) -> bool {
                 .is_some_and(|record| record.state == "interrupted")
 }
 
+// A revised interpretation may identify different native attempts. Never
+// apply an observation by position or retry using the older verdicts.
+fn ensure_current(saved: &RunResult, checkpoint: &RunResult) -> Result<()> {
+    if saved.results != checkpoint.results {
+        return Err(Error::conflict(
+            "The saved interpretation differs from the original attempts. Start a new run.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn control(
     State(app): State<App>,
     Path((project, id)): Path<(Uuid, Uuid)>,
@@ -109,7 +120,23 @@ pub(super) async fn control(
         action => {
             let run = queries::lookup(&app, project, id).await?;
             let start = match action {
-                Action::Retry if finished(&run) => Start::Retry,
+                Action::Retry if finished(&run) => {
+                    let (product, frozen, selection) = job.inputs(&app).await?;
+                    frozen.authorize(&app, &product, &selection)?;
+                    let saved = run
+                        .result
+                        .ok_or_else(|| Error::conflict("No saved report."))?;
+                    tokio::task::spawn_blocking(move || -> Result<()> {
+                        let workspace = Workspace::new(
+                            Default::default(),
+                            None,
+                            product.repo.output_dir(&id.to_string())?,
+                        );
+                        ensure_current(&saved, &read_checkpoint(&frozen.campaign, &workspace)?)
+                    })
+                    .await??;
+                    Start::Retry
+                }
                 Action::Recover
                     if !finished(&run)
                         && matches!(run.status.as_str(), "interrupted" | "failed") =>
@@ -161,6 +188,7 @@ async fn correct(app: App, job: Job, manual: Option<ManualObservation>) -> Resul
             let campaign = &review.campaign;
             if let Some(manual) = manual {
                 let mut result = read_checkpoint(campaign, &workspace)?;
+                ensure_current(&saved, &result)?;
                 observe(campaign, &workspace, &mut result, manual)?;
                 return Ok(result);
             }
@@ -248,5 +276,21 @@ mod tests {
                 .signed("Ada")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn changed_native_attempts_require_a_new_run() {
+        let saved: RunResult = serde_json::from_value(json!({
+            "run_id":"one","test_revision":"tests","source_revision":"src","state":"completed",
+            "results":[{"case_id":"read","revision":1,"variant_id":"guest","target":"local",
+                "build":"revision","profile_id":"direct","native_id":"read","outcome":"failed",
+                "reason":"reply","attempts":[]}],"issues":[],"unknown":[],"events":[],
+            "discovered":1,"collected":1,"elapsed_ms":10,"runner_ms":0
+        }))
+        .unwrap();
+        let mut checkpoint = saved.clone();
+        assert!(ensure_current(&saved, &checkpoint).is_ok());
+        checkpoint.results[0].outcome = airstrike_executor::Outcome::Passed;
+        assert!(ensure_current(&saved, &checkpoint).is_err());
     }
 }
