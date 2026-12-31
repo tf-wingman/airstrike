@@ -70,7 +70,38 @@ pub async fn run(spec: &Invocation, mut cancel: watch::Receiver<bool>) -> Result
     Ok(outcome)
 }
 
+// Support an unprivileged worker installation on hosts without a system
+// Bubblewrap. Never search PATH or a directory supplied by the test project.
+fn private_bwrap(home: &Path, worker: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let bin = home.join(".local/share/airstrike/bin");
+    ensure!(
+        worker == bin.join("airstrike-worker") && bin.canonicalize()? == bin,
+        "install /usr/bin/bwrap or use the private worker installation"
+    );
+    let owner = fs::metadata(worker)?.uid();
+    let path = bin.join("bwrap");
+    let file = path
+        .symlink_metadata()
+        .context("missing private Bubblewrap")?;
+    ensure!(
+        file.is_file()
+            && file.uid() == owner
+            && file.mode() & 0o6122 == 0o100
+            && fs::metadata(bin)?.mode() & 0o022 == 0,
+        "use a private, unprivileged Bubblewrap executable"
+    );
+    Ok(path)
+}
+
 fn isolate(spec: &Invocation, scratch: &TempDir, output: &Path) -> Result<Command> {
+    let mut bwrap = PathBuf::from("/usr/bin/bwrap");
+    if !bwrap.try_exists()? {
+        bwrap = private_bwrap(
+            &env::home_dir().context("worker home unavailable")?,
+            &env::current_exe()?,
+        )?;
+    }
     let mut cmd = Command::new("/usr/bin/prlimit");
     cmd.current_dir("/")
         .env_clear()
@@ -78,13 +109,8 @@ fn isolate(spec: &Invocation, scratch: &TempDir, output: &Path) -> Result<Comman
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .args([
-            "--core=0",
-            "--nofile=1024",
-            "--fsize=536870912",
-            "--",
-            "/usr/bin/bwrap",
-        ])
+        .args(["--core=0", "--nofile=1024", "--fsize=536870912", "--"])
+        .arg(bwrap)
         .args(["--unshare-all", "--unshare-user", "--disable-userns"])
         .args(["--die-with-parent", "--new-session", "--clearenv"])
         .args(["--cap-drop", "ALL", "--uid", "1000", "--gid", "1000"])
@@ -265,6 +291,29 @@ fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_isolation_requires_a_fixed_worker_and_a_nonshared_executable() -> Result<()> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let home = tempfile::tempdir()?;
+        let bin = home.path().join(".local/share/airstrike/bin");
+        fs::create_dir_all(&bin)?;
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+        let worker = bin.join("airstrike-worker");
+        let tool = bin.join("bwrap");
+        fs::write(&worker, "")?;
+        assert!(private_bwrap(home.path(), &worker).is_err());
+        fs::write(&tool, "")?;
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o700))?;
+        assert_eq!(private_bwrap(home.path(), &worker)?, tool);
+        assert!(private_bwrap(home.path(), &bin.join("other")).is_err());
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o770))?;
+        assert!(private_bwrap(home.path(), &worker).is_err());
+        fs::remove_file(&tool)?;
+        symlink(&worker, &tool)?;
+        assert!(private_bwrap(home.path(), &worker).is_err());
+        Ok(())
+    }
 
     #[test]
     fn private_registries_and_other_cargo_files_are_unavailable() {

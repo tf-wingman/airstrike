@@ -8,7 +8,7 @@ package snapshots. Approve a host only for products it can receive.
 ## Set up a worker
 
 1. Use an unprivileged account on a Linux test host. Provide private temporary
-   storage, user namespaces, `/usr/bin/prlimit` and `/usr/bin/bwrap` with
+   storage, user namespaces, `/usr/bin/prlimit` and Bubblewrap with
    `--disable-userns` and `--tmp-overlay`. Install each selected native runner
    and its offline dependencies for this account.
 2. Build the binary for that host from the same AirStrike revision as the server.
@@ -16,6 +16,9 @@ package snapshots. Approve a host only for products it can receive.
    `$HOME/.local/share/airstrike/bin/airstrike-worker` with `user_install = true`
    when SSH opens in the account's home directory. Keep the login shell
    quiet on standard output. The worker uses this stream for its protocol.
+   If `/usr/bin/bwrap` is absent, the private worker requires a trusted
+   unprivileged `bwrap` binary next to it. Use mode `0700` for the directory
+   and both executables. The worker keeps all isolation rules in force.
 
    ```sh
    cargo build --release -p airstrike-remote --bin airstrike-worker
