@@ -95,6 +95,7 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
     : undefined
   const executable = family ?? journey
   const [tab, setTab] = useState<'sheet' | 'links' | 'history'>('sheet')
+  const [search, setSearch] = useState('')
   const [selected, select] = useState<Selection>({
     variant: params.variant || family?.variants?.[0]?.id || '', check_id: params.check_id, step_id: params.step_id, filters: {}
   })
@@ -107,12 +108,13 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
 
   useEffect(() => {
     const context = recordContext(record, tree.revision)
+    if ('case_ids' in record) context.filters = { view: 'suites', search }
     if (family) Object.assign(context, {
       suite, variant: selected.variant || undefined, check_id: selected.check_id, draft: !accepted,
       focused_field: selected.step_id, filters: selected.filters
     })
     setContext(context)
-  }, [accepted, family, record, selected, setContext, suite, tree.revision])
+  }, [accepted, family, record, search, selected, setContext, suite, tree.revision])
 
   return <>
     <nav className="row suite-trail" aria-label="Current test record">
@@ -142,7 +144,7 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
     <div hidden={tab !== 'sheet'}>
       {family && !accepted && <Acceptance {...{ record: family, endpoint, tree, refresh }}/>}
       {family && <CaseSheet {...{ record: family, tree, endpoint, selected, select, navigate }}/>}
-      {'case_ids' in record && <SuiteSheet {...{ suite: record, tree, navigate }}/>}
+      {'case_ids' in record && <SuiteSheet {...{ suite: record, tree, navigate, search, setSearch }}/>}
       {'interface' in record && <ProcedureSheet {...{ record, endpoint, revision: tree.revision, navigate }}/>}
     </div>
     {tab === 'links' && executable && <CaseLinks {...{ record: executable, tree, endpoint, navigate, refreshKey }}/>}

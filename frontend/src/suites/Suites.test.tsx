@@ -66,9 +66,25 @@ it('selects a runnable procedure without accepting it or crediting the source ca
   const post = vi.spyOn(api, 'post')
   render(<Suites {...page} params={{ procedure: 'journey' }}/>)
   await user.click(await screen.findByRole('button', { name: 'Set up run' }))
+  expect(page.setContext).toHaveBeenLastCalledWith({
+    object_id: 'journey', revision: 'latest', filters: { view: 'procedures' }
+  })
   expect(page.navigate).toHaveBeenCalledWith('runs', { action: 'new', case_id: 'linked', variant: 'default' })
   expect(post).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /Accept revision/ })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Implementation and runs' }))
   expect(await screen.findByText('No recorded results for revision 1.')).toBeTruthy()
+})
+
+it('sends the active suite search and its exact revision to chat', async () => {
+  const suite = {
+    schema_version: 1, id: 'files', revision: 2, title: 'Files',
+    purpose: 'Edit files', setup: 'Open a document', boundary: 'App', case_ids: ['write']
+  }
+  vi.spyOn(api, 'get').mockResolvedValue({ ...tree, suites: [suite] })
+  render(<Suites {...page} params={{ suite: 'files' }}/>)
+  await userEvent.type(await screen.findByRole('searchbox'), 'write')
+  expect(page.setContext).toHaveBeenLastCalledWith({
+    suite: 'files', object_id: 'files', revision: 'old', filters: { view: 'suites', search: 'write' }
+  })
 })

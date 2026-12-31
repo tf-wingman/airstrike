@@ -22,7 +22,7 @@ export function recordContext(record: Asset, revision: string): Context {
   const common = { object_id: record.id || undefined, revision }
   if ('suite_id' in record) return { ...common, case_id: record.id || undefined, suite: record.suite_id || undefined }
   if ('case_ids' in record) return { ...common, suite: record.id || undefined }
-  return common
+  return { ...common, filters: { view: 'procedures' } }
 }
 
 interface Props extends Pick<PageProps, 'params' | 'setContext' | 'navigate' | 'refresh'> {

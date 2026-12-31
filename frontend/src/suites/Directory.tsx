@@ -48,8 +48,9 @@ function Cases({ records, tree, open, suite }: {
   </div>
 }
 
-export function SuiteSheet({ suite, tree, navigate }: Pick<BrowseProps, 'tree' | 'navigate'> & { suite: Suite }) {
-  const [search, setSearch] = useState('')
+export function SuiteSheet({ suite, tree, navigate, search, setSearch }: Pick<BrowseProps, 'tree' | 'navigate'> & {
+  suite: Suite, search: string, setSearch: (search: string) => void
+}) {
   const records = suiteCases(suite, tree.cases)
   const missing = suite.case_ids.filter(id => !records.some(c => c.id === id))
   return <div className="suite-sheet">

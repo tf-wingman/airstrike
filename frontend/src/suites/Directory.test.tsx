@@ -24,7 +24,7 @@ it('opens a shared case in the selected task and snapshot without inflating coun
   expect(screen.getByText(/1 distinct case/)).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Write data' }))
   expect(navigate).toHaveBeenCalledWith('suites', { suite: 'write', revision: 'old' })
-  view.rerender(<SuiteSheet tree={tree} suite={suite} navigate={navigate}/>)
+  view.rerender(<SuiteSheet tree={tree} suite={suite} navigate={navigate} search="" setSearch={vi.fn()}/>)
   await userEvent.click(screen.getByRole('button', { name: 'Rename file' }))
   expect(navigate).toHaveBeenCalledWith('suites', { suite: 'write', case_id: 'rename', revision: 'old' })
 })
