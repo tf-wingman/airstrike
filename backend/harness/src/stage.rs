@@ -168,16 +168,18 @@ impl Stage {
         Ok(())
     }
 
-    pub fn steer(&self, text: &str) -> Result<()> {
-        let ids: Vec<_> = self
-            .state
+    pub fn active_turns(&self) -> Vec<String> {
+        self.state
             .lock()
             .unwrap()
             .active
             .values()
             .filter_map(|active| active.id.clone())
-            .collect();
-        self.steer_active(&ids, text)
+            .collect()
+    }
+
+    pub fn steer(&self, text: &str) -> Result<()> {
+        self.steer_active(&self.active_turns(), text)
     }
 
     fn reserve(&self, control: mpsc::Sender<Control>) -> Result<Slot> {
@@ -324,6 +326,7 @@ mod tests {
                 model: "model".into(),
             },
         );
+        assert_eq!(stage.active_turns(), ["current"]);
         assert!(stage.steer_active(&["stale".into()], "one").is_err());
         assert!(rx.try_recv().is_err());
         stage.steer_active(&["current".into()], "two").unwrap();
