@@ -22,7 +22,11 @@ The product test repository owns the versioned test design and implementation. T
 4. Before writing, check for changes since the base revision. Preserve unrelated edits. If the same record changed, show the conflict and reload before applying a new edit.
 5. Freeze the design, implementation, selected variants, runner configuration and report profile for each run. A later edit cannot change the meaning of a past run.
 
-Identify drafts clearly. Saving a draft does not publish a branch, merge a change, accept a design or authorize a release.
+## What goes into Git
+
+Commit the product analysis, inventories, scope, specifications, suites, case descriptions, test and support code, fixtures, run profiles and reusable templates in the product test repository. Identify drafts clearly. Committing a draft does not publish a branch, merge a change, accept a design or authorize a release.
+
+Keep test logs and test results out of Git. This includes the summaries, filled reports and evidence from each run. For example, commit the Markdown and HTML report templates. Keep the reports they produce in the [local test workspace](storage.md).
 
 ## Enforce the boundary
 
