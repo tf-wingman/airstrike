@@ -99,8 +99,22 @@ impl Prior {
             .iter()
             .filter(|p| p.starts_with("bindings/") && p.ends_with(".json"))
         {
+            let rows = match ctx.json::<Vec<Binding>>(path) {
+                Ok(rows) if rows.iter().all(|b| b.validate().is_ok()) => rows,
+                _ => {
+                    let reason = if prior.hold_invalid(ctx, path, selected) {
+                        "New bindings for matching variants are on hold."
+                    } else {
+                        "No selected variant could be identified."
+                    };
+                    gaps.push(redact(&format!(
+                        "{path} / Invalid binding file. {reason} Review and repair the original file."
+                    )));
+                    continue;
+                }
+            };
             let mut issues = BTreeSet::new();
-            for binding in ctx.json::<Vec<Binding>>(path)? {
+            for binding in rows {
                 if !active.contains(&(binding.case_id.as_str(), binding.revision)) {
                     continue;
                 }
@@ -151,6 +165,41 @@ impl Prior {
         Ok(prior)
     }
 
+    // The server rejects the complete file if any row is invalid. Use
+    // recoverable identities only to prevent a second binding. When a
+    // generated file is unreadable, keep its family on hold for review.
+    fn hold_invalid(&mut self, ctx: &Stage, path: &str, selected: &[Case]) -> bool {
+        let raw = ctx.json::<serde_json::Value>(path).unwrap_or_default();
+        let rows = raw
+            .as_array()
+            .map_or(std::slice::from_ref(&raw), Vec::as_slice);
+        let mut matched = false;
+        for case in selected {
+            let generated =
+                path.starts_with(&format!("bindings/{}", crate::render::profile_prefix(case)));
+            for row in rows {
+                let owner = row["case_id"]
+                    .as_str()
+                    .map_or(generated, |id| id == case.id);
+                if !owner
+                    || row["revision"]
+                        .as_u64()
+                        .is_some_and(|r| r != u64::from(case.revision))
+                {
+                    continue;
+                }
+                for variant in &case.variants {
+                    if row["variant_id"].as_str().is_none_or(|id| id == variant.id) {
+                        matched = true;
+                        self.held
+                            .insert((case.id.clone(), case.revision, variant.id.clone()));
+                    }
+                }
+            }
+        }
+        matched
+    }
+
     fn inspect(
         &self,
         ctx: &Stage,
@@ -159,7 +208,6 @@ impl Prior {
         b: &Binding,
         replace: bool,
     ) -> Result<Option<Restore>> {
-        b.validate()?;
         let id = &b.profile_id;
         let p: RunProfile = ctx.json(&format!("profiles/{id}.json"))?;
         ensure!(p.id == *id, "Profile ID mismatch");

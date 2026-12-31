@@ -17,17 +17,7 @@ pub(crate) fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))[..12].to_owned()
 }
 
-fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
-    // A missing script retains its original profile, including the names
-    // produced before design fingerprints were part of profile IDs.
-    if let Some(pin) = job
-        .restore
-        .get(&rows[0].variant_id)
-        .filter(|pin| !pin.replace)
-    {
-        return Ok(pin.profile_id.clone());
-    }
-    let case = &job.case;
+pub(super) fn profile_prefix(case: &airstrike_cases::Case) -> String {
     let slug: String = case
         .id
         .chars()
@@ -40,6 +30,20 @@ fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
             }
         })
         .collect();
+    format!("case_{slug}_r{}_", case.revision)
+}
+
+fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
+    // A missing script retains its original profile, including the names
+    // produced before design fingerprints were part of profile IDs.
+    if let Some(pin) = job
+        .restore
+        .get(&rows[0].variant_id)
+        .filter(|pin| !pin.replace)
+    {
+        return Ok(pin.profile_id.clone());
+    }
+    let case = &job.case;
     let variants = rows.iter().map(|r| &r.variant_id).collect::<Vec<_>>();
     let suffix = digest(&serde_json::to_vec(&(
         &case.id,
@@ -47,7 +51,7 @@ fn family_id(job: &Assignment, rows: &[&Row]) -> Result<String> {
         variants,
         &job.design_digest,
     ))?);
-    Ok(format!("case_{slug}_r{}_{suffix}", case.revision))
+    Ok(format!("{}{suffix}", profile_prefix(case)))
 }
 
 /// Only the explicitly selected claims appear in the native binding. Check

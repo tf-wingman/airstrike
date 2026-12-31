@@ -585,6 +585,53 @@ mod tests {
     }
 
     #[test]
+    fn hold_damaged_bindings_without_stopping_independent_assignments() {
+        let (root, ctx, plan) = snapshot();
+        let bindings = root.path().join("bindings");
+        fs::create_dir(&bindings).unwrap();
+        fs::write(bindings.join("unreadable.json"), "[").unwrap();
+        let broken = json!([{"case_id":"save","revision":3,"variant_id":"named"}]).to_string();
+        fs::write(bindings.join("custom.json"), &broken).unwrap();
+
+        let mut state = Drafts::default();
+        let job = state.load(&ctx, &plan).unwrap().remove(0);
+        for (file, reason) in [
+            ("bindings/unreadable.json", "No selected variant"),
+            ("bindings/custom.json", "on hold"),
+        ] {
+            assert!(
+                state
+                    .out
+                    .gaps
+                    .iter()
+                    .any(|gap| gap.contains(file) && gap.contains(reason))
+            );
+        }
+        assert!(!job.automated.contains_key("named"));
+        assert_eq!(job.automated["empty"], ["title"]);
+        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        assert!(!state.out.files.contains_key("bindings/custom.json"));
+        assert!(!state.out.files.contains_key("bindings/unreadable.json"));
+        assert_eq!(
+            fs::read_to_string(bindings.join("custom.json")).unwrap(),
+            broken
+        );
+
+        // The generated path still identifies the family after a truncated write.
+        let path = state
+            .out
+            .files
+            .keys()
+            .find(|p| p.starts_with("bindings/"))
+            .unwrap();
+        fs::write(root.path().join(path), "[").unwrap();
+        let mut held = Drafts::default();
+        assert!(held.load(&ctx, &plan).unwrap().is_empty());
+        assert!(held.out.gaps.iter().any(|gap| gap.contains(path)));
+        assert_eq!(held.preserved, 0);
+    }
+
+    #[test]
     fn only_retain_complete_profiles_for_the_current_case_revision() {
         let (root, mut ctx, plan) = snapshot();
         let mut state = Drafts::default();
