@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
 
+mod resolve;
+pub use resolve::ResolvedCase;
+
 /// Draft 2020-12 schemas for the three product repository document types.
 pub const CASE_SCHEMA: &str = include_str!("../schemas/case.json");
 pub const SUITE_SCHEMA: &str = include_str!("../schemas/suite.json");

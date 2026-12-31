@@ -1,0 +1,27 @@
+{
+  "schema_version": 1, "id": "rename", "revision": 3,
+  "title": "Rename a document", "suite_id": "documents",
+  "obligation_ids": ["rename-permissions"],
+  "guarantee": "Editors can rename a document. Viewers cannot.",
+  "basis": "Document policy 2", "risk": "The server refuses but still saves the change.",
+  "failure_check": "saved", "actor": "Member", "operation": "rename",
+  "boundary": "Real API and persistence", "method": "decision_table", "implementation": "service",
+  "setup": "Create a document named Draft for each role.",
+  "variants": [
+    {"id": "editor", "inputs": {"role": "editor", "name": "Final"}, "expected": {"status": 200, "saved": {"$input": "name"}}},
+    {"id": "viewer", "inputs": {"role": "viewer", "name": "Final"}, "expected": {"status": 403, "saved": "Draft"}}
+  ],
+  "steps": [
+    {"id": "target", "action": "Record the original document ID.", "operation": "read", "captures": ["key"]},
+    {"id": "request", "action": "Submit the new name as the selected role.", "inputs": ["role", "name"],
+     "checks": [{"id": "status", "observed": "HTTP status", "comparison": "eq", "evidence": "Response status"}]},
+    {"id": "reload", "action": "Read in a fresh session.", "actor": "Owner", "operation": "read",
+     "checks": [
+       {"id": "identity", "observed": "ID", "comparison": "eq", "expected": {"$output": "target.key"}, "evidence": "Returned ID"},
+       {"id": "saved", "observed": "Stored name", "comparison": "eq", "evidence": "Returned name"}
+     ]},
+    {"id": "remove", "action": "Remove and read again.", "actor": "Owner", "operation": "delete", "cleanup": true,
+     "checks": [{"id": "gone", "observed": "HTTP status", "comparison": "eq", "expected": 404, "evidence": "Response status"}]}
+  ],
+  "cleanup": "Delete the document on success or failure. Confirm removal."
+}
