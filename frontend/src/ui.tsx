@@ -45,17 +45,55 @@ export function Technique({ method }: { method: Method }) {
     </span>
   )
 }
+export function Operations({ test, evidence }: { test: Test; evidence?: string }) {
+  const lines = evidence?.split('\n') ?? []
+  return (
+    <table className="mapping">
+      <thead>
+        <tr>
+          <th>Operation</th>
+          <th>Expected outcome</th>
+          {evidence !== undefined && <th>Observed</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {test.operations?.map((op) => {
+          const pass = lines.includes('PASS ' + op.key)
+          const fail = lines.some((l) => l.startsWith('FAIL ' + op.key + ' '))
+          return (
+            <tr key={op.key}>
+              <td>{op.name}</td>
+              <td>{op.expected}</td>
+              {evidence !== undefined && (
+                <td>
+                  <Badge status={fail ? 'failed' : pass ? 'passed' : 'untested'} />
+                </td>
+              )}
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
 export function Spec({ test }: { test: Test }) {
   return (
     <div className="spec">
       <strong>Expected result</strong>
       <p>{test.expected}</p>
-      <strong>Steps</strong>
-      <ol>
-        {test.steps.map((s, i) => (
-          <li key={i}>{s}</li>
-        ))}
-      </ol>
+      {test.operations && test.operations.length > 1 ? (
+        <Operations test={test} />
+      ) : (
+        <>
+          <strong>Steps</strong>
+          <ol>
+            {test.steps.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ol>
+        </>
+      )}
       <details>
         <summary>Test source</summary>
         <code>{test.source}</code>

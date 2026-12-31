@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, History, Play } from 'lucide-react'
 import { api, count, type Run, type Detail } from './api'
-import { Badge, Spec } from './ui'
+import { Badge, Operations, Spec } from './ui'
 
 const time = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -115,7 +115,7 @@ function RunResults({ run }: { run: Run }) {
     <div className="results">
       <div className="run-grid columns">
         <span>Test case</span>
-        <span>Host</span>
+        <span>Host / Resource</span>
         <span>Result</span>
       </div>
       {run.results.map((c, i) => {
@@ -128,7 +128,10 @@ function RunResults({ run }: { run: Run }) {
               onClick={() => setIndex(i === index ? null : i)}
             >
               <span className="case-name">{c.name}</span>
-              <span className="host">{c.host}</span>
+              <span className="host">
+                {c.host}
+                <small>{c.resource}</small>
+              </span>
               <Badge status={c.status} />
               <ChevronRight className="chevron" size={16} />
             </button>
@@ -145,7 +148,20 @@ function RunResults({ run }: { run: Run }) {
                       {d.durationMs !== null ? ' · ' + duration(d.durationMs) : ''}
                     </strong>
                     <p>{d.summary}</p>
-                    {d.evidence && <pre>{d.evidence}</pre>}
+                    {d.test.resource && (
+                      <p>
+                        {d.test.resource.name} · {d.test.resource.detail}
+                      </p>
+                    )}
+                    {d.test.operations && d.test.operations.length > 1 && (
+                      <Operations test={d.test} evidence={d.evidence} />
+                    )}
+                    {d.evidence && (
+                      <details>
+                        <summary>Evidence</summary>
+                        <pre>{d.evidence}</pre>
+                      </details>
+                    )}
                     {d.revision && (
                       <p className="revision">
                         Build · <code>{d.revision}</code>

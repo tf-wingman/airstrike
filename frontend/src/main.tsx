@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Box, ChevronDown, ClipboardList, History, Layers3, PanelRight, Play, Server, X } from 'lucide-react'
-import { api, count, enabled, type Workspace, type Action } from './api'
+import { api, assignments, count, enabled, type Workspace, type Action } from './api'
 import { Cases, Methods } from './Cases'
 import { Runs } from './Runs'
 import { Assistant } from './Assistant'
@@ -71,7 +71,7 @@ function App() {
     try {
       const after = await operation()
       await refresh()
-      setPopup(undefined)
+      if (popup?.kind !== 'hosts') setPopup(undefined)
       after?.()
     } catch (e) {
       setError((e as Error).message)
@@ -79,15 +79,17 @@ function App() {
       setBusy(false)
     }
   }
-  function configure(kind: 'method' | 'case', keys: string[], enabled: boolean) {
+  function configure(kind: 'method' | 'case' | 'resource', keys: string[], enabled: boolean) {
     change(async () => {
       await api('settings', { kind, keys, enabled })
-      return popup ? () => go(kind === 'case' ? 'Test cases' : 'Testing methods') : undefined
+      return popup && kind !== 'resource'
+        ? () => go(kind === 'case' ? 'Test cases' : 'Testing methods')
+        : undefined
     })
   }
-  function launch(cases: string[], hosts: string[], requestId: string) {
+  function launch(cases: string[], assignments: string[], requestId: string) {
     change(async () => {
-      const { id } = await api<{ id: string }>('runs', { cases, hosts, requestId })
+      const { id } = await api<{ id: string }>('runs', { cases, assignments, requestId })
       return () => viewRun(id)
     })
   }
@@ -175,14 +177,33 @@ function App() {
       </div>
       {popup?.kind === 'hosts' && (
         <Modal title={data.name + ' hosts'} close={close}>
+          {alert}
           {data.hosts.map((h) => (
-            <div className="option" key={h.key}>
-              <Server size={18} />
-              <div>
-                <strong>{h.name}</strong>
-                <p>{h.detail}</p>
-              </div>
-            </div>
+            <section key={h.key}>
+              <h3 className="host-name">
+                <Server size={16} />
+                {h.name} <small>{h.detail}</small>
+              </h3>
+              {assignments(data, [])
+                .filter((a) => a.host === h)
+                .map((a) => (
+                  <div className="option" key={a.key}>
+                    <div>
+                      <strong>{a.resource.name}</strong>
+                      <p>{a.resource.detail}</p>
+                    </div>
+                    <button
+                      disabled={busy}
+                      role="switch"
+                      aria-label={h.name + ' ' + a.resource.name}
+                      aria-checked={!a.disabled}
+                      onClick={() => configure('resource', [a.key], a.disabled)}
+                    >
+                      <span />
+                    </button>
+                  </div>
+                ))}
+            </section>
           ))}
         </Modal>
       )}
@@ -253,11 +274,12 @@ function ReviewRun({
   close: () => void
 }) {
   const tests = data.cases.filter((t) => keys.includes(t.key) && enabled(data, t))
-  const choices = data.hosts.filter((h) => tests.some((t) => t.hosts.includes(h.key)))
-  const [hosts, select] = useState(choices.map((h) => h.key))
+  const choices = assignments(data, tests).filter((a) => a.tests.length && !a.disabled)
+  const [picked, select] = useState(choices.map((a) => a.key))
   const [id, setId] = useState(requestId)
-  const selected = tests.filter((t) => t.hosts.some((h) => hosts.includes(h)))
-  const total = selected.reduce((n, t) => n + t.hosts.filter((h) => hosts.includes(h)).length, 0)
+  const scope = choices.filter((a) => picked.includes(a.key))
+  const selected = tests.filter((t) => scope.some((a) => a.tests.includes(t)))
+  const total = scope.reduce((n, a) => n + a.tests.length, 0)
   return (
     <>
       <details className="scope">
@@ -270,38 +292,65 @@ function ReviewRun({
           ))}
         </ul>
       </details>
-      <h3>Hosts</h3>
-      {choices.map((h) => (
-        <label className="option" key={h.key}>
-          <input
-            type="checkbox"
-            disabled={busy}
-            checked={hosts.includes(h.key)}
-            onChange={(e) => {
-              select(e.target.checked ? [...hosts, h.key] : hosts.filter((k) => k !== h.key))
-              setId(requestId())
-            }}
-          />
-          <div>
-            <strong>{h.name}</strong>
-            <p>{h.detail}</p>
-          </div>
-          <span>{count(tests.filter((c) => c.hosts.includes(h.key)).length, 'case')}</span>
-        </label>
-      ))}
+      {data.hosts
+        .filter((h) => choices.some((a) => a.host === h))
+        .map((h) => {
+          const rows = choices.filter((a) => a.host === h)
+          return (
+            <fieldset key={h.key}>
+              <legend>
+                <label className="host-name">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={rows.every((a) => picked.includes(a.key))}
+                    ref={(el) => {
+                      if (el) el.indeterminate = !el.checked && rows.some((a) => picked.includes(a.key))
+                    }}
+                    onChange={(e) => {
+                      const other = picked.filter((k) => !rows.some((a) => a.key === k))
+                      select(e.target.checked ? [...other, ...rows.map((a) => a.key)] : other)
+                      setId(requestId())
+                    }}
+                  />
+                  {h.name}
+                </label>
+              </legend>
+              {rows.map((a) => (
+                <label className="option" key={a.key}>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={picked.includes(a.key)}
+                    onChange={(e) => {
+                      select(e.target.checked ? [...picked, a.key] : picked.filter((k) => k !== a.key))
+                      setId(requestId())
+                    }}
+                  />
+                  <div>
+                    <strong>{a.resource.name}</strong>
+                    <p>{a.resource.detail}</p>
+                  </div>
+                  <span>{count(a.tests.length, 'case')}</span>
+                </label>
+              ))}
+            </fieldset>
+          )
+        })}
+      {total > 100 && <p>Choose up to 100 checks.</p>}
       {!tests.length && <p>Enable a method with an active test case first.</p>}
       {selected.length < tests.length && (
-        <p>{count(tests.length - selected.length, 'case')} excluded by host selection.</p>
+        <p>{count(tests.length - selected.length, 'case')} excluded by resource selection.</p>
       )}
       <div className="modal-actions">
         <button onClick={close}>Cancel</button>
         <button
           className="primary"
-          disabled={busy || !selected.length}
+          disabled={busy || !selected.length || total > 100}
           onClick={() =>
             launch(
               selected.map((t) => t.key),
-              hosts,
+              scope.map((a) => a.key),
               id,
             )
           }

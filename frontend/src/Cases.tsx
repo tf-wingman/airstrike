@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, ChevronDown, Play, Search, Folder, Plus, ListFilter, RotateCcw } from 'lucide-react'
-import { count, enabled, latest, verdict, type Workspace, type Test } from './api'
+import { assignments, count, enabled, latest, verdict, type Workspace, type Test } from './api'
 import { Badge, Technique, Spec } from './ui'
 
 type Props = {
@@ -56,20 +56,37 @@ export function Cases({ data, plan, showRun, configure, busy, add }: Props) {
         </div>
         {open && (
           <div className="inset">
+            <table className="mapping">
+              <thead>
+                <tr>
+                  <th>Host</th>
+                  <th>Resource</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assignments(data, [test])
+                  .filter((a) => a.tests.length)
+                  .map((a) => (
+                    <tr key={a.key}>
+                      <td>{a.host.name}</td>
+                      <td>
+                        {a.resource.name}
+                        {a.disabled ? ' · Disabled' : ''}
+                        <small>{a.resource.detail}</small>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
             <Spec test={test} />
-            <div className="environment">
-              <strong>Hosts</strong>{' '}
-              {data.hosts
-                .filter((h) => test.hosts.includes(h.key))
-                .map((h) => h.name)
-                .join(', ')}
-            </div>
             <div className="actions">
               {on ? (
                 <button disabled={!!live} className="secondary" onClick={() => plan([key])}>
                   <Play />
                   Run case
                 </button>
+              ) : !test.hosts.length ? (
+                <span>Enable a resource under {data.name} hosts.</span>
               ) : (
                 <button
                   className="secondary"

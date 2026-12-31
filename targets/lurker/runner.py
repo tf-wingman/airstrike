@@ -1,5 +1,6 @@
 """Lurker adapter. Run one named Rust test or stream this file to a test host."""
 
+import hashlib
 import json
 import os
 import platform
@@ -100,7 +101,126 @@ def evaluate_rust(process, selector, expected, revision):
     return result("blocked", summary, "\n".join(evidence), revision)
 
 
-def ssh(root, key, host):
+# Invoke the sibling project's standalone, reviewed file-only test on the guest.
+# No runner arguments, paths or executable source are taken from a chat message.
+VAULT_SHA = "7656d17124a5a9f0d87f0ee6b0ca56bcd24faa1bec497ac78d6db1e12a022718"
+STAGES = [
+    "create",
+    "open",
+    "write",
+    "read",
+    "close",
+    "reopen",
+    "persistence",
+    "release",
+    "cleanup",
+]
+PROFILES = {
+    "luks-btrfs": ("Linux", "method='luks2', filesystem='btrfs'"),
+    "luks-ext4": ("Linux", "method='luks2', filesystem='ext4'"),
+    "cgd": ("NetBSD", ""),
+}
+
+
+def vault_source(root, resource, host):
+    path = root.parent / "lurker-test-suites/runner/vault_smoke.py"
+    code = path.read_bytes()
+    if hashlib.sha256(code).hexdigest() != VAULT_SHA:
+        raise ValueError
+    system, options = PROFILES[resource]
+    platform_id = {"fedora": "fedora", "opensuse": "opensuse-leap", "netbsd": "netbsd"}[
+        host
+    ]
+    # The upstream script's run() owns all setup, signal handling and cleanup.
+    return (
+        code.split(b'if __name__ == "__main__":')[0]
+        + f"""
+import platform
+if os.uname().sysname != {system!r} or (os.uname().sysname == "Linux" and platform.freedesktop_os_release()["ID"] != {platform_id!r}):
+    sys.exit("Wrong host")
+if any(name.startswith("as-vault-") for name in os.listdir("/var/tmp")):
+    marker("FAIL", "preflight", "existing-fixture")
+    sys.exit(1)
+version = subprocess.run([program(PROFILES[os.uname().sysname][1]), "--version"], capture_output=True, timeout=8)
+if version.returncode or not re.fullmatch(rb"lurker [0-9A-Za-z.+-]+\\n?", version.stdout):
+    sys.exit("Unknown version")
+marker("BUILD", version.stdout.decode().strip())
+sys.exit(run(argparse.Namespace(lurker=None, scratch=None), {options}))
+""".encode()
+    )
+
+
+def vault_verdict(process, resource):
+    revision = ""
+    markers = []
+    for line in process.stdout.decode(errors="replace").splitlines():
+        if re.fullmatch(r"BUILD lurker [0-9A-Za-z.+-]+", line):
+            revision = line[6:]
+        elif re.fullmatch(
+            r"(?:PASS|FAIL|RETAINED|PROFILE) [A-Za-z0-9_ -]{1,120}", line
+        ):
+            markers.append(line)
+    evidence = "\n".join(markers)
+    passed = [line[5:] for line in markers if line.startswith("PASS ")]
+    failure = next((line for line in markers if line.startswith("FAIL ")), None)
+    profile = [line for line in markers if line.startswith("PROFILE ")]
+    if resource != "cgd":
+        fs = resource.split("-")[1]
+        if len(profile) != 2 or not all(
+            row.startswith(f"PROFILE luks2 {fs} ") for row in profile
+        ):
+            failure = failure or "Missing filesystem verification"
+    if (
+        process.returncode == 0
+        and passed == STAGES
+        and not failure
+        and revision
+        and not any(line.startswith("RETAINED ") for line in markers)
+    ):
+        return result(
+            "passed",
+            "All 8,192 bytes survived close and reopen. The vault was released and removed.",
+            evidence,
+            revision,
+        )
+    if failure and failure.startswith("FAIL preflight "):
+        return result("blocked", failure, evidence, revision)
+    if "cleanup" not in passed:
+        return result(
+            "blocked",
+            "Cleanup unconfirmed. Inspect the host before using it again.",
+            evidence,
+            revision,
+        )
+    if failure and failure.split()[-1] in {
+        "permission-denied",
+        "authorization-required",
+        "authorization-denied",
+        "missing-dependency",
+        "space-exhausted",
+        "cli-timeout",
+        "device-mapper-unavailable",
+    }:
+        return result("blocked", failure, evidence, revision)
+    return result(
+        "failed",
+        failure or "The vault did not complete all operations.",
+        evidence,
+        revision,
+    )
+
+
+def ssh(root, key, host, resource=None):
+    vault = key == "vault-cycle"
+    try:
+        source = (
+            vault_source(root, resource, host) if vault else Path(__file__).read_bytes()
+        )
+    except (KeyError, OSError, ValueError):
+        return result(
+            "blocked",
+            "Install the reviewed vault_smoke.py from lurker-test-suites beside the Lurker checkout.",
+        )
     site = root / "tools/lurker-test-suites/conf/site.toml"
     try:
         with site.open("rb") as f:
@@ -133,9 +253,11 @@ def ssh(root, key, host):
         "-",
         key,
         host,
-        input=Path(__file__).read_bytes(),
-        timeout=37,
+        input=source,
+        timeout=1100 if vault else 37,
     )
+    if vault:
+        return vault_verdict(process, resource)
     if process.returncode == 255:
         return result(
             "blocked", "SSH failed. Check host availability, host key and login."
@@ -297,9 +419,15 @@ def execute(key, host):
     here = Path(__file__).resolve().parent
     root = Path(os.getenv("AIRSTRIKE_SOURCE", here.parents[2] / "lurker")).resolve()
     catalog = json.loads((here / "target.json").read_bytes())
+    key, _, resource = key.partition("@")
     case = next((c for c in catalog["cases"] if c["key"] == key), None)
-    if not case or host not in case["hosts"]:
+    allowed = next((h["resources"] for h in catalog["hosts"] if h["key"] == host), [])
+    if not case or not set(allowed).intersection(case["resources"]):
         return result("blocked", "This case and host are not in the target inventory.")
+    if key == "vault-cycle":
+        if resource not in allowed or resource not in PROFILES:
+            return result("blocked", "Unknown vault profile.")
+        return ssh(root, key, host, resource)
     if host == "local":
         return local(root, case)
     if key not in PROBES or not re.fullmatch(r"[a-z0-9-]+", host):

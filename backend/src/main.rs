@@ -158,12 +158,28 @@ struct Settings {
 }
 async fn settings(State(app): State<App>, Json(input): Json<Settings>) -> Result<StatusCode> {
     let _lock = app.planning.lock().await;
-    let inventory = &app.catalog.base;
+    let inventory = app.catalog.inventory(&app.db).await?;
     if input.keys.is_empty() || input.keys.len() > 100 {
         return Err(invalid("Choose between 1 and 100 items."));
     }
     let mut tx = app.db.begin().await?;
     for key in &input.keys {
+        if input.kind == "resource" {
+            let (host, resource) = key
+                .split_once('/')
+                .ok_or(invalid("Select a host resource."))?;
+            if !inventory
+                .hosts
+                .iter()
+                .any(|h| h.key == host && h.resources.iter().any(|r| r == resource))
+            {
+                return Err(invalid("Unknown host resource."));
+            }
+            sqlx::query("INSERT INTO testing.resource_setting (target_key,host_key,resource_key,enabled)
+                VALUES ($1,$2,$3,$4) ON CONFLICT (target_key,host_key,resource_key) DO UPDATE SET enabled=EXCLUDED.enabled,updated_at=now()")
+                .bind(&inventory.key).bind(host).bind(resource).bind(input.enabled).execute(&mut *tx).await?;
+            continue;
+        }
         let query = match input.kind.as_str() {
             "method" if inventory.methods.iter().any(|m| m.key == key) =>
                 "INSERT INTO testing.method_setting (target_key, method_key, enabled) VALUES ($1,$2,$3)

@@ -15,7 +15,7 @@ class RunnerTests(unittest.TestCase):
         catalog = json.loads(
             Path(runner.__file__).with_name("target.json").read_bytes()
         )
-        remote = {c["key"] for c in catalog["cases"] if "local" not in c["hosts"]}
+        remote = {c["key"] for c in catalog["cases"] if "cli" in c["resources"]}
         self.assertEqual(remote, set(runner.PROBES))
         with patch.object(runner, "run") as spawn:
             for key, host in (
@@ -25,6 +25,21 @@ class RunnerTests(unittest.TestCase):
             ):
                 self.assertEqual(runner.execute(key, host)["status"], "blocked")
             spawn.assert_not_called()
+
+    def test_vault_requires_persistence_and_cleanup_and_two_profiles(self):
+        data = ["BUILD lurker 1.0"] + ["PROFILE luks2 ext4 privileged"] * 2
+        data.extend("PASS " + stage for stage in runner.STAGES)
+
+        def check(lines):
+            return runner.vault_verdict(
+                CompletedProcess([], 0, "\n".join(lines).encode()), "luks-ext4"
+            )["status"]
+
+        self.assertEqual(check(data), "passed")
+        self.assertEqual(check(data[:-1]), "blocked")
+        self.assertEqual(check(data[:1] + data[2:]), "failed")
+        self.assertEqual(check([s for s in data if s != "PASS persistence"]), "failed")
+        self.assertNotEqual(check(data + ["RETAINED as-vault-123"]), "passed")
 
     def test_missing_site_is_a_blocker(self):
         with (

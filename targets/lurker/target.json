@@ -2,16 +2,154 @@
   "key": "lurker",
   "name": "Lurker",
   "hosts": [
-    {"key": "local", "name": "Local source", "detail": "Rust tests in the Lurker checkout"},
-    {"key": "fedora", "name": "Fedora", "detail": "Linux · Installed CLI over SSH"},
-    {"key": "opensuse", "name": "openSUSE", "detail": "Linux · Installed CLI over SSH"},
-    {"key": "netbsd", "name": "NetBSD", "detail": "BSD · Installed CLI over SSH"}
+    {
+      "key": "local",
+      "name": "Local source",
+      "detail": "Local Rust checkout",
+      "resources": [
+        "core",
+        "desktop"
+      ]
+    },
+    {
+      "key": "fedora",
+      "name": "Fedora",
+      "detail": "Linux · SSH",
+      "resources": [
+        "cli",
+        "luks-btrfs",
+        "luks-ext4"
+      ]
+    },
+    {
+      "key": "opensuse",
+      "name": "openSUSE",
+      "detail": "Linux · SSH",
+      "resources": [
+        "cli",
+        "luks-btrfs",
+        "luks-ext4"
+      ]
+    },
+    {
+      "key": "netbsd",
+      "name": "NetBSD",
+      "detail": "NetBSD · SSH",
+      "resources": [
+        "cli",
+        "cgd"
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "key": "core",
+      "name": "Core library",
+      "detail": "Local Rust fixtures"
+    },
+    {
+      "key": "desktop",
+      "name": "Desktop renderer",
+      "detail": "Local UI fixtures"
+    },
+    {
+      "key": "cli",
+      "name": "Installed CLI",
+      "detail": "Runs as the SSH login user"
+    },
+    {
+      "key": "luks-btrfs",
+      "name": "LUKS2 · Btrfs",
+      "detail": "Disposable 512 MiB file · keyfile · verify Btrfs on both mounts"
+    },
+    {
+      "key": "luks-ext4",
+      "name": "LUKS2 · ext4",
+      "detail": "Disposable 512 MiB file · keyfile · verify ext4 on both mounts"
+    },
+    {
+      "key": "cgd",
+      "name": "CGD · native filesystem",
+      "detail": "Disposable 512 MiB file · passphrase and CGD parameters · filesystem chosen by NetBSD"
+    }
   ],
   "cases": [
     {
+      "key": "vault-cycle",
+      "name": "Preserve a file across vault close and reopen",
+      "category": "Vault lifecycle",
+      "method": "example",
+      "expected": "The file survives a fresh session byte for byte. Both mounts close and the disposable vault is removed.",
+      "steps": [
+        "Create and format",
+        "Open",
+        "Write and sync",
+        "Read",
+        "Close",
+        "Reopen",
+        "Read again",
+        "Close again",
+        "Clean up"
+      ],
+      "operations": [
+        {
+          "key": "create",
+          "name": "Create and format",
+          "expected": "A new private 512 MiB vault is created with the selected profile."
+        },
+        {
+          "key": "open",
+          "name": "Open",
+          "expected": "The vault mounts on an empty directory owned by the test user."
+        },
+        {
+          "key": "write",
+          "name": "Write and sync",
+          "expected": "All 8,192 sample bytes are written and flushed to the mount."
+        },
+        {
+          "key": "read",
+          "name": "Read",
+          "expected": "Every byte matches the original sample."
+        },
+        {
+          "key": "close",
+          "name": "Close",
+          "expected": "The mount is released and its directory is empty."
+        },
+        {
+          "key": "reopen",
+          "name": "Reopen",
+          "expected": "The same vault mounts again with the original credentials."
+        },
+        {
+          "key": "persistence",
+          "name": "Read again",
+          "expected": "The file still contains exactly the same 8,192 bytes."
+        },
+        {
+          "key": "release",
+          "name": "Close again",
+          "expected": "The second mount is released."
+        },
+        {
+          "key": "cleanup",
+          "name": "Clean up",
+          "expected": "The private vault, credentials and scratch directory are removed."
+        }
+      ],
+      "resources": [
+        "luks-btrfs",
+        "luks-ext4",
+        "cgd"
+      ],
+      "source": "lurker-test-suites/runner/vault_smoke.py",
+      "timeout": 1150
+    },
+    {
       "key": "create-conflict",
       "name": "Protect a vault created by another process",
-      "category": "Vault lifecycle",
+      "category": "Vault safeguards",
       "method": "example",
       "expected": "Creation stops and preserves both files, even with force enabled.",
       "steps": [
@@ -20,13 +158,15 @@
         "Attempt forced creation and compare both files with their original bytes."
       ],
       "source": "lurker-core::linux_source::tests::forced_create_cannot_replace_a_destination_that_appeared_after_startup",
-      "hosts": ["local"],
-      "timeout": 240
+      "timeout": 240,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "failed-close",
       "name": "Keep the vault intact after a failed close",
-      "category": "Vault lifecycle",
+      "category": "Vault safeguards",
       "method": "example",
       "expected": "The vault and session record stay intact and automatic recovery stays off.",
       "steps": [
@@ -35,13 +175,15 @@
         "Check the error, recovery state, vault bytes and session record."
       ],
       "source": "lurker-core::userspace::split_helper_tests::known_filesystem_failure_preserves_session_and_source_without_cleanup",
-      "hosts": ["local"],
-      "timeout": 240
+      "timeout": 240,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "vault-sizing",
       "name": "Validate fractional vault sizes",
-      "category": "Vault lifecycle",
+      "category": "Vault configuration",
       "method": "boundary",
       "expected": "Valid sizes convert exactly to MiB. Zero, sub-MiB, malformed and overflowing sizes are rejected.",
       "steps": [
@@ -49,13 +191,15 @@
         "Try invalid sizes including zero, a sub-MiB fraction and an integer overflow."
       ],
       "source": "lurker-core::size::tests::sizes_are_parsed_without_float_rounding",
-      "hosts": ["local"],
-      "timeout": 240
+      "timeout": 240,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "stable-filesystems",
       "name": "Exclude experimental filesystems from stable builds",
-      "category": "Vault lifecycle",
+      "category": "Vault configuration",
       "method": "example",
       "expected": "Each platform rejects the specified experimental formats. NetBSD accepts HAMMER2 and FreeBSD accepts ext4.",
       "steps": [
@@ -63,8 +207,10 @@
         "Verify two supported exceptions against the same rules."
       ],
       "source": "lurker-core::api::tests::stable_builds_exclude_experimental_filesystems",
-      "hosts": ["local"],
-      "timeout": 240
+      "timeout": 240,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "age-roundtrip",
@@ -78,8 +224,10 @@
         "Compare the recovered bytes and remove the temporary files."
       ],
       "source": "lurker-core/src/file_crypto/operations.rs",
-      "hosts": ["fedora", "opensuse", "netbsd"],
-      "timeout": 40
+      "timeout": 40,
+      "resources": [
+        "cli"
+      ]
     },
     {
       "key": "existing-output",
@@ -93,8 +241,10 @@
         "Check the refusal reason and verify the original file contents."
       ],
       "source": "lurker-core::file_crypto::operations::tests::file_actions_check_destination_before_passphrase",
-      "hosts": ["local"],
-      "timeout": 240
+      "timeout": 240,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "partial-overwrite",
@@ -107,8 +257,10 @@
         "Run the shredder against this fixture and inspect the first and last bytes."
       ],
       "source": "lurker-core::shredder::tests::incomplete_overwrite_never_deletes",
-      "hosts": ["local"],
-      "timeout": 240
+      "timeout": 240,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "recipient-change",
@@ -121,9 +273,11 @@
         "Replace the recipient, check both keys and decrypt the updated file."
       ],
       "source": "lurker-core::file_crypto::operations::tests::hybrid_roundtrip_and_wrong_recipient",
-      "hosts": ["local"],
       "timeout": 240,
-      "optional": true
+      "optional": true,
+      "resources": [
+        "core"
+      ]
     },
     {
       "key": "passphrase-length",
@@ -136,8 +290,10 @@
         "Compare output lengths and errors without recording any passphrases."
       ],
       "source": "lurker-core/src/actions/passphrase.rs",
-      "hosts": ["fedora", "opensuse", "netbsd"],
-      "timeout": 40
+      "timeout": 40,
+      "resources": [
+        "cli"
+      ]
     },
     {
       "key": "character-sets",
@@ -151,8 +307,10 @@
         "Record the tested settings without saving any passphrases."
       ],
       "source": "lurker-core/src/actions/passphrase.rs",
-      "hosts": ["fedora", "opensuse", "netbsd"],
-      "timeout": 40
+      "timeout": 40,
+      "resources": [
+        "cli"
+      ]
     },
     {
       "key": "command-help",
@@ -165,8 +323,10 @@
         "Compare each action’s --help output with -h and the help subcommand."
       ],
       "source": "lurker-cli/src/cli.rs",
-      "hosts": ["fedora", "opensuse", "netbsd"],
-      "timeout": 40
+      "timeout": 40,
+      "resources": [
+        "cli"
+      ]
     },
     {
       "key": "filesystem-menu",
@@ -179,8 +339,10 @@
         "Click a disabled filesystem and then an available option in the menu."
       ],
       "source": "lurker-desktop::tests::filesystem_popup_ignores_disabled_rows_and_applies_enabled_choices",
-      "hosts": ["local"],
-      "timeout": 480
+      "timeout": 480,
+      "resources": [
+        "desktop"
+      ]
     },
     {
       "key": "key-slot",
@@ -193,8 +355,10 @@
         "Enter mixed text into the desktop form and click the stepper in both directions."
       ],
       "source": "lurker-desktop::tests::key_slot_stepper_filters_input_and_stops_at_method_limits",
-      "hosts": ["local"],
-      "timeout": 480
+      "timeout": 480,
+      "resources": [
+        "desktop"
+      ]
     },
     {
       "key": "session-controls",
@@ -208,9 +372,11 @@
         "Compare the recorded actions with the displayed labels."
       ],
       "source": "lurker-desktop::tests::session_action_buttons_use_open_close_and_only_split_open_offers_close",
-      "hosts": ["local"],
       "timeout": 480,
-      "optional": true
+      "optional": true,
+      "resources": [
+        "desktop"
+      ]
     }
   ]
 }

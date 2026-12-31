@@ -1094,3 +1094,86 @@ aside:not([hidden]) {
     animation: none !important;
   }
 }
+.mapping {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 16px;
+  text-align: left;
+  font-size: 13px;
+}
+.mapping th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.mapping td,
+.mapping th {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 9px 7px 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.mapping td:first-child {
+  width: 23%;
+  color: #272940;
+  font-weight: 550;
+}
+.host small,
+.mapping small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.run-grid .host {
+  padding: 9px 0;
+}
+.host-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 620;
+}
+.host-name small {
+  font-weight: 450;
+  color: var(--muted);
+}
+.option [role='switch'] {
+  margin-left: auto;
+}
+fieldset {
+  margin: 20px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+fieldset .option {
+  padding: 9px 0 9px 26px;
+}
+legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.inset .actions {
+  margin-top: 17px;
+}
+.modal-actions {
+  position: sticky;
+  bottom: -22px;
+  padding: 14px 0;
+  background: white;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 590px) {
+  .mapping {
+    font-size: 12px;
+  }
+  .mapping td:first-child {
+    width: 29%;
+  }
+  .run-grid .host small {
+    display: inline;
+  }
+  .run-grid .host small:not(:empty):before {
+    content: ' · ';
+  }
+}

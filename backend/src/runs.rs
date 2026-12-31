@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub struct Selection {
     request_id: Uuid,
     cases: Vec<String>,
-    hosts: Vec<String>,
+    assignments: Vec<String>,
 }
 
 pub async fn launch(
@@ -24,7 +24,7 @@ pub async fn launch(
 ) -> Result<Json<Value>> {
     let _lock = app.planning.lock().await;
     let inventory = app.catalog.inventory(&app.db).await?;
-    let params = json!({"cases":selection.cases,"hosts":selection.hosts});
+    let params = json!({"cases":selection.cases,"assignments":selection.assignments});
     let previous: Option<(Uuid, Value)> = sqlx::query_as(
         "SELECT id,selection FROM testing.run WHERE target_key=$1 AND request_id=$2",
     )
@@ -41,7 +41,7 @@ pub async fn launch(
         return Ok(Json(json!({"id":id})));
     }
     let plan = inventory
-        .plan(&selection.cases, &selection.hosts)
+        .plan(&selection.cases, &selection.assignments)
         .map_err(invalid)?;
     let mut tx = app.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
@@ -90,7 +90,9 @@ async fn check(app: &App, id: Uuid, test: Case, host: String) -> sqlx::Result<()
         .await?;
     let start = Instant::now();
     let observed = if app.catalog.unchanged() {
-        executor::execute(&app.catalog.directory, &test.key, &host, test.timeout).await
+        let resource = test.resource.as_ref().expect("planned resource");
+        let binding = format!("{}@{}", test.key, resource.key);
+        executor::execute(&app.catalog.directory, &binding, &host, test.timeout).await
     } else {
         executor::Observation::blocked("The target files changed. Restart AirStrike to load them.")
     };
@@ -132,7 +134,7 @@ async fn finish(db: &PgPool, id: Option<Uuid>) -> sqlx::Result<()> {
 pub async fn list(app: &App) -> sqlx::Result<Vec<Value>> {
     sqlx::query_scalar("SELECT jsonb_build_object('id',r.id,'startedAt',r.started_at,'finishedAt',r.finished_at,
         'results', (SELECT jsonb_agg(jsonb_build_object(
-             'key',test->>'key','name',test->>'name','host',host->>'name','status',status,'summary',summary)
+             'key',test->>'key','name',test->>'name','host',host->>'name','resource',test->'resource'->>'name','status',status,'summary',summary)
              ORDER BY id) FROM testing.result WHERE run_id=r.id))
         FROM testing.run r WHERE target_key=$1 ORDER BY started_at DESC LIMIT 30")
         .bind(&app.catalog.base.key).fetch_all(&app.db).await

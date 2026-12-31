@@ -47,6 +47,25 @@ pub struct Host {
     pub key: String,
     pub name: String,
     pub detail: String,
+    pub resources: Vec<String>,
+    #[serde(skip_deserializing)]
+    pub disabled: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Resource {
+    pub key: String,
+    pub name: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Operation {
+    pub key: String,
+    pub name: String,
+    pub expected: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -59,6 +78,12 @@ pub struct Case {
     pub expected: String,
     pub steps: Vec<String>,
     pub source: String,
+    pub resources: Vec<String>,
+    #[serde(default)]
+    pub operations: Vec<Operation>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<Resource>,
+    #[serde(skip_deserializing)]
     pub hosts: Vec<String>,
     pub timeout: u64,
     #[serde(default)]
@@ -74,6 +99,7 @@ pub struct Inventory {
     pub name: String,
     pub cases: Vec<Case>,
     pub hosts: Vec<Host>,
+    pub resources: Vec<Resource>,
     #[serde(skip_deserializing)]
     pub methods: Vec<Method>,
 }
@@ -141,8 +167,30 @@ impl Catalog {
                 c.active = active;
             }
         }
+        let disabled:Vec<(String,String)> = sqlx::query_as("SELECT host_key,resource_key FROM testing.resource_setting WHERE target_key=$1 AND NOT enabled")
+            .bind(&view.key).fetch_all(pool).await?;
+        for (host, resource) in disabled {
+            if let Some(h) = view.hosts.iter_mut().find(|h| h.key == host) {
+                h.disabled.push(resource);
+            }
+        }
+        for test in &mut view.cases {
+            test.hosts = compatible(&view.hosts, test);
+        }
         Ok(view)
     }
+}
+
+fn compatible(hosts: &[Host], test: &Case) -> Vec<String> {
+    hosts
+        .iter()
+        .filter(|h| {
+            h.resources
+                .iter()
+                .any(|r| test.resources.contains(r) && !h.disabled.contains(r))
+        })
+        .map(|h| h.key.clone())
+        .collect()
 }
 
 impl Inventory {
@@ -152,8 +200,21 @@ impl Inventory {
             "Invalid target"
         );
         ensure!(!self.cases.is_empty(), "No tests in target");
+        let mut resources = HashSet::new();
+        for r in &self.resources {
+            ensure!(
+                slug(&r.key) && resources.insert(&r.key) && !r.name.trim().is_empty(),
+                "Invalid resource {}",
+                r.key
+            );
+        }
         let mut hosts = HashSet::new();
         for host in &self.hosts {
+            ensure!(
+                unique(&host.resources) && host.resources.iter().all(|r| resources.contains(r)),
+                "Invalid resources for {}",
+                host.key
+            );
             ensure!(
                 slug(&host.key) && hosts.insert(&host.key) && !host.name.trim().is_empty(),
                 "Invalid or duplicate host {}",
@@ -173,13 +234,23 @@ impl Inventory {
                 "Unsupported method {}",
                 test.method
             );
+            test.hosts = compatible(&self.hosts, test);
+            if test.operations.is_empty() {
+                test.operations.push(Operation {
+                    key: "check".into(),
+                    name: test.name.clone(),
+                    expected: test.expected.clone(),
+                });
+            }
             ensure!(
-                unique(&test.hosts) && test.hosts.iter().all(|h| hosts.contains(h)),
-                "Invalid hosts for {}",
+                unique(&test.resources)
+                    && test.resources.iter().all(|r| resources.contains(r))
+                    && !test.hosts.is_empty(),
+                "Invalid resources for {}",
                 test.key
             );
             ensure!(
-                (1..=600).contains(&test.timeout),
+                (1..=1200).contains(&test.timeout),
                 "Invalid timeout for {}",
                 test.key
             );
@@ -211,10 +282,10 @@ impl Inventory {
     pub fn plan(
         &self,
         cases: &[String],
-        hosts: &[String],
+        assignments: &[String],
     ) -> Result<Vec<(Case, Host)>, &'static str> {
-        if !unique(cases) || !unique(hosts) {
-            return Err("Select distinct tests and hosts.");
+        if !unique(cases) || !unique(assignments) {
+            return Err("Select distinct tests and resources.");
         }
         let mut plan = Vec::new();
         for key in cases {
@@ -225,22 +296,31 @@ impl Inventory {
                 .ok_or("A selected case is no longer enabled. Refresh the selection.")?;
             let before = plan.len();
             for host in &self.hosts {
-                if hosts.contains(&host.key) && test.hosts.contains(&host.key) {
-                    plan.push((test.clone(), host.clone()));
+                for resource in &self.resources {
+                    if host.resources.contains(&resource.key)
+                        && !host.disabled.contains(&resource.key)
+                        && test.resources.contains(&resource.key)
+                        && assignments.contains(&format!("{}/{}", host.key, resource.key))
+                    {
+                        let mut variant = test.clone();
+                        variant.resource = Some(resource.clone());
+                        plan.push((variant, host.clone()));
+                    }
                 }
             }
             if before == plan.len() {
                 return Err("Every selected case needs a compatible host.");
             }
         }
-        if hosts
-            .iter()
-            .any(|key| !plan.iter().any(|(_, h)| h.key == *key))
-        {
-            return Err("A selected host cannot run any of these tests.");
+        if assignments.iter().any(|key| {
+            !plan
+                .iter()
+                .any(|(t, h)| format!("{}/{}", h.key, t.resource.as_ref().unwrap().key) == *key)
+        }) {
+            return Err("A resource is disabled or incompatible. Refresh the selection.");
         }
         if plan.len() > 100 {
-            return Err("Select at most 100 case and host combinations.");
+            return Err("Select at most 100 case and resource combinations.");
         }
         Ok(plan)
     }
@@ -251,9 +331,9 @@ mod tests {
     use super::*;
     fn sample() -> Inventory {
         serde_json::from_value(serde_json::json!({
-            "key":"sample","name":"Sample","hosts":[{"key":"one","name":"One","detail":"local"}],
+            "key":"sample","name":"Sample","hosts":[{"key":"one","name":"One","detail":"local","resources":["file"]}],"resources":[{"key":"file","name":"File","detail":"Temporary"}],
             "cases":[{"key":"read","name":"Read","category":"Files","method":"example",
-                "expected":"bytes match","steps":["read"],"source":"read.py","hosts":["one"],"timeout":5}]
+                "expected":"bytes match","steps":["read"],"source":"read.py","resources":["file"],"timeout":5}]
         })).unwrap()
     }
 
@@ -263,7 +343,7 @@ mod tests {
         inventory.cases[0].method = "invented".into();
         assert!(inventory.validate().is_err());
         let mut inventory = sample();
-        inventory.cases[0].hosts.push("unknown".into());
+        inventory.cases[0].resources.push("unknown".into());
         assert!(inventory.validate().is_err());
     }
 
@@ -272,15 +352,19 @@ mod tests {
         let mut inventory = sample();
         inventory.validate().unwrap();
         let cases = ["read".into()];
-        let hosts = ["one".into()];
+        let hosts = ["one/file".into()];
         let plan = inventory.plan(&cases, &hosts).unwrap();
         assert!(
             inventory
-                .plan(&cases, &["one".into(), "one".into()])
+                .plan(&cases, &["one/file".into(), "one/file".into()])
                 .is_err()
         );
         assert!(inventory.plan(&cases, &["unknown".into()]).is_err());
         assert!(inventory.plan(&[], &hosts).is_err());
+        inventory.hosts[0].disabled.push("file".into());
+        assert!(inventory.plan(&cases, &hosts).is_err());
+        inventory.hosts[0].disabled.clear();
+        assert_eq!(plan[0].0.resource.as_ref().unwrap().name, "File");
         inventory.methods[0].enabled = false;
         assert!(inventory.plan(&cases, &hosts).is_err());
         inventory.cases[0].expected.clear();

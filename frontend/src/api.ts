@@ -1,5 +1,7 @@
 export type Method = { key: string; name: string; description: string; enabled: boolean }
-export type Host = { key: string; name: string; detail: string }
+export type Resource = { key: string; name: string; detail: string }
+export type Host = { key: string; name: string; detail: string; resources: string[]; disabled: string[] }
+export type Operation = { key: string; name: string; expected: string }
 export type Test = {
   key: string
   name: string
@@ -9,11 +11,21 @@ export type Test = {
   expected: string
   steps: string[]
   source: string
+  resources: string[]
+  resource?: Resource
+  operations?: Operation[]
   hosts: string[]
   timeout: number
 }
 export type Status = 'passed' | 'failed' | 'blocked' | 'queued' | 'running'
-export type Check = { key: string; name: string; status: Status; host: string; summary: string }
+export type Check = {
+  key: string
+  name: string
+  status: Status
+  host: string
+  resource?: string
+  summary: string
+}
 export type Run = { id: string; startedAt: string; finishedAt: string | null; results: Check[] }
 export type Detail = {
   test: Test
@@ -29,6 +41,7 @@ export type Workspace = {
   name: string
   methods: Method[]
   hosts: Host[]
+  resources: Resource[]
   cases: Test[]
   runs: Run[]
 }
@@ -53,7 +66,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   return res.status === 204 ? (undefined as T) : res.json()
 }
 export function enabled(data: Workspace, test: Test) {
-  return test.active && data.methods.some((m) => m.key === test.method && m.enabled)
+  return test.hosts.length > 0 && test.active && data.methods.some((m) => m.key === test.method && m.enabled)
 }
 export function count(n: number, word: string) {
   return n + ' ' + word + (n === 1 ? '' : 's')
@@ -66,5 +79,19 @@ export function verdict(results: Check[]) {
     (['failed', 'blocked', 'running', 'queued', 'passed'] as const).find((s) =>
       results.some((c) => c.status === s),
     ) ?? 'untested'
+  )
+}
+
+export function assignments(data: Workspace, cases: Test[]) {
+  return data.hosts.flatMap((host) =>
+    data.resources
+      .filter((r) => host.resources.includes(r.key))
+      .map((resource) => ({
+        host,
+        resource,
+        key: host.key + '/' + resource.key,
+        disabled: host.disabled.includes(resource.key),
+        tests: cases.filter((c) => c.resources.includes(resource.key)),
+      })),
   )
 }
