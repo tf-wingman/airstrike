@@ -1,13 +1,61 @@
 //! One isolated app-server turn per request. Only completed and validated
 //! output can become a proposal. Partial deltas are never saved as a reply.
 
-use super::{edits::Target, prompt, request::Message, save};
+use super::{
+    edits::Target,
+    prompt,
+    request::{Context, Message},
+    save,
+};
 use crate::{App, Error, Project, Result, assets, runs};
 use airstrike_codex::{Control, Event, Request};
 use airstrike_discovery::redact;
 use serde_json::{Value, json};
 use tokio::{sync::mpsc, task::spawn_blocking};
 use uuid::Uuid;
+
+fn suite_evidence(tree: &assets::Tree, c: &Context) -> Value {
+    let case = tree.cases.iter().find(|case| case.id == c.case_id);
+    let suite = tree.suites.iter().find(|suite| suite.id == c.suite);
+    let mut evidence = json!({
+        "suite_count":tree.suites.len(), "case_count":tree.cases.len(),
+        "procedure_count":tree.procedures.len(), "suite":suite, "case":case
+    });
+    let mut executable = case;
+    if let Some(case) = case {
+        evidence["accepted_revision"] = json!(tree.accepted.get(&case.id));
+        evidence["diagnostics"] = json!(tree.diagnostics.get(&case.id));
+    } else if c.case_id.is_empty()
+        && c.suite.is_empty()
+        && c.filters
+            .get("view")
+            .is_some_and(|view| view == "procedures")
+        && let Some(procedure) = tree.procedures.iter().find(|p| p.id == c.object_id)
+    {
+        // A stale procedure can be inspected even when its source pins no
+        // longer resolve. Never substitute the current source case.
+        let id = procedure.execution_id();
+        executable = tree
+            .journeys
+            .iter()
+            .find(|j| j.id == id && j.revision == procedure.revision);
+        evidence["procedure"] = json!(procedure);
+        evidence["journey"] = json!(executable);
+        evidence["diagnostics"] = json!(tree.diagnostics.get(&id));
+    }
+    if let Some(item) = executable {
+        evidence["method"] = prompt::method(&item.method);
+        evidence["bindings"] = json!(
+            tree.bindings
+                .iter()
+                .filter(|b| b.case_id == item.id
+                    && b.revision == item.revision
+                    && (c.variant.is_empty() || b.variant_id == c.variant))
+                .collect::<Vec<_>>()
+        );
+    }
+    evidence
+}
 
 async fn assignment(
     app: &App,
@@ -18,29 +66,12 @@ async fn assignment(
 ) -> Result<Request> {
     let c = &message.context;
     let settings = &product.settings;
-    let mut evidence = json!({});
-    if message.page == "suites" || !c.case_id.is_empty() || !c.suite.is_empty() {
+    let mut evidence = if message.page == "suites" || !c.case_id.is_empty() || !c.suite.is_empty() {
         let tree = assets::tree(app, product.id, Some(base)).await?;
-        let case = tree.cases.iter().find(|case| case.id == c.case_id);
-        let suite = tree.suites.iter().find(|suite| suite.id == c.suite);
-        evidence["suite_count"] = json!(tree.suites.len());
-        evidence["case_count"] = json!(tree.cases.len());
-        evidence["suite"] = json!(suite);
-        evidence["case"] = json!(case);
-        if let Some(case) = case {
-            evidence["accepted_revision"] = json!(tree.accepted.get(&case.id));
-            evidence["diagnostics"] = json!(tree.diagnostics.get(&case.id));
-            evidence["method"] = prompt::method(&case.method);
-            evidence["bindings"] = json!(
-                tree.bindings
-                    .iter()
-                    .filter(|b| b.case_id == case.id
-                        && b.revision == case.revision
-                        && (c.variant.is_empty() || b.variant_id == c.variant))
-                    .collect::<Vec<_>>()
-            );
-        }
-    }
+        suite_evidence(&tree, c)
+    } else {
+        json!({})
+    };
     if message.page == "plan" {
         let repo = product.repo.clone();
         let revision = base.to_owned();
@@ -182,4 +213,52 @@ pub(super) async fn run(
     .execute(&app.db)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn procedure_context_keeps_source_cases_separate_and_surfaces_stale_pins() {
+        let case =
+            airstrike_cases::Case::parse(include_str!("../../../cases/src/rename.json")).unwrap();
+        let procedure: airstrike_cases::Procedure = serde_json::from_value(json!({
+            "schema_version":1,"id":"denial","revision":2,"title":"Refuse a rename",
+            "interface":"API","outcome":"Refused","setup":"Seed records","cleanup":"Delete records",
+            "steps":[{"case_id":"rename","revision":3,"variant_id":"viewer","step_id":"request",
+                "before":"ready","after":"refused"}]
+        }))
+        .unwrap();
+        let id = procedure.execution_id();
+        let mut tree = assets::Tree::default();
+        tree.cases.push(case);
+        tree.journeys
+            .push(procedure.execution_case(&tree.cases).unwrap());
+        tree.procedures.push(procedure);
+        let mut context = Context {
+            object_id: "denial".into(),
+            ..Default::default()
+        };
+        assert!(suite_evidence(&tree, &context)["procedure"].is_null());
+        context.filters.insert("view".into(), "procedures".into());
+        let evidence = suite_evidence(&tree, &context);
+        assert_eq!(evidence["procedure"]["steps"][0]["variant_id"], "viewer");
+        assert_eq!(evidence["journey"]["id"], id);
+        assert!(evidence["case"].is_null() && !evidence.to_string().contains("editor"));
+
+        tree.journeys.clear();
+        tree.diagnostics.insert(
+            id,
+            vec![airstrike_cases::Diagnostic {
+                path: "steps".into(),
+                message: "Missing revision 3.".into(),
+                blocking: false,
+            }],
+        );
+        let evidence = suite_evidence(&tree, &context);
+        assert_eq!(evidence["procedure"]["id"], "denial");
+        assert!(evidence["journey"].is_null());
+        assert_eq!(evidence["diagnostics"][0]["message"], "Missing revision 3.");
+    }
 }
