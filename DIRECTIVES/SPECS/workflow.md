@@ -43,7 +43,7 @@ Rounds 1 and 2 can run independently. Assess the product without treating the ex
 - Divide large products by public operation or component that owns the state. Give a cross-component task one owner for the final observation. Track unexamined items when a budget ends.
 - A worker submits a result for its assigned input revision. Validate its structure, evidence references and permissions before saving. If the inputs changed, keep the old result separate and reassign affected work.
 - A stage can finish with gaps. A gap cannot satisfy a requirement. Continue independent work when one item is blocked.
-- Save a completed result before delivering it to the next stage. Retrying delivery must not repeat the work. If an external effect is uncertain, reconcile it before retrying.
+- Save a completed result before delivering it to the next stage. Retrying delivery must not repeat the work. If an external effect is uncertain, check the destination before retrying. If the outcome is unknowable and repeating the action can duplicate the effect, stop that item for review.
 
 ## Record a scope decision
 
@@ -62,16 +62,33 @@ Prefer an existing test when it checks the same effect at the right time. If an 
 
 ## Select work under a budget
 
+The planner proposes the obligations, priority and reasons. The backend applies the recorded rules. Build the complete candidate list before applying cost limits. Merge overlapping checks only when their conditions, observation points, expected and prohibited effects all match. Preserve all source references.
+
 1. Preserve required checks from product policy, the affected contracts and known regressions. Include a refused action when a refusal protects state or access.
 2. Choose the least costly boundary that can reveal the failure. Use a real component when its timing, persistence, identity or compatibility is the subject of the check.
 3. Reserve resources for required work and cleanup. Report a shortfall if a required check cannot fit. Never lower its priority silently.
-4. Order optional checks by consequence, direct impact, additional behaviors covered, measured cost and stable ID. Use the same saved cost data on replay. Mark estimates and unknown costs.
+4. For optional work, take higher consequence first, then direct impact, then more uncovered obligations, then lower cost, then stable ID in ascending order. Use the project's recorded priority order and cost unit. Mark estimates. Keep unpriced work visible and use an explicit allowance before scheduling it.
 5. Store the selected IDs, reasons, omissions, limits and stopping conditions. Distinguish elapsed time, total runner time and agent cost. Stop when the selected checks finish or a limit applies.
 
-A **pull request** proposes a change for merge. A timer starts the **nightly run** once each night, even if no pull request is open. A **release run** checks the exact candidate for distribution. **Manual** means a person must act or judge an outcome. Store this requirement separately from the run trigger. Use only the triggers configured for the project.
+## Choose when to run
+
+Use only the triggers configured for the product. A deferred check needs a reason, an owner and a condition for reconsideration.
+
+| Trigger | Meaning | Typical work |
+| --- | --- | --- |
+| Pull request (PR) | A proposed change is ready for review. | Changed contracts, required checks, previous failures and directly affected consumers. Include new tests with no execution history. |
+| Merge | Changes are combined on an integration revision. | Verify the exact combined tree. Expand checks where changes share an interface or fixture. |
+| Nightly | A timer starts a run once each night, even when no PR is open. | Broader checks, platform rotation, longer sequences and generated inputs that exceed the PR budget. |
+| Release | A specific build is a candidate for distribution. | Verify the actual package, supported upgrade paths and required variants. List missing evidence. |
+
+**Manual** means a person must act or judge an outcome. Store this requirement separately from the trigger. A nightly run can request a manual check. A user can start an automated test on demand.
 
 ## Maintain the plan
 
 Trace a change through the affected operation, callers, shared fixtures, methods and tests. If the dependency map is incomplete, widen review to the owning component and disclose the uncertainty. Preserve unrelated results at their original revisions.
+
+Compare focused and broader selections on the same revision when both are available. Record failures the focused selection missed. Trace each miss to a missing operation, wrong dependency, unsupported exclusion or budget choice. Correct the responsible rule or inventory.
+
+A temporary exclusion for an unreliable test needs an owner, reason, repair reference and return condition. Keep the first failure and show the coverage gap until the check returns. Distinguish the branches that need a fix from the branches that can run its reproducer.
 
 Classify a problem as a product defect, test defect, environment limitation, specification error or insufficient evidence. An agent may propose an expectation change. Never change the expected result to clear a failure.
