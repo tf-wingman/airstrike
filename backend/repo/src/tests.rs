@@ -325,3 +325,69 @@ fn staged_directory_removal_cannot_be_committed_by_a_new_asset() -> Result<()> {
     assert_eq!(repo.read(&revision, child)?, b"one");
     Ok(())
 }
+
+#[test]
+fn run_evidence_is_immutable_untracked_and_independent_of_git_revisions() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let run = "run_1-2";
+    let path = "attempt-1/log.txt";
+    assert!(repo.read_output(run, path).is_err());
+    assert!(!repo.tests().join("runs").join(run).exists());
+    repo.write_output(run, path, b"original")?;
+    repo.write_output(run, path, b"original")?;
+    assert!(repo.write_output(run, path, b"replaced").is_err());
+    assert_eq!(repo.read_output(run, path)?, b"original");
+    assert_eq!(repo.head()?, base);
+    let next = save(&repo, &base, "draft")?;
+    assert_eq!(repo.list(&next, "")?, [CASE]);
+    assert_eq!(repo.read_output(run, path)?, b"original");
+    for status in checkout(repo.tests())?.statuses(None)?.iter() {
+        assert!(
+            status.status().is_ignored(),
+            "unexpected {:?} {:?}",
+            status.path(),
+            status.status()
+        );
+    }
+    fs::write(repo.tests().join(".gitignore"), "*.md")?;
+    assert!(repo.write_output(run, "new.txt", b"new").is_err());
+    Ok(())
+}
+
+#[test]
+fn evidence_paths_cannot_escape() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    repo.init()?;
+    for id in ["", "a/b", "..", "a\\b", ".git", "/absolute"] {
+        assert!(repo.output_dir(id).is_err());
+    }
+    for path in [
+        "../escape",
+        "x//x",
+        "x/../report",
+        ".git/config",
+        "/file",
+        "C:\\absolute",
+    ] {
+        assert!(repo.read_output("run", path).is_err());
+        assert!(repo.write_output("run", path, b"log").is_err());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let dir = repo.output_dir("run")?;
+        let private = repo.airstrike.join("secret");
+        fs::write(&private, "private")?;
+        symlink(&repo.airstrike, dir.join("link"))?;
+        fs::hard_link(&private, dir.join("alias"))?;
+        symlink(&repo.airstrike, repo.tests().join("runs/other"))?;
+        assert!(repo.output_dir("other").is_err());
+        for file in ["link/secret", "alias"] {
+            assert!(repo.read_output("run", file).is_err());
+            assert!(repo.write_output("run", file, b"change").is_err());
+        }
+        assert_eq!(fs::read(private)?, b"private");
+    }
+    Ok(())
+}

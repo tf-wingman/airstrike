@@ -9,6 +9,7 @@ use git2::{ErrorCode, Oid, Repository};
 
 mod edit;
 mod local;
+mod output;
 pub use edit::{Change, Conflict};
 mod snapshot;
 pub use snapshot::Revision;
