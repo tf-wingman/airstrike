@@ -31,6 +31,20 @@ fn replay_keeps_the_deployment_identity() -> Result<()> {
     let report = compare(&[a.clone(), a.clone(), a], None)?;
     assert_eq!(report["plans"]["A"]["inputs_sha256"], "9".repeat(64));
     assert_eq!(report["plans"]["A"]["replay"]["matches_saved_plan"], true);
+    assert_eq!(report["pairs"]["AB"]["same_inputs"], true);
+    Ok(())
+}
+
+#[test]
+fn compare_recorded_inputs_without_assuming_missing_hashes_match() -> Result<()> {
+    let empty = plan(vec![]);
+    let mut a = empty.clone();
+    let mut b = empty.clone();
+    a.inputs_sha256 = Some("1".repeat(64));
+    b.inputs_sha256 = Some("2".repeat(64));
+    let report = compare(&[a, b, empty], None)?;
+    assert_eq!(report["pairs"]["AB"]["same_inputs"], false);
+    assert_eq!(report["pairs"]["AC"].get("same_inputs"), Some(&Value::Null));
     Ok(())
 }
 

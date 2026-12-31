@@ -151,6 +151,7 @@ fn pair(a: &Index<'_>, b: &Index<'_>) -> (Option<f64>, Value) {
             "only_right":b.selected.difference(&a.selected).collect::<Vec<_>>(),
             "effect_changes":effects,"method_changes":methods,"boundary_changes":boundaries,
             "same_limits":l.max_cases==r.max_cases && l.runner_secs==r.runner_secs,
+            "same_inputs":a.plan.inputs_sha256.as_ref().zip(b.plan.inputs_sha256.as_ref()).map(|(a,b)| a==b),
             "same_source_revision":a.plan.source_revision==b.plan.source_revision,
             "same_test_revision":a.plan.test_revision==b.plan.test_revision,
             "same_catalog":a.plan.catalog_version==b.plan.catalog_version
