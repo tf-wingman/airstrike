@@ -178,10 +178,16 @@ async fn resolve(
     Path(id): Path<Uuid>,
     Query(query): Query<Resolve>,
 ) -> Result<Json<Value>> {
-    with_repo(&app, id, move |repo| {
-        let sha = at(repo, query.revision)?;
-        match (query.case_id, query.variant, query.procedure_id) {
-            (Some(id), Some(variant), None) => {
+    with_repo(&app, id, move |repo| query.read(repo))
+        .await
+        .map(Json)
+}
+
+impl Resolve {
+    fn read(self, repo: &Repo) -> anyhow::Result<Value> {
+        let sha = at(repo, self.revision)?;
+        match (self.case_id, self.variant, self.procedure_id) {
+            (Some(id), variant, None) => {
                 let case = if id.starts_with(JOURNEY) {
                     let tree = Tree::load(repo, Some(sha.clone()), snapshot::Decisions::new())?;
                     tree.journeys
@@ -192,7 +198,11 @@ async fn resolve(
                     edit::read_case(repo, &sha, &id)?
                 };
                 let case = design::with_rules(repo, &sha, &case)?;
-                Ok(serde_json::to_value(case.resolve(&variant)?)?)
+                // A matrix uses the same ordered rows and literal rules as the writer.
+                match variant {
+                    Some(variant) => Ok(serde_json::to_value(case.resolve(&variant)?)?),
+                    None => Ok(serde_json::to_value(case.resolve_all()?)?),
+                }
             }
             (None, None, Some(id)) => {
                 let bytes = repo.read(&sha, &format!("procedures/{id}.json"))?;
@@ -202,11 +212,9 @@ async fn resolve(
                     repo, &sha, &procedure,
                 )?)?)
             }
-            _ => bail!("Select one case and variant, or one procedure."),
+            _ => bail!("Select a case with an optional variant, or select one procedure."),
         }
-    })
-    .await
-    .map(Json)
+    }
 }
 
 #[derive(Deserialize)]
@@ -292,4 +300,76 @@ async fn accept(
     Ok(Json(json!({
         "case_id":input.case_id, "revision":revision, "accepted_at":accepted_at
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use airstrike_repo::Change;
+
+    #[test]
+    fn matrix_rows_match_single_variants_and_writer() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let app = temp.path().join("app");
+        std::fs::create_dir(&app)?;
+        let repo = Repo::open(&app, None, &temp.path().join("product-tests"))?;
+        let description = json!({
+            "schema_version":1,"id":"rename","revision":1,"title":"Rename","suite_id":"docs",
+            "rules":{"refused":"1"},
+            "variants":[
+                {"id":"viewer","inputs":{"name":"Draft"},"expected":{"status":{"$rule":"refused"}}},
+                {"id":"editor","inputs":{"name":"Final"},"expected":{"status":200}}
+            ],
+            "steps":[{"id":"save","checks":[
+                {"id":"status"},{"id":"saved","expected":{"$input":"name"}},
+                {"id":"error","expected":null},{"id":"pending"}
+            ]}]
+        });
+        let rule = |status: u32| {
+            Change::write(
+                "fixtures/rules/refused.json",
+                json!({"id":"refused","version":"1","expected":status}).to_string(),
+            )
+        };
+        let revision = repo.commit(
+            &repo.init()?,
+            "Designer",
+            "Describe rename",
+            &[
+                Change::write("cases/rename.json", description.to_string()),
+                rule(403),
+            ],
+        )?;
+        repo.commit(
+            &revision,
+            "Designer",
+            "Change the current rule",
+            &[rule(401)],
+        )?;
+
+        let query = |variant: Option<&str>| {
+            Resolve {
+                revision: Some(revision.clone()),
+                case_id: Some("rename".into()),
+                procedure_id: None,
+                variant: variant.map(str::to_owned),
+            }
+            .read(&repo)
+        };
+        let matrix = query(None)?;
+        let source = edit::read_case(&repo, &revision, "rename")?;
+        let writer = design::with_rules(&repo, &revision, &source)?.resolve_all()?;
+        assert_eq!(matrix, serde_json::to_value(writer)?);
+        assert_eq!(matrix[0], query(Some("viewer"))?);
+        assert_eq!(matrix[1], query(Some("editor"))?);
+        assert_eq!(matrix[0]["steps"][0]["checks"][0]["expected"], 403);
+        assert_eq!(matrix[1]["steps"][0]["checks"][1]["expected"], "Final");
+        assert_eq!(
+            matrix[0]["steps"][0]["checks"][2].get("expected"),
+            Some(&Value::Null)
+        );
+        assert!(matrix[0]["steps"][0]["checks"][3].get("expected").is_none());
+        assert!(query(Some("missing")).is_err());
+        Ok(())
+    }
 }
