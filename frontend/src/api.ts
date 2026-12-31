@@ -55,6 +55,10 @@ export function useResource<T>(path: string | null, refreshKey = 0) {
   const [resource, setResource] = useState<Resource<T>>()
   const [version, setVersion] = useState(0)
   const reload = useCallback(() => setVersion(value => value + 1), [])
+  // A write can return the whole updated resource. Ignore a pending, older read.
+  const replace = useCallback((data: T) => {
+    setResource(old => old?.path === path ? { ...old, data, loading: false, error: null } : old)
+  }, [path])
 
   useEffect(() => {
     if (path === null) {
@@ -65,9 +69,9 @@ export function useResource<T>(path: string | null, refreshKey = 0) {
     const { signal } = controller
     setResource(old => ({ path, data: old?.path === path ? old.data : undefined, loading: true, error: null }))
     api.get<T>(path, signal).then(data => {
-      if (!signal.aborted) setResource({ path, data, loading: false, error: null })
+      if (!signal.aborted) setResource(old => old?.loading ? { path, data, loading: false, error: null } : old)
     }).catch(reason => {
-      if (!signal.aborted) setResource(old => ({ path, data: old?.data, loading: false, error: message(reason) }))
+      if (!signal.aborted) setResource(old => old?.loading ? { ...old, loading: false, error: message(reason) } : old)
     })
     return () => controller.abort()
   }, [path, refreshKey, version])
@@ -77,6 +81,6 @@ export function useResource<T>(path: string | null, refreshKey = 0) {
     data: current?.data,
     loading: current?.loading ?? path !== null,
     error: current?.error ?? null,
-    reload,
+    reload, replace,
   }
 }

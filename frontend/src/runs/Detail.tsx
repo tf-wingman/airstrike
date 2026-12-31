@@ -93,7 +93,7 @@ function Controls({ run, path, refresh, dirty }: { run: Run; path: string; refre
 
 export function Detail({ product, navigate, refreshKey, params, setContext }: PageProps) {
   const path = projectPath(product.id) + '/runs/' + encodeURIComponent(params.run)
-  const { data: run, loading, reload, error } = useResource<Run>(path, refreshKey)
+  const { data: run, loading, reload, replace, error } = useResource<Run>(path, refreshKey)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [target, setTarget] = useState('')
@@ -142,8 +142,9 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
   }
 
   const observe = !active(run) && !needsRecovery(run) ? async (observation: Observation) => {
-    await api.post(path + '/observe', { ...observation, generation: run.generation })
-    reload()
+    const saved = await api.post<Run>(path + '/observe', { ...observation, generation: run.generation })
+    if (saved?.id === run.id && saved.generation > run.generation) replace(saved)
+    else reload()
   } : undefined
 
   return <div className="page run-detail">

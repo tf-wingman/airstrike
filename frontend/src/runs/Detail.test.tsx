@@ -181,10 +181,14 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
   const user = userEvent.setup()
   const props = page({ run: 'r1', case_id: 'read', variant: 'viewer', target: 'host', attempt: '2' })
   const observation = vi.fn()
+  let reads = 0
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
     if (path.endsWith('/observe')) {
       observation(JSON.parse(String(init.body)))
-      return Response.json({})
+      return Response.json({
+        ...run, status: 'completed', generation: 8, parser_revision: 'updated',
+        result: { issues: [], unknown: [], elapsed_ms: 5, runner_ms: 4, results: [] },
+      })
     }
     if (path.includes('/resolve?')) {
       expect(path).toContain('case_id=read&variant=viewer&revision=frozen')
@@ -193,6 +197,7 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
         steps: [{ id: 'refresh', action: 'Read the document again', checks: [{ id: 'name', observed: 'Stored name' }] }],
       })
     }
+    reads++
     return Response.json({
       ...run, status: 'completed', unavailable: ['missing.txt'],
       result: {
@@ -229,6 +234,8 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
     generation: 7, case_id: 'read', revision: 4, variant_id: 'viewer', target: 'host',
     attempt: 2, check_id: 'name', action: 'Read again', actual: 'D', evidence: 'Change log', judgment: null,
   })
+  expect(await screen.findByText('updated')).toBeTruthy()
+  expect(reads).toBe(1)
   expect(search.matches(':disabled')).toBe(false)
 })
 
