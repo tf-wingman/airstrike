@@ -53,6 +53,10 @@ impl Delivery {
         })?;
         let suites = load(ctx, "suites", &mut blocked, |s: &Suite| {
             s.validate()?;
+            ensure!(
+                s.case_ids.iter().all(|id| cases.contains_key(id)),
+                "Suite references an unavailable case."
+            );
             Ok(s.id.clone())
         })?;
         let index = if ctx.list("inventories")?.iter().any(|p| p == DESIGN_PATH) {
@@ -101,11 +105,12 @@ impl Delivery {
         }
         let suite = self.suites.get_mut(&case.suite_id).unwrap();
         if !suite.case_ids.contains(&case.id) {
-            if self.modified.insert(suite.id.clone()) {
+            if !self.modified.contains(&suite.id) {
                 suite.revision = suite
                     .revision
                     .checked_add(1)
                     .context("Suite revision overflow.")?;
+                self.modified.insert(suite.id.clone());
             }
             suite.case_ids.push(case.id.clone());
         }
@@ -227,5 +232,119 @@ impl Delivery {
             self.output.gaps.len()
         );
         Ok(self.output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::family::tests::fixture;
+    use airstrike_codex::Client;
+    use airstrike_harness::Project;
+    use serde_json::json;
+    use std::fs;
+    use tokio::sync::mpsc;
+
+    fn stage(root: &std::path::Path) -> Stage {
+        Stage::new(
+            "describe",
+            Project::default(),
+            None,
+            root.into(),
+            String::new(),
+            json!(null),
+            Client::new(root),
+            0,
+            mpsc::unbounded_channel().0,
+        )
+    }
+
+    fn answer() -> (Assignment, Response) {
+        let (job, case, link) = fixture();
+        let journey = json!({
+            "schema_version":1,"id":"journey-rename","revision":1,"title":"Rename as viewer",
+            "interface":"CLI","outcome":"Name unchanged","setup":"Disposable file",
+            "cleanup":"Delete the file","steps":[
+               {"case_id":"rename","revision":2,"variant_id":"viewer","step_id":"rename","before":"ready","after":"refused"},
+               {"case_id":"rename","revision":2,"variant_id":"viewer","step_id":"read","before":"refused","after":"verified"}
+            ]
+        });
+        let response = Response {
+            drafts: vec![Draft {
+                case_id: job.id.clone(),
+                record: case.to_string(),
+                links: vec![link],
+                gap: String::new(),
+            }],
+            suites: vec![Task {
+                suite_id: job.suite_id.clone(),
+                purpose: "Protect file names".into(),
+                setup: "File owned by another user".into(),
+                boundary: "CLI".into(),
+            }],
+            procedures: vec![journey.to_string()],
+        };
+        let mut job = job;
+        job.obligations[0].suite = "Files".into();
+        (job, response)
+    }
+
+    #[test]
+    fn preserve_valid_sibling_and_request_the_omitted_draft() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, reply) = answer();
+        let mut omitted = job.clone();
+        omitted.id = "missing".into();
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        let errors = delivery.receive(&ctx, &[job, omitted], reply);
+        assert_eq!(errors.len(), 1);
+        assert!(errors.contains_key("missing"));
+        let out = delivery.finish(&ctx).unwrap();
+        assert!(out.gaps.is_empty());
+        assert!(out.files.contains_key("cases/rename.json"));
+        assert!(out.files.contains_key("suites/files.json"));
+        assert!(out.files.contains_key("procedures/journey-rename.json"));
+        assert!(!out.files.contains_key("cases/missing.json"));
+        assert_eq!(out.files.len(), 4);
+    }
+
+    #[test]
+    fn preserve_human_journey_and_unrelated_malformed_records() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, reply) = answer();
+        for dir in ["suites", "procedures"] {
+            fs::create_dir(ctx.tests.join(dir)).unwrap();
+        }
+        fs::write(
+            ctx.tests.join("procedures/journey-rename.json"),
+            &reply.procedures[0],
+        )
+        .unwrap();
+        fs::write(ctx.tests.join("suites/other.json"),r#"{"schema_version":1,"id":"other","revision":1,"title":"Other","purpose":"Own","boundary":"CLI","setup":"None","case_ids":["missing"]}"#).unwrap();
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        assert!(delivery.receive(&ctx, &[job], reply).is_empty());
+        let out = delivery.finish(&ctx).unwrap();
+        assert!(out.files.contains_key("cases/rename.json"));
+        assert!(!out.files.contains_key("procedures/journey-rename.json"));
+        assert!(!out.files.contains_key("suites/other.json"));
+        assert!(out.gaps.iter().any(|g| g.contains("Preserved user edits")));
+        assert!(out.gaps.iter().any(|g| g.contains("suites/other.json")));
+    }
+
+    #[test]
+    fn do_not_overwrite_malformed_case_at_an_assigned_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let ctx = stage(temp.path());
+        let (job, reply) = answer();
+        fs::create_dir(ctx.tests.join("cases")).unwrap();
+        fs::write(ctx.tests.join("cases/rename.json"), "unfinished").unwrap();
+        let mut delivery = Delivery::open(&ctx).unwrap();
+        let errors = delivery.receive(&ctx, &[job], reply);
+        assert!(errors["rename"].contains("needs repair"));
+        let out = delivery.finish(&ctx).unwrap();
+        assert_eq!(out.files.len(), 1);
+        assert!(out.files.contains_key(DESIGN_PATH));
     }
 }

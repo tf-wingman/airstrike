@@ -121,10 +121,10 @@ impl Assignment {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn fixture() -> (Assignment, serde_json::Value, Link) {
+    pub(crate) fn fixture() -> (Assignment, serde_json::Value, Link) {
         let work = Assignment {
             id: "rename".into(),
             revision: 2,
