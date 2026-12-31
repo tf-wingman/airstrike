@@ -10,6 +10,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -107,7 +108,10 @@ impl App {
         .bind(&settings.user)
         .fetch_one(&db)
         .await?;
-        let codex = Client::new(neutral).transport(settings.transport.into());
+        let mut codex = Client::new(neutral).transport(settings.transport.into());
+        if let Some(seconds) = settings.codex_turn_timeout_secs {
+            codex = codex.timeout(Duration::from_secs(seconds.get().into()));
+        }
         Ok(Self {
             db,
             account_id,

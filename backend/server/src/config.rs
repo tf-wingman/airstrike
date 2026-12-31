@@ -11,6 +11,7 @@ use sqlx::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    num::NonZeroU32,
     path::{Path, PathBuf},
 };
 
@@ -23,6 +24,7 @@ pub struct Config {
     pub port: u16,
     pub scratch: PathBuf,
     pub transport: Connection,
+    pub codex_turn_timeout_secs: Option<NonZeroU32>,
     database: Database,
     pub targets: Vec<Target>,
     #[serde(default)]
@@ -219,6 +221,24 @@ mod tests {
             let error = message(&text);
             assert!(error.contains(FILE) && !error.contains("do-not-print"));
         }
+    }
+
+    #[test]
+    fn an_optional_agent_time_limit_must_be_positive() {
+        let parse =
+            |value| Config::parse(&format!("codex_turn_timeout_secs = {value}\n{}", sample()));
+        assert_eq!(
+            parse(900).unwrap().codex_turn_timeout_secs.unwrap().get(),
+            900
+        );
+        assert!(parse(0).is_err());
+        assert!(parse(-1).is_err());
+        assert!(
+            Config::parse(&sample())
+                .unwrap()
+                .codex_turn_timeout_secs
+                .is_none()
+        );
     }
 
     #[test]
