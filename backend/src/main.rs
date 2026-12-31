@@ -91,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/settings", post(settings))
         .route("/api/runs", post(runs::launch))
         .route("/api/runs/{id}", get(runs::detail))
+        .route("/api/reviews", post(runs::review))
         .route("/api/chat", post(chat))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(app)
@@ -203,6 +204,7 @@ async fn settings(State(app): State<App>, Json(input): Json<Settings>) -> Result
 #[derive(Deserialize)]
 struct Chat {
     question: String,
+    result: Option<uuid::Uuid>,
     #[serde(default)]
     messages: Vec<String>,
 }
@@ -237,7 +239,11 @@ async fn chat(State(app): State<App>, Json(input): Json<Chat>) -> Result<Json<as
     for run in &mut recent {
         run.as_object_mut().unwrap().remove("id");
     }
-    let context = json!({"target":inventory.name,"methods":inventory.methods,"cases":cases,
+    let evidence = match input.result {
+        Some(id) => runs::evidence(&app, id).await?,
+        None => Value::Null,
+    };
+    let context = json!({"selectedEvidence":evidence,"target":inventory.name,"methods":inventory.methods,"cases":cases,
         "hosts":hosts,"recentRuns":recent,"messages":input.messages});
     let mut answer = assistant::ask(context, input.question.trim())
         .await

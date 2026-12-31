@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Box, ChevronDown, ClipboardList, History, Layers3, PanelRight, Play, Server, X } from 'lucide-react'
-import { api, assignments, count, enabled, type Workspace, type Action } from './api'
+import { api, assignments, count, enabled, type Workspace, type Detail, type Action } from './api'
 import { Cases, Methods } from './Cases'
 import { Runs } from './Runs'
 import { Assistant } from './Assistant'
@@ -19,6 +19,7 @@ type Popup = Action | { kind: 'hosts'; keys: [] }
 function App() {
   const [data, setData] = useState<Workspace>()
   const [page, go] = useState<Page>('Test cases')
+  const [focus, focusResult] = useState<Detail>()
   const [current, openRun] = useState('')
   const [sidebar, show] = useState(() => window.innerWidth >= 1060)
   const [popup, setPopup] = useState<Popup>()
@@ -165,6 +166,13 @@ function App() {
             ) : (
               <Runs
                 runs={data.runs}
+                review={{
+                  refresh,
+                  investigate: (d) => {
+                    focusResult(d)
+                    show(true)
+                  },
+                }}
                 open={openRun}
                 current={current}
                 plan={() => plan(data.cases.filter((c) => enabled(data, c)).map((c) => c.key))}
@@ -173,7 +181,14 @@ function App() {
           </div>
         </main>
         {sidebar && <button className="scrim" aria-label="Dismiss assistant" onClick={() => show(false)} />}
-        <Assistant data={data} visible={sidebar} close={() => show(false)} review={review} />
+        <Assistant
+          focus={focus}
+          clear={() => focusResult(undefined)}
+          data={data}
+          visible={sidebar}
+          close={() => show(false)}
+          review={review}
+        />
       </div>
       {popup?.kind === 'hosts' && (
         <Modal title={data.name + ' hosts'} close={close}>

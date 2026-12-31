@@ -9,7 +9,7 @@ import {
   X,
   RotateCcw,
 } from 'lucide-react'
-import { api, type Action, type Answer, type Workspace } from './api'
+import { api, type Action, type Answer, type Detail, type Workspace } from './api'
 
 const prompts = [
   [Play, 'Suggest a test run'],
@@ -20,11 +20,15 @@ type Message = Answer & { user?: boolean }
 
 export function Assistant({
   data,
+  focus,
+  clear,
   visible,
   close,
   review,
 }: {
   data: Workspace
+  focus?: Detail
+  clear: () => void
   visible: boolean
   close: () => void
   review: (action: Action) => void
@@ -45,7 +49,7 @@ export function Assistant({
     write('')
     wait(true)
     try {
-      const reply = await api<Answer>('chat', { question, messages })
+      const reply = await api<Answer>('chat', { question, messages, result: focus?.id })
       save((old) => [...old, reply])
     } catch (e) {
       save((old) => [...old, { message: (e as Error).message }])
@@ -62,7 +66,10 @@ export function Assistant({
           <button
             className="icon"
             disabled={pending}
-            onClick={() => save([])}
+            onClick={() => {
+              save([])
+              clear()
+            }}
             title="New conversation"
             aria-label="New conversation"
           >
@@ -127,6 +134,29 @@ export function Assistant({
           ask(text)
         }}
       >
+        {focus && (
+          <div className="focus">
+            <button className="icon" aria-label="Remove evidence" onClick={clear} type="button">
+              <X />
+            </button>
+            <strong>{focus.test.name}</strong>
+            <p>
+              {focus.host.name} · {focus.test.resource?.name}
+            </p>
+            <button
+              type="button"
+              disabled={pending}
+              className="link"
+              onClick={() =>
+                ask(
+                  'Investigate this result. Separate evidence from hypotheses and recommend one next action. Preserve the expected behavior.',
+                )
+              }
+            >
+              Investigate result
+            </button>
+          </div>
+        )}
         <div className="compose-box">
           <textarea
             aria-label="Ask AirStrike"
@@ -146,7 +176,7 @@ export function Assistant({
             <ArrowUp size={17} />
           </button>
         </div>
-        <p>Codex receives your chat, inventory and recent run summaries.</p>
+        <p>Codex receives your chat, inventory, recent runs{focus ? ' and selected evidence' : ''}.</p>
       </form>
     </aside>
   )

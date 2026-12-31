@@ -16,12 +16,15 @@ function duration(ms: number) {
   if (ms < 60000) return (ms / 1000).toFixed(1) + 's'
   return Math.floor(ms / 60000) + 'm ' + Math.floor((ms % 60000) / 1000) + 's'
 }
+type ReviewActions = { refresh: () => Promise<void>; investigate: (d: Detail) => void }
 export function Runs({
+  review,
   runs,
   current,
   open,
   plan,
 }: {
+  review: ReviewActions
   runs: Run[]
   current: string
   open: (id: string) => void
@@ -83,7 +86,7 @@ export function Runs({
                 )}
               </div>
             </button>
-            {expanded && <RunResults run={run} />}
+            {expanded && <RunResults run={run} review={review} />}
           </section>
         )
       })}
@@ -91,10 +94,11 @@ export function Runs({
   )
 }
 
-function RunResults({ run }: { run: Run }) {
+function RunResults({ run, review }: { run: Run; review: ReviewActions }) {
   const [index, setIndex] = useState<number | null>(null)
   const [details, setDetails] = useState<Detail[]>([])
   const [error, setError] = useState(false)
+  const decisionAt = index === null ? null : run.results[index]?.review?.at
   const status = index === null ? null : run.results[index]?.status
   useEffect(() => {
     if (index === null) return
@@ -110,7 +114,7 @@ function RunResults({ run }: { run: Run }) {
     return () => {
       live = false
     }
-  }, [run.id, index, status])
+  }, [run.id, index, status, decisionAt])
   return (
     <div className="results">
       <div className="run-grid columns">
@@ -132,7 +136,10 @@ function RunResults({ run }: { run: Run }) {
                 {c.host}
                 <small>{c.resource}</small>
               </span>
-              <Badge status={c.status} />
+              <span>
+                <Badge status={c.status} />
+                {c.review && <small className="reviewed">{labels[c.review.decision]}</small>}
+              </span>
               <ChevronRight className="chevron" size={16} />
             </button>
             {index === i && (
@@ -171,6 +178,7 @@ function RunResults({ run }: { run: Run }) {
                       <summary>Case at launch</summary>
                       <Spec test={d.test} />
                     </details>
+                    <ReviewResult key={d.id} d={d} actions={review} />
                   </>
                 )}
               </div>
@@ -179,5 +187,88 @@ function RunResults({ run }: { run: Run }) {
         )
       })}
     </div>
+  )
+}
+
+const labels: Record<string, string> = {
+  accept: 'Accepted',
+  defer: 'Deferred',
+  investigate: 'Investigating',
+  test: 'Test issue',
+  product: 'Product issue',
+  environment: 'Environment issue',
+  unknown: 'Unknown cause',
+}
+
+function ReviewResult({ d, actions }: { d: Detail; actions: ReviewActions }) {
+  const [form, toggle] = useState(false)
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  if (!['failed', 'blocked', 'passed'].includes(d.status)) return null
+  return (
+    <>
+      {d.reviews.map((r, i) => (
+        <div className="decision" key={i}>
+          <strong>
+            {labels[r.decision]} · {labels[r.diagnosis]} · {time(r.at)}
+          </strong>
+          {r.reason}
+        </div>
+      ))}
+      <div className="actions">
+        <button className="link" onClick={() => actions.investigate(d)}>
+          Ask about this result
+        </button>
+        {d.status !== 'passed' && (
+          <button className="secondary" onClick={() => toggle(!form)}>
+            {form ? 'Cancel' : 'Review result'}
+          </button>
+        )}
+      </div>
+      {form && (
+        <form
+          className="review-form"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            const input = Object.fromEntries(new FormData(e.currentTarget))
+            wait(true)
+            fail('')
+            try {
+              await api('reviews', { ...input, result: d.id })
+              await actions.refresh()
+              toggle(false)
+            } catch (e) {
+              fail((e as Error).message)
+            } finally {
+              wait(false)
+            }
+          }}
+        >
+          <select aria-label="Diagnosis" name="diagnosis">
+            {['unknown', 'product', 'test', 'environment'].map((k) => (
+              <option key={k} value={k}>
+                {labels[k]}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Decision" name="decision">
+            <option value="investigate">Investigate</option>
+            <option value="defer">Defer</option>
+            {d.status === 'failed' && <option value="accept">Accept this failure</option>}
+          </select>
+          <textarea
+            name="reason"
+            required
+            maxLength={1000}
+            placeholder="Why does this decision apply to this result?"
+            aria-label="Reason"
+          />
+          {error && <span role="alert">{error}</span>}
+          <button disabled={busy} className="primary">
+            Save decision
+          </button>
+        </form>
+      )}
+    </>
   )
 }

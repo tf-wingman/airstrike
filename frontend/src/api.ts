@@ -18,7 +18,9 @@ export type Test = {
   timeout: number
 }
 export type Status = 'passed' | 'failed' | 'blocked' | 'queued' | 'running'
+export type Review = { diagnosis: string; decision: string; reason: string; at: string }
 export type Check = {
+  review?: Pick<Review, 'decision' | 'at'>
   key: string
   name: string
   status: Status
@@ -28,6 +30,8 @@ export type Check = {
 }
 export type Run = { id: string; startedAt: string; finishedAt: string | null; results: Check[] }
 export type Detail = {
+  id: string
+  reviews: Review[]
   test: Test
   host: Host
   status: Status
