@@ -2,11 +2,11 @@
 //! the project's settings and operator configuration, never the test repository.
 
 use super::{Selection, package};
-use crate::{App, Error, Project, Result, assets};
+use crate::{App, Error, Project, Result, assets, projects::Input};
 use airstrike_design::{DESIGN_PATH, Design};
 use airstrike_discovery::{ExecutionScope, Options};
 use airstrike_executor::{Campaign, Limits, Target, Workspace};
-use airstrike_planner::{Plan, SCOPE_PATH};
+use airstrike_planner::{Plan, SCOPE_PATH, inputs_digest};
 use airstrike_remote::AuthorizedRemote;
 use airstrike_repo::Repo;
 use airstrike_report::{DEFAULT_TEMPLATE, ReportMeta, RequiredLink, TEMPLATE_PATH, Template};
@@ -29,6 +29,8 @@ pub(super) struct Frozen {
     // A suite or fixture edit can change the design without changing a case number.
     #[serde(default)]
     design_digests: BTreeMap<String, String>,
+    #[serde(default)]
+    inputs: Vec<Input>,
     version: String,
     package_sha256: Option<String>,
     routes: BTreeMap<String, AuthorizedRemote>,
@@ -65,7 +67,13 @@ fn limits(project: &Project) -> Limits {
 
 /// A current passing case cannot prove an earlier requirement after a required
 /// variant, expectation or check changed. Preserve the original links or a gap.
-fn freeze_links(plan: &Plan, design: Option<&Design>, campaign: &Campaign, meta: &mut ReportMeta) {
+fn freeze_links(
+    plan: &Plan,
+    design: Option<&Design>,
+    campaign: &Campaign,
+    inputs: Option<&str>,
+    meta: &mut ReportMeta,
+) {
     let mut required: BTreeSet<_> = plan.required_obligations.iter().cloned().collect();
     meta.omissions.extend(plan.gaps.iter().cloned());
     for row in &plan.obligations {
@@ -84,11 +92,17 @@ fn freeze_links(plan: &Plan, design: Option<&Design>, campaign: &Campaign, meta:
         }
     }
     meta.required_obligations = required.iter().cloned().collect();
-    if plan.source_revision != campaign.source_revision {
-        let reason = format!(
+    let changed = if plan.source_revision != campaign.source_revision {
+        Some(format!(
             "The scope plan was prepared for source {}. Confirm that it covers this build.",
             plan.source_revision
-        );
+        ))
+    } else if plan.inputs_sha256.as_deref() != inputs {
+        Some("The declared product inputs differ from the scope plan. Review the current deployment and refresh scope.".into())
+    } else {
+        None
+    };
+    if let Some(reason) = changed {
         meta.omissions.push(reason.clone());
         for id in required {
             meta.plan_gaps.insert(id, reason.clone());
@@ -133,9 +147,21 @@ fn plan_and_layout(
     repo: &Repo,
     files: &[String],
     campaign: &Campaign,
+    inputs: &[Input],
     meta: &mut ReportMeta,
 ) -> anyhow::Result<Template> {
     let revision = &campaign.test_revision;
+    let digest = inputs_digest(&serde_json::to_value(inputs)?);
+    if let Some(key) = &digest {
+        meta.scope
+            .push_str(&format!(" · Declared inputs SHA-256 {key}"));
+        for input in inputs {
+            meta.scope.push_str(&format!(
+                " · {} {} ({})",
+                input.kind, input.location, input.description
+            ));
+        }
+    }
     if files.iter().any(|p| p == SCOPE_PATH) {
         let plan: Plan = serde_json::from_slice(&repo.read(revision, SCOPE_PATH)?)
             .context("Invalid scope plan.")?;
@@ -152,7 +178,7 @@ fn plan_and_layout(
         } else {
             None
         };
-        freeze_links(&plan, design.as_ref(), campaign, meta);
+        freeze_links(&plan, design.as_ref(), campaign, digest.as_deref(), meta);
     } else {
         meta.omissions
             .push("No scope plan is available. Release coverage is unknown.".into());
@@ -229,6 +255,7 @@ impl Frozen {
         let mut frozen = Self {
             routes: routes(app, &targets),
             design_digests: tree.design_digests,
+            inputs: settings.inputs.clone(),
             campaign: Campaign {
                 run_id: id.to_string(),
                 test_revision: tree.revision,
@@ -271,8 +298,13 @@ impl Frozen {
                     .push_str(&format!(" · Package SHA-256 {digest}"));
                 frozen.package_sha256 = Some(digest);
             }
-            frozen.template =
-                plan_and_layout(&repo, &tree.files, &frozen.campaign, &mut frozen.meta)?;
+            frozen.template = plan_and_layout(
+                &repo,
+                &tree.files,
+                &frozen.campaign,
+                &frozen.inputs,
+                &mut frozen.meta,
+            )?;
             resolve_rules(&repo, &mut frozen.campaign, &mut frozen.meta);
             Ok(frozen)
         })
@@ -293,6 +325,7 @@ impl Frozen {
         if self.campaign.targets != targets
             || self.routes != routes(app, &targets)
             || self.include != settings.include
+            || self.inputs != settings.inputs
             || self.exclude != settings.exclude
             || self.inspect_tests != settings.inspect_tests
             || self.campaign.limits != limits(project)
@@ -426,7 +459,7 @@ mod tests {
             limits: Limits::default(),
         };
         let mut meta = ReportMeta::default();
-        let template = plan_and_layout(&repo, &files, &campaign, &mut meta)?;
+        let template = plan_and_layout(&repo, &files, &campaign, &[], &mut meta)?;
         assert_eq!(template.revision, 2);
         assert_eq!(meta.required_obligations, ["omitted"]);
         assert_eq!(meta.omissions, ["budget"]);
@@ -435,6 +468,7 @@ mod tests {
             meta,
             template,
             design_digests: BTreeMap::from([("read".into(), "digest".into())]),
+            inputs: vec![],
             include: vec![],
             exclude: vec!["docs".into()],
             inspect_tests: false,
@@ -514,7 +548,7 @@ mod tests {
         };
         let links = |plan: &Plan, campaign: &Campaign| {
             let mut meta = ReportMeta::default();
-            freeze_links(plan, Some(&design), campaign, &mut meta);
+            freeze_links(plan, Some(&design), campaign, None, &mut meta);
             meta
         };
         let original = links(&plan, &campaign);
@@ -525,6 +559,22 @@ mod tests {
         campaign.source_revision = "new".into();
         assert!(links(&plan, &campaign).plan_gaps.contains_key(&id));
         campaign.source_revision = "source".into();
+        let mut different = ReportMeta::default();
+        freeze_links(
+            &plan,
+            Some(&design),
+            &campaign,
+            Some("build-b"),
+            &mut different,
+        );
+        assert!(different.required_links.is_empty());
+        assert!(different.plan_gaps[&id].contains("product inputs"));
+        plan.inputs_sha256 = Some("build-b".into());
+        assert!(links(&plan, &campaign).plan_gaps.contains_key(&id));
+        let mut same = ReportMeta::default();
+        freeze_links(&plan, Some(&design), &campaign, Some("build-b"), &mut same);
+        assert!(same.required_links.contains_key(&id));
+        plan.inputs_sha256 = None;
         campaign.cases[0].variants.pop();
         assert!(links(&plan, &campaign).required_links.is_empty());
         plan.obligations[0].decision = "needs_decision".into();
