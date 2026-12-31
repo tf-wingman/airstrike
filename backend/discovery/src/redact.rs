@@ -41,7 +41,8 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         r#"(?ix)
         (?:\b(?:[\w.-]*?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|authorization))["']?\s*(?::[^;=]{1,64})?[:=]\s*(?:r\x23*)?["'`])
         | (?:[a-z][\w.+-]*://[^/\s@]+@)
-        | (?:\bbearer\s+[\w./+=-]+)
+        | (?:\b(?:proxy[-_])?authorization["']?\s*[:=]\s*\S)
+        | (?:\bbearer\s+\S+|\bbasic\s+<?[\w./+=-]{5,})
         | (?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[\w-]{12,})
         | (?:-----BEGIN[\w\s]*PRIVATE\sKEY-----)"#
     ).unwrap()
@@ -221,6 +222,22 @@ mod tests {
         assert!(output.starts_with("Use the UI.\n"));
         assert!(output.ends_with("Keep this line."));
         assert_eq!(redact("no secret here\n"), "no secret here\n");
+    }
+
+    #[test]
+    fn masks_http_authentication_headers_without_hiding_product_variables() {
+        for text in [
+            "Authorization: Basic fake-value",
+            "aUtHoRiZaTiOn: Token fake-value",
+            "Proxy-Authorization: opaque",
+            "Basic ZmFrZTpmYWtl",
+            "Bearer fake-value",
+            "Authorization: Token <fake-value>",
+        ] {
+            assert_eq!(redact(text), "[redacted]");
+        }
+        let code = "pub fn login(password: &str) { let password = password.trim(); }";
+        assert_eq!(filter(code, "rust", true).text.trim(), code);
     }
 
     #[test]
