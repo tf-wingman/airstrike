@@ -99,8 +99,8 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
   return (
     <div className="page plan-page" onFocusCapture={event => {
       const target = event.target
-      if (target.matches('input, select, textarea')) setField(target.getAttribute('aria-label') || 'Instructions')
-    }} onBlurCapture={() => setField('')}>
+      setField(target.matches('input, select, textarea') ? target.getAttribute('aria-label') || 'Instructions' : '')
+    }}>
       <header className="page-header">
         <div>
           <h1>Plan</h1>

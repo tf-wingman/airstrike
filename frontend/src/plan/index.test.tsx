@@ -56,6 +56,20 @@ it('never attributes unpinned case data to the visible plan revision', async () 
   expect(screen.getByText(/comparison is partial/)).toBeTruthy()
 })
 
+it('keeps the last field for chat until a different record receives focus', async () => {
+  const user = userEvent.setup()
+  const props = page({ view: 'answers' })
+  vi.spyOn(api, 'get').mockResolvedValue(plan)
+  render(<><Plan {...props} /><button>Coordinator</button></>)
+  await user.click(await screen.findByRole('searchbox'))
+  await user.click(screen.getByText('Coordinator'))
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({
+    focused_field: 'Search Assessment answers',
+  }))
+  await user.click(screen.getByText('P1 · product'))
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({ focused_field: undefined }))
+})
+
 it('refreshes an active workflow and stops polling once the stage requests approval', async () => {
   const get = vi.spyOn(api, 'get').mockImplementation(async path => {
     if (path === '/api/profile') return { workflow: {} }
