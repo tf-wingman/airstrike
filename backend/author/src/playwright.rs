@@ -32,7 +32,12 @@ const _rows = require('./rows.json')
 for (const [variant, row] of Object.entries(_rows)) {{
   _test(variant, async ({{ page }}, info) => {{
     const probe = new _Probe('case.spec.js › ' + variant, row, info)
-    await exercise(probe, page)
+    try {{
+      await exercise(probe, page)
+    }} catch (error) {{
+      await probe.failureScreenshot(page)
+      throw error
+    }}
   }})
 }}
 "#

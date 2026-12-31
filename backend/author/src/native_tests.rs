@@ -8,7 +8,11 @@ use tokio::sync::watch;
 
 use super::{Assignment, assignment::tests::sample, proposal::tests::proposal, render::render};
 
-async fn invoke(root: &Path, cmd: Invocation) -> sandbox::Outcome {
+async fn invoke(
+    root: &Path,
+    cmd: Invocation,
+    screenshots: Vec<String>,
+) -> (sandbox::Outcome, Vec<String>) {
     let mut request = sandbox::Invocation::new(
         root.to_owned(),
         None,
@@ -16,16 +20,37 @@ async fn invoke(root: &Path, cmd: Invocation) -> sandbox::Outcome {
         cmd.args,
         Duration::from_secs(60),
     );
-    request.outputs = cmd.report.into_iter().chain(cmd.events).collect();
+    request.outputs = cmd
+        .report
+        .into_iter()
+        .chain(cmd.events)
+        .chain(screenshots)
+        .collect();
     request.env = cmd.env;
     request.inputs = cmd.files;
     let (_tx, rx) = watch::channel(false);
-    let output = sandbox::run(&request, rx).await.unwrap();
+    let mut output = sandbox::run(&request, rx).await.unwrap();
+    let mut images = vec![];
+    output.files.retain(|path, data| {
+        if !sandbox::is_screenshot(path) {
+            return true;
+        }
+        assert!(sandbox::decode_screenshot(data, request.max_bytes).is_ok());
+        images.push(path.clone());
+        false
+    });
+    // Never include an image in an assertion diagnostic.
+    for text in [&output.stdout, &output.stderr]
+        .into_iter()
+        .chain(output.files.values())
+    {
+        assert!(!text.contains("iVBORw0KGgo"));
+    }
     assert!(
         output.issues.is_empty() && !output.truncated && output.cleanup_error.is_none(),
         "{output:?}"
     );
-    output
+    (output, images)
 }
 
 async fn exercise(runner: &str, code: &str) {
@@ -62,7 +87,7 @@ async fn exercise(runner: &str, code: &str) {
         fs::write(path, value).unwrap();
     }
     let selection: Vec<_> = bindings.iter().map(|b| b.native_id.clone()).collect();
-    let list = invoke(temp.path(), profile.collection().unwrap()).await;
+    let (list, _) = invoke(temp.path(), profile.collection().unwrap(), vec![]).await;
     assert_eq!(list.code, Some(0), "{list:?}");
     let discovered = profile.discover(&list.stdout).unwrap();
     assert_eq!(discovered.len(), 3);
@@ -70,7 +95,13 @@ async fn exercise(runner: &str, code: &str) {
         selection.iter().all(|id| discovered.contains(id)),
         "{discovered:?} != {selection:?}"
     );
-    let run = invoke(temp.path(), profile.execution(&selection).unwrap()).await;
+    let (run, images) = invoke(
+        temp.path(),
+        profile.execution(&selection).unwrap(),
+        profile.screenshots(&selection),
+    )
+    .await;
+    assert!(images.is_empty());
     // An intentional mismatch must survive the failure.
     assert_ne!(run.code, Some(0), "{run:?}");
     let parsed = profile.parse(
@@ -84,6 +115,40 @@ async fn exercise(runner: &str, code: &str) {
         "{parsed:?} {run:?}"
     );
     assert_eq!(parsed.attempts.len(), 3, "{run:?}");
+    if runner == "playwright" {
+        // A user may request failure images. Selection order can differ
+        // from native execution order, and a retry has its own slot.
+        let mut capture = profile.clone();
+        assert!(!capture.env.contains_key("TEST_CAPTURE_SCREENSHOTS"));
+        capture
+            .env
+            .insert("TEST_CAPTURE_SCREENSHOTS".into(), "1".into());
+        capture.retries = 1;
+        let selected: Vec<_> = selection.iter().rev().cloned().collect();
+        assert!(selected[0].ends_with("named"));
+        let (failed, images) = invoke(
+            temp.path(),
+            capture.execution(&selected).unwrap(),
+            capture.screenshots(&selected),
+        )
+        .await;
+        assert_ne!(failed.code, Some(0));
+        assert_eq!(images, ["screenshot-1-1.png", "screenshot-1-2.png"]);
+        let replay = capture.parse(
+            &selected,
+            &failed.stdout,
+            None,
+            failed.files.get("events.jsonl").map(String::as_str),
+        );
+        assert_eq!(
+            replay
+                .attempts
+                .iter()
+                .filter(|a| a.outcome == Outcome::Failed && a.native_id == selected[0])
+                .count(),
+            2
+        );
+    }
     for b in bindings {
         let result = parsed
             .attempts

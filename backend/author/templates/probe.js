@@ -43,7 +43,35 @@ class Probe {
 
   blocked(id, reason) {
     this._event({ step_id: this._checks[id].step, check_id: id, actual: null, outcome: 'blocked', reason })
+    this._blocked = true
     this._info.skip(true, reason)
+  }
+
+  async failureScreenshot(page) {
+    const output = process.env.AIRSTRIKE_OUTPUT
+    if (!output || process.env.TEST_CAPTURE_SCREENSHOTS !== '1' || this._blocked || this._info.status === 'skipped') return
+    try {
+      const list = fs.readFileSync('airstrike-list.txt', 'utf8').split(/\r?\n/)
+      const row = list.indexOf('[] › ' + this._id) + 1
+      const slot = (row - 1) * (this._info.project.retries + 1) + this._attempt
+      if (!row || slot > 6) {
+        console.error('No screenshot slot for this attempt.')
+        return
+      }
+      const image = await page.screenshot({
+        type: 'png', scale: 'css', timeout: 1500,
+        mask: [page.locator('input, textarea, [contenteditable], [data-private]')],
+      })
+      if (image.length > 3 * 1024 * 1024) {
+        console.error('Screenshot exceeds the evidence limit.')
+        return
+      }
+      const name = 'screenshot-' + row + '-' + this._attempt + '.png'
+      fs.writeFileSync(path.join(output, name), image, { flag: 'wx', mode: 0o600 })
+    } catch {
+      // Avoid error details that may disclose page content.
+      console.error('Could not save the failure screenshot.')
+    }
   }
 
   check(id, actual, passed, trials = 0) {

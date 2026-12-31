@@ -48,6 +48,12 @@ is absent, `probe.blocked` identifies the affected check and the reason.
 Rust has no runtime skip. The executor uses the blocked observation even if the
 native Rust test returned normally.
 
+Playwright screenshots are off by default. With `TEST_CAPTURE_SCREENSHOTS=1`
+in the profile environment, the wrapper can capture the viewport when an
+exercise fails. Only the first six selected row and attempt pairs have slots.
+Use disposable data. The wrapper masks form inputs and `[data-private]`
+elements. Other visible text can still appear in the image.
+
 ## Verify the stage
 
 - `cargo test -p airstrike-author` runs deterministic checks.
