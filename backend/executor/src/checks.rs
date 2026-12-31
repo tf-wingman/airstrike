@@ -127,6 +127,7 @@ fn observations(
                 manual_by: check.manual_by,
                 step_id: step.id.clone(),
                 check_id: check.id,
+                event_lines: Vec::new(),
                 required: check.required,
                 cleanup: step.cleanup,
                 expected,
@@ -144,6 +145,13 @@ fn observations(
                 let mut seen = false;
                 for (offset, event) in record.observations.iter().enumerate() {
                     if event.check_id != result.check_id || event.step_id != result.step_id {
+                        continue;
+                    }
+                    if event.line > 0 {
+                        result.event_lines.push(event.line);
+                    }
+                    // Keep the remaining links without changing the first failure.
+                    if result.outcome == Failed {
                         continue;
                     }
                     // A value emitted after the assertion cannot establish an
@@ -169,7 +177,7 @@ fn observations(
                     // No later event may erase a witnessed violation. Repeated
                     // non-failures do not prove which observation was intended.
                     if result.outcome == Failed {
-                        break;
+                        continue;
                     }
                     // Only an explicitly controlled sequence constrains the
                     // order of evidence. Checks within one step may interleave.
@@ -467,9 +475,11 @@ mod tests {
     fn repeated_observations_cannot_hide_a_violation_or_supply_a_pass() {
         let (case, binding, mut row, mut native) = sample();
         native.observations.push(native.observations[0].clone());
+        native.observations[1].line = 7;
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Unverified);
+        assert_eq!(row.attempts[0].checks[0].event_lines, [1, 7]);
         native.outcome = Incomplete;
         native.observations[0].outcome = Failed;
         native.observations[0].actual = json!(200);
@@ -477,11 +487,16 @@ mod tests {
             .unwrap();
         assert_eq!(row.attempts[1].outcome, Failed);
         assert_eq!(row.attempts[1].checks[0].actual, Some(json!(200)));
+        assert_eq!(row.attempts[1].checks[0].event_lines, [1, 7]);
         native.observations.reverse();
         native.observations[1].outcome = Passed;
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.attempts[2].outcome, Failed);
+        native.observations.clear();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert!(row.attempts[3].checks[0].event_lines.is_empty());
     }
 
     #[test]

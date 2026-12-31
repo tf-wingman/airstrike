@@ -177,6 +177,9 @@ pub struct CheckResult {
     pub manual_by: String,
     pub step_id: String,
     pub check_id: String,
+    /// Matching one-based lines in this attempt's events.jsonl, including repeats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_lines: Vec<usize>,
     pub required: bool,
     pub cleanup: bool,
     #[serde(
