@@ -62,6 +62,6 @@ Use one monorepo. Build the backend in Rust. Build the frontend in ReactJS and T
 2. Permit a writer to implement complete checks in a draft immediately. Require acceptance of the exact design revision before its evidence can support a release decision.
 3. The Coordinator can edit only test suites and test descriptions. It can explain other information that the user is allowed to see.
 4. Preserve results and earlier revisions. A correction creates a new record linked to the earlier one.
-5. Keep the product's test assets and raw logs in its separate test repository. Store application state, settings, result summaries and reports in PostgreSQL.
+5. Commit the product's test definitions and code to its separate test repository. Never commit logs, run results or reports to Git. Store raw files in the product's workspace and summaries and reports in PostgreSQL.
 
 Examples illustrate decisions. They do not supply defaults for a new target. Keep unresolved decisions out of runtime policy.

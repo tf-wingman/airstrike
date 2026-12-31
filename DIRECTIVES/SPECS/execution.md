@@ -25,7 +25,7 @@ Before enabling a profile, compare parsed records with known samples. Include a 
 1. Freeze the plan, selected variants, target build, test revision, fixtures, runner, parser and templates. Check the required capabilities. Keep the reason for every omission.
 2. Collect native test IDs for automation. List manual checks separately. Compare them with the intended selection. Resolve collisions and report missing IDs. An empty selection has no passing tests.
 3. Run only the authorized selection. Isolate resources. Record start, completion, timeout, cancellation, process status and cleanup independently. Keep the first failure.
-4. Capture output and files for each attempt. Prevent credentials from entering captured evidence. Store raw files and test logs in the external product repository as defined in [Storage](storage.md).
+4. Capture output and files for each attempt. Prevent credentials from entering captured evidence. Save raw files and logs in the product's local output directory. Never commit run output to Git. See [Storage](storage.md).
 5. Parse the recorded output. Join by native test identity and parameters. Verify required checks at the specified steps. Retain unknown IDs separately. Never assign results by row position.
 6. Save the summary, evidence references and report in PostgreSQL. A retry adds an attempt. It cannot overwrite the first attempt.
 

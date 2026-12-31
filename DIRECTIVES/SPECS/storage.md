@@ -29,19 +29,20 @@ The supplied administrator account describes the local installation. The runtime
 | Store | Authoritative records |
 | --- | --- |
 | AirStrike PostgreSQL database | AirStrike status, application configuration, product information, work status, review decisions, summarized run and attempt results, reports and references to evidence. |
-| External product test repository | Versioned test assets and decisions as defined in [Repositories](repositories.md). The product team also owns the raw files and test logs from each run in this repository. |
+| External product test repository in Git | Versioned test assets and design decisions as defined in [Repositories](repositories.md). |
+| Local workspace of that product test repository | Raw results, test logs, traces, screenshots and any exported reports. Use a Git-ignored output directory outside the disposable runner workspace. |
 
-Keep raw runner output, traces, screenshots, result files and test logs out of PostgreSQL and out of the AirStrike repository. A report stores the summary and links to the raw evidence. It must not embed a copy of the raw log.
+**Never commit logs, test results or generated reports to Git.** The rule applies to every repository. Save summaries and reports in PostgreSQL. Link them to local evidence. Keep raw output out of PostgreSQL.
 
-For each artifact, record the product, run, attempt, immutable repository revision, relative path and availability. Pin the revision that contains the artifact separately from the revision used to run the tests. If a save fails, preserve known outcomes and mark the evidence unavailable. Withhold any claim that requires it. Verify the run and attempt IDs before retrying the save. Do not repeat product actions to recover a failed upload.
+Identify each raw file by product, run, attempt and path within the output directory. Record the source and test revisions as inputs to the run. Writing a file never changes a case revision or its acceptance. If a file is missing, preserve known outcomes and mark the evidence unavailable. Do not repeat product actions to recover a failed save.
 
-A damaged search index must be recoverable from Git. A new Git checkout alone cannot prove acceptance or restore run history. Back up both forms of authoritative data.
+Rebuild the test index from Git. A new checkout does not restore approvals, run history or local files.
 
 ## Consistency rules
 
 - Identify the author, product, time and relevant input revisions for each decision and result. Keep historical evidence distinct from the current state.
 - A review decision identifies the exact test description revision, including referenced rules and fixtures. Acceptance never follows a moving branch name.
-- Link a saved project record to a real Git revision. If a write succeeds in one store and the next step fails, check the original operation before retrying. Do not create a duplicate revision.
+- Link each versioned test asset to a real Git revision. If a write succeeds in one store and the next step fails, check the original operation before retrying. Do not create a duplicate revision.
 - Separate the platform database from any databases used by tests. An assignment cannot grant access to the platform database by describing it as a target.
 
 This specification sets storage responsibilities. It does not prescribe a database schema or file layout inside a product test repository.
