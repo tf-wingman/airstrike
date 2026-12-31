@@ -68,7 +68,7 @@
   {
     "id":"schedule","version":1,"title":"Controlled event order",
     "applicability":"Two or more actors contend for a resource or repeat a decision.",
-    "instructions":"Preserve each actor's event order. Enumerate feasible orders when cheap, else choose conflict and control orders and record omissions. Use observed pause and resume signals. Check allowable outcomes and a later independent read.",
+    "instructions":"Preserve each actor's event order. Enumerate feasible orders when cheap, else choose conflict and control orders and record omissions. Set control to pause and resume on steps for the same actor. Require a native check of the observed signal on each of these steps. Record the intervening action and check allowable outcomes with a later independent read.",
     "required":["actors","pause","orders","allowed"],"example":{"actors":["A","B"],"pause":"A before commit","orders":["A1 B1 A2","A1 A2 B1"],"allowed":"B sees only committed writes"}
   }
 ]

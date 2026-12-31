@@ -134,9 +134,31 @@ impl Case {
         })
     }
 
+    /// The order of two ordinary results alone cannot establish a controlled pause.
+    pub fn has_schedule_signals(&self) -> bool {
+        self.steps.iter().any(|s| s.control == "pause")
+            && control_gaps(&self.steps, &self.actor).is_empty()
+            && self
+                .steps
+                .iter()
+                .filter(|s| !s.control.is_empty())
+                .all(|s| {
+                    !s.cleanup
+                        && s.checks
+                            .iter()
+                            .any(|c| c.required && c.manual_by.is_empty())
+                })
+    }
+
     fn validate_method(&self) -> Result<()> {
         let parameters = serde_json::to_value(&self.parameters)?;
         airstrike_methods::validate(&self.method, &self.implementation, &parameters)?;
+        if self.method == "schedule" {
+            ensure!(
+                self.has_schedule_signals(),
+                "Set control to pause and resume on steps for the same actor. Require a native signal check at each step."
+            );
+        }
         if self.method == "property" {
             let expected = self.generation_expectation();
             for row in self.resolve_all()? {
@@ -315,6 +337,31 @@ mod tests {
 
     fn example() -> Case {
         Case::parse(include_str!("rename.json")).unwrap()
+    }
+
+    #[test]
+    fn a_schedule_needs_both_observed_control_points() {
+        let mut case = example();
+        case.method = "schedule".into();
+        case.parameters = serde_json::from_value(
+            airstrike_methods::method("schedule")
+                .unwrap()
+                .example
+                .clone(),
+        )
+        .unwrap();
+        assert!(case.validate(Mode::Draft).is_ok());
+        assert!(case.validate(Mode::Implement).is_err());
+        case.steps[0].control = "pause".into();
+        case.steps[1].control = "resume".into();
+        assert!(case.validate(Mode::Accept).is_err());
+        let mut signal = case.steps[1].checks[0].clone();
+        signal.id = "paused".into();
+        signal.expected = Some(json!(true));
+        case.steps[0].checks.push(signal);
+        case.validate(Mode::Accept).unwrap();
+        case.steps[1].checks[0].manual_by = "Reviewer".into();
+        assert!(case.validate(Mode::Accept).is_err());
     }
 
     #[test]

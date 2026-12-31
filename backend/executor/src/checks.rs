@@ -95,7 +95,8 @@ fn observations(
     native: Option<&Attempt>,
 ) -> Result<Vec<CheckResult>> {
     let mut checks = vec![];
-    let controlled = case.steps.iter().any(|step| !step.control.is_empty());
+    let controlled =
+        case.method == "schedule" || case.steps.iter().any(|step| !step.control.is_empty());
     let mut prior_step_end = 0;
     for step in case.resolve(variant)?.steps {
         let mut step_end = prior_step_end;
@@ -310,6 +311,9 @@ impl AttemptResult {
         {
             self.outcome = Unverified;
             self.reason = format!("{} at {}. {}", check.check_id, check.step_id, check.reason);
+        } else if case.method == "schedule" && !case.has_schedule_signals() {
+            self.outcome = Unverified;
+            self.reason = "Missing required pause or resume signal check".into();
         } else if !generated {
             self.outcome = Unverified;
             self.reason =
@@ -794,6 +798,17 @@ mod tests {
         row.record(&case, Some(&binding), Some(&native), &[])
             .unwrap();
         assert_eq!(row.outcome, Passed);
+        case.method = "schedule".into();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert!(row.reason.contains("controlled"));
+        native.observations.reverse();
+        row.record(&case, Some(&binding), Some(&native), &[])
+            .unwrap();
+        assert_eq!(row.outcome, Unverified);
+        assert!(row.reason.contains("pause"));
+        native.observations.reverse();
         case.steps[0].control = "pause".into();
         case.steps[1].control = "resume".into();
         row.record(&case, Some(&binding), Some(&native), &[])
