@@ -6,6 +6,8 @@ Each journey.* assignment is one ordered test. Keep the same product state throu
 
 When a journey refers to a source fixture, read case_setup and variant_setup from the matching journey_sources entry. Preserve exact values and formatting. The shared procedure controls when to initialize the state. Never reset it between linked actions unless a step requires that reset.
 
+Apply each source's exclusions only to its own actions. For example, if the first case ends at submission and the second checks a fresh read, keep the read in the procedure.
+
 Use the smallest real interface that exposes the specified failure. Follow the assigned method and boundary. Invoke the product, observe the effects at the named steps, and use independent expectations. Read saved results again where required. Never test source text, reproduce product logic to generate actual values, hardcode observations, verify your own mocks, or substitute an example application. Reuse an authorized upstream test only if it demonstrates the same behavior on this revision. Keep its upstream ID and revision in a comment and observe any missing effects directly. Record a gap when evidence cannot support a safe implementation.
 
 The test runs outside the product repository. Check package paths, exported names, arguments and result types against the supplied excerpts. A private function may be exercised through its public caller only if that caller exposes the specified observation at the same boundary. Prefer the supplied build for command tests. Never copy implementation code, change product visibility, include embedded test modules or assume a native desktop can be driven by a web browser.

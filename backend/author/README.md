@@ -14,7 +14,9 @@ Only a user or an enabled user schedule can start a run.
 3. Assign the complete automated checks. Keep manual observations for the
    named observer. List missing expectations and unimplemented checks.
 4. For a procedure, resolve each source revision and step. Write one test with
-   shared state and final cleanup. Its observations belong to the journey.
+   shared state and final cleanup. Each source's exclusions apply to its own
+   actions. The procedure can verify a later effect through another source.
+   Its observations belong to the journey.
 
 The [writer](src/writer.md) proposes a product operation, native runner, variant
 and check IDs, target restrictions and optional fixtures. Rust validates these
