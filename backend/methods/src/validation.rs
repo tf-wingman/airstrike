@@ -23,13 +23,18 @@ fn names(value: &Value, min: usize) -> bool {
 /// Check the catalog choice and the technique's parameters. Common case fields
 /// (setup, actions, expected values and cleanup) are resolved by the case model.
 pub fn validate(id: &str, implementation_id: &str, parameters: &Value) -> Result<()> {
-    let entry = method(id).with_context(|| format!("unknown testing method {id}"))?;
     let implementation = implementation(implementation_id)
         .with_context(|| format!("unknown implementation {implementation_id}"))?;
+    validate_parameters(id, parameters)?;
     ensure!(
         implementation.methods.iter().any(|m| m == id),
         "{implementation_id} does not support {id}"
     );
+    Ok(())
+}
+
+pub(crate) fn validate_parameters(id: &str, parameters: &Value) -> Result<()> {
+    let entry = method(id).with_context(|| format!("unknown testing method {id}"))?;
     let params = parameters
         .as_object()
         .context("parameters must be an object")?;
@@ -45,6 +50,7 @@ pub fn validate(id: &str, implementation_id: &str, parameters: &Value) -> Result
         let valid = match (id, key.as_str()) {
             ("boundary", "limit") => value.is_number() || text(value),
             ("boundary", "inclusive") => value.is_boolean(),
+            ("property", "trials") => value.as_u64().is_some_and(|n| n > 0),
             ("decision_table", "conditions")
             | ("reference", "fields")
             | ("schedule", "orders")
