@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { expect, test } from 'vitest'
 import { applyTheme, findTheme, themes } from './index'
 
@@ -32,8 +34,42 @@ test.each(themes)('$name keeps text, icons and controls legible', theme => {
     expect(contrast(surface, text)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(surface, muted)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(surface, theme.primary)).toBeGreaterThanOrEqual(4.5)
+    for (const [role, color] of Object.entries(theme.syntax ?? {})) {
+      expect(contrast(surface, color), role).toBeGreaterThanOrEqual(role === 'heading' ? 3 : 4.5)
+    }
     for (const control of [theme.border, theme.pass, theme.fail]) {
       expect(contrast(surface, control)).toBeGreaterThanOrEqual(3)
+    }
+  }
+})
+
+test('Monokai distinguishes labels, strings, actions, types and numbers and clears them on exit', () => {
+  const root = document.createElement('div')
+  applyTheme(findTheme('monokai-dark'), root)
+  expect(root.style.getPropertyValue('--syntax-heading')).toBe('#F92672')
+  expect(root.style.getPropertyValue('--syntax-string')).toBe('#E6DB74')
+  expect(root.style.getPropertyValue('--syntax-function')).toBe('#A6E22E')
+  expect(root.style.getPropertyValue('--syntax-type')).toBe('#66D9EF')
+  expect(root.style.getPropertyValue('--syntax-number')).toBe('#AE81FF')
+  applyTheme(findTheme('monokai-light'), root)
+  expect(root.style.getPropertyValue('--syntax-heading')).toBe('#F9005A')
+  expect(root.style.getPropertyValue('--syntax-number')).toBe('#684D99')
+  expect(root.style.getPropertyValue('--primary')).not.toBe('#684D99')
+  applyTheme(findTheme('material-light'), root)
+  expect(root.style.cssText).not.toContain('--syntax-')
+})
+
+test('offline reports use the workspace colors for each theme', () => {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(readFileSync(resolve(import.meta.dirname, '../../../backend/report/src/report.css'), 'utf8'))
+  const root = document.createElement('div')
+  for (const theme of themes) {
+    applyTheme(theme, root)
+    const selector = theme.id === 'material-light' ? ':root' : `[data-theme="${theme.id}"]`
+    const rule = Array.from(sheet.cssRules).find(r => r instanceof CSSStyleRule && r.selectorText === selector)
+    if (!(rule instanceof CSSStyleRule)) throw new Error('Missing report theme ' + theme.id)
+    for (const key of Array.from(rule.style)) {
+      expect(rule.style.getPropertyValue(key).trim(), theme.id + ' ' + key).toBe(root.style.getPropertyValue(key))
     }
   }
 })

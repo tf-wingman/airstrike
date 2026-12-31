@@ -15,6 +15,9 @@ test('each theme shows the actual workspace colors and supports keyboard selecti
     const swatch = choice.closest('label')!.querySelector('svg')!
     const fills = Array.from(swatch.querySelectorAll('rect'), rect => rect.getAttribute('fill'))
     expect(fills).toEqual([palette.canvas, palette.panel, palette.selected, palette.primary])
+    const strokes = Array.from(swatch.querySelectorAll('path'), path => path.getAttribute('stroke'))
+    expect(strokes).toContain(palette.syntax?.heading ?? palette.text)
+    expect(strokes).toContain(palette.syntax?.string ?? palette.text)
   }
 
   await user.tab()

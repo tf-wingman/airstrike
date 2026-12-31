@@ -25,8 +25,9 @@ export function ThemeSelector({ theme, setTheme }: ThemeSelectorProps) {
               <path d="M5 9h14 M5 28h12 M5 35h14" stroke={palette.panelText} strokeWidth="2" />
               <rect x="2" y="14" width="22" height="9" rx="2" fill={palette.selected} />
               <path d="M5 18.5h14" stroke={palette.selectedText} strokeWidth="2" />
-              <path d="M33 10h21" stroke={palette.text} strokeWidth="4" />
-              <path d="M33 18h43 M33 23h36" stroke={palette.text} strokeWidth="2" />
+              <path d="M33 10h21" stroke={palette.syntax?.heading ?? palette.text} strokeWidth="4" />
+              <path d="M33 18h43" stroke={palette.syntax?.string ?? palette.text} strokeWidth="2" />
+              <path d="M33 23h36" stroke={palette.text} strokeWidth="2" />
               <rect x="33" y="29" width="24" height="9" rx="2" fill={palette.primary} />
               <path d="M38 33.5h14" stroke={palette.onPrimary} strokeWidth="2" />
             </svg>

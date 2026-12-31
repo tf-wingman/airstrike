@@ -1,5 +1,6 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
+@import './theme/syntax.css';
 
 @layer base {
   :root {
@@ -19,7 +20,6 @@
   }
 
   /* Keep the pass and fail icons legible even on a hovered panel row. */
-  :root[data-theme='monokai-light'] { --tint: 2%; }
   :root[data-theme='solarized-light'] { --tint: 5%; }
   :root[data-theme='solarized-dark'] { --tint: 3%; }
 

@@ -110,7 +110,7 @@ export function Navigation({ section, product, navigate, close, theme, setTheme,
             <rect width="27" height="18" rx="3" fill={option.panel} />
             <path d="M10 2H25V16H10Z" fill={option.canvas} />
             <path d="M3 5H7M3 9H7M3 13H7" stroke={option.panelText} strokeWidth="1.5" />
-            <path d="M13 6H21" stroke={option.text} strokeWidth="2" />
+            <path d="M13 6H21" stroke={option.syntax?.heading ?? option.text} strokeWidth="2" />
             <path d="M13 11H22" stroke={option.primary} strokeWidth="4" />
           </svg>
           {option.name}{theme.id === option.id && <Check size={16} />}
@@ -136,13 +136,13 @@ export function ProductPicker({ product, products, selectProduct, navigate }: Pi
   const source = product.source_revision
   return <div className="as-target">
     <Menu name={`Switch product from ${product.name}`} trigger={<>
-      <Box size={18} /><span title={product.name}>{product.name}</span><ChevronDown size={15} />
+      <Box size={18} /><span className="syntax-string" title={product.name}>{product.name}</span><ChevronDown size={15} />
     </>}>
       {products.map(item => (
         <button className="ghost" key={item.id} title={item.tests} aria-pressed={item.id === product.id}
           onClick={() => selectProduct(item)}>
           <Box size={16} />
-          <span>{item.name}<small>{item.tests}</small></span>
+          <span className="syntax-string">{item.name}<small>{item.tests}</small></span>
           {item.id === product.id && <Check size={16} />}
         </button>
       ))}

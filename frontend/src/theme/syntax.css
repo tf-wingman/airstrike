@@ -1,0 +1,32 @@
+/* Use the role of the field or control. Free text and logs stay neutral. */
+:root[data-theme^='monokai-'] {
+  --tint: 4%;
+
+  h1, .as-brand svg { color: var(--syntax-heading); }
+  @container workspace (max-width: 640px) {
+    h1 { color: var(--syntax-keyword); }
+  }
+
+  dt, thead th, .syntax-keyword,
+  .tabs :is([aria-current='page'], [aria-selected='true']) {
+    color: var(--syntax-keyword);
+  }
+  .tabs :is([aria-current='page'], [aria-selected='true']) { border-bottom-color: currentColor; }
+
+  h2, h3, .plan-category, .syntax-type { color: var(--syntax-type); }
+  code, .mono.muted, .syntax-string { color: var(--syntax-string); }
+  .syntax-function { color: var(--syntax-function); }
+  .field, .syntax-parameter { color: var(--syntax-parameter); }
+  .syntax-number { color: var(--syntax-number); }
+
+  .selected {
+    --syntax-keyword: var(--selected-text);
+    --syntax-type: var(--selected-text);
+    --syntax-string: var(--selected-text);
+    --syntax-function: var(--selected-text);
+    --syntax-parameter: var(--selected-text);
+    --syntax-number: var(--selected-text);
+  }
+
+  ::selection { background: var(--selected); color: var(--selected-text); }
+}
