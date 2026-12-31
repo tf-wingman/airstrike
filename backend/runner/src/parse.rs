@@ -71,6 +71,9 @@ impl RunProfile {
         };
         if let Err(error) = parsed {
             result.issues.push(error.to_string());
+            // Playwright may report a global teardown error after all test
+            // verdicts. A partial report cannot confirm a clean session either.
+            result.session_error = self.runner == Runner::Playwright;
             if self.runner == Runner::Pytest {
                 native::pytest_interrupted(selected, stdout, &mut result);
             }

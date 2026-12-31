@@ -126,6 +126,9 @@ pub struct Parsed {
     pub attempts: Vec<Attempt>,
     pub unknown: Vec<String>,
     pub issues: Vec<String>,
+    /// Native verdicts exist independently of a runner-wide error.
+    #[serde(default)]
+    pub session_error: bool,
 }
 
 #[cfg(test)]

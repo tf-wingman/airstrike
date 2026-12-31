@@ -101,7 +101,10 @@ impl State {
                 .attempts
                 .iter()
                 .any(|n| n.outcome == Failed && n.attempt > 0 && n.attempt - 1 <= profile.retries);
-        let abnormal = p.timed_out || p.cancelled || (p.code != Some(0) && !explained_failure);
+        let abnormal = p.timed_out
+            || p.cancelled
+            || parsed.session_error
+            || (p.code != Some(0) && !explained_failure);
         run.unknown.extend(parsed.unknown);
         run.issues.extend(
             parsed
@@ -363,11 +366,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn controller_records_b_before_a_when_the_native_log_does() {
-        let root = tempfile::tempdir().unwrap();
-        let ws = Workspace::new(PathBuf::new(), None, root.path().into());
+    fn two_tests(runner: Runner, prefix: &str) -> Campaign {
         let mut c = campaign();
+        c.profiles[0].runner = runner;
         let variant = c.cases[0].variants.pop().unwrap();
         let selected = c.selected.pop().unwrap();
         let binding = c.bindings.pop().unwrap();
@@ -380,9 +381,61 @@ mod tests {
             c.selected.push(choice);
             let mut native = binding.clone();
             native.variant_id = id.into();
-            native.native_id = format!("test_api.py::test_{id}");
+            native.native_id = format!("{prefix}{id}");
             c.bindings.push(native);
         }
+        c
+    }
+
+    #[test]
+    fn playwright_global_error_cannot_be_explained_by_a_failed_sibling() {
+        use serde_json::json;
+
+        let c = two_tests(Runner::Playwright, "api.spec.js › ");
+        for (errors, outcome, cleanup) in [
+            (json!([]), Passed, None),
+            (
+                json!([{"message":"global teardown failed"}]),
+                Incomplete,
+                Some(Incomplete),
+            ),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let ws = Workspace::new(PathBuf::new(), None, root.path().into());
+            let (_store, mut state) = Store::create(&c, &ws).unwrap();
+            state.batches[0].active = Some(2);
+            state.batches[0].phase = Phase::Execute;
+            let report = json!({"errors":errors,"suites":[{"title":"api.spec.js","specs":[
+                {"file":"api.spec.js","title":"a","tests":[{"projectName":"",
+                    "results":[{"status":"failed","retry":0}]}]},
+                {"file":"api.spec.js","title":"b","tests":[{"projectName":"",
+                    "results":[{"status":"passed","retry":0}]}]}
+            ]}]});
+            let mut r = receipt(&report.to_string());
+            r.process.code = Some(1);
+            r.process.files.insert(
+                "events.jsonl".into(),
+                json!({
+                    "native_id":"api.spec.js › b","step_id":"request","check_id":"status",
+                    "actual":403,"outcome":"passed"
+                })
+                .to_string(),
+            );
+            state.receive(&c, 0, r).unwrap();
+            let rows = &state.run.results;
+            assert_eq!(rows[0].outcome, Failed);
+            assert_eq!(rows[1].attempts[0].native_outcome, Some(Passed));
+            assert_eq!(rows[1].outcome, outcome);
+            assert!(rows.iter().all(|row| row.attempts[0].cleanup == cleanup));
+            assert_eq!(state.batches[0].held, cleanup.is_some());
+        }
+    }
+
+    #[test]
+    fn controller_records_b_before_a_when_the_native_log_does() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspace::new(PathBuf::new(), None, root.path().into());
+        let c = two_tests(Runner::Pytest, "test_api.py::test_");
         let (_store, mut state) = Store::create(&c, &ws).unwrap();
         state.batches[0].active = Some(2);
         state.batches[0].phase = Phase::Execute;
