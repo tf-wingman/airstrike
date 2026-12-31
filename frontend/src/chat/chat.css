@@ -1,0 +1,88 @@
+.coordinator {
+  height: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.chat-heading {
+  max-height: 35dvh;
+  overflow: auto;
+  padding: 12px 18px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-heading > div,
+.chat-actions,
+.chat-alert {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-heading h2 { font-size: 16px; }
+.chat-heading .icon-button { margin-right: -6px; }
+.chat-heading summary { min-height: 26px; }
+.chat-heading p { font-size: 13px; margin-top: 6px; }
+
+.chat-log {
+  position: relative;
+  padding: 20px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+}
+
+.chat-start p { margin-bottom: 14px; }
+.chat-start button {
+  justify-content: space-between;
+  width: calc(100% + 16px);
+  max-width: none;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  text-align: left;
+}
+
+.chat-start svg { color: var(--muted); }
+
+.chat-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px 18px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  overflow: auto;
+  max-height: 52dvh;
+}
+
+.chat-composer textarea {
+  min-height: 68px;
+  max-height: 20dvh;
+  padding: 10px 12px;
+  line-height: 1.5;
+  field-sizing: content;
+  resize: none;
+}
+
+.chat-composer textarea::placeholder { color: var(--text); }
+.chat-actions button.ghost { margin-left: -8px; padding-inline: 8px; }
+.chat-composer figure { display: flex; gap: 10px; align-items: center; }
+.chat-composer img { width: 42%; max-height: 96px; object-fit: contain; }
+.chat-composer figcaption,
+.chat-alert,
+.chat-composer p { font-size: 12px; }
+.chat-alert button { flex: none; }
+
+@media (max-width: 640px) {
+  .chat-composer textarea { font-size: 16px; }
+}
+
+@media (max-height: 480px) {
+  .chat-heading { padding-block: 5px; }
+  .chat-composer { padding-block: 8px; gap: 6px; }
+  .chat-composer textarea { min-height: 44px; padding-block: 6px; }
+  .chat-log { padding-block: 10px; }
+}
