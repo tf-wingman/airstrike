@@ -71,6 +71,18 @@ it('opens a linked attempt on a late page, pages by target and filters over the 
   expect(screen.getByRole('button', { name: /case-451/ }).textContent).toContain('one')
 })
 
+it('shows parallel commands as a list and omits an empty event identity', async () => {
+  const progress = { ...run.progress, active: ['host / read', 'host / save'],
+    event: { source: 'host', sequence: 20, case_id: '', variant_id: '', event: 'Collect' } }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...run, progress })))
+  render(<Runs {...page({ run: run.id })} />)
+  const heading = await screen.findByText('2 active commands')
+  expect(heading.closest('details')?.open).toBe(false)
+  await userEvent.setup().click(heading)
+  expect(screen.getByText('host / save').tagName).toBe('LI')
+  expect(screen.getByText('host #20 · Collect')).toBeTruthy()
+})
+
 it('pauses new assignments, resumes and confirms stop with the visible generation', async () => {
   const user = userEvent.setup()
   const actions: unknown[] = []

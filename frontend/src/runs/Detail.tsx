@@ -39,12 +39,17 @@ function Progress({ run }: { run: Run }) {
   const { progress } = run
   if (!progress) return <p role="status">Waiting for worker progress.</p>
   const { total, completed, blocked, active, cleanup, event } = progress
+  const location = event && [event.case_id, event.variant_id].filter(Boolean).join(' ')
   return <section className="run-progress">
     <h2>{completed} of {total} assignments · {blocked} blocked</h2>
     {total > 0 && <progress aria-label="Completed assignments" value={completed} max={total} />}
-    {active.length > 0 && <p>Active · {active.join(', ')}</p>}
+    {active.length === 1 && <p>Active · {active[0]}</p>}
+    {active.length > 1 && <details>
+      <summary>{active.length} active commands</summary>
+      <ul>{active.map((label, index) => <li key={index}>{label}</li>)}</ul>
+    </details>}
     {!!cleanup.length && <div className="error"><Issues title="Cleanup" items={cleanup} inline /></div>}
-    {event && <p className="muted">{event.source} #{event.sequence} · {event.case_id} {event.variant_id} · {event.event}</p>}
+    {event && <p className="muted">{[`${event.source} #${event.sequence}`, location, event.event].filter(Boolean).join(' · ')}</p>}
     {run.status === 'paused' && <p>New work is paused. Active runners can finish and clean up.</p>}
   </section>
 }
