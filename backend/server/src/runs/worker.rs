@@ -1,0 +1,242 @@
+//! One in-process control channel per active run. Durable state and action
+//! claims live in PostgreSQL. The executor checkpoint owns attempt recovery.
+
+use super::{Selection, freeze::Frozen, reports};
+use crate::{App, Error, Project, Result};
+use airstrike_executor::{Control, Progress, Start, Workspace, execute, read_checkpoint};
+use sqlx::types::Json;
+use std::{collections::HashMap, sync::Arc};
+use tokio::sync::{Mutex, mpsc, watch};
+use uuid::Uuid;
+
+#[derive(Clone, Default)]
+pub struct Registry(Arc<Mutex<HashMap<Uuid, watch::Sender<Control>>>>);
+
+#[derive(Clone, Copy)]
+pub(super) struct Job {
+    pub id: Uuid,
+    pub project: Uuid,
+    pub generation: i32,
+}
+
+/// Never start a test as a side effect of server startup. A user can recover
+/// the saved checkpoint, including uncertain attempts and outstanding cleanup.
+pub async fn start(app: App) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE execution.run SET status='interrupted', updated_at=now(),
+                error='Server stopped before the campaign was saved. Recover the checkpoint.'
+         WHERE account_id=$1 AND status IN ('queued','running','paused','stopping')",
+    )
+    .bind(app.account_id)
+    .execute(&app.db)
+    .await?;
+    Ok(())
+}
+
+impl Job {
+    pub(super) async fn inputs(self, app: &App) -> Result<(Project, Arc<Frozen>, Selection)> {
+        let (Json(frozen), Json(selection)) = sqlx::query_as::<_, (Json<Frozen>, Json<Selection>)>(
+            "SELECT frozen,selection FROM execution.run
+             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4",
+        )
+        .bind(app.account_id)
+        .bind(self.project)
+        .bind(self.id)
+        .bind(self.generation)
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or_else(changed)?;
+        Ok((
+            app.project(self.project).await?,
+            Arc::new(frozen),
+            selection,
+        ))
+    }
+
+    /// Retry, recovery and a manual observation compete for the same revision.
+    pub(super) async fn claim(self, app: &App, previous: &str) -> Result<()> {
+        let result = sqlx::query(
+            "UPDATE execution.run SET status='queued',updated_at=now()
+             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status=$5",
+        )
+        .bind(app.account_id)
+        .bind(self.project)
+        .bind(self.id)
+        .bind(self.generation)
+        .bind(previous)
+        .execute(&app.db)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn release(self, app: &App, status: &str, message: &str) {
+        let message = airstrike_discovery::redact(message);
+        let message: String = message.chars().filter(|&c| c != '\0').take(1024).collect();
+        if sqlx::query(
+            "UPDATE execution.run SET status=$5,error=$6,updated_at=now()
+             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4
+               AND status IN ('queued','running','paused','stopping')",
+        )
+        .bind(app.account_id)
+        .bind(self.project)
+        .bind(self.id)
+        .bind(self.generation)
+        .bind(status)
+        .bind(message)
+        .execute(&app.db)
+        .await
+        .is_err()
+        {
+            tracing::error!(run=%self.id,"Unable to record run status. Preserve the executor checkpoint.");
+        }
+    }
+
+    /// Serialize the command and its database transition. A stale UI cannot
+    /// stop a subsequent retry, even if it still references the same run ID.
+    pub(super) async fn steer(self, app: &App, control: Control) -> Result<()> {
+        let active = app.runs.0.lock().await;
+        let sender = active.get(&self.id).ok_or_else(changed)?;
+        if sender.is_closed() {
+            return Err(changed());
+        }
+        let (status, allowed) = match control {
+            Control::Pause => ("paused", vec!["running"]),
+            Control::Run => ("running", vec!["paused"]),
+            Control::Stop => ("stopping", vec!["queued", "running", "paused"]),
+        };
+        let result = sqlx::query(
+            "UPDATE execution.run SET status=$5,updated_at=now()
+             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status=ANY($6)",
+        )
+        .bind(app.account_id)
+        .bind(self.project)
+        .bind(self.id)
+        .bind(self.generation)
+        .bind(status)
+        .bind(allowed)
+        .execute(&app.db)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(changed());
+        }
+        sender.send(control).map_err(|_| changed())
+    }
+
+    /// The HTTP request may finish before the worker. Keep its owner and
+    /// progress sink alive until the executor releases all assignments.
+    pub(super) fn launch(self, app: App, start: Start) {
+        tokio::spawn(async move {
+            let (tx, rx) = watch::channel(Control::Run);
+            app.runs.0.lock().await.insert(self.id, tx.clone());
+            let worker = app.clone();
+            let result = tokio::spawn(async move { self.run(&worker, start, rx).await }).await;
+            let mut active = app.runs.0.lock().await;
+            if active
+                .get(&self.id)
+                .is_some_and(|sender| sender.same_channel(&tx))
+            {
+                active.remove(&self.id);
+            }
+            drop(active);
+            let error = match result {
+                Ok(Ok(())) => return,
+                Ok(Err(e)) => e.to_string(),
+                Err(_) => "The executor stopped before the result was saved.".into(),
+            };
+            self.release(&app, "failed", &error).await;
+        });
+    }
+
+    async fn run(self, app: &App, start: Start, control: watch::Receiver<Control>) -> Result<()> {
+        let (project, frozen, selection) = self.inputs(app).await?;
+        if start == Start::Recover {
+            // A completed checkpoint needs only rendering. No current package,
+            // target or runner is needed to restore a missing report.
+            let campaign = frozen.clone();
+            let repo = project.repo.clone();
+            let saved = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+                let workspace = Workspace::new(
+                    Default::default(),
+                    None,
+                    repo.output_dir(&self.id.to_string())?,
+                );
+                read_checkpoint(&campaign.campaign, &workspace)
+            })
+            .await?
+            .map_err(|_| {
+                Error::conflict(
+                    "The original checkpoint is missing or invalid. No work was repeated.",
+                )
+            })?;
+            if matches!(
+                saved.state.as_str(),
+                "completed" | "stopped" | "interrupted"
+            ) {
+                return reports::save(app, &project, self.id, frozen, saved, self.generation).await;
+            }
+        }
+        frozen.authorize(app, &project, &selection)?;
+        let package = app.package(&project);
+        let inputs = frozen.clone();
+        let scratch = app.scratch.clone();
+        let repo = project.repo.clone();
+        let (guard, workspace) = tokio::task::spawn_blocking(move || {
+            inputs.workspace(&repo, &scratch, package.as_deref())
+        })
+        .await??;
+        // Check the permission boundary again after copying potentially large inputs.
+        frozen.authorize(app, &app.project(self.project).await?, &selection)?;
+        let active = sqlx::query(
+            "UPDATE execution.run SET status=CASE WHEN status='queued' THEN 'running' ELSE status END,
+                    progress=NULL,error='',updated_at=now()
+             WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4 AND status IN ('queued','stopping')",
+        )
+        .bind(app.account_id)
+        .bind(self.project)
+        .bind(self.id)
+        .bind(self.generation)
+        .execute(&app.db)
+        .await?;
+
+        if active.rows_affected() != 1 {
+            return Err(changed());
+        }
+        let (progress, updates) = mpsc::unbounded_channel();
+        let writer = tokio::spawn(self.progress(app.clone(), updates));
+        let outcome = execute(frozen.campaign.clone(), workspace, start, control, progress).await;
+        drop(guard);
+        let _ = writer.await;
+        reports::save(app, &project, self.id, frozen, outcome?, self.generation).await
+    }
+
+    async fn progress(self, app: App, mut updates: mpsc::UnboundedReceiver<Progress>) {
+        while let Some(mut progress) = updates.recv().await {
+            // Coalesce display updates only. All events remain in the worker log.
+            while let Ok(latest) = updates.try_recv() {
+                progress = latest;
+            }
+            if sqlx::query(
+                "UPDATE execution.run SET progress=$5,updated_at=now()
+                 WHERE account_id=$1 AND project_id=$2 AND id=$3 AND generation=$4",
+            )
+            .bind(app.account_id)
+            .bind(self.project)
+            .bind(self.id)
+            .bind(self.generation)
+            .bind(Json(progress))
+            .execute(&app.db)
+            .await
+            .is_err()
+            {
+                tracing::warn!(run=%self.id,"Cannot publish campaign progress");
+            }
+        }
+    }
+}
+
+fn changed() -> Error {
+    Error::conflict("The run changed. Reload before sending another command.")
+}
