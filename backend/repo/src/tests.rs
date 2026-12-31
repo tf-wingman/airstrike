@@ -553,3 +553,21 @@ fn conflict_in_last_group_publishes_nothing() -> Result<()> {
     assert_eq!(fs::read(repo.tests().join(CASE))?, b"manual");
     Ok(())
 }
+
+#[test]
+fn a_staged_path_in_the_output_directory_blocks_asset_writes() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let git = checkout(repo.tests())?;
+    let mut index = git.index()?;
+    let path = Path::new("runs/README.md");
+    fs::write(repo.tests().join(path), "User document")?;
+    index.add_path(path)?;
+    index.write()?;
+    assert!(save(&repo, &base, "draft").is_err());
+    assert!(repo.output_dir("next").is_err());
+    assert_eq!(repo.head()?, base);
+    assert!(!repo.tests().join(CASE).exists());
+    assert!(checkout(repo.tests())?.index()?.get_path(path, 0).is_some());
+    Ok(())
+}

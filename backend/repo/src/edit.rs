@@ -77,7 +77,7 @@ impl Repo {
             None => Vec::new(),
         };
         if !ignore.split(|b| *b == b'\n').any(|line| line == b"/runs/")
-            || !git.is_path_ignored("runs/check")?
+            || !git.is_path_ignored("runs/")?
         {
             if !ignore.is_empty() && !ignore.ends_with(b"\n") {
                 ignore.push(b'\n');
@@ -167,7 +167,6 @@ impl Repo {
         }
         let _writer = self.lock()?;
         let git = checkout(&self.tests)?;
-        no_tracked_runs(&git)?;
         save(&git, Some(oid(base)?), author, groups, protected)
     }
 
@@ -179,16 +178,22 @@ impl Repo {
 }
 
 pub(super) fn no_tracked_runs(git: &Repository) -> Result<()> {
-    if let Some(id) = head(git)? {
-        ensure!(
-            git.find_commit(id)?.tree()?.get_name("runs").is_none(),
-            "run output must be untracked"
-        );
-    }
+    let tip = head(git)?
+        .map(|id| git.find_commit(id)?.tree())
+        .transpose()?;
+    check_runs(tip.as_ref(), &git.index()?)
+}
+
+fn check_runs(tip: Option<&git2::Tree>, staged: &Index) -> Result<()> {
     ensure!(
-        !git.index()?
-            .iter()
-            .any(|e| e.path == b"runs" || e.path.starts_with(b"runs/")),
+        tip.is_none_or(|tree| tree.get_name("runs").is_none()),
+        "run output must be untracked"
+    );
+    ensure!(
+        staged.get_path(Path::new("runs"), 0).is_none()
+            && staged
+                .find_prefix("runs/")
+                .is_err_and(|e| e.code() == ErrorCode::NotFound),
         "run output must be unstaged"
     );
     Ok(())
@@ -283,6 +288,7 @@ fn save(
         }
     }
     let (mut staged, lock) = locked_index(git)?;
+    check_runs(tip.as_ref(), &staged)?;
     let mut tree = Index::new()?;
     if let Some(tip) = &tip {
         tree.read_tree(tip)?;
