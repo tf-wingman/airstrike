@@ -357,8 +357,12 @@ impl VariantResult {
             observation.judgment,
         );
         check.manual = Some(observation);
-        attempt.started = true;
-        attempt.settle(case);
+        // A human starts a manual-only attempt. On a mixed attempt, preserve
+        // any missing native start and its reason unless a check failed.
+        attempt.started |= self.native_id.is_empty();
+        if attempt.started || check.outcome == Failed {
+            attempt.settle(case);
+        }
         self.refresh();
         Ok(())
     }
@@ -641,8 +645,36 @@ mod tests {
     }
 
     #[test]
+    fn manual_evidence_cannot_supply_a_missing_native_start() {
+        let (mut case, binding, mut row, _) = sample();
+        let mut review = case.steps[1].checks[0].clone();
+        review.id = "review".into();
+        review.manual_by = "reviewer".into();
+        case.steps[1].checks[0].required = false;
+        case.steps[1].checks.push(review);
+        row.record(&case, Some(&binding), None, &[]).unwrap();
+        row.attempts[0].reason = "Native start unknown".into();
+        for (value, outcome) in [(403, Unverified), (200, Failed)] {
+            let mut reviewed = row.clone();
+            let mut manual = observation();
+            manual.check_id = "review".into();
+            manual.actual = json!(value);
+            reviewed.observe(&case, manual.clone()).unwrap();
+            let attempt = &reviewed.attempts[0];
+            assert!(!attempt.started);
+            assert_eq!(attempt.checks[1].manual, Some(manual));
+            assert_eq!(reviewed.outcome, outcome);
+            if outcome == Unverified {
+                assert_eq!(reviewed.reason, "Native start unknown");
+            }
+        }
+    }
+
+    #[test]
     fn require_manual_judgment_and_preserve_original_observation() {
         let (mut case, _, mut row, _) = sample();
+        row.native_id.clear();
+        row.profile_id.clear();
         case.steps[1].checks[0].manual_by = "reviewer".into();
         case.steps[1].checks[0].comparison = "judgment".into();
         row.record(&case, None, None, &[]).unwrap();
@@ -652,6 +684,7 @@ mod tests {
         assert!(row.observe(&case, wrong).is_err());
         row.observe(&case, observation()).unwrap();
         assert_eq!(row.outcome, Passed);
+        assert!(row.attempts[0].started);
         assert!(row.observe(&case, observation()).is_err());
         assert_eq!(compare("judgment", &json!(0), &json!(0), None, None), None);
     }
