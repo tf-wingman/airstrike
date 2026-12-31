@@ -252,18 +252,52 @@ pub fn observe(
     result: &mut RunResult,
     observation: ManualObservation,
 ) -> Result<()> {
+    *result = observe_batch(campaign, workspace, vec![observation], |current| {
+        ensure!(
+            result == current,
+            "Run changed. Reload its completed result."
+        );
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Validate the current report under the checkpoint lock. Apply the whole
+/// batch to a private copy. A duplicate or invalid entry discards the copy.
+pub fn observe_batch(
+    campaign: &Campaign,
+    workspace: &Workspace,
+    observations: Vec<ManualObservation>,
+    validate: impl FnOnce(&RunResult) -> Result<()>,
+) -> Result<RunResult> {
+    ensure!(
+        !observations.is_empty(),
+        "At least one observation required"
+    );
     let (store, mut state) = Store::open(campaign, workspace)?;
     ensure!(
-        state.run.terminal() && *result == state.run,
+        state.run.terminal(),
         "Run changed. Reload its completed result."
     );
+    validate(&state.run)?;
+    for observation in observations {
+        record_manual(campaign, &mut state.run, observation)?;
+    }
+    store.save(&state)?;
+    Ok(state.run)
+}
+
+fn record_manual(
+    campaign: &Campaign,
+    run: &mut RunResult,
+    observation: ManualObservation,
+) -> Result<()> {
     let case = campaign
         .cases
         .iter()
         .find(|c| c.id == observation.case_id)
         .context("Unknown case")?;
-    let index = state
-        .run
+    let index = run
         .results
         .iter()
         .position(|r| {
@@ -277,8 +311,8 @@ pub fn observe(
         .iter()
         .find(|s| s.checks.iter().any(|c| c.id == observation.check_id))
         .context("Unknown check")?;
-    state.run.results[index].observe(case, observation.clone())?;
-    state.run.event(
+    run.results[index].observe(case, observation.clone())?;
+    run.event(
         &observation.target,
         Some(index),
         observation.attempt,
@@ -289,8 +323,6 @@ pub fn observe(
         ),
         "",
     );
-    store.save(&state)?;
-    *result = state.run;
     Ok(())
 }
 
@@ -354,5 +386,45 @@ mod tests {
         assert_eq!(read_checkpoint(&campaign, &ws).unwrap(), state.run);
         assert!(observe(&campaign, &ws, &mut stale, observation()).is_err());
         assert!(observe(&campaign, &ws, &mut state.run, observation()).is_err());
+    }
+
+    #[test]
+    fn a_batch_records_every_target_once_or_keeps_the_original_checkpoint() {
+        let (_root, ws) = workspace();
+        let mut campaign = campaign();
+        campaign.bindings.clear();
+        campaign.cases[0].steps[1].checks[0].manual_by = "operator".into();
+        let mut second = campaign.targets[0].clone();
+        second.id = "second".into();
+        campaign.targets.push(second);
+        let (store, mut state) = Store::create(&campaign, &ws).unwrap();
+        state.run.state = "completed".into();
+        store.save(&state).unwrap();
+        drop(store);
+
+        let save = |items| {
+            observe_batch(&campaign, &ws, items, |current| {
+                assert_eq!(current, &state.run);
+                Ok(())
+            })
+        };
+        let mut other = observation();
+        other.target = "second".into();
+        other.actual = serde_json::json!(200);
+        let mut wrong = other.clone();
+        wrong.attempt += 1;
+        for bad in [
+            vec![],
+            vec![observation(), observation()],
+            vec![observation(), wrong],
+        ] {
+            assert!(save(bad).is_err());
+            assert_eq!(read_checkpoint(&campaign, &ws).unwrap(), state.run);
+        }
+        let saved = save(vec![observation(), other]).unwrap();
+        assert_eq!(saved.results[0].outcome, Passed);
+        assert_eq!(saved.results[1].outcome, Failed);
+        assert_eq!(saved.events.len(), state.run.events.len() + 2);
+        assert_eq!(read_checkpoint(&campaign, &ws).unwrap(), saved);
     }
 }
