@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Binding, CaseRecord, RunProfile, Suite } from '../suites/records'
+import type { Target } from '../types'
 import { count } from './campaign'
 import './cases.css'
 
@@ -28,18 +29,37 @@ export function runnerName(name: string) {
   }
 }
 
-export function choices(tree: Tree, targets: string[] = []) {
+type Host = Pick<Target, 'id' | 'runners'>
+type Profile = Tree['profiles'][number]
+
+function runnerPreview(bindings: (Profile | undefined)[] | undefined, targets: Host[], manual: boolean) {
+  const blocked: string[] = []
+  if (!bindings) return { runners: [manual ? 'Manual' : 'No binding'], blocked }
+  const names = new Set<string>()
+  for (const target of targets) {
+    const applicable = bindings.filter(profile => !profile?.targets?.length || profile.targets.includes(target.id))
+    if (!applicable.length) continue
+    const profile = applicable[0]
+    if (applicable.length > 1) names.add('Ambiguous bindings')
+    else if (!profile) names.add('Missing profile')
+    else if (!target.runners.includes(profile.runner)) blocked.push(target.id)
+    else {
+      names.add(runnerName(profile.runner))
+      if (manual) names.add('Manual')
+    }
+  }
+  if (!names.size) names.add(blocked.length ? 'Runner unavailable' : 'No matching target')
+  return { runners: [...names], blocked }
+}
+
+export function choices(tree: Tree, targets: Host[]) {
   const profiles = new Map(tree.profiles.map(profile => [profile.id, profile]))
-  const runners = new Map<string, Set<string>>()
+  const bindings = new Map<string, (Profile | undefined)[]>()
   for (const binding of tree.bindings) {
     const key = choiceId(binding) + '@' + binding.revision
-    const profile = profiles.get(binding.profile_id)
-    const names = runners.get(key) ?? new Set<string>()
-    if (!profile) names.add('Missing profile')
-    else if (!targets.length || !profile.targets?.length || profile.targets.some(id => targets.includes(id))) {
-      names.add(runnerName(profile.runner))
-    }
-    runners.set(key, names)
+    const matches = bindings.get(key) ?? []
+    matches.push(profiles.get(binding.profile_id))
+    bindings.set(key, matches)
   }
   const journeys = new Set(tree.journeys)
   return [...tree.cases, ...journeys].flatMap(record => {
@@ -48,16 +68,12 @@ export function choices(tree: Tree, targets: string[] = []) {
     return (record.variants ?? []).map(variant => {
       const choice = { case_id: record.id, variant_id: variant.id }
       const id = choiceId(choice)
-      const bindings = runners.get(id + '@' + record.revision)
-      const names = [...(bindings ?? [])]
-      if (bindings && !names.length) names.push('No matching target')
-      if (manual) names.push('Manual')
-      if (!names.length) names.push('No binding')
+      const matched = bindings.get(id + '@' + record.revision)
       return {
         id, choice, title: record.title, revision: record.revision, suite: record.suite_id,
         procedure, source: procedure ? tree.journey_sources?.[record.id] : undefined,
         accepted: !procedure && tree.accepted[record.id] === record.revision,
-        runners: names,
+        ...runnerPreview(matched, targets, !!manual),
       }
     })
   })
@@ -111,6 +127,7 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
       <span className="muted">{availableCount} of {count(rows.length, hasProcedures ? 'test' : 'variant')} selected</span>
     </div>
     {hasProcedures && <p className="muted">Each end-to-end procedure runs only its linked steps. Its source cases still need their own evidence.</p>}
+    {runners.includes('Manual') && <p className="muted">After the run, select “Manual checks due” to record observations.</p>}
     <div className="run-filters">
       <input aria-label="Find a case, variant or procedure" type="search" value={filters.search} placeholder="Find a test"
         onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
@@ -155,7 +172,9 @@ export function Cases({ tree, rows, selected, onChange, onFilters }: Props) {
                 </span>
               </label></td>
               <td><code>{row.choice.variant_id}</code></td>
-              <td>{row.runners.join(' · ')}</td>
+              <td>{row.runners.join(' · ')}
+                {row.blocked.length > 0 && <small>Blocked on {row.blocked.join(', ')}</small>}
+              </td>
               <td>{row.procedure ? 'Linked steps' : row.accepted ? 'Accepted' : 'Draft'}</td>
             </tr>)}
           </tbody>

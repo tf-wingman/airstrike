@@ -49,7 +49,9 @@ interface EditorProps extends PageProps {
 function Editor({ tree, targets, scheduled, existing, stale, product, params, navigate, setContext, refresh }: EditorProps) {
   const base = projectPath(product.id)
   const [hosts, setHosts] = useState(existing?.selection.targets ?? [])
-  const rows = useMemo(() => choices(tree, hosts), [tree, hosts])
+  const available = useMemo(() => targets.filter(target => product.targets.includes(target.id)), [targets, product.targets])
+  const rows = useMemo(() => choices(tree, hosts.length
+    ? available.filter(target => hosts.includes(target.id)) : available), [tree, hosts, available])
   const [selected, setSelected] = useState<Choice[]>(() => {
     if (existing) return existing.selection.selected
     if (params.case_id && params.variant) return [{ case_id: params.case_id, variant_id: params.variant }]
@@ -62,7 +64,6 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const request = useRef('')
-  const available = targets.filter(target => product.targets.includes(target.id))
   const allTargets = available.every(target => hosts.includes(target.id))
   const sharedRunners = available.length > 1 &&
     available.every(target => target.runners.join() === available[0].runners.join())
@@ -163,7 +164,9 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
             setHosts([...absent, ...(allTargets ? [] : available.map(target => target.id))])
           }}>{allTargets ? 'Clear targets' : 'Select all targets'}</button>}
         </div>
-        {sharedRunners && <p className="muted">All targets support {available[0].runners.map(runnerName).join(', ')}.</p>}
+        {sharedRunners && <p className="muted">{available[0].runners.length
+          ? 'All targets support ' + available[0].runners.map(runnerName).join(', ') + '.'
+          : 'All targets are manual only.'}</p>}
         {!available.length && <p className="notice">No authorized targets.{' '}
           <button type="button" className="link" onClick={() => navigate('projects', { action: 'edit', id: product.id })}>
             Open product settings
@@ -176,7 +179,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
               setHosts(event.target.checked ? [...hosts, target.id] : hosts.filter(id => id !== target.id))
             }} />
             <span><strong>{target.id}</strong> · {target.build || 'Build unknown'}
-              {!sharedRunners && <small className="muted">{target.runners.map(runnerName).join(' · ')}</small>}</span>
+              {!sharedRunners && <small className="muted">{target.runners.map(runnerName).join(' · ') || 'Manual only'}</small>}</span>
           </label>)}
         </div>
       </section>

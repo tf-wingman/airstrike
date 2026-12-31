@@ -112,6 +112,50 @@ it('counts one case for multiple variants and applies the budget across authoriz
   expect(start.disabled).toBe(false)
 })
 
+it.each([false, true])('allows manual observations and marks blocked native assignments (mixed hosts %s)', async mixed => {
+  const props = page({ action: 'new' })
+  props.product.targets = ['operator', 'second']
+  const start = vi.fn()
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/targets')) return Response.json([
+      { id: 'operator', build: '1', runners: [] },
+      { id: 'second', build: '2', runners: mixed ? ['pytest'] : [] },
+    ])
+    if (path.endsWith('/tree')) return Response.json({
+      revision: 'base', suites: [], accepted: {},
+      profiles: [{ id: 'api', runner: 'pytest', targets: [] }],
+      bindings: [{ case_id: 'read', variant_id: 'local', revision: 1, profile_id: 'api' }],
+      cases: [
+        { id: 'read', title: 'Read', revision: 1, variants: [{ id: 'local' }] },
+        { id: 'review', title: 'Review', revision: 1, variants: [{ id: 'local' }],
+          steps: [{ checks: [{ manual_by: 'Operator' }] }] },
+      ],
+    })
+    start(JSON.parse(String(init.body)))
+    return Response.json({ id: 'run' })
+  }))
+  render(<Setup {...props} />)
+  expect(await screen.findByText(mixed ? 'Manual only' : 'All targets are manual only.')).toBeTruthy()
+  await user.click(screen.getByLabelText(/operator/))
+  expect(screen.getByRole('cell', { name: /Runner unavailable/ }).textContent).toContain('Blocked on operator')
+  expect(screen.queryByRole('option', { name: 'pytest' })).toBeNull()
+  if (mixed) {
+    await user.click(screen.getByLabelText(/second/))
+    expect(screen.getByRole('cell', { name: /pytest/ }).textContent).toContain('Blocked on operator')
+    await user.click(screen.getByLabelText(/second/))
+  }
+  await user.selectOptions(screen.getByLabelText('Runner'), 'Manual')
+  expect(screen.getByText(/Manual checks due/)).toBeTruthy()
+  expect(screen.queryByLabelText('read/local')).toBeNull()
+  await user.click(screen.getByLabelText('review/local'))
+  await user.selectOptions(screen.getByLabelText('Run purpose'), 'merge')
+  await user.click(screen.getByText('Run now'))
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({
+    targets: ['operator'], selected: [{ case_id: 'review', variant_id: 'local' }],
+  }))
+})
+
 it('runs a procedure as one independent selection and never imports source acceptance', async () => {
   const user = userEvent.setup()
   const props = page({ action: 'new' })

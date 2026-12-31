@@ -23,23 +23,36 @@ const tree: Tree = {
   ],
 }
 
+const a = { id: 'a', runners: ['cargo'] }
+const b = { id: 'b', runners: ['pytest'] }
+
 function Picker() {
   const [selected, change] = useState<Choice[]>([])
-  return <Cases tree={tree} rows={choices(tree)} selected={selected} onChange={change} />
+  return <Cases tree={tree} rows={choices(tree, [a, b])} selected={selected} onChange={change} />
 }
 
 it('requires an exact binding and acceptance revision', () => {
-  expect(choices(tree).map(row => [row.runners[0], row.accepted])).toEqual([
+  expect(choices(tree, [a, b]).map(row => [row.runners[0], row.accepted])).toEqual([
     ['cargo test', true], ['pytest', true], ['No binding', false],
   ])
 })
 
 it('shows the relevant native runners when one variant has different bindings on different hosts', () => {
   const multiple = { ...tree, bindings: [...tree.bindings, { ...tree.bindings[0], profile_id: 'api' }] }
-  expect(choices(multiple, ['a', 'b'])[0].runners).toEqual(['cargo test', 'pytest'])
-  expect(choices(multiple, ['a'])[0].runners).toEqual(['cargo test'])
-  expect(choices(multiple, ['b'])[0].runners).toEqual(['pytest'])
-  expect(choices(multiple, ['other'])[0].runners).toEqual(['No matching target'])
+  expect(choices(multiple, [a, b])[0].runners).toEqual(['cargo test', 'pytest'])
+  expect(choices(multiple, [a])[0].runners).toEqual(['cargo test'])
+  expect(choices(multiple, [b])[0].runners).toEqual(['pytest'])
+  expect(choices(multiple, [{ id: 'other', runners: ['pytest'] }])[0].runners).toEqual(['No matching target'])
+})
+
+it('applies target runner permissions to generic profiles before showing available runners', () => {
+  const generic: Tree = { ...tree, profiles: [{ id: 'api', runner: 'pytest', targets: [] }] }
+  const operator = { id: 'operator', runners: [] }
+  expect(choices(generic, [operator, a])[1]).toMatchObject({ runners: ['Runner unavailable'], blocked: ['operator', 'a'] })
+  expect(choices(generic, [operator, b])[1]).toMatchObject({ runners: ['pytest'], blocked: ['operator'] })
+  expect(choices(tree, [{ ...b, runners: [] }])[1]).toMatchObject({ runners: ['Runner unavailable'], blocked: ['b'] })
+  const ambiguous = { ...generic, bindings: [...generic.bindings, tree.bindings[1]] }
+  expect(choices(ambiguous, [b])[1].runners).toEqual(['Ambiguous bindings'])
 })
 
 it('applies bulk selection only to visible variants and keeps cross-suite membership unique', async () => {
