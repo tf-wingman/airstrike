@@ -59,9 +59,9 @@ export function Runs({
             >
               <ChevronRight className="chevron" size={18} />
               <div className="run-title">
-                <strong>{time(run.startedAt)}</strong>
+                <strong>{total === 1 ? run.results[0].name : count(total, 'case')}</strong>
                 <span>
-                  {count(total, 'case')} · {count(hosts, 'host')}
+                  {time(run.startedAt)} · {count(hosts, 'host')}
                   {run.finishedAt
                     ? ' · ' + duration(Date.parse(run.finishedAt) - Date.parse(run.startedAt))
                     : ''}
@@ -160,7 +160,7 @@ function RunResults({ run, review }: { run: Run; review: ReviewActions }) {
                         {d.test.resource.name} · {d.test.resource.detail}
                       </p>
                     )}
-                    {d.test.operations && d.test.operations.length > 1 && (
+                    {d.test.operations && (d.test.operations.length > 1 || d.test.program) && (
                       <Operations test={d.test} evidence={d.evidence} />
                     )}
                     {d.evidence && (

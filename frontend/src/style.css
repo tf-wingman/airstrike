@@ -1158,7 +1158,7 @@ legend {
 }
 .modal-actions {
   position: sticky;
-  bottom: -22px;
+  bottom: 0;
   padding: 14px 0;
   background: white;
   border-top: 1px solid var(--line);
@@ -1217,4 +1217,29 @@ legend {
   .run-grid > span:has(.badge) {
     grid-row: 1/3;
   }
+}
+.preview > strong {
+  font-size: 15px;
+}
+.preview p {
+  color: var(--muted);
+  margin: 6px 0 14px;
+}
+.preview .tech {
+  vertical-align: middle;
+}
+.preview .mapping td:first-child {
+  width: 35%;
+}
+.prior {
+  border-top: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+
+.preview .warning {
+  color: #965111;
+  font-weight: 550;
+}
+.run-title strong {
+  overflow-wrap: anywhere;
 }

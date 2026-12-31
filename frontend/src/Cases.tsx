@@ -10,9 +10,10 @@ type Props = {
   configure: (kind: 'method' | 'case', keys: string[], enabled: boolean) => void
   busy: boolean
   add: () => void
+  revise: (test: Test) => void
 }
 
-export function Cases({ data, plan, showRun, configure, busy, add }: Props) {
+export function Cases({ data, plan, showRun, configure, busy, add, revise }: Props) {
   const [query, search] = useState('')
   const [method, filter] = useState('')
   const [selected, select] = useState<string[]>([])
@@ -96,6 +97,11 @@ export function Cases({ data, plan, showRun, configure, busy, add }: Props) {
                   Enable {techniques[test.method].name}
                 </button>
               )}
+              {test.program && (
+                <button className="link" onClick={() => revise(test)}>
+                  Revise with assistant
+                </button>
+              )}
               {run && (
                 <button className="link" onClick={() => showRun(run.id)}>
                   View last run
@@ -174,12 +180,10 @@ export function Cases({ data, plan, showRun, configure, busy, add }: Props) {
             ))}
           </select>
         </label>
-        {active.length < data.cases.length && (
-          <button className="secondary add" onClick={add}>
-            <Plus />
-            Add cases
-          </button>
-        )}
+        <button className="secondary add" onClick={add}>
+          <Plus />
+          Add cases
+        </button>
       </div>
       <div className="table">
         <div className="case-row columns">

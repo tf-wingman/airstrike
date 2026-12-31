@@ -14,12 +14,13 @@ import { api, type Action, type Answer, type Detail, type Workspace } from './ap
 const prompts = [
   [Play, 'Suggest a test run'],
   [ChartNoAxesColumn, 'Summarize the latest run'],
-  [ListPlus, 'Which cases could I add?'],
+  [ListPlus, 'Design a new test case'],
 ] as const
 type Message = Answer & { user?: boolean }
 
 export function Assistant({
   data,
+  compose,
   focus,
   clear,
   visible,
@@ -27,6 +28,7 @@ export function Assistant({
   review,
 }: {
   data: Workspace
+  compose?: { prompt: string }
   focus?: Detail
   clear: () => void
   visible: boolean
@@ -36,6 +38,12 @@ export function Assistant({
   const [log, save] = useState<Message[]>([])
   const [text, write] = useState('')
   const [pending, wait] = useState(false)
+  const editor = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!compose) return
+    write(compose.prompt)
+    editor.current?.focus()
+  }, [compose])
   const stream = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (visible) stream.current?.scrollTo(0, stream.current.scrollHeight)
@@ -106,19 +114,31 @@ export function Assistant({
                 <div>{entry.message}</div>
                 {action && i === log.length - 1 && (
                   <div className="suggestion">
-                    {items
-                      .filter((item) => action.keys.includes(item.key))
-                      .map((item) => (
-                        <p key={item.key}>{item.name}</p>
-                      ))}
-                    <button className="secondary" onClick={() => review(action)}>
-                      {action.kind === 'run'
-                        ? 'Review run'
-                        : action.kind === 'enable'
-                          ? 'Review methods'
-                          : 'Review cases'}
-                      <ArrowUpRight />
-                    </button>
+                    {action.kind === 'draft' && <p>{action.preview.name}</p>}
+                    {action.kind === 'draft' &&
+                    data.cases.some(
+                      (t) => t.key === action.preview.key && t.version >= action.preview.version,
+                    ) ? (
+                      <strong>Saved to test cases</strong>
+                    ) : (
+                      <>
+                        {items
+                          .filter((item) => action.keys.includes(item.key))
+                          .map((item) => (
+                            <p key={item.key}>{item.name}</p>
+                          ))}
+                        <button className="secondary" onClick={() => review(action)}>
+                          {action.kind === 'draft'
+                            ? 'Review draft'
+                            : action.kind === 'run'
+                              ? 'Review run'
+                              : action.kind === 'enable'
+                                ? 'Review methods'
+                                : 'Review cases'}
+                          <ArrowUpRight />
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -159,6 +179,7 @@ export function Assistant({
         )}
         <div className="compose-box">
           <textarea
+            ref={editor}
             aria-label="Ask AirStrike"
             value={text}
             maxLength={1000}

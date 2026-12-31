@@ -59,7 +59,7 @@ export function Operations({ test, evidence }: { test: Test; evidence?: string }
       <tbody>
         {test.operations?.map((op) => {
           const pass = lines.includes('PASS ' + op.key)
-          const fail = lines.some((l) => l.startsWith('FAIL ' + op.key + ' '))
+          const fail = lines.some((l) => l === 'FAIL ' + op.key || l.startsWith('FAIL ' + op.key + ' '))
           return (
             <tr key={op.key}>
               <td>{op.name}</td>
@@ -82,7 +82,7 @@ export function Spec({ test }: { test: Test }) {
     <div className="spec">
       <strong>Expected result</strong>
       <p>{test.expected}</p>
-      {test.operations && test.operations.length > 1 ? (
+      {test.operations && (test.operations.length > 1 || test.program) ? (
         <Operations test={test} />
       ) : (
         <>
@@ -97,7 +97,13 @@ export function Spec({ test }: { test: Test }) {
       <details>
         <summary>Test source</summary>
         <code>{test.source}</code>
-        <p>Time limit per host · {test.timeout}s</p>
+        {test.program && (
+          <>
+            <p>Case version {test.version}</p>
+            <pre>{JSON.stringify(test.program, null, 2)}</pre>
+          </>
+        )}
+        <p>Time limit per resource · {test.timeout}s</p>
       </details>
     </div>
   )

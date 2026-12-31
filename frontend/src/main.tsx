@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Box, ChevronDown, ClipboardList, History, Layers3, PanelRight, Play, Server, X } from 'lucide-react'
-import { api, assignments, count, enabled, type Workspace, type Detail, type Action } from './api'
+import { api, assignments, count, enabled, type Workspace, type Test, type Detail, type Action } from './api'
 import { Cases, Methods } from './Cases'
 import { Runs } from './Runs'
 import { Assistant } from './Assistant'
-import { Modal } from './ui'
+import { Modal, Spec, Technique } from './ui'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 
@@ -20,6 +20,7 @@ function App() {
   const [data, setData] = useState<Workspace>()
   const [page, go] = useState<Page>('Test cases')
   const [focus, focusResult] = useState<Detail>()
+  const [compose, setCompose] = useState<{ prompt: string }>()
   const [current, openRun] = useState('')
   const [sidebar, show] = useState(() => window.innerWidth >= 1060)
   const [popup, setPopup] = useState<Popup>()
@@ -65,6 +66,12 @@ function App() {
     setPopup(action)
     if (window.innerWidth < 1060) show(false)
   }
+  function author(test?: Test) {
+    setPopup(undefined)
+    focusResult(undefined)
+    setCompose({ prompt: test ? 'Revise “' + test.name + '” to ' : 'Create a test case that ' })
+    show(true)
+  }
   const plan = (keys: string[]) => review({ kind: 'run', keys })
   async function change(operation: () => Promise<(() => void) | undefined>) {
     setBusy(true)
@@ -90,7 +97,10 @@ function App() {
   }
   function launch(cases: string[], assignments: string[], requestId: string) {
     change(async () => {
-      const { id } = await api<{ id: string }>('runs', { cases, assignments, requestId })
+      const versions = Object.fromEntries(
+        data!.cases.filter((c) => cases.includes(c.key)).map((c) => [c.key, c.version]),
+      )
+      const { id } = await api<{ id: string }>('runs', { cases, assignments, versions, requestId })
       return () => viewRun(id)
     })
   }
@@ -159,6 +169,7 @@ function App() {
                 configure={configure}
                 plan={plan}
                 showRun={viewRun}
+                revise={author}
                 add={() => review({ kind: 'add', keys: [] })}
               />
             ) : page === 'Testing methods' ? (
@@ -182,6 +193,7 @@ function App() {
         </main>
         {sidebar && <button className="scrim" aria-label="Dismiss assistant" onClick={() => show(false)} />}
         <Assistant
+          compose={compose}
           focus={focus}
           clear={() => focusResult(undefined)}
           data={data}
@@ -228,9 +240,39 @@ function App() {
           <ReviewRun data={data} keys={popup.keys} launch={launch} busy={busy} close={close} />
         </Modal>
       )}
+      {popup?.kind === 'draft' && (
+        <Modal title={popup.preview.version > 1 ? 'Review revision' : 'Review new case'} close={close}>
+          {alert}
+          <Preview test={popup.preview} data={data} />
+          <div className="modal-actions">
+            <button onClick={close}>Cancel</button>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                change(async () => {
+                  const saved = await api<Test>('drafts/' + popup.token + '/approve', {})
+                  return () => {
+                    go('Test cases')
+                    plan([saved.key])
+                  }
+                })
+              }
+            >
+              {popup.preview.version > 1 ? 'Save revision' : 'Save case'}
+            </button>
+          </div>
+        </Modal>
+      )}
       {popup && (popup.kind === 'add' || popup.kind === 'enable') && (
         <Modal title={popup.kind === 'add' ? 'Add cases' : 'Enable methods'} close={close}>
           {alert}
+          {popup.kind === 'add' && (
+            <button className="secondary" onClick={() => author()}>
+              Design with assistant
+            </button>
+          )}
+          {popup.kind === 'add' && available.length > 0 && <h3>Available cases</h3>}
           {(popup.kind === 'add' ? available : data.methods.filter((m) => !m.enabled)).map((item) => (
             <label className="option" key={item.key}>
               <input
@@ -264,6 +306,66 @@ function App() {
         </Modal>
       )}
     </>
+  )
+}
+
+function Preview({ test, data }: { test: Test; data: Workspace }) {
+  const prior = data.cases.find((c) => c.key === test.key)
+  const removed =
+    prior?.operations?.filter(
+      (op) =>
+        !test.operations?.some((o) => o.key === op.key && o.expected === op.expected && o.name === op.name),
+    ) ?? []
+  const added = test.operations?.filter((op) => !prior?.operations?.some((o) => o.key === op.key)) ?? []
+  const names = (t: Test) =>
+    data.resources
+      .filter((r) => t.resources.includes(r.key))
+      .map((r) => r.name)
+      .join(', ')
+  return (
+    <div className="preview">
+      <strong>{test.name}</strong>
+      <p>
+        {test.category} · <Technique method={data.methods.find((m) => m.key === test.method)!} />
+      </p>
+      <table className="mapping">
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>Resource</th>
+          </tr>
+        </thead>
+        <tbody>
+          {assignments(data, [test])
+            .filter((a) => a.tests.length && !a.disabled)
+            .map((a) => (
+              <tr key={a.key}>
+                <td>{a.host.name}</td>
+                <td>{a.resource.name}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+      {prior && (
+        <div className="prior">
+          {removed.length > 0 && (
+            <p className="warning">Removed or changed checks · {removed.map((o) => o.name).join(', ')}</p>
+          )}
+          {names(test) !== names(prior) && (
+            <p className="warning">
+              Resources changed from {names(prior)} to {names(test)}.
+            </p>
+          )}
+          {added.length > 0 && <p>Added · {added.map((o) => o.name).join(', ')}</p>}
+          <details>
+            <summary>Compare with current version</summary>
+            <Spec test={prior} />
+          </details>
+          <h3>Proposed revision</h3>
+        </div>
+      )}
+      <Spec test={test} />
+    </div>
   )
 }
 

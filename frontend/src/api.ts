@@ -3,6 +3,8 @@ export type Resource = { key: string; name: string; detail: string }
 export type Host = { key: string; name: string; detail: string; resources: string[]; disabled: string[] }
 export type Operation = { key: string; name: string; expected: string }
 export type Test = {
+  version: number
+  program?: { inputs: string[]; tool: string; checks: unknown[] }
   key: string
   name: string
   category: string
@@ -20,6 +22,7 @@ export type Test = {
 export type Status = 'passed' | 'failed' | 'blocked' | 'queued' | 'running'
 export type Review = { diagnosis: string; decision: string; reason: string; at: string }
 export type Check = {
+  version?: number
   review?: Pick<Review, 'decision' | 'at'>
   key: string
   name: string
@@ -49,7 +52,9 @@ export type Workspace = {
   cases: Test[]
   runs: Run[]
 }
-export type Action = { kind: 'run' | 'add' | 'enable'; keys: string[] }
+export type Action =
+  | { kind: 'run' | 'add' | 'enable'; keys: string[] }
+  | { kind: 'draft'; keys: string[]; token: string; preview: Test }
 export type Answer = { message: string; action?: Action | null }
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -76,7 +81,7 @@ export function count(n: number, word: string) {
   return n + ' ' + word + (n === 1 ? '' : 's')
 }
 export function latest(data: Workspace, test: Test) {
-  return data.runs.find((r) => r.results.some((c) => c.key === test.key))
+  return data.runs.find((r) => r.results.some((c) => c.key === test.key && (c.version ?? 0) === test.version))
 }
 export function verdict(results: Check[]) {
   return (
