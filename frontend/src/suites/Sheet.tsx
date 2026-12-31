@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { useResource } from '../api'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import type { Values } from './records'
 import { literal } from './variants'
 import './sheet.css'
@@ -16,7 +17,7 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 export function ValuesList({ values }: { values: Values }) {
-  return <Facts rows={Object.entries(values).map(([name, value]) => [name, <code>{literal(value)}</code>])}/>
+  return <Facts rows={Object.entries(values).map(([name, value]) => [name, <JsonLiteral>{literal(value)}</JsonLiteral>])}/>
 }
 
 export interface AssetFile {

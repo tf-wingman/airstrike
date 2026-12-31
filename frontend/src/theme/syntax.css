@@ -19,6 +19,7 @@
   .field, .syntax-parameter { color: var(--syntax-parameter); }
   .syntax-number { color: var(--syntax-number); }
   .syntax-constant, .plan-step > span, .run-status { color: var(--syntax-constant); }
+  .syntax-neutral { color: inherit; }
 
   .selected {
     --syntax-keyword: var(--selected-text);

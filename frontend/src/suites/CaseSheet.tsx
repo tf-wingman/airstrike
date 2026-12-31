@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useResource } from '../api'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import type { Navigate } from '../types'
 import type { CaseRecord, Check, ResolvedCase, Step, Tree, Value, Variant } from './records'
 import { Facts, FilePreview, methodName, ValuesList } from './Sheet'
@@ -29,7 +30,7 @@ const comparisons = new Map([
 
 export function Expectation({ check }: { check: Check }) {
   return <><strong>{check.observed || 'Missing observation'}</strong> {comparisons.get(check.comparison) ?? (check.comparison || 'Missing comparison')}{' '}
-    {check.expected === undefined ? <strong>Missing expectation</strong> : <code>{literal(check.expected)}</code>}
+    {check.expected === undefined ? <strong>Missing expectation</strong> : <JsonLiteral>{literal(check.expected)}</JsonLiteral>}
     {check.tolerance !== undefined && ' ± ' + check.tolerance}{check.unit && ' ' + check.unit}</>
 }
 

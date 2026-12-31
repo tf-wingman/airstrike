@@ -35,6 +35,9 @@ it('requests the pinned resolution and shows each check, attribution, pause and 
   const navigate = vi.fn()
   render(<CaseSheet tree={tree} record={record} endpoint="/api/projects/p" selected={selected} select={select} navigate={navigate}/>)
   expect((await screen.findByText('403')).tagName).toBe('CODE')
+  expect(screen.getByText('403').className).toBe('syntax-number')
+  expect(screen.getByText('null').className).toBe('syntax-constant')
+  expect(screen.getByText('"seed 2"').className).toBe('syntax-string')
   expect(query.mock.calls[0][0]).toBe('/api/projects/p/resolve?case_id=rename&revision=old')
   for (const label of ['Pause', '1000 ms', 'null', 'Missing expectation', 'Manual · Owner', 'Generated inputs', '"seed 2"']) {
     expect(screen.getByText(label)).toBeTruthy()

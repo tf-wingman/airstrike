@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useResource } from '../api'
 import { isRawNumber, parseJson } from '../json'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import { FilePreview, type AssetFile } from './Sheet'
 import type { Value, Values } from './records'
 import { entry, literal } from './variants'
@@ -58,7 +59,8 @@ export function Diff({ before, after }: { before: string, after: string }) {
       <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
       <tbody>{rows.map((row, i) => <tr key={i}>
         <th scope="row">{row.path.join(' / ')}</th>
-        <td><code>{literal(row.before)}</code></td><td><code>{literal(row.after)}</code></td>
+        <td><JsonLiteral>{literal(row.before)}</JsonLiteral></td>
+        <td><JsonLiteral>{literal(row.after)}</JsonLiteral></td>
       </tr>)}</tbody>
     </table>
   </div> : <p>No field changes.</p>

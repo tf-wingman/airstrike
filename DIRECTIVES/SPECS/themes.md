@@ -37,6 +37,8 @@ Use the canvas for the main work area. Use the panel for navigation, the Coordin
 
 Use the role of each field to select its color. Leave descriptions, instructions and raw logs in the normal text color. Use the selected text color inside a selection. Material uses standard web controls and neutral labels.
 
+In JSON values, use the keyword color for field names. Distinguish quoted strings from numbers. Use the constant color for true, false and null. Keep missing values neutral. Preserve all quotes, digits and whitespace when the user copies a value.
+
 | Syntax role | AirStrike use | Monokai Light | Monokai Dark | Solarized Light | Solarized Dark |
 | --- | --- | --- | --- | --- | --- |
 | Large keyword | Page heading, brand mark | `#F9005A` | `#F92672` | `#CB4B16` | `#D45520` |

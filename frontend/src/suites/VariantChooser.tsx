@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArrowDownAZ, ArrowUpAZ, ChevronLeft, ChevronRight, Grid2x2, Table2 } from 'lucide-react'
+import { JsonLiteral } from '../theme/JsonLiteral'
 import type { Variant } from './records'
 import { dimensions, entry, filterVariants, literal, matrix } from './variants'
 import './variants.css'
@@ -84,8 +85,8 @@ export function VariantChooser({ variants, selected, onSelect, filters, onFilter
               <button className="link" aria-pressed={v.id === selected} onClick={() => onSelect(v.id)}>{v.id}</button>
               {v.required === false && ' · Optional'}
             </th>
-            {varying.map(d => <td key={d.name}><code>{literal(entry(v.inputs, d.name))}</code></td>)}
-            {outputs.map(d => <td key={d.name}><code>{literal(entry(v.expected, d.name))}</code></td>)}
+            {varying.map(d => <td key={d.name}><JsonLiteral>{literal(entry(v.inputs, d.name))}</JsonLiteral></td>)}
+            {outputs.map(d => <td key={d.name}><JsonLiteral>{literal(entry(v.expected, d.name))}</JsonLiteral></td>)}
             {hasSetup && <td>{v.setup || '—'}</td>}
           </tr>)}</tbody>
         </table>
@@ -108,10 +109,10 @@ function VariantMatrix({ variants, row, column, selected, onSelect }: Selection 
     <div className="table-wrap">
       <table aria-label={row + ' by ' + column} className="suite-matrix">
         <thead><tr><th scope="col">{row} ↓<br/>{column} →</th>
-          {columns.map(c => <th scope="col" key={c}><code>{c}</code></th>)}
+          {columns.map(c => <th scope="col" key={c}><JsonLiteral>{c}</JsonLiteral></th>)}
         </tr></thead>
         <tbody>{grid.rows.map(r => <tr key={r}>
-          <th scope="row"><code>{r}</code></th>
+          <th scope="row"><JsonLiteral>{r}</JsonLiteral></th>
           {columns.map(c => {
             const cell = grid.cells.get(r)?.get(c)
             return <td key={c}>
@@ -121,7 +122,7 @@ function VariantMatrix({ variants, row, column, selected, onSelect }: Selection 
                 className={selected === v.id ? 'selected' : 'ghost'} onClick={() => onSelect(v.id)}>
                 <strong>{v.id}{v.required === false && ' · Optional'}</strong>
                 {Object.entries(v.expected ?? {}).map(([name, value]) =>
-                  <span key={name}>{name} <code>{literal(value)}</code></span>)}
+                  <span key={name}>{name} <JsonLiteral>{literal(value)}</JsonLiteral></span>)}
               </button>)}
             </td>
           })}
