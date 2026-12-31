@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rpc::Rpc;
 use serde::Serialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::PathBuf, time::Duration};
 use tokio::{sync::mpsc, time::timeout};
 
@@ -59,6 +60,33 @@ impl Request {
     pub fn image(mut self, data_uri: impl Into<String>) -> Self {
         self.images.push(data_uri.into());
         self
+    }
+
+    /// Identify one independent assignment without saving its private inputs.
+    pub fn checkpoint_key(&self) -> String {
+        let mut hash = Sha256::new();
+        serde_json::to_writer(
+            &mut hash,
+            &(
+                MODEL,
+                EFFORT,
+                POLICY,
+                &self.instructions,
+                &self.prompt,
+                &self.images,
+                &self.schema,
+            ),
+        )
+        .expect("serializable Codex request");
+        format!("{:x}", hash.finalize())
+    }
+
+    /// Only structured replies can be recovered. The caller still applies
+    /// the domain checks and permissions for the current assignment.
+    pub fn accepts_checkpoint(&self, reply: &Value) -> bool {
+        self.schema.as_ref().is_some_and(|schema| {
+            jsonschema::validator_for(schema).is_ok_and(|validator| validator.is_valid(reply))
+        })
     }
 }
 

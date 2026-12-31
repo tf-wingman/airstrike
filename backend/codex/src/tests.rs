@@ -3,6 +3,34 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{DuplexStream, duplex};
 use tokio_util::codec::{Framed, LinesCodec};
 
+#[test]
+fn checkpoint_requires_the_same_inputs_and_a_valid_structured_reply() {
+    let build = || Request::new("designer", "item");
+    let schema = json!({"type":"integer"});
+    let request = build().schema(schema.clone());
+    let key = request.checkpoint_key();
+    assert_eq!(key, build().schema(schema.clone()).checkpoint_key());
+    for other in [
+        build(),
+        build().schema(json!({"type":"string"})),
+        build()
+            .schema(schema.clone())
+            .image("data:image/png;base64,YQ=="),
+        Request::new("designer", "other").schema(schema.clone()),
+        Request::new("writer", "item").schema(schema),
+    ] {
+        assert_ne!(key, other.checkpoint_key());
+    }
+    assert!(request.accepts_checkpoint(&json!(1)));
+    assert!(!request.accepts_checkpoint(&json!("1")));
+    assert!(!build().accepts_checkpoint(&json!(1)));
+    assert!(
+        !build()
+            .schema(json!({"type":123}))
+            .accepts_checkpoint(&json!(1))
+    );
+}
+
 struct Mock(Framed<DuplexStream, LinesCodec>);
 
 impl Mock {
