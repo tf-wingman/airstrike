@@ -16,6 +16,7 @@ async fn main() -> Result<()> {
         .await
         .context("Cannot bind the local port in conf/airstrike.conf")?;
     let app = App::start(&root, settings).await?;
+    airstrike::start_workers(&app).await?;
     tracing::info!(
         "AirStrike is listening at http://{}:{}",
         address.0,
