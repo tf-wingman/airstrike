@@ -571,3 +571,18 @@ fn a_staged_path_in_the_output_directory_blocks_asset_writes() -> Result<()> {
     assert!(checkout(repo.tests())?.index()?.get_path(path, 0).is_some());
     Ok(())
 }
+
+#[test]
+fn evidence_retries_compare_the_entire_file_and_display_reads_are_bounded() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    repo.init()?;
+    let mut data = vec![5_u8; 16385];
+    repo.write_output("run", "sample.bin", &data)?;
+    repo.write_output("run", "sample.bin", &data)?;
+    data[16384] = 6;
+    assert!(repo.write_output("run", "sample.bin", &data).is_err());
+    let path = repo.output_dir("run")?.join("oversize.bin");
+    fs::File::create_new(path)?.set_len(64 * 1024 * 1024 + 1)?;
+    assert!(repo.read_output("run", "oversize.bin").is_err());
+    Ok(())
+}

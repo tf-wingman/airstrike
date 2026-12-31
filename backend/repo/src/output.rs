@@ -24,16 +24,17 @@ impl Repo {
         validate_output(relative_path)?;
         let dir = self.output_dir(run_id)?;
         if let Some(file) = local::file(&dir, relative_path)? {
-            let previous = fs::File::open(file)?;
+            let mut previous = fs::File::open(file)?;
             ensure!(
                 previous.metadata()?.len() == bytes.len() as u64,
                 "evidence already exists"
             );
-            let mut contents = Vec::new();
-            previous
-                .take(bytes.len() as u64 + 1)
-                .read_to_end(&mut contents)?;
-            ensure!(contents == bytes, "evidence already exists");
+            let mut buffer = [0; 8192];
+            for chunk in bytes.chunks(buffer.len()) {
+                let part = &mut buffer[..chunk.len()];
+                previous.read_exact(part)?;
+                ensure!(part == chunk, "evidence already exists");
+            }
         } else {
             local::temporary(&dir, relative_path, bytes)?
                 .persist_noclobber(dir.join(relative_path))?;
@@ -46,11 +47,14 @@ impl Repo {
         validate_output(relative_path)?;
         checkout(&self.tests)?;
         let dir = local::folder(&self.tests, &run_path(run_id)?, false)?;
-        let file = local::file(&dir, relative_path)?.context("missing evidence")?;
+        let path = local::file(&dir, relative_path)?.context("missing evidence")?;
+        let file = fs::File::open(path)?;
+        ensure!(
+            file.metadata()?.len() <= READ_LIMIT,
+            "evidence too large to display"
+        );
         let mut bytes = Vec::new();
-        fs::File::open(file)?
-            .take(READ_LIMIT + 1)
-            .read_to_end(&mut bytes)?;
+        file.take(READ_LIMIT + 1).read_to_end(&mut bytes)?;
         ensure!(
             bytes.len() as u64 <= READ_LIMIT,
             "evidence too large to display"
