@@ -1,0 +1,29 @@
+.run-setup { overflow-wrap: anywhere; }
+.run-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.run-timing { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.run-timing .field { flex: 1 1 160px; min-width: 0; }
+.run-timing p { flex-basis: 100%; }
+.run-purpose { max-width: 300px; }
+.run-targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  margin-top: 8px;
+  gap: 8px;
+}
+.run-targets label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.run-targets small { display: block; font-size: 13px; }
+.run-submit {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+  padding: 14px 0;
+}
+.run-submit > div { flex: 1 1 250px; }
+.run-submit p { font-size: 13px; }

@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from './testPage'
+import { Setup } from './Setup'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const selection = { purpose: 'merge', selected: [{ case_id: 'edit', variant_id: 'owner' }], targets: ['host'] }
+
+async function setup(action: string) {
+  const user = userEvent.setup()
+  const props = page({ action })
+  const changes: { path: string; body: Record<string, unknown> }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path === '/api/targets') return Response.json([
+      { id: 'host', build: '2.3', runners: ['playwright'] },
+      { id: 'other', build: '2.4', runners: ['pytest'] },
+    ])
+    if (path === '/api/projects/sample/tree') return Response.json({
+      revision: 'visible', suites: [], accepted: {}, bindings: [], profiles: [],
+      cases: [{ id: 'edit', revision: 2, title: 'Edit', variants: [{ id: 'owner' }, { id: 'reader' }] }],
+    })
+    changes.push({ path, body: JSON.parse(String(init.body)) })
+    if (action === 'new' && changes.length === 1) throw new Error('Connection lost')
+    return Response.json({ id: 'created' })
+  }))
+  render(<Setup {...props} />)
+  const host = await screen.findByLabelText(/host/)
+  expect(screen.queryByLabelText(/other/)).toBeNull()
+  await user.click(host)
+  await user.selectOptions(screen.getByLabelText('Run purpose'), 'merge')
+  await user.click(screen.getByLabelText('edit/owner'))
+  expect(changes).toEqual([])
+  return { user, changes, navigate: props.navigate }
+}
+
+it('starts the selected revision explicitly and reuses the request ID after an uncertain response', async () => {
+  const { user, changes, navigate } = await setup('new')
+  const run = screen.getByRole('button', { name: 'Run now' })
+  await user.click(run)
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  await user.click(run)
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('runs', { run: 'created' }))
+  expect(changes[0]).toEqual({
+    path: '/api/projects/sample/runs', body: { ...selection, base: 'visible', request_id: expect.any(String) },
+  })
+  expect(changes[1]).toEqual(changes[0])
+})
+
+it('saves an enabled schedule without triggering the run endpoint', async () => {
+  const { user, changes, navigate } = await setup('schedule')
+  await user.type(screen.getByLabelText('Schedule name'), 'Daily')
+  await user.type(screen.getByLabelText('Cron expression'), '0 2 * * *')
+  await user.clear(screen.getByLabelText('Time zone'))
+  await user.type(screen.getByLabelText('Time zone'), 'UTC')
+  await user.click(screen.getByLabelText('Enabled'))
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }))
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('runs', { view: 'schedules' }))
+  expect(changes).toEqual([{
+    path: '/api/projects/sample/schedules',
+    body: { name: 'Daily', cron: '0 2 * * *', timezone: 'UTC', enabled: true, selection },
+  }])
+})

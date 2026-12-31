@@ -1,0 +1,175 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { CalendarClock, Play } from 'lucide-react'
+import { api, message, useResource } from '../api'
+import type { PageProps, Target } from '../types'
+import type { Tree } from '../suites/records'
+import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
+import { projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
+import './setup.css'
+
+export function Setup(props: PageProps) {
+  const { product, params, navigate, refreshKey } = props
+  const base = projectPath(product.id)
+  const tree = useResource<Tree>(base + '/tree', refreshKey)
+  const targets = useResource<Target[]>('/api/targets', refreshKey)
+  const schedules = useResource<Schedule[]>(params.schedule ? base + '/schedules' : null, refreshKey)
+  const existing = schedules.data?.find(item => item.id === params.schedule)
+  const scheduled = params.action === 'schedule'
+  const back = () => navigate('runs', scheduled ? { view: 'schedules' } : {})
+  const failure = tree.error || targets.error || schedules.error ||
+    (params.schedule && schedules.data && !existing ? 'Schedule unavailable.' : null)
+
+  return <div className="page run-setup">
+    <header className="page-header">
+      <div>
+        <h1>{scheduled ? (existing ? 'Edit schedule' : 'New schedule') : 'New run'}</h1>
+        <p className="muted">{product.name} · {scheduled ? 'Uses the latest test revision when due.' :
+          'Tests ' + (tree.data?.revision?.slice(0, 12) || 'unavailable')}</p>
+      </div>
+      <button onClick={back}>Cancel</button>
+    </header>
+    {failure && <p role="alert" className="error">{failure}</p>}
+    {tree.data && targets.data && (!params.schedule || existing)
+      ? <Editor {...props} tree={tree.data} targets={targets.data} existing={existing} scheduled={scheduled}
+          stale={!!failure || tree.loading || targets.loading || schedules.loading} />
+      : !failure && <p role="status">Loading tests and targets…</p>}
+  </div>
+}
+
+interface EditorProps extends PageProps {
+  tree: Tree
+  targets: Target[]
+  scheduled: boolean
+  existing?: Schedule
+  stale: boolean
+}
+
+function Editor({ tree, targets, scheduled, existing, stale, product, params, navigate, setContext }: EditorProps) {
+  const base = projectPath(product.id)
+  const rows = useMemo(() => choices(tree), [tree])
+  const [selected, setSelected] = useState<Choice[]>(() => existing?.selection.selected ??
+    rows.filter(row => row.choice.case_id === params.case_id && (!params.variant || row.choice.variant_id === params.variant))
+      .map(row => row.choice))
+  const [hosts, setHosts] = useState(existing?.selection.targets ?? [])
+  const [purpose, setPurpose] = useState<Selection['purpose'] | ''>(existing?.selection.purpose ?? '')
+  const [filters, setFilters] = useState<Record<string, string>>({})
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef('')
+  const available = targets.filter(target => product.targets.includes(target.id))
+  const ids = new Set(rows.map(row => row.id))
+  const missing = selected.filter(choice => !ids.has(choiceId(choice)))
+  const absent = hosts.filter(id => !available.some(target => target.id === id))
+  const hasMissing = missing.length + absent.length > 0
+  const selectedIds = new Set(selected.map(choiceId))
+  const draft = rows.some(row => selectedIds.has(row.id) && !row.accepted)
+  const ready = !busy && !stale && !hasMissing && hosts.length && selected.length && purpose
+  const single = selected.length === 1 ? selected[0] : undefined
+
+  useEffect(() => {
+    setContext({ object_id: existing?.id, revision: tree.revision, case_id: single?.case_id,
+      variant: single?.variant_id, filters, dirty: scheduled && dirty })
+  }, [setContext, existing?.id, tree.revision, single, filters, scheduled, dirty])
+
+  function changed() {
+    request.current = ''
+    setDirty(true)
+    setError('')
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!ready || !purpose) return
+    setBusy(true)
+    setError('')
+    const selection = { purpose, selected, targets: hosts }
+    try {
+      if (scheduled) {
+        const form = new FormData(event.currentTarget)
+        const input: ScheduleInput = {
+          name: String(form.get('name')).trim(), selection, cron: String(form.get('cron')).trim(),
+          timezone: String(form.get('timezone')).trim(), enabled: form.has('enabled'),
+        }
+        if (existing) await api.put(base + '/schedules/' + existing.id, input)
+        else await api.post(base + '/schedules', input)
+        setContext({ dirty: false })
+        navigate('runs', { view: 'schedules' })
+      } else {
+        request.current ||= crypto.randomUUID()
+        const run = await api.post<{ id: string }>(base + '/runs', {
+          base: tree.revision, request_id: request.current, ...selection,
+        })
+        navigate('runs', { run: run.id })
+      }
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <form className="stack" onSubmit={submit}>
+    <fieldset className="run-fields stack" disabled={busy}>
+      {scheduled && <div className="run-timing" onChange={changed}>
+        <label className="field">Schedule name
+          <input required maxLength={128} name="name" defaultValue={existing?.name} />
+        </label>
+        <label className="field">Cron expression
+          <input required className="mono" name="cron" defaultValue={existing?.cron} placeholder="0 2 * * *" />
+        </label>
+        <label className="field">Time zone
+          <input required name="timezone" list="run-zones" defaultValue={existing?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone} />
+          <datalist id="run-zones">
+            <option value="UTC" />
+            {Intl.supportedValuesOf('timeZone').map(zone => <option key={zone} value={zone} />)}
+          </datalist>
+        </label>
+        <label className="row"><input type="checkbox" name="enabled" defaultChecked={existing?.enabled ?? false} />Enabled</label>
+        <p className="muted">Use minute, hour, day, month and weekday. <code>0 2 * * *</code> runs daily at 02:00 in this time zone.</p>
+      </div>}
+      <label className="field run-purpose">Run purpose
+        <select required value={purpose} onChange={event => { changed(); setPurpose(event.target.value as Selection['purpose']) }}>
+          <option value="" disabled>Choose a purpose</option>
+          {Object.entries(purposes).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+      </label>
+      <section>
+        <h2>Targets and builds</h2>
+        {!available.length && <p className="notice">No authorized targets. Check the product settings.</p>}
+        <div className="run-targets">
+          {available.map(target => <label key={target.id}>
+            <input type="checkbox" checked={hosts.includes(target.id)} onChange={event => {
+              changed()
+              setHosts(event.target.checked ? [...hosts, target.id] : hosts.filter(id => id !== target.id))
+            }} />
+            <span><strong>{target.id}</strong> · {target.build || 'Build unknown'}
+              <small className="muted">{target.runners.map(runnerName).join(' · ')}</small></span>
+          </label>)}
+        </div>
+      </section>
+      {hasMissing && <div className="error" role="alert">
+        <p>Unavailable selections · {[...absent, ...missing.map(choiceId)].join(', ')}</p>
+        <button type="button" onClick={() => {
+          changed()
+          setSelected(selected.filter(choice => ids.has(choiceId(choice))))
+          setHosts(hosts.filter(id => !absent.includes(id)))
+        }}>Remove unavailable items</button>
+      </div>}
+      {tree.issues?.map(issue => <p className="notice" key={issue}>{issue}</p>)}
+      <Cases tree={tree} rows={rows} selected={selected} onChange={items => { changed(); setSelected(items) }} onFilters={setFilters} />
+    </fieldset>
+    {error && <p className="error" role="alert">{error}</p>}
+    <footer className="run-submit">
+      <div>
+        <strong>{product.name}</strong> · {selected.length} variants · {hosts.join(', ') || 'Select a target'}
+        {scheduled && dirty && <span> · Unsaved</span>}
+        {draft && <p className="muted">Draft results cannot support a release until the exact design is accepted.</p>}
+      </div>
+      <button className="primary" disabled={!ready}>
+        {scheduled ? <CalendarClock aria-hidden="true" /> : <Play aria-hidden="true" />}
+        {scheduled ? 'Save schedule' : 'Run now'}
+      </button>
+    </footer>
+  </form>
+}
