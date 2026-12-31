@@ -247,21 +247,30 @@ impl Workflow {
         instruction: &str,
     ) -> Result<Vec<Uuid>> {
         let previous = self.assignment(kind);
-        let interrupted_writer = (kind == Kind::Implement
-            && matches!(previous.status, Status::Failed | Status::Stopped))
+        let writer_retry = (kind == Kind::Implement
+            && (previous.status != Status::Completed || instruction.is_empty()))
         .then_some(previous.id);
+        let review = self.assignment(Kind::Maintain);
+        let unfinished = review.run_id.filter(|_| review.status != Status::Completed);
         state::reopen(&mut self.stages, kind, instruction).map_err(Error::conflict)?;
         let ids = self.dispatch(db, profile, Some(kind)).await?;
-        // Only an unfinished writer can retry with a queue that has never
-        // reached maintenance. A replan or a new pass starts a separate queue.
-        if let Some(previous) = interrupted_writer {
+        // A retry keeps queued reports and requeues an unfinished review without
+        // its approval. An explicit change to completed work starts a new queue.
+        if let Some(previous) = writer_retry {
             sqlx::query(
                 "INSERT INTO planning.event (stage_id, kind, detail)
-                 SELECT $2, kind, detail FROM planning.event
-                 WHERE stage_id=$1 AND kind='report_ready'",
+                 SELECT $2, e.kind, e.detail FROM planning.event e
+                 JOIN execution.report p ON p.id=(e.detail->>'report_id')::uuid
+                 JOIN execution.run r ON r.id=p.run_id AND r.generation=p.generation
+                 WHERE e.stage_id=$1 AND e.kind='report_ready' AND r.project_id=$3
+                   AND (p.run_id=$4 OR NOT EXISTS (
+                       SELECT FROM planning.event seen WHERE seen.stage_id=$1
+                         AND seen.kind='report_assigned' AND seen.detail=e.detail))",
             )
             .bind(previous)
             .bind(self.assignment(kind).id)
+            .bind(self.project_id)
+            .bind(unfinished)
             .execute(db)
             .await?;
         }

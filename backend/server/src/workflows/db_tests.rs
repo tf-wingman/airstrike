@@ -302,6 +302,71 @@ async fn an_interrupted_writer_keeps_early_reports_for_automatic_review(db: PgPo
 
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn retrying_missing_tests_keeps_only_unfinished_reviews(db: PgPool) {
+    let (_dir, state, router, project) = fixture(db).await;
+    let path = format!("/api/projects/{project}/workflows");
+    let created = ok(&router, "POST", &path, json!({})).await;
+    let id = serde_json::from_value(created["id"].clone()).unwrap();
+    let profile = state.profile().await.unwrap();
+    let repo = state.project(project).await.unwrap().repo;
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut flow = store::load(&mut tx, state.account_id, project, id)
+        .await
+        .unwrap();
+    for stage in &mut flow.stages[..5] {
+        stage.finish(Status::Completed, "Saved.");
+        stage.revision = flow.head.clone();
+    }
+    flow.stages[4].gaps.push("Missing test.".into());
+    flow.save(&mut tx, None).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let first = Uuid::now_v7();
+    let second = Uuid::now_v7();
+    submit_report(&state, project, first).await;
+    submit_report(&state, project, second).await;
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut flow = store::load(&mut tx, state.account_id, project, id)
+        .await
+        .unwrap();
+    assert_eq!(flow.stages[5].run_id, Some(first));
+    assert_eq!(flow.stages[5].status, Status::Waiting);
+
+    // Retry while each report awaits approval, then once more after both reviews.
+    for expected in [Some(first), Some(second), None] {
+        let prior = flow.stages[5].id;
+        flow.reopen(&mut tx, &profile, Kind::Implement, "")
+            .await
+            .unwrap();
+        assert_ne!(flow.stages[5].id, prior);
+        assert_eq!(flow.stages[5].run_id, None);
+        // The writer finishes with the same gap and no Git changes.
+        flow.stages[4].revision = flow.head.clone();
+        flow.stages[4].gaps.push("Missing test.".into());
+        flow.stages[4].finish(Status::Completed, "No changes.");
+        assert!(
+            flow.dispatch(&mut tx, &profile, None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(flow.stages[5].run_id, expected);
+        if expected.is_some() {
+            assert_eq!(flow.stages[5].status, Status::Waiting);
+            flow.authorize(&mut tx, &repo, true).await.unwrap();
+            flow.dispatch(&mut tx, &profile, Some(Kind::Maintain))
+                .await
+                .unwrap();
+            flow.stages[5].finish(Status::Completed, "Reviewed.");
+            flow.dispatch(&mut tx, &profile, None).await.unwrap();
+        }
+    }
+    assert_eq!(flow.stages[5].status, Status::Pending);
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
     let (_dir, state, router, project) = fixture(db).await;
     let path = format!("/api/projects/{project}/workflows");
