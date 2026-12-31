@@ -111,7 +111,10 @@ it('opens the linked attempt, shows its frozen action and protects unsaved manua
   await user.type(screen.getByLabelText('Action performed'), 'Read')
   const search = screen.getByRole<HTMLInputElement>('searchbox')
   expect(search.matches(':disabled')).toBe(true)
-  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true, check_id: 'name' }))
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({
+    dirty: true, check_id: 'name', case_id: 'read', variant: 'viewer',
+    filters: expect.objectContaining({ attempt: '2', assignment_case: 'read', assignment_target: 'host', target: '' }),
+  }))
   await user.click(screen.getByRole('button', { name: 'Clear' }))
   expect(search.matches(':disabled')).toBe(false)
   await user.type(screen.getByLabelText('Action performed'), 'Read again')
@@ -192,6 +195,10 @@ it('links a hashed procedure to its original revision without counting any sourc
       })))
   render(<Runs {...props} />)
   expect(await screen.findByText('0 cases · 0 case variants · 1 procedure')).toBeTruthy()
+  expect(props.setContext).toHaveBeenLastCalledWith(expect.objectContaining({
+    case_id: undefined, variant: 'default', object_id: 'edit-and-read',
+    filters: expect.objectContaining({ assignment_case: choice.case_id, assignment_target: 'host', target: '' }),
+  }))
   expect(screen.queryByText(/Open case revision/)).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Open procedure revision 2' }))
   expect(props.navigate).toHaveBeenCalledWith('suites', { procedure: 'edit-and-read', revision: 'frozen' })

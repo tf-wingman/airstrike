@@ -97,7 +97,8 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
   useEffect(() => {
     setContext({ run: params.run, revision: run?.test_revision, case_id: procedure ? undefined : params.case_id,
       variant: params.variant, object_id: source || params.target, dirty, check_id: drafts.at(-1)?.split('/')[1],
-      filters: { search, status, target, attempt: drafts.at(-1)?.split('/')[0] || params.attempt || '' } })
+      filters: { search, status, target, attempt: drafts.at(-1)?.split('/')[0] || params.attempt || '',
+        assignment_case: params.case_id || '', assignment_target: params.target || '' } })
   }, [setContext, params.run, params.case_id, params.variant, params.target, params.attempt, run?.test_revision, search, status, target, drafts, dirty, source, procedure])
 
   if (!run) return error ? <div className="page"><p className="error" role="alert">{error}</p>
