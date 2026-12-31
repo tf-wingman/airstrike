@@ -3,9 +3,10 @@
 
 use super::freeze::Frozen;
 use crate::{App, Error, Project, Result};
-use airstrike_executor::{PARSER_REVISION, RunResult};
+use airstrike_executor::{PARSER_REVISION, RunResult, VariantResult};
 use airstrike_repo::Repo;
 use airstrike_report::{Rendered, render};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
 use std::{
@@ -26,6 +27,55 @@ pub(super) fn file_path(generation: i32, name: &str) -> String {
 
 pub(super) fn digest(bytes: &[u8]) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
+}
+
+// PostgreSQL rejects NUL even in a JSONB object key.
+pub(super) fn contains_nul(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s.contains('\0'),
+        Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || contains_nul(v)),
+        Value::Array(items) => items.iter().any(contains_nul),
+        _ => false,
+    }
+}
+
+fn display_diagnostic(text: &mut String) {
+    if text.contains('\0') {
+        *text = format!("Escaped JSON {}", Value::String(std::mem::take(text)));
+    }
+}
+
+/// Project only after comparing the original values. Encoding the whole
+/// affected value preserves keys that differ by NUL versus a literal escape.
+/// The checkpoint and native files keep the original observations.
+fn project_native(row: &mut VariantResult) {
+    display_diagnostic(&mut row.reason);
+    for attempt in &mut row.attempts {
+        display_diagnostic(&mut attempt.reason);
+        for check in &mut attempt.checks {
+            display_diagnostic(&mut check.reason);
+            for value in check.actual.iter_mut().chain(&mut check.expected) {
+                // Quote literal uses of the marker too, so a test cannot
+                // conflate a stored object with its encoded representation.
+                if contains_nul(value) || value.get("$escaped_json").is_some() {
+                    *value = serde_json::json!({"$escaped_json": value.to_string()});
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn same_attempts(saved: &RunResult, checkpoint: &RunResult) -> bool {
+    saved.results.len() == checkpoint.results.len()
+        && saved
+            .results
+            .iter()
+            .zip(&checkpoint.results)
+            .all(|(stored, raw)| {
+                let mut projected = raw.clone();
+                project_native(&mut projected);
+                projected == *stored
+            })
 }
 
 pub(super) fn worker_path(path: &str) -> bool {
@@ -108,6 +158,12 @@ fn prepare(
     generation: i32,
 ) -> anyhow::Result<Snapshot> {
     let mut meta = frozen.meta.clone();
+    for row in &mut result.results {
+        project_native(row);
+    }
+    for diagnostic in result.issues.iter_mut().chain(&mut result.unknown) {
+        display_diagnostic(diagnostic);
+    }
     meta.output_depth = usize::from(generation > 1);
     meta.scope.push_str(&format!(
         " · Report v{generation} · Parser {PARSER_REVISION}"
@@ -251,6 +307,48 @@ mod tests {
     }
 
     #[test]
+    fn native_nul_preserves_the_observation_and_verdict() -> anyhow::Result<()> {
+        use serde_json::json;
+        let original = json!({"a\0b":["a\0b"],r"a\u0000b":"literal"});
+        let checkpoint: RunResult = serde_json::from_value(json!({
+            "run_id":"sample","test_revision":"tests","source_revision":"src","state":"completed",
+            "results":[{"case_id":"read","revision":1,"variant_id":"guest","target":"local",
+                "build":"revision","profile_id":"direct","native_id":"read","outcome":"failed",
+                "reason":"reply\0","attempts":[{
+                    "attempt":1,"native_attempt":1,"started":true,"outcome":"failed",
+                    "native_outcome":"failed","reason":"bad\0response","cleanup":null,
+                    "checks":[{"manual_by":"","step_id":"s","check_id":"v","required":true,
+                        "cleanup":false,"expected":"x\0y","actual":original,"comparison":"eq",
+                        "outcome":"failed","reason":"wrong\0value","manual":null}],
+                    "evidence":[],"trials":0,"duration_ms":1
+                }]}],"issues":["issue\0"],"unknown":["?\0"],"events":[],
+            "discovered":1,"collected":1,"elapsed_ms":10,"runner_ms":0
+        }))?;
+        let mut saved = checkpoint.clone();
+        project_native(&mut saved.results[0]);
+        assert!(same_attempts(&saved, &checkpoint));
+        let row = &mut saved.results[0];
+        assert!(!contains_nul(&json!(row)));
+        assert_eq!(row.outcome, airstrike_executor::Outcome::Failed);
+        let check = &mut row.attempts[0].checks[0];
+        let decode = |value: &Option<Value>| {
+            serde_json::from_str::<Value>(
+                value.as_ref().unwrap()["$escaped_json"].as_str().unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(decode(&check.expected), json!("x\0y"));
+        assert_eq!(decode(&check.actual), original);
+        let mut changed = checkpoint.clone();
+        changed.results[0].attempts[0].checks[0].actual = check.actual.clone();
+        assert!(!same_attempts(&saved, &changed));
+        let check = &mut saved.results[0].attempts[0].checks[0];
+        check.actual = Some(json!(r"x\u0000y"));
+        assert!(!same_attempts(&saved, &checkpoint));
+        Ok(())
+    }
+
+    #[test]
     fn local_logs_and_raw_evidence_are_distinct_from_database_content() -> anyhow::Result<()> {
         use serde_json::json;
         let dir = tempfile::tempdir()?;
@@ -266,7 +364,7 @@ mod tests {
         }))?;
         let sample: RunResult = serde_json::from_value(json!({
             "run_id":"sample","test_revision":revision,"source_revision":"build","state":"completed",
-            "results":[],"issues":[],"unknown":[],"events":[{
+            "results":[],"issues":["bad\0message"],"unknown":["id\0name"],"events":[{
                 "time":"2026-06-30T10:00:00Z","source":"local","sequence":1,"attempt":1,"case_id":"",
                 "variant_id":"","step_id":"","event":"chronology","evidence":"invocation-1/stdout.log"
             }],"discovered":0,"collected":0,"elapsed_ms":10,"runner_ms":0
@@ -277,6 +375,8 @@ mod tests {
         assert!(saved.error.is_empty());
         let db = serde_json::to_string(&(&saved.output, &saved.result))?;
         assert!(!db.contains("private output") && !db.contains("chronology"));
+        assert!(!contains_nul(&json!((&saved.output, &saved.result))));
+        assert!(saved.output.summary_html.contains(r"bad\u0000message"));
         assert!(saved.result.events.is_empty());
         assert!(String::from_utf8(repo.read_output("sample", "log.md")?)?.contains("chronology"));
         let known: Digests = saved.paths.into_iter().zip(saved.hashes).collect();

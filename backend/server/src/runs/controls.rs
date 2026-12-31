@@ -57,17 +57,7 @@ pub(super) struct Observation {
 
 impl Observation {
     fn signed(self, observer: &str) -> Result<ManualObservation> {
-        // JSON serializers escape NUL. PostgreSQL cannot store one, even in an
-        // object key. Refuse it before the executor records this observation.
-        fn contains_nul(value: &Value) -> bool {
-            match value {
-                Value::String(s) => s.contains('\0'),
-                Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || contains_nul(v)),
-                Value::Array(items) => items.iter().any(contains_nul),
-                _ => false,
-            }
-        }
-        if contains_nul(&self.actual) {
+        if reports::contains_nul(&self.actual) {
             return Err(Error::bad("Remove NUL bytes from the observation."));
         }
         for text in [&self.action, &self.evidence, &self.actual.to_string()] {
@@ -107,7 +97,7 @@ fn finished(run: &Run) -> bool {
 // A revised interpretation may identify different native attempts. Never
 // apply an observation by position or retry using the older verdicts.
 fn ensure_current(saved: &RunResult, checkpoint: &RunResult) -> Result<()> {
-    if saved.results != checkpoint.results {
+    if !reports::same_attempts(saved, checkpoint) {
         return Err(Error::conflict(
             "The saved interpretation differs from the original attempts. Start a new run.",
         ));
