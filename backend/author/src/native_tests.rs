@@ -215,6 +215,10 @@ async fn generated_playwright_selectors_and_assertions() {
         "playwright",
         r#"async function exercise(probe, page) {
         if (probe.variant === 'blocked') return probe.blocked('title', 'Missing product executable')
+        const assert = require('node:assert/strict')
+        for (const number of [Number.MAX_SAFE_INTEGER + 1, Infinity, NaN]) {
+            assert.throws(() => probe.check('title', [number], true), RangeError)
+        }
         await page.setContent('<h1>Document</h1>')
         probe.check('title', await page.locator('h1').getAttribute('title'))
     }"#,

@@ -25,7 +25,14 @@ class Probe {
     const file = process.env.AIRSTRIKE_EVENTS
     if (file) {
       const event = { native_id: this._id, attempt: this._attempt, ...data }
-      fs.appendFileSync(file, JSON.stringify(event) + '\n')
+      const json = JSON.stringify(event, (_key, value) => {
+        if (typeof value === 'number' && (!Number.isFinite(value) ||
+          (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
+          throw new RangeError('Observation cannot be recorded as an exact JSON number')
+        }
+        return value
+      })
+      fs.appendFileSync(file, json + '\n')
     }
   }
 
