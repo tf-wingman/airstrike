@@ -1,3 +1,6 @@
+import { Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { pageRows, Paging } from '../Paging'
 import type { Navigate } from '../types'
 import { implementation, type Tree } from '../suites/records'
 import { answerId, References, type InventoryData } from './Inventory'
@@ -66,41 +69,67 @@ export function Maintenance({ data, open, review, navigate }: {
   )
 }
 
+interface Gap {
+  label?: string
+  detail: string
+  open?: () => void
+}
+
+interface Group {
+  name: string
+  rows: Gap[]
+  collapsed?: boolean
+}
+
+function GapGroup({ group, searching }: { group: Group, searching: boolean }) {
+  const [page, setPage] = useState(0)
+  const range = pageRows(group.rows, page)
+  const title = group.name + ' · ' + range.total
+  const body = <>
+    <Paging label={group.name} page={range} onChange={setPage}/>
+    <ul>
+      {range.rows.map(({ label, detail, open }, index) => <li key={range.start + index}>
+        {open && <button className="link" onClick={open}>{label}</button>}
+        {open && detail && ' — '}<span>{detail}</span>
+      </li>)}
+    </ul>
+  </>
+  if (!searching && (group.collapsed || range.last > 0)) {
+    return <details className="plan-inputs"><summary>{title}</summary>{body}</details>
+  }
+  return <div><h3>{title}</h3>{body}</div>
+}
+
 /** Show missing records separately from explicit decisions and from runtime evidence. */
-export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks }: {
+export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks, onSearch }: {
   data: PlanData; tree?: Tree; open: Open; openCase: (id: string, variant?: string) => void
-  openProcedure: (id: string) => void; reviewLinks: (id: string) => void
+  openProcedure: (id: string) => void; reviewLinks: (id: string) => void; onSearch?: (search: string) => void
 }) {
+  const [search, setSearch] = useState('')
   const { inventory, assessment, existing, scope, maintenance } = data
   const examined = new Set(assessment?.operations.flatMap(item => item.surface_ids))
   const decided = new Set(scope?.obligations.map(item => item.operation_id))
   const referenced = new Set(tree?.cases.flatMap(item => item.obligation_ids ?? []))
   const verified = new Set(Object.values(tree?.verified_obligations ?? {}).flat())
   const linkIssues = Object.entries(tree?.link_issues ?? {})
-  const unlinked = tree?.cases.concat(tree.journeys ?? []).flatMap(record => {
+  const unlinked = useMemo(() => tree?.cases.concat(tree.journeys ?? []).flatMap(record => {
     const procedure = record.id.startsWith('journey.') ? tree.journey_sources?.[record.id] : undefined
     return implementation(record, tree).variants
       .filter(variant => variant.missing.length)
       .map(variant => ({ record, variant, procedure }))
-  }) ?? []
+  }) ?? [], [tree])
   const pending = assessment?.answers.filter(row => row.unresolved || row.status === 'unknown' || row.status === 'conflicting') ?? []
   const procedures = Object.entries(tree?.diagnostics ?? {})
     .filter(([id, issues]) => id.startsWith('journey.') && issues.length)
   const procedureMessages = new Set(procedures.flatMap(([, issues]) => issues.map(issue => issue.message)))
-  const references = [
-    { name: 'Interfaces without a recorded behavior', open: (id: string) => open('surfaces', id),
-      ids: inventory?.surfaces.map(item => item.id).filter(id => !examined.has(id)) ?? [] },
-    { name: 'Operations without a scope decision', open: (id: string) => open('operations', id),
-      ids: assessment?.operations.map(item => item.id).filter(id => !decided.has(id)) ?? [] },
-    { name: 'Scope decisions needed', open: (id: string) => open('scope', id),
-      ids: scope?.obligations.filter(item => item.decision === 'needs_decision').map(item => item.id) ?? [] },
-    { name: 'Required behaviors without a case', open: (id: string) => open('scope', id),
-      ids: tree ? scope?.required_obligations.filter(id => !referenced.has(id)) ?? [] : [] },
-    { name: 'Required behaviors with unverified check links', open: (id: string) => open('scope', id),
-      ids: scope?.required_obligations.filter(id => referenced.has(id) && !verified.has(id)) ?? [] },
-    { name: 'Cases with unresolved specifications', open: openCase,
-      ids: tree?.cases.filter(item => tree.diagnostics[item.id]?.length).map(item => item.id) ?? [] },
-  ].filter(section => section.ids.length > 0)
+  const obligations = new Map(scope?.obligations.map(row => [row.id, row]))
+  function obligation(id: string): Gap {
+    const row = obligations.get(id)
+    return {
+      label: id, detail: [row?.suite, row?.event, row?.variant].filter(Boolean).join(' · '),
+      open: () => open('scope', id),
+    }
+  }
   const notes: [string, string[] | undefined][] = [
     ['Source inspection', inventory?.gaps.map(item => item.path + ' · ' + item.reason)],
     ['Product assessment', assessment?.gaps],
@@ -109,6 +138,55 @@ export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks }:
     ['Test repository', tree?.issues?.filter(issue => !procedureMessages.has(issue))],
     ['Maintenance', maintenance?.gaps],
   ]
+
+  const groups: Group[] = [
+    { name: 'Unresolved answers', rows: pending.map(item => ({
+      label: item.question_id + ' · ' + item.subject,
+      detail: item.status + ' · ' + (item.unresolved || item.answer),
+      open: () => open('answers', answerId(item)),
+    })) },
+    { name: 'Interfaces without a recorded behavior',
+      rows: inventory?.surfaces.filter(row => !examined.has(row.id)).map(row => ({
+        label: row.id, detail: row.name + ' · ' + row.path, open: () => open('surfaces', row.id),
+      })) ?? [] },
+    { name: 'Operations without a scope decision',
+      rows: assessment?.operations.filter(row => !decided.has(row.id)).map(row => ({
+        label: row.id, detail: row.title, open: () => open('operations', row.id),
+      })) ?? [] },
+    { name: 'Scope decisions needed',
+      rows: scope?.obligations.filter(row => row.decision === 'needs_decision').map(row => obligation(row.id)) ?? [] },
+    { name: 'Required behaviors without a case',
+      rows: tree ? scope?.required_obligations.filter(id => !referenced.has(id)).map(obligation) ?? [] : [] },
+    { name: 'Required behaviors with unverified check links',
+      rows: scope?.required_obligations.filter(id => referenced.has(id) && !verified.has(id)).map(obligation) ?? [] },
+    { name: 'Cases with unresolved specifications',
+      rows: tree?.cases.filter(row => tree.diagnostics[row.id]?.length).map(row => ({
+        label: row.id, detail: row.title, open: () => openCase(row.id),
+      })) ?? [] },
+    { name: 'Case links to review', rows: linkIssues.map(([id, reason]) => ({
+      label: id, detail: reason, open: () => reviewLinks(id),
+    })) },
+    { name: 'Procedures that cannot run', rows: procedures.map(([id, issues]) => {
+      // Long execution IDs can be hashes. Use the source from this snapshot.
+      const procedure = tree?.journey_sources?.[id]
+      return {
+        label: procedure, detail: issues.map(issue => issue.message).join(' '),
+        open: procedure ? () => openProcedure(procedure) : undefined,
+      }
+    }) },
+    { name: 'Variants with unlinked automated checks', collapsed: true,
+      rows: unlinked.map(({ record, variant, procedure }) => ({
+        label: [procedure ? 'Procedure · ' + procedure : record.id, 'r' + record.revision, variant.id].join(' · '),
+        detail: list(variant.missing.map(check => check.id)),
+        open: () => procedure ? openProcedure(procedure) : openCase(record.id, variant.id),
+      })) },
+    ...notes.map(([name, items]) => ({ name, collapsed: true, rows: (items ?? []).map(detail => ({ detail })) })),
+  ]
+  const query = search.trim().toLowerCase()
+  const total = groups.reduce((sum, group) => sum + group.rows.length, 0)
+  const matches = groups.map(group => !query || group.name.toLowerCase().includes(query) ? group : {
+    ...group, rows: group.rows.filter(row => [row.label, row.detail].join(' ').toLowerCase().includes(query)),
+  }).filter(group => group.rows.length)
 
   return (
     <section className="stack">
@@ -122,68 +200,18 @@ export function Gaps({ data, tree, open, openCase, openProcedure, reviewLinks }:
         ].filter(Boolean).join(', ')}.</p>
       )}
       {existing && existing.access !== 'source' && <p className="notice">Existing test access · {existing.access}</p>}
-      {pending.length > 0 && <div>
-        <h3>Unresolved answers · {pending.length}</h3>
-        <ul>
-          {pending.map(item => (
-            <li key={answerId(item)}>
-              <button className="link" onClick={() => open('answers', answerId(item))}>
-                {item.question_id} · {item.subject}
-              </button> — {item.status} · {item.unresolved || item.answer}
-            </li>
-          ))}
-        </ul>
+      {total > 0 && <div className="plan-search">
+        <label>
+          <Search aria-hidden />
+          <input type="search" aria-label="Search gaps" placeholder="Search gaps" value={search}
+            onChange={event => { setSearch(event.target.value); onSearch?.(event.target.value) }}/>
+        </label>
+        <span role="status" className="muted">
+          {query && matches.reduce((sum, group) => sum + group.rows.length, 0) + ' of '}{total} {total === 1 ? 'entry' : 'entries'}
+        </span>
       </div>}
-      {references.map(group => (
-        <div key={group.name}>
-          <h3>{group.name} · {group.ids.length}</h3>
-          <References ids={group.ids} open={group.open} />
-        </div>
-      ))}
-      {linkIssues.length > 0 && <div>
-        <h3>Case links to review · {linkIssues.length}</h3>
-        <ul>
-          {linkIssues.map(([id, reason]) => <li key={id}>
-            <button className="link" onClick={() => reviewLinks(id)}>{id}</button> — {reason}
-          </li>)}
-        </ul>
-      </div>}
-      {procedures.length > 0 && <div>
-        <h3>Procedures that cannot run · {procedures.length}</h3>
-        <ul>
-          {procedures.map(([id, issues]) => {
-            // A long execution ID can be a hash. Only the snapshot identifies its source.
-            const procedure = tree?.journey_sources?.[id]
-            return <li key={id}>
-              {procedure && <button className="link" onClick={() => openProcedure(procedure)}>{procedure}</button>}
-              {issues.map((issue, index) => <p key={index}>{issue.message}</p>)}
-            </li>
-          })}
-        </ul>
-      </div>}
-      {unlinked.length > 0 && (
-        <details className="plan-inputs">
-          <summary>Variants with unlinked automated checks · {unlinked.length}</summary>
-          <ul>
-            {unlinked.map(({ record, variant, procedure }) => (
-              <li key={record.id + '/' + variant.id}>
-                <button className="link" onClick={() => procedure ? openProcedure(procedure) : openCase(record.id, variant.id)}>
-                  {procedure ? 'Procedure · ' + procedure : record.id} · r{record.revision} · {variant.id}
-                </button> — {list(variant.missing.map(check => check.id))}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {notes.map(([name, items]) => items?.length ? (
-        <details key={name} className="plan-inputs">
-          <summary>{name} · {items.length}</summary>
-          <ul>{items.map((note, index) => <li key={index}>{note}</li>)}</ul>
-        </details>
-      ) : null)}
-      {!pending.length && !references.length && !linkIssues.length && !procedures.length && !unlinked.length
-        && !notes.some(([, items]) => items?.length)
-        && <p>No additional gaps recorded.</p>}
+      {matches.map(group => <GapGroup key={group.name + '/' + query} group={group} searching={!!query}/>)}
+      {!matches.length && <p>{total ? 'No matching gaps.' : 'No additional gaps recorded.'}</p>}
     </section>
   )
 }

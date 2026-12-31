@@ -152,7 +152,8 @@ function PlanView({ product, params, navigate, setContext, refreshKey, refresh, 
         {tab === 'scope' && plan.data && <Scope scope={plan.data.scope} tree={matchingTree}
           open={open} openCase={openCase} reviewLinks={reviewLinks} review={review} />}
         {tab === 'gaps' && plan.data && <Gaps data={plan.data} tree={matchingTree} open={open} openCase={openCase}
-          reviewLinks={reviewLinks} openProcedure={procedure => navigate('suites', { procedure, revision })} />}
+          reviewLinks={reviewLinks} openProcedure={procedure => navigate('suites', { procedure, revision })}
+          onSearch={search => setFilters({ search })} />}
         {tab === 'maintenance' && plan.data && <Maintenance data={plan.data.maintenance}
           open={open} navigate={navigate} review={review} />}
       </div>

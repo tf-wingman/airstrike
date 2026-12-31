@@ -26,6 +26,54 @@ it('reports incomplete inputs separately from unresolved assessment answers', as
   expect(open).toHaveBeenCalledWith('answers', 'P2/product')
 })
 
+it('finds an answer, a required behavior and a hidden note beyond the first page', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const ids = Array.from({ length: 1083 }, (_, i) => 'obl_' + i)
+  const data: PlanData = {
+    revision: 'snapshot', existing: null, inventory: null, maintenance: null,
+    scope: {
+      source_revision: 'base', test_revision: 'tests', catalog_version: 1, gaps: [],
+      budget: { max_cases: 100, runner_secs: 100, estimated_secs: 0, unpriced: 0 },
+      obligations: ids.map(id => ({
+        id, operation_id: 'save', surface_ids: [], suite: 'Documents', actor: 'Editor', variant: id,
+        initial_state: 'Draft', event: 'Save', observation: 'Read', expected: 'Saved', prohibited: '',
+        risk: 'Data loss', boundary: 'Service', method: 'example', implementation: 'service',
+        observations: ['saved'], purpose: 'release', evidence: [], existing_tests: [], decision: 'include',
+        required: true, consequence: 5, direct_impact: true, estimate_secs: 1,
+        reason: 'Required', activate_when: '', selected: true, selection_reason: 'Fits',
+      })),
+      selected: ids, required_obligations: ids,
+    },
+    assessment: {
+      source_revision: 'source', summary: '', operations: [],
+      gaps: ids.slice(-523).map(id => 'Investigate ' + id),
+      answers: ids.slice(-537).map(id => ({
+        question_id: 'Q4', status: 'unknown', subject: id, unresolved: 'Which release?', answer: '', evidence: [],
+      })),
+    },
+  }
+  const { container } = render(<Gaps data={data} open={open} openCase={vi.fn()} openProcedure={vi.fn()} reviewLinks={vi.fn()}
+    tree={{ revision: 'snapshot', head: 'snapshot', diagnostics: {}, profiles: [], cases: [], bindings: [],
+      procedures: [], accepted: {}, suites: [], files: [] }}/>)
+  expect(container.querySelectorAll('li')).toHaveLength(90)
+  await user.click(screen.getByText('Required behaviors without a case · 1083'))
+  await user.click(screen.getByRole('button', { name: 'Next Required behaviors without a case' }))
+  expect(screen.getByText('Documents · Save · obl_30')).toBeTruthy()
+  expect(screen.queryByText('obl_0')).toBeNull()
+  const search = screen.getByRole('searchbox', { name: 'Search gaps' })
+  await user.type(search, 'OBL_1082')
+  expect(screen.getByText('Investigate obl_1082').closest('details')).toBeNull()
+  await user.click(screen.getByText('Q4 · obl_1082'))
+  expect(open).toHaveBeenCalledWith('answers', 'Q4/obl_1082')
+  await user.click(screen.getByText('obl_1082'))
+  expect(open).toHaveBeenCalledWith('scope', 'obl_1082')
+  await user.type(search, 'x')
+  expect(screen.getByText('No matching gaps.')).toBeTruthy()
+  await user.clear(search)
+  expect(screen.getByText('Unresolved answers · 537')).toBeTruthy()
+})
+
 it('opens a maintenance proposal at the test revision and variant it examined', async () => {
   const user = userEvent.setup()
   const navigate = vi.fn()
