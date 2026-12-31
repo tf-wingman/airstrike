@@ -122,3 +122,198 @@ fn snapshot_reads_blobs_and_ignores_working_changes() -> Result<()> {
     assert_eq!(fs::read(copy.join("scripts/start"))?, b"original");
     Ok(())
 }
+
+const CASE: &str = "cases/one.json";
+fn save(repo: &Repo, base: &str, value: &str) -> Result<String> {
+    repo.commit(
+        base,
+        "Editor",
+        "Edit case\n\nReason here",
+        &[Change::write(CASE, value)],
+    )
+}
+
+#[test]
+fn initialize_and_save_only_requested_changes() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let initial = repo.init()?;
+    assert_eq!(repo.init()?, initial);
+    assert!(repo.tests().join("runs").is_dir());
+    let git = checkout(repo.tests())?;
+    assert!(git.is_path_ignored("runs/one/report.html")?);
+    fs::write(repo.tests().join("runs/report.html"), "do not commit")?;
+    let untracked = repo.tests().join("tests/user.py");
+    let staged = repo.tests().join("scripts/work");
+    fs::write(&untracked, "keep")?;
+    fs::write(&staged, "staged")?;
+    let mut index = git.index()?;
+    index.add_path(Path::new("scripts/work"))?;
+    index.write()?;
+    fs::write(&staged, "edited")?;
+    let saved = save(&repo, &initial, "draft")?;
+    assert_eq!(repo.list(&saved, "")?, [CASE]);
+    assert_eq!(fs::read(&staged)?, b"edited");
+    assert_eq!(fs::read(&untracked)?, b"keep");
+    let git = checkout(repo.tests())?;
+    let entry = git.index()?.get_path(Path::new("scripts/work"), 0).unwrap();
+    assert_eq!(git.find_blob(entry.id)?.content(), b"staged");
+    assert_eq!(git.status_file(Path::new(CASE))?, git2::Status::CURRENT);
+    assert!(
+        git.find_commit(oid(&saved)?)?
+            .tree()?
+            .get_name("runs")
+            .is_none()
+    );
+    assert_eq!(save(&repo, &initial, "draft")?, saved);
+    let history = repo.history(CASE, 10)?;
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].author, "Editor");
+    assert_eq!(
+        history[0].message,
+        format!("Edit case\n\nReason here\n\nBase-Revision: {initial}")
+    );
+    Ok(())
+}
+
+#[test]
+fn preserve_edits_and_reject_stale_batches_atomically() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let one = save(&repo, &base, "draft")?;
+    let two = repo.commit(
+        &base,
+        "Writer",
+        "Add script",
+        &[Change::write("scripts/run", "run")],
+    )?;
+    assert_eq!(repo.read(&two, CASE)?, b"draft");
+    let err = repo
+        .commit(
+            &base,
+            "Editor",
+            "Save",
+            &[
+                Change::write("cases/new", "new"),
+                Change::write(CASE, "stale"),
+            ],
+        )
+        .unwrap_err();
+    assert!(err.is::<Conflict>());
+    assert_eq!(repo.head()?, two);
+    assert!(!repo.tests().join("cases/new").exists());
+    let three = save(&repo, &one, "edited")?;
+    assert_eq!(repo.read(&three, "scripts/run")?, b"run");
+    assert_eq!(repo.read(&two, CASE)?, b"draft");
+    let last = repo.commit(&three, "Editor", "Delete", &[Change::delete(CASE)])?;
+    assert_eq!(repo.history(CASE, 10)?.len(), 3);
+    assert!(repo.read(&last, CASE).is_err());
+    assert!(!repo.tests().join(CASE).exists());
+    Ok(())
+}
+
+#[test]
+fn reject_dirty_files_staged_edits_and_invalid_paths() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    fs::write(repo.tests().join(CASE), "local")?;
+    assert!(save(&repo, &base, "wrong").unwrap_err().is::<Conflict>());
+    let checkout = checkout(repo.tests())?;
+    let mut index = checkout.index()?;
+    index.add_path(Path::new(CASE))?;
+    index.write()?;
+    fs::remove_file(repo.tests().join(CASE))?;
+    assert!(save(&repo, &base, "wrong").unwrap_err().is::<Conflict>());
+    for path in [
+        "runs/result.html",
+        ".gitignore",
+        "/cases/file",
+        "tests/../escape",
+        "tests/.git/config",
+        "tests/.env",
+        "cases/log.LOG",
+        "tests/..\\outside",
+    ] {
+        assert!(
+            repo.commit(&base, "Actor", "Edit", &[Change::write(path, "x")])
+                .is_err()
+        );
+    }
+    assert_eq!(repo.head()?, base);
+    Ok(())
+}
+
+#[test]
+fn simultaneous_writers_keep_both_independent_changes() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    std::thread::scope(|scope| -> Result<()> {
+        let first = scope.spawn(|| save(&repo, &base, "first"));
+        let second = scope.spawn(|| {
+            repo.commit(
+                &base,
+                "Writer",
+                "Add",
+                &[Change::write("tests/test.py", "second")],
+            )
+        });
+        first.join().unwrap()?;
+        second.join().unwrap()?;
+        Ok(())
+    })?;
+    assert_eq!(repo.list(&repo.head()?, "")?, [CASE, "tests/test.py"]);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn reject_symlinked_writes_into_protected_roots() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    symlink(&repo.airstrike, repo.tests().join("cases/link"))?;
+    assert!(
+        repo.commit(
+            &base,
+            "Editor",
+            "Save",
+            &[Change::write("cases/link/x", "x")]
+        )
+        .is_err()
+    );
+    assert!(!repo.airstrike.join("x").exists());
+    symlink(repo.source().unwrap(), repo.tests().join(".git/objects/ff"))?;
+    assert!(save(&repo, &base, "x").is_err());
+    assert_eq!(repo.head()?, base);
+    Ok(())
+}
+
+#[test]
+fn staged_directory_removal_cannot_be_committed_by_a_new_asset() -> Result<()> {
+    let (_tmp, repo) = workspace()?;
+    let base = repo.init()?;
+    let child = "fixtures/data/sample";
+    let revision = repo.commit(
+        &base,
+        "Editor",
+        "Add fixture",
+        &[Change::write(child, "one")],
+    )?;
+    let git = checkout(repo.tests())?;
+    let mut index = git.index()?;
+    index.remove_path(Path::new(child))?;
+    index.write()?;
+    fs::remove_file(repo.tests().join(child))?;
+    fs::remove_dir(repo.tests().join("fixtures/data"))?;
+    let err = repo
+        .commit(
+            &revision,
+            "Writer",
+            "Change fixture",
+            &[Change::write("fixtures/data", "replacement")],
+        )
+        .unwrap_err();
+    assert!(err.is::<Conflict>());
+    assert_eq!(repo.head()?, revision);
+    assert_eq!(repo.read(&revision, child)?, b"one");
+    Ok(())
+}

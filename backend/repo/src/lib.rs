@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use git2::{ErrorCode, Oid, Repository};
 
+mod edit;
+mod local;
+pub use edit::{Change, Conflict};
 mod snapshot;
 pub use snapshot::Revision;
 
@@ -189,22 +192,22 @@ fn relative(path: &str) -> bool {
             .all(|part| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git"))
 }
 
+const DIRS: &[&str] = &[
+    "analysis",
+    "inventories",
+    "scope",
+    "suites",
+    "cases",
+    "procedures",
+    "fixtures",
+    "tests",
+    "bindings",
+    "profiles",
+    "templates",
+    "scripts",
+    "docs",
+];
 fn asset(path: &str) -> bool {
-    const DIRS: &[&str] = &[
-        "analysis",
-        "inventories",
-        "scope",
-        "suites",
-        "cases",
-        "procedures",
-        "fixtures",
-        "tests",
-        "bindings",
-        "profiles",
-        "templates",
-        "scripts",
-        "docs",
-    ];
     path == "README.md"
         || (relative(path)
             && path
