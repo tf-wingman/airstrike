@@ -233,6 +233,73 @@ async fn recover(db: PgPool, missing: bool) {
     assert!(!unfinished.exists());
 }
 
+async fn submit_report(state: &App, project: Uuid, run: Uuid) {
+    sqlx::query(
+        "INSERT INTO execution.run
+            (id,project_id,account_id,trigger_name,source_revision,test_revision,selection,frozen,status,generation)
+         VALUES ($1,$2,$3,'test','','0123456789012345678901234567890123456789',$4,$5,'completed',1)",
+    ).bind(run).bind(project).bind(state.account_id)
+        .bind(json!({"purpose":"pr","targets":["local"],"selected":[{"case_id":"read","variant_id":"a"}]}))
+        .bind(json!({"campaign":{"targets":[]},"meta":{},"template":{}}))
+        .execute(&state.db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO execution.report
+           (run_id,generation,counts,result,summary_md,summary_html,report_md,report_html,parser_revision)
+         VALUES ($1,1,'{}',$2,'','','','','test')",
+    ).bind(run).bind(json!({"results":[],"events":[]})).execute(&state.db).await.unwrap();
+    super::on_report(state, project, run).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn an_interrupted_writer_keeps_early_reports_for_automatic_review(db: PgPool) {
+    let (_dir, state, router, project) = fixture(db).await;
+    let path = format!("/api/projects/{project}/workflows");
+    let created = ok(&router, "POST", &path, json!({})).await;
+    let id = serde_json::from_value(created["id"].clone()).unwrap();
+    let mut profile = state.profile().await.unwrap();
+    profile.workflow.insert("maintain".into(), true);
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut flow = store::load(&mut tx, state.account_id, project, id)
+        .await
+        .unwrap();
+    for stage in &mut flow.stages[..4] {
+        stage.finish(Status::Completed, "Saved.");
+    }
+    flow.stages[4].status = Status::Running;
+    flow.save(&mut tx, None).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let run = Uuid::now_v7();
+    submit_report(&state, project, run).await;
+    let mut tx = store::lock(&state, project).await.unwrap();
+    flow.stages[4].finish(Status::Stopped, "Interrupted.");
+    flow.save(&mut tx, None).await.unwrap();
+    let writer = flow
+        .reopen(&mut tx, &profile, Kind::Implement, "")
+        .await
+        .unwrap();
+    assert_eq!(writer, [flow.stages[4].id]);
+    assert_eq!(flow.stages[4].attempt, 2);
+    assert_eq!(flow.stages[5].status, Status::Pending);
+    flow.stages[4].finish(Status::Completed, "Saved.");
+    let review = flow.dispatch(&mut tx, &profile, None).await.unwrap();
+    assert_eq!(review, [flow.stages[5].id]);
+    assert_eq!(flow.stages[5].run_id, Some(run));
+    flow.stages[5].finish(Status::Completed, "Reviewed.");
+    flow.save(&mut tx, None).await.unwrap();
+
+    // Revising finished work must not resubmit an earlier report.
+    flow.reopen(&mut tx, &profile, Kind::Implement, "Update the writer.")
+        .await
+        .unwrap();
+    flow.stages[4].finish(Status::Completed, "Saved.");
+    let next = flow.dispatch(&mut tx, &profile, None).await.unwrap();
+    assert!(next.is_empty());
+    assert_eq!(flow.stages[5].run_id, None);
+    tx.commit().await.unwrap();
+}
+
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
@@ -256,43 +323,28 @@ async fn overlapping_reports_do_not_redirect_maintenance_approval(db: PgPool) {
     let profile = state.profile().await.unwrap();
     let first = Uuid::now_v7();
     let second = Uuid::now_v7();
-    for run in [first, second] {
-        sqlx::query(
-            "INSERT INTO execution.run
-                (id,project_id,account_id,trigger_name,source_revision,test_revision,selection,frozen,status,generation)
-             VALUES ($1,$2,$3,'test','','0123456789012345678901234567890123456789',$4,$5,'completed',1)",
-        ).bind(run).bind(project).bind(state.account_id)
-            .bind(json!({"purpose":"pr","targets":["local"],"selected":[{"case_id":"read","variant_id":"a"}]}))
-            .bind(json!({"campaign":{"targets":[]},"meta":{},"template":{}}))
-            .execute(&state.db).await.unwrap();
-        sqlx::query(
-            "INSERT INTO execution.report
-               (run_id,generation,counts,result,summary_md,summary_html,report_md,report_html,parser_revision)
-             VALUES ($1,1,'{}',$2,'','','','','test')",
-        ).bind(run).bind(json!({"results":[],"events":[]})).execute(&state.db).await.unwrap();
-        super::on_report(&state, project, run).await.unwrap();
-        if run == first {
-            // The draft ran before the writer was approved. Finishing implementation
-            // must deliver its report without a new notification or a second run.
-            let before = ok(&router, "GET", &url, Value::Null).await;
-            assert_eq!(before["stages"][4]["status"], "waiting");
-            assert_eq!(before["stages"][5]["status"], "pending");
-            assert!(before["stages"][5]["run_id"].is_null());
-            let mut tx = store::lock(&state, project).await.unwrap();
-            ready.stages[4].finish(Status::Completed, "Saved.");
-            ready.stages[4].revision = ready.head.clone();
-            assert!(
-                ready
-                    .dispatch(&mut tx, &profile, None)
-                    .await
-                    .unwrap()
-                    .is_empty()
-            );
-            tx.commit().await.unwrap();
-            assert_eq!(ready.stages[5].run_id, Some(first));
-            assert_eq!(ready.stages[5].status, Status::Waiting);
-        }
-    }
+    submit_report(&state, project, first).await;
+    // The draft ran before the writer was approved. Finishing implementation
+    // must deliver its report without a new notification or a second run.
+    let before = ok(&router, "GET", &url, Value::Null).await;
+    assert_eq!(before["stages"][4]["status"], "waiting");
+    assert_eq!(before["stages"][5]["status"], "pending");
+    assert!(before["stages"][5]["run_id"].is_null());
+    let mut tx = store::lock(&state, project).await.unwrap();
+    ready.stages[4].finish(Status::Completed, "Saved.");
+    ready.stages[4].revision = ready.head.clone();
+    assert!(
+        ready
+            .dispatch(&mut tx, &profile, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(ready.stages[5].run_id, Some(first));
+    assert_eq!(ready.stages[5].status, Status::Waiting);
+
+    submit_report(&state, project, second).await;
     let waiting = ok(&router, "GET", &url, Value::Null).await;
     assert_eq!(waiting["stages"][5]["run_id"], first.to_string());
     assert_eq!(waiting["stages"][5]["status"], "waiting");

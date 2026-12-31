@@ -239,6 +239,35 @@ impl Workflow {
         Ok(ids)
     }
 
+    pub(super) async fn reopen(
+        &mut self,
+        db: &mut PgConnection,
+        profile: &Profile,
+        kind: Kind,
+        instruction: &str,
+    ) -> Result<Vec<Uuid>> {
+        let previous = self.assignment(kind);
+        let interrupted_writer = (kind == Kind::Implement
+            && matches!(previous.status, Status::Failed | Status::Stopped))
+        .then_some(previous.id);
+        state::reopen(&mut self.stages, kind, instruction).map_err(Error::conflict)?;
+        let ids = self.dispatch(db, profile, Some(kind)).await?;
+        // Only an unfinished writer can retry with a queue that has never
+        // reached maintenance. A replan or a new pass starts a separate queue.
+        if let Some(previous) = interrupted_writer {
+            sqlx::query(
+                "INSERT INTO planning.event (stage_id, kind, detail)
+                 SELECT $2, kind, detail FROM planning.event
+                 WHERE stage_id=$1 AND kind='report_ready'",
+            )
+            .bind(previous)
+            .bind(self.assignment(kind).id)
+            .execute(db)
+            .await?;
+        }
+        Ok(ids)
+    }
+
     /// Reports can arrive while a person reviews another run or while a worker
     /// is busy. Consume each current report once, in order, for this implementation.
     async fn attach_report(&mut self, db: &mut PgConnection) -> Result<()> {
@@ -454,14 +483,13 @@ async fn control(
                 assignment.revision = saved;
                 assignment.finish(Status::Completed, "Verified the completed Git handoff.");
                 claimed = flow.dispatch(&mut tx, &profile, None).await?;
-            } else {
-                if command.action == Action::Approve {
-                    assignment.instruction = command.instruction.clone();
-                } else {
-                    state::reopen(&mut flow.stages, kind, &command.instruction)
-                        .map_err(Error::conflict)?;
-                }
+            } else if command.action == Action::Approve {
+                assignment.instruction = command.instruction.clone();
                 claimed = flow.dispatch(&mut tx, &profile, Some(kind)).await?;
+            } else {
+                claimed = flow
+                    .reopen(&mut tx, &profile, kind, &command.instruction)
+                    .await?;
             }
         }
     }
