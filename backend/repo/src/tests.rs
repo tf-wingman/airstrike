@@ -391,3 +391,28 @@ fn evidence_paths_cannot_escape() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn worker_snapshot_contains_only_assigned_managed_assets() -> Result<()> {
+    let (tmp, repo) = workspace()?;
+    seed(repo.tests())?;
+    let base = repo.init()?;
+    let revision = repo.commit(
+        &base,
+        "Writer",
+        "Add test",
+        &[
+            Change::write("tests/run.py", "test"),
+            Change::write("analysis/product.json", "{}"),
+        ],
+    )?;
+    let dir = tmp.path().join("worker");
+    repo.materialize_if(&revision, &dir, |path| {
+        path == "other" || path.starts_with("tests/")
+    })?;
+    assert_eq!(fs::read(dir.join("tests/run.py"))?, b"test");
+    assert!(!dir.join("other").exists());
+    assert!(!dir.join("analysis").exists());
+    assert!(!dir.join("scripts").exists());
+    Ok(())
+}

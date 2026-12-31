@@ -39,6 +39,18 @@ impl Repo {
         self.export(&checkout(&self.tests)?, revision, destination, asset)
     }
 
+    /// Give a worker only the assigned subset of managed test assets.
+    pub fn materialize_if(
+        &self,
+        revision: &str,
+        destination: &Path,
+        allowed: impl Fn(&str) -> bool,
+    ) -> Result<()> {
+        self.export(&checkout(&self.tests)?, revision, destination, |path| {
+            asset(path) && allowed(path)
+        })
+    }
+
     /// Export regular source files only. Never execute product checkout hooks.
     pub fn materialize_source(&self, revision: &str, destination: &Path) -> Result<()> {
         self.export(&self.source_git()?, revision, destination, relative)
