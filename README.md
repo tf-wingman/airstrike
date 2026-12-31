@@ -54,6 +54,30 @@ while an assessment, campaign or schedule is active.
    It shows the new gap count separately. The saved report stays unchanged.
    Only the user can make the release decision.
 
+## Continue an assessment
+
+In **Plan → Workflow**, each progress bar counts processed work items. Agents can
+finish in a different order. Check the active count and turns used if the bar
+waits for an earlier item.
+
+| Situation | Action |
+| --- | --- |
+| A worker stopped | Review the inputs. Choose **Retry stage** to continue. |
+| A decision lacks an observation method or a time estimate | Choose **Reassess scope**. The selected work can change. |
+| Some case descriptions are missing | Choose **Retry missing descriptions**. AirStrike keeps unchanged cases and can update procedure links. |
+| Some executable tests are missing | Choose **Retry missing tests**. AirStrike keeps valid bindings. |
+| The instructions need to change | Choose **Request changes** and describe the change. |
+
+A second pass uses the remaining budget and reopens dependent stages. A running
+dependent stage must finish or stop first. The two **Retry missing** actions
+require gaps and an original stage without revision instructions.
+
+If the server stops, completed agent replies can survive in private scratch
+storage. On retry, AirStrike checks each matching reply again. Reuse costs no
+new agent turn. Partial replies and steered turns are ineligible. The server
+clears these temporary files after delivery or when a new assessment replaces
+the workflow. A stage retry cannot start a test run.
+
 ## Execution limits
 
 The [executor](backend/executor/README.md) collects and runs selected tests with
