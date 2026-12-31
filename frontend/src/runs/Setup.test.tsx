@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from './testPage'
@@ -12,7 +12,7 @@ afterEach(() => {
 
 const selection = { purpose: 'merge', selected: [{ case_id: 'edit', variant_id: 'owner' }], targets: ['host'] }
 
-async function setup(action: string) {
+async function setup(action: string, write?: () => Promise<Response>) {
   const user = userEvent.setup()
   const props = page({ action })
   const changes: { path: string; body: Record<string, unknown> }[] = []
@@ -26,17 +26,18 @@ async function setup(action: string) {
       cases: [{ id: 'edit', revision: 2, title: 'Edit', variants: [{ id: 'owner' }, { id: 'reader' }] }],
     })
     changes.push({ path, body: JSON.parse(String(init.body)) })
+    if (write) return write()
     if (action === 'new' && changes.length === 1) throw new Error('Connection lost')
     return Response.json({ id: 'created' })
   }))
-  render(<Setup {...props} />)
+  const { unmount } = render(<Setup {...props} />)
   const host = await screen.findByLabelText(/host/)
   expect(screen.queryByLabelText(/other/)).toBeNull()
   await user.click(host)
   await user.selectOptions(screen.getByLabelText('Run purpose'), 'merge')
   await user.click(screen.getByLabelText('edit/owner'))
   expect(changes).toEqual([])
-  return { user, changes, navigate: props.navigate }
+  return { user, changes, navigate: props.navigate, refresh: props.refresh, unmount }
 }
 
 it('starts the selected revision explicitly and reuses the request ID after an uncertain response', async () => {
@@ -50,6 +51,24 @@ it('starts the selected revision explicitly and reuses the request ID after an u
     path: '/api/projects/sample/runs', body: { ...selection, base: 'visible', request_id: expect.any(String) },
   })
   expect(changes[1]).toEqual(changes[0])
+})
+
+it('offers refresh on revision conflict without automatically resending the run', async () => {
+  const { user, changes, refresh } = await setup('new', async () => Response.json({ error: 'Changed' }, { status: 409 }))
+  await user.click(screen.getByText('Run now'))
+  await user.click(await screen.findByText('Refresh selection'))
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(changes).toHaveLength(1)
+})
+
+it('ignores a late start reply after leaving the run editor', async () => {
+  let send!: (value: Response) => void
+  const response = new Promise<Response>(resolve => { send = resolve })
+  const { user, navigate, unmount } = await setup('new', () => response)
+  await user.click(screen.getByText('Run now'))
+  unmount()
+  await act(async () => send(Response.json({ id: 'started' })))
+  expect(navigate).not.toHaveBeenCalled()
 })
 
 it('saves an enabled schedule without triggering the run endpoint', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { CalendarClock, Play } from 'lucide-react'
-import { api, message, useResource } from '../api'
+import { api, ApiError, message, useResource } from '../api'
 import type { PageProps, Target } from '../types'
 import type { Tree } from '../suites/records'
 import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
@@ -28,7 +28,9 @@ export function Setup(props: PageProps) {
       </div>
       <button onClick={back}>Cancel</button>
     </header>
-    {failure && <p role="alert" className="error">{failure}</p>}
+    {failure && <p role="alert" className="error">{failure}{' '}
+      <button className="link" onClick={() => { tree.reload(); targets.reload(); schedules.reload() }}>Refresh</button>
+    </p>}
     {tree.data && targets.data && (!params.schedule || existing)
       ? <Editor {...props} tree={tree.data} targets={targets.data} existing={existing} scheduled={scheduled}
           stale={!!failure || tree.loading || targets.loading || schedules.loading} />
@@ -44,7 +46,7 @@ interface EditorProps extends PageProps {
   stale: boolean
 }
 
-function Editor({ tree, targets, scheduled, existing, stale, product, params, navigate, setContext }: EditorProps) {
+function Editor({ tree, targets, scheduled, existing, stale, product, params, navigate, setContext, refresh }: EditorProps) {
   const base = projectPath(product.id)
   const rows = useMemo(() => choices(tree), [tree])
   const [selected, setSelected] = useState<Choice[]>(() => existing?.selection.selected ??
@@ -56,6 +58,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
   const request = useRef('')
   const available = targets.filter(target => product.targets.includes(target.id))
   const allTargets = available.every(target => hosts.includes(target.id))
@@ -73,6 +76,12 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const single = selected.length === 1 ? selected[0] : undefined
 
   useEffect(() => {
+    request.current = ''
+    setError('')
+    setConflict(false)
+  }, [tree.revision])
+
+  useEffect(() => {
     setContext({ object_id: existing?.id, revision: tree.revision, case_id: single?.case_id,
       variant: single?.variant_id, filters, dirty: scheduled && dirty })
   }, [setContext, existing?.id, tree.revision, single, filters, scheduled, dirty])
@@ -86,18 +95,20 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!ready || !purpose) return
+    const editor = event.currentTarget
     setBusy(true)
     setError('')
     const selection = { purpose, selected, targets: hosts }
     try {
       if (scheduled) {
-        const form = new FormData(event.currentTarget)
+        const form = new FormData(editor)
         const input: ScheduleInput = {
           name: String(form.get('name')).trim(), selection, cron: String(form.get('cron')).trim(),
           timezone: String(form.get('timezone')).trim(), enabled: form.has('enabled'),
         }
         if (existing) await api.put(base + '/schedules/' + existing.id, input)
         else await api.post(base + '/schedules', input)
+        if (!editor.isConnected) return
         setContext({ dirty: false })
         navigate('runs', { view: 'schedules' })
       } else {
@@ -105,10 +116,11 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
         const run = await api.post<{ id: string }>(base + '/runs', {
           base: tree.revision, request_id: request.current, ...selection,
         })
-        navigate('runs', { run: run.id })
+        if (editor.isConnected) navigate('runs', { run: run.id })
       }
     } catch (reason) {
       setError(message(reason))
+      setConflict(reason instanceof ApiError && reason.status === 409)
     } finally {
       setBusy(false)
     }
@@ -175,7 +187,9 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
       {tree.issues?.map(issue => <p className="notice" key={issue}>{issue}</p>)}
       <Cases tree={tree} rows={rows} selected={selected} onChange={items => { changed(); setSelected(items) }} onFilters={setFilters} />
     </fieldset>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{error}{' '}
+      {conflict && <button type="button" className="link" disabled={stale} onClick={refresh}>Refresh selection</button>}
+    </p>}
     <footer className="run-submit">
       <div>
         <strong>{product.name}</strong> · Cases {caseCount}/{product.budget.max_cases} · {count(selected.length, 'variant')} ·{' '}
