@@ -48,13 +48,15 @@ SOFTWARE.
 }
 [data-theme="solarized-light"] {
   --canvas:#FDF6E3; --panel:#EEE8D5; --text:#586E75; --panel-text:#073642;
-  --selected:#073642; --selected-text:#FDF6E3; --primary:#073642; --on-primary:#FDF6E3;
-  --pass:#6C71C4; --fail:#DC322F;
+  --selected:#073642; --selected-text:#FDF6E3; --primary:#116399; --on-primary:#FDF6E3;
+  --pass:#596600; --fail:#DC322F;
+  --syntax-heading:#CB4B16; --syntax-keyword:#A73D12; --syntax-string:#17665F; --syntax-type:#596600;
 }
 [data-theme="solarized-dark"] {
   --canvas:#002B36; --panel:#073642; --text:#839496; --panel-text:#93A1A1;
-  --selected:#93A1A1; --selected-text:#002B36; --primary:#93A1A1; --on-primary:#002B36;
-  --pass:#859900; --fail:#93A1A1;
+  --selected:#93A1A1; --selected-text:#002B36; --primary:#52AFF0; --on-primary:#002B36;
+  --pass:#859900; --fail:#F15C57;
+  --syntax-heading:#D45520; --syntax-keyword:#FF7D44; --syntax-string:#36B7AD; --syntax-type:#9BB500;
 }
 * { box-sizing:border-box }
 body {

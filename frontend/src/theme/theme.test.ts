@@ -59,6 +59,18 @@ test('Monokai distinguishes labels, strings, actions, types and numbers and clea
   expect(root.style.cssText).not.toContain('--syntax-')
 })
 
+test.each(['solarized-light', 'solarized-dark'])('%s keeps independent accent roles', id => {
+  const theme = findTheme(id)
+  const root = document.createElement('div')
+  applyTheme(theme, root)
+  const colors = ['keyword', 'function', 'string', 'type', 'constant', 'number', 'parameter']
+    .map(role => root.style.getPropertyValue('--syntax-' + role))
+  expect(colors).not.toContain('')
+  expect(new Set([...colors, theme.fail]).size).toBe(8)
+  expect(colors[0]).toBe(id === 'solarized-dark' ? '#FF7D44' : '#A73D12')
+  expect(colors[1]).toBe(theme.primary)
+})
+
 test('offline reports use the workspace colors for each theme', () => {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(readFileSync(resolve(import.meta.dirname, '../../../backend/report/src/report.css'), 'utf8'))

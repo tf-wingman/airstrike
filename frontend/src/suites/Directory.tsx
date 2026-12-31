@@ -13,7 +13,7 @@ export interface BrowseProps extends Pick<PageProps, 'navigate' | 'setContext' |
 }
 
 export function ReviewState({ accepted }: { accepted: boolean }) {
-  return <span className="row">{accepted ? <><Check color="var(--pass)"/>Accepted</> : <><FilePenLine/>Draft</>}</span>
+  return <span className="row syntax-constant">{accepted ? <><Check color="var(--pass)"/>Accepted</> : <><FilePenLine/>Draft</>}</span>
 }
 
 function Listing<T extends { id: string, title: string }>({ label, records, search, setSearch, children }: {

@@ -25,8 +25,8 @@ Use the canvas for the main work area. Use the panel for navigation, the Coordin
 | Material Dark | `#90CAF9` | `#121212` | `#81C784` | `#EF9A9A` |
 | Monokai Light | `#456A00` | `#FAFAFA` | `#558100` | `#F9005A` |
 | Monokai Dark | `#A6E22E` | `#272822` | `#A6E22E` | `#F92672` |
-| Solarized Light | `#073642` | `#FDF6E3` | `#6C71C4` | `#DC322F` |
-| Solarized Dark | `#93A1A1` | `#002B36` | `#859900` | `#93A1A1` |
+| Solarized Light | `#116399` | `#FDF6E3` | `#596600` | `#DC322F` |
+| Solarized Dark | `#52AFF0` | `#002B36` | `#859900` | `#F15C57` |
 
 - Use primary fill for the main action and for the keyboard focus ring on the canvas and panels. Leave a visible gap around a focused filled control. On a selected row, use the selected text color for the focus ring.
 - Use a check mark and a cross with explicit status text. Use normal surface text for labels. On selected rows, use selected text for icons and labels. Keep skipped, blocked, incomplete and unverified results distinct by shape and text.
@@ -37,15 +37,16 @@ Use the canvas for the main work area. Use the panel for navigation, the Coordin
 
 Use the role of each field to select its color. Leave descriptions, instructions and raw logs in the normal text color. Use the selected text color inside a selection. Material uses standard web controls and neutral labels.
 
-| Syntax role | AirStrike use | Monokai Light | Monokai Dark |
-| --- | --- | --- | --- |
-| Large keyword | Page heading, brand mark | `#F9005A` | `#F92672` |
-| Keyword | Active tab, column heading, field name | `#C30046` | `#FF5A94` |
-| String | Product name, runner, path, revision ID | `#6E671F` | `#E6DB74` |
-| Function | Workflow action, link, primary control | `#456A00` | `#A6E22E` |
-| Type | Section, method, category | `#006A8A` | `#66D9EF` |
-| Parameter | Input label | `#904D00` | `#FD971F` |
-| Number | Counts and revision numbers | `#684D99` | `#AE81FF` |
+| Syntax role | AirStrike use | Monokai Light | Monokai Dark | Solarized Light | Solarized Dark |
+| --- | --- | --- | --- | --- | --- |
+| Large keyword | Page heading, brand mark | `#F9005A` | `#F92672` | `#CB4B16` | `#D45520` |
+| Keyword | Active tab, column heading, field name | `#C30046` | `#FF5A94` | `#A73D12` | `#FF7D44` |
+| String | Product name, runner, path, revision ID | `#6E671F` | `#E6DB74` | `#17665F` | `#36B7AD` |
+| Function | Workflow action, link, primary control | `#456A00` | `#A6E22E` | `#116399` | `#52AFF0` |
+| Type | Section, method, category | `#006A8A` | `#66D9EF` | `#596600` | `#9BB500` |
+| Parameter | Input label | `#904D00` | `#FD971F` | `#50559A` | `#A2A5F4` |
+| Number | Counts and revision numbers | `#684D99` | `#AE81FF` | `#AB2268` | `#FF68AD` |
+| Constant | Run, stage and review states | `#684D99` | `#AE81FF` | `#795B00` | `#D1A118` |
 
 Use the original Monokai pink for large headings. Adjust its lightness for small text. Monokai Light uses a pale panel and deeper text colors to keep the same roles visible on a light background.
 
@@ -55,7 +56,7 @@ Use the original Monokai pink for large headings. Adjust its lightness for small
 2. Require at least 4.5 to 1 contrast for normal text and 3 to 1 for essential icons, focus indicators and control boundaries against adjacent surfaces. Check actual pairs without rounding the result.
 3. Verify that changing themes preserves edits, scroll position, selected case and chat context.
 
-The listed button pairs have at least 5.6 to 1 contrast. The pass and fail icons have at least 3 to 1 on both unselected surfaces. Solarized uses stronger text colors on the panels. Solarized Dark uses a high-contrast cross for failure because the palette red is too faint on that panel.
+The listed button pairs have at least 5.6 to 1 contrast. The pass and fail icons have at least 3 to 1 on both unselected surfaces.
 
 ## Color sources
 
@@ -74,9 +75,10 @@ The listed button pairs have at least 5.6 to 1 contrast. The pass and fail icons
 - https://monokai.pro/history
 - https://github.com/microsoft/vscode/blob/main/extensions/theme-monokai/themes/monokai-color-theme.json
 
-**Solarized Light and Dark.** Use Ethan Schoonover's original sRGB palette.
+**Solarized Light and Dark.** Use Ethan Schoonover's original surfaces. Map the orange used for Python imports to field names. Adjust the accent lightness for readable text on both surfaces. Reserve red for errors.
 
 - https://ethanschoonover.com/solarized/
+- https://github.com/microsoft/vscode/blob/main/extensions/theme-solarized-dark/themes/solarized-dark-color-theme.json
 
 **Contrast checks**
 
