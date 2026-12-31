@@ -1,0 +1,62 @@
+[
+  {
+    "id":"example","version":1,"title":"Fixed example",
+    "applicability":"One concrete input can expose a stated failure.",
+    "instructions":"Use variant inputs and exact step checks. Derive acceptance or refusal independently of the action. Preserve a known regression as a named variant. A setup failure cannot demonstrate detection.",
+    "required":[],"example":{}
+  },
+  {
+    "id":"boundary","version":1,"title":"Boundary values",
+    "applicability":"An ordered limit, precision or size changes behavior.",
+    "instructions":"Specify the unit, limit and whether equality is allowed. Choose the nearest representable values below, at and above the limit where applicable. Check identity after conversion or eviction.",
+    "required":["unit","limit","inclusive"],"example":{"unit":"bytes","limit":512,"inclusive":true}
+  },
+  {
+    "id":"decision_table","version":1,"title":"Decision table",
+    "applicability":"A small set of conditions determines the action or result.",
+    "instructions":"Give each variant a distinct input row and expected effects. Vary one condition at a time where possible. List condition keys or use all inputs. Declare required rows in rows to expose omissions. Preserve refusals and check protected state.",
+    "required":[],"example":{"conditions":["role"],"rows":[{"role":"editor"},{"role":"viewer"}]}
+  },
+  {
+    "id":"workflow","version":1,"title":"Workflow",
+    "applicability":"A task has dependent steps or crosses an interface.",
+    "instructions":"Record initial state in setup, carry named outputs between ordered steps and check intermediate effects at their original checkpoints. Inspect the final result as the next consumer. State cleanup on each exit.",
+    "required":[],"example":{}
+  },
+  {
+    "id":"recovery","version":1,"title":"Interruption and recovery",
+    "applicability":"An interruption can leave a partial or duplicate effect.",
+    "instructions":"Choose an interruption between durable effects. Observe retained state before retry. Recover with the same identity. Count external calls and lasting effects separately. Verify release before cleanup.",
+    "required":["interruption","retry"],"example":{"interruption":"After write, before reply","retry":"Submit the same key"}
+  },
+  {
+    "id":"reference","version":1,"title":"Reference comparison",
+    "applicability":"A separate implementation, model or reviewed output can predict the result.",
+    "instructions":"Identify an independent reference and apply equivalent inputs. Specify compared fields, normalization and justified tolerance. Exercise the alternative path if path choice matters. Preserve a failing baseline for review.",
+    "required":["reference","fields","normalization","tolerance"],"example":{"reference":"baseline v1","fields":["name"],"normalization":"none","tolerance":"exact"}
+  },
+  {
+    "id":"metamorphic","version":1,"title":"Metamorphic relation",
+    "applicability":"A known input transformation imposes a relation on two results.",
+    "instructions":"Record the original input in the variant. Verify the precondition, apply the transformation and check the required relation between both observations. Use a fixed control if a constant result would also satisfy the relation.",
+    "required":["transformation","condition","relation"],"example":{"transformation":"Reverse input","condition":"Input is a list","relation":"Same sorted values"}
+  },
+  {
+    "id":"fuzz","version":1,"title":"Bounded fuzzing",
+    "applicability":"An authorized isolated entry point accepts varied inputs and a failure can be replayed.",
+    "instructions":"Start with a small valid and invalid corpus. Record build, instrumentation and actual time or iteration limit. Detect the specified failure signal and retain a reproducing input. Keep a concrete regression when found.",
+    "required":["target","corpus","limit","failure","replay","instrumentation","build"],"example":{"target":"decoder","corpus":["empty","valid"],"limit":"10 s","failure":"process abort","replay":"save input","instrumentation":"bounds checks","build":"debug"}
+  },
+  {
+    "id":"performance","version":1,"title":"Measured workload",
+    "applicability":"A product requirement defines a metric and a comparison rule for a repeatable workload.",
+    "instructions":"Record the environment and workload before measurement. Include units and a comparison rule from the product contract or baseline. A stress run on its own establishes no performance threshold.",
+    "required":["metric","workload","environment","comparison"],"example":{"metric":"latency in ms","workload":"100 local requests","environment":"one idle worker","comparison":"p95 below 20 ms"}
+  },
+  {
+    "id":"schedule","version":1,"title":"Controlled event order",
+    "applicability":"Two or more actors contend for a resource or repeat a decision.",
+    "instructions":"Preserve each actor's event order. Enumerate feasible orders when cheap, else choose conflict and control orders and record omissions. Use observed pause and resume signals. Check allowable outcomes and a later independent read.",
+    "required":["actors","pause","orders","allowed"],"example":{"actors":["A","B"],"pause":"A before commit","orders":["A1 B1 A2","A1 A2 B1"],"allowed":"B sees only committed writes"}
+  }
+]

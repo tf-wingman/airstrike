@@ -1,0 +1,86 @@
+[
+  {
+    "id":"direct","version":1,"title":"Direct call",
+    "boundaries":["function","component"],
+    "methods":["example","boundary","decision_table","workflow","recovery","reference","metamorphic","fuzz","performance","schedule"],
+    "observations":["return","state","resource","metric"],
+    "tools":"pytest or cargo test with an importable build.",
+    "fixtures":"Fresh in-process state and controlled neighbors.",
+    "collection":"Collect exact function IDs and parameters with the native runner.",
+    "execution":"Call the entry point on the selected build. Use controlled hooks for failures or interleaving.",
+    "evidence":"Record the return value, exception or inspected state at each assertion.",
+    "cleanup":"Release handles and restore process state before another variant."
+  },
+  {
+    "id":"cli","version":1,"title":"Command",
+    "boundaries":["process","component"],
+    "methods":["example","boundary","decision_table","workflow","recovery","reference","metamorphic","fuzz","performance"],
+    "observations":["output","state","saved","resource","metric"],
+    "tools":"pytest or cargo test with process control and the selected executable.",
+    "fixtures":"A disposable working directory, explicit environment and isolated data.",
+    "collection":"Collect the wrapper test ID for each command and variant.",
+    "execution":"Invoke the executable with explicit arguments. Read any saved state in a fresh process.",
+    "evidence":"Record exit status, relevant output, resulting state and prohibited writes independently.",
+    "cleanup":"Stop owned children and remove disposable data after checking release."
+  },
+  {
+    "id":"service","version":1,"title":"Service request",
+    "boundaries":["interface","integration"],
+    "methods":["example","boundary","decision_table","workflow","recovery","reference","metamorphic","performance","schedule"],
+    "observations":["request","reply","state","saved","metric"],
+    "tools":"pytest, cargo test or Playwright Test with a client for the actual interface.",
+    "fixtures":"A controlled service, isolated records and separate user sessions.",
+    "collection":"Collect native request tests with role and variant IDs.",
+    "execution":"Send the request. Observe item results and read persistent effects in a separate session.",
+    "evidence":"Capture request fields, reply, item outcomes and fresh state at the required times.",
+    "cleanup":"Remove owned records and stop only services started for this test."
+  },
+  {
+    "id":"browser","version":1,"title":"Browser journey",
+    "boundaries":["browser","user journey"],
+    "methods":["example","boundary","decision_table","workflow","reference","metamorphic","performance"],
+    "observations":["rendered","request","reply","metric"],
+    "tools":"Playwright Test with the selected browser and a reachable page.",
+    "fixtures":"An isolated browser context per actor, test accounts and seeded records.",
+    "collection":"Collect browser project, file, test title and parameter identity.",
+    "execution":"Drive the real page and observe submitted values. Use a separate independent read for persistence claims.",
+    "evidence":"Record the action, submitted fields, response and visible outcome. A success message cannot establish a commit.",
+    "cleanup":"Remove created records, close contexts and release accounts."
+  },
+  {
+    "id":"worker","version":1,"title":"Controlled worker or cluster",
+    "boundaries":["worker","cluster"],
+    "methods":["example","boundary","decision_table","workflow","recovery","reference","metamorphic","performance","schedule"],
+    "observations":["state","saved","order","effects","resource","metric"],
+    "tools":"pytest or cargo test with control of owned workers and event barriers.",
+    "fixtures":"Disposable queues or nodes, isolated storage and an independent observer.",
+    "collection":"Collect the coordinating test ID and the intended event order.",
+    "execution":"Wait for a named checkpoint. Inject the selected interruption or resume a competing actor. Use a justified deadline.",
+    "evidence":"Record the observed order, external effect count and fresh state before and after recovery.",
+    "cleanup":"Release barriers, stop owned workers and confirm resource release before reusing a target."
+  },
+  {
+    "id":"package","version":1,"title":"Installed artifact",
+    "boundaries":["installation","upgrade","compatibility"],
+    "methods":["example","boundary","decision_table","workflow","recovery","reference","performance"],
+    "observations":["installation","output","state","saved","resource","metric"],
+    "tools":"pytest or cargo test with an authorized disposable host and package tooling.",
+    "fixtures":"Identified start and target packages, supported host and disposable user data.",
+    "collection":"Collect wrapper IDs and resolve exact host and package variants.",
+    "execution":"Exercise the selected install, update, rollback or removal path. Reopen retained data on the actual target.",
+    "evidence":"Record artifact identity, installed version, host capabilities and compatibility observations.",
+    "cleanup":"Restore the disposable environment and report any unreleased resource."
+  },
+  {
+    "id":"manual","version":1,"title":"Assigned human observation",
+    "boundaries":["physical interaction","human judgment"],
+    "methods":["example","boundary","decision_table","workflow","reference"],
+    "observations":["human","rendered","output","installation"],
+    "tools":"An assigned observer with access to the selected target.",
+    "fixtures":"Identified target, initial state and explicit comparison rule.",
+    "collection":"List assigned manual checks by case revision and variant.",
+    "execution":"Ask the assigned person to perform the action and record the observed result.",
+    "evidence":"Identify observer, time, action, observation and evidence. Leave unanswered checks unverified.",
+    "cleanup":"Give the observer explicit recovery steps and record completion."
+  }
+]
