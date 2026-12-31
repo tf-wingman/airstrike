@@ -175,7 +175,8 @@ fn maintenance_view(run: &Run) -> Value {
         .flat_map(|r| &r.results)
         .map(identities)
         .collect();
-    json!({"id":run.id, "source_revision":run.source_revision, "test_revision":run.test_revision,
+    json!({"id":run.id, "generation":run.generation,
+        "source_revision":run.source_revision, "test_revision":run.test_revision,
         "selection":{"purpose":run.selection.purpose}, "result":{"results":rows}})
 }
 

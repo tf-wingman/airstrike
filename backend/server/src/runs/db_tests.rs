@@ -225,6 +225,7 @@ async fn manual_evidence_updates_the_report_but_never_the_design(db: PgPool) {
     let context = super::maintenance_context(&f.app, f.project, run_id)
         .await
         .unwrap();
+    assert_eq!(context["current"]["generation"], saved["generation"]);
     assert!(!context.to_string().contains("Visible page"));
     let out = f.repo.output_dir(id).unwrap();
     let report = fs::read(out.join("v2/report.html")).unwrap();
