@@ -42,6 +42,8 @@ pub(super) struct Run {
     selection: DbJson<Selection>,
     targets: DbJson<Vec<Build>>,
     journey_sources: DbJson<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    case_titles: Option<DbJson<BTreeMap<String, String>>>,
     progress: Option<DbJson<Progress>>,
     pub error: String,
     parser_revision: String,
@@ -63,6 +65,13 @@ async fn load(app: &App, project: Uuid, id: Option<Uuid>) -> Result<Vec<Run>> {
                 r.frozen->'campaign'->'targets' AS targets, r.generation, p.counts,
                 COALESCE(r.frozen->'meta'->'journey_sources','{}'::jsonb) AS journey_sources,
                 COALESCE(p.parser_revision,'') AS parser_revision,
+                CASE WHEN $3::uuid IS NOT NULL THEN (
+                    SELECT jsonb_object_agg(c->>'id', c->>'title')
+                    FROM jsonb_array_elements(r.frozen#>'{campaign,cases}') c
+                    WHERE c->>'id' IN (
+                        SELECT s->>'case_id' FROM jsonb_array_elements(r.selection->'selected') s
+                    )
+                ) END AS case_titles,
                 CASE WHEN $3::uuid IS NOT NULL THEN p.result END AS result
          FROM execution.run r LEFT JOIN execution.report p ON p.run_id=r.id AND p.generation=r.generation
          WHERE r.account_id=$1 AND r.project_id=$2 AND ($3 IS NULL OR r.id=$3)

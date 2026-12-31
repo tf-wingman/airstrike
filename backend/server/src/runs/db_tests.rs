@@ -233,7 +233,12 @@ async fn case_links_compare_the_viewed_setup_and_fixture_before_picking_a_run(db
     ]);
     let first = f.post("/runs", selection).await;
     let first_id = first["id"].as_str().unwrap();
-    f.done(&format!("/runs/{first_id}")).await;
+    let detail = f.done(&format!("/runs/{first_id}")).await;
+    assert_eq!(
+        detail["case_titles"],
+        json!({"read":"Read","journey.view":"View"})
+    );
+    assert!(f.get("/runs").await[0].get("case_titles").is_none());
     let observed = json!({
         "generation":1,"case_id":"read","revision":1,"variant_id":"default","target":"local",
         "attempt":1,"check_id":"value","action":"Read the page","actual":42,
@@ -258,6 +263,7 @@ async fn case_links_compare_the_viewed_setup_and_fixture_before_picking_a_run(db
     assert_eq!(stale[0]["matches_design"], false);
     assert_eq!(f.get(journey).await[0]["matches_design"], false);
     let second = f.post("/runs", f.selection()).await;
+    assert_eq!(second["case_titles"], json!({"read":"Read"}));
     let second_id = second["id"].as_str().unwrap();
     f.done(&format!("/runs/{second_id}")).await;
     let current = f.get(links).await;
