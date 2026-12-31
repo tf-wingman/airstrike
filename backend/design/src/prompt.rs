@@ -5,6 +5,7 @@ use std::path::Path;
 use airstrike_assessment::{
     Assessment,
     evidence::{add_task_sources, current_assessment, extract},
+    interfaces::{add_entrypoints, declarations},
 };
 use airstrike_cases::{CASE_SCHEMA, Case, PROCEDURE_SCHEMA, Procedure};
 use airstrike_discovery::{Inventory, Options, scan};
@@ -153,6 +154,12 @@ impl Evidence {
                 anchors.entry(path).or_default().insert(line);
             }
         }
+        let assigned = operations
+            .iter()
+            .flat_map(|op| &op.surface_ids)
+            .chain(items.iter().flat_map(|row| &row.surface_ids))
+            .collect();
+        add_entrypoints(&self.files, &assigned, &mut anchors);
         add_task_sources(
             &self.files,
             &self.assessment,
@@ -174,6 +181,7 @@ impl Evidence {
         }
         json!({
             "assignments":batch,"prior_revisions":previous,"operations":operations,"answers":answers,
+            "declarations":declarations(&operations, &self.files),
             "source_excerpts":sources,"omitted_sources":omitted
         })
     }
@@ -311,6 +319,33 @@ mod tests {
         assert_eq!(data["methods"].as_array().unwrap().len(), 1);
         assert_eq!(data["implementations"][0]["id"], "direct");
         assert_eq!(data["case_schema"]["additionalProperties"], false);
+    }
+
+    #[test]
+    fn designer_can_resolve_a_public_interface_outside_the_operation_citations() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("labels.rs"), "pub fn rename(name: &str) -> usize {\n    name.len()\n}\n#[cfg(test)]\nmod tests { fn withheld() {} }").unwrap();
+        std::fs::write(root.join("other.rs"), "pub fn unrelated() {}").unwrap();
+        let files = scan(root, &Options::default()).unwrap();
+        let surface = files.surfaces.iter().find(|s| s.name == "rename").unwrap();
+        let operation = Operation {
+            id: "rename".into(),
+            surface_ids: vec![surface.id.clone()],
+            ..Default::default()
+        };
+        let evidence = Evidence {
+            assessment: Assessment {
+                operations: vec![operation],
+                ..Default::default()
+            },
+            files,
+        };
+        let input = evidence.work(Some(root), &[work()], &BTreeMap::new());
+        assert_eq!(input["declarations"]["assigned"][0]["symbol"], "rename");
+        let excerpts = input["source_excerpts"].to_string();
+        assert!(excerpts.contains("name.len()"));
+        assert!(!excerpts.contains("withheld") && !excerpts.contains("unrelated"));
     }
 
     #[test]
