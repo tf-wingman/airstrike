@@ -53,3 +53,20 @@ it('keeps missing actual distinct from null and records a manual judgment on the
     actual: null, evidence: 'Station log', action: 'Reload', judgment: false,
   })
 })
+
+it('rejects an unsafe JSON observation and preserves its original digits when the operator chooses text', async () => {
+  const user = userEvent.setup()
+  const manual = { ...attempt().checks[0], actual: undefined, manual_by: 'Operator' }
+  const observe = vi.fn().mockResolvedValue(undefined)
+  render(<Attempts result={{ ...result, attempts: [attempt({ checks: [manual] })] }} evidenceUrl={String} observe={observe} />)
+  await user.click(screen.getByText(/Record manual check/))
+  await user.type(screen.getByLabelText('Action performed'), 'Read serial')
+  await user.type(screen.getByLabelText('Actual observation'), '9007199254740993')
+  await user.type(screen.getByLabelText('Evidence or reference'), 'Station log')
+  await user.click(screen.getByRole('button', { name: 'Save observation' }))
+  expect(screen.getByRole('alert').textContent).toContain('outside the safe range')
+  expect(observe).not.toHaveBeenCalled()
+  await user.selectOptions(screen.getByLabelText('Value type'), 'text')
+  await user.click(screen.getByRole('button', { name: 'Save observation' }))
+  expect(observe).toHaveBeenCalledWith(expect.objectContaining({ actual: '9007199254740993' }))
+})

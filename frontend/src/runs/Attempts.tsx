@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Download } from 'lucide-react'
+import { parseJson } from '../json'
 import type { ResolvedCase } from '../suites/records'
 import { Status } from './Status'
 import type { Attempt, CheckResult, Observation, VariantResult } from './results'
@@ -41,9 +42,9 @@ function ManualCheck({ result, attempt, check, observe, onDraft }: CheckProps & 
     let actual: unknown = input
     if (type === 'json') {
       try {
-        actual = JSON.parse(input)
-      } catch {
-        setError('Enter a JSON value or select Text.')
+        actual = parseJson(input)
+      } catch (error) {
+        setError(error instanceof RangeError ? error.message : 'Enter a JSON value or select Text.')
         return
       }
     }
