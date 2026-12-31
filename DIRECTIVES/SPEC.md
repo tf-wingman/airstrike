@@ -25,6 +25,20 @@ AirStrike orchestrates runtime agents to analyze products, author and maintain t
 
 Runtime playbooks contain the prompts, guiding questions, context and instructions that steer these agents. Each playbook has a lowercase name and lives in the module that uses it, under version control alongside that module’s code. There is no central playbook directory.
 
+## Product assessment
+
+AirStrike agents assess each product along five independent dimensions to decide what to test, which methods to use and how much testing is justified.
+
+| Dimension | Guiding question |
+|---|---|
+| Functionality | What does the product do, and what behavior does it guarantee? |
+| Product stage | How mature is the product? |
+| Intended users | Who uses the product, for what purpose and how much do they rely on it? |
+| Operating environment | Where and under what conditions does the product operate? |
+| Risk | What can realistically go wrong, and what consequences does the evidence support? |
+
+Agents ground each assessment in available evidence and mark unsupported conclusions as unknown.
+
 ## Testing method inventory
 
 AirStrike maintains a defined inventory of supported software testing methods. Agents analyze the target and any available source code to determine which methods apply and select which to use. Users can activate additional methods from the inventory.
