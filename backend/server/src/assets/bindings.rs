@@ -307,7 +307,14 @@ mod tests {
         let original = design_digest(&repo, &bound, "read")?;
         assert_eq!(original.len(), 64);
         assert_eq!(unchanged.design_digests["read"], original);
-        assert!(!unchanged.design_digests.contains_key("journey.view"));
+        let journey_design = &unchanged.design_digests["journey.view"];
+        assert_eq!(journey_design.len(), 64);
+        assert_eq!(
+            Tree::load(&repo, Some(bound.clone()), Decisions::new())?
+                .design_digests
+                .get("journey.view"),
+            Some(journey_design)
+        );
         assert_eq!(unchanged.accepted["read"], 1);
         assert_eq!(unchanged.bindings.len(), 2);
         repo.commit(
@@ -317,6 +324,11 @@ mod tests {
             &[journey("Different outcome")],
         )?;
         let independent = load()?;
+        assert_ne!(
+            independent.design_digests.get("journey.view"),
+            Some(journey_design)
+        );
+        assert_eq!(independent.design_digests["read"], original);
         assert_eq!(independent.bindings.len(), 1);
         assert_eq!(independent.bindings[0].case_id, "read");
         assert_eq!(independent.accepted["read"], 1);
@@ -338,6 +350,10 @@ mod tests {
             )?;
             let stale = load()?;
             assert_ne!(stale.design_digests.get("read"), Some(&original));
+            assert_ne!(
+                stale.design_digests.get("journey.view"),
+                Some(journey_design)
+            );
             assert!(stale.accepted.is_empty());
             assert!(stale.bindings.is_empty(), "{:?}", stale.bindings);
             assert!(

@@ -7,6 +7,7 @@ use airstrike_repo::Repo;
 use airstrike_runner::{Binding, RunProfile};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use super::{bindings, design, edit};
 
@@ -149,7 +150,10 @@ impl Tree {
                     .insert(id.clone(), procedure.id.clone());
             }
             match self.journey(procedure, &id, &conflicts) {
-                Ok(case) => self.journeys.push(case),
+                Ok((case, digest)) => {
+                    self.design_digests.insert(id, digest);
+                    self.journeys.push(case);
+                }
                 Err(error) => self.journey_gap(id, procedure.id.clone(), &error),
             }
         }
@@ -160,11 +164,15 @@ impl Tree {
         procedure: &Procedure,
         id: &str,
         conflicts: &BTreeSet<String>,
-    ) -> Result<Case> {
+    ) -> Result<(Case, String)> {
         ensure!(
             !conflicts.contains(id),
             "Execution ID {id} conflicts with another record."
         );
+        // The writer can replace stale code even when the procedure number
+        // is unchanged. Include ordered, fixed-width input fingerprints.
+        let mut digest = Sha256::new();
+        digest.update(serde_json::to_vec(procedure)?);
         for (index, step) in procedure.steps.iter().enumerate() {
             let source = self
                 .cases
@@ -185,8 +193,12 @@ impl Tree {
             {
                 anyhow::bail!("Source case {}: {}", source.id, problem.message);
             }
+            digest.update(&self.design_digests[&source.id]);
         }
-        procedure.execution_case(&self.cases)
+        Ok((
+            procedure.execution_case(&self.cases)?,
+            format!("{:x}", digest.finalize()),
+        ))
     }
 
     fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) {
