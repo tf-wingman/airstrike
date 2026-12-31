@@ -250,13 +250,13 @@ impl Review {
         }
     }
 
-    async fn ask(&self, ctx: &Stage) -> Result<Vec<String>> {
+    async fn ask(&self, ctx: &Stage, position: usize, total: usize) -> Result<Vec<String>> {
         let offered: Vec<_> = self.stale.values().collect();
         let schema = json!({"type":"object","additionalProperties":false,"required":["procedures"],
             "properties":{"procedures":{"type":"array","items":{"type":"string"}}}});
         let result = ctx
             .ask(
-                "link-procedures",
+                &format!("procedure group {position} of {total}"),
                 INSTRUCTIONS,
                 &json!({"procedure_schema":serde_json::from_str::<Value>(PROCEDURE_SCHEMA)?}),
                 &json!({"cases":self.cases,"stale":offered}),
@@ -280,15 +280,15 @@ pub(crate) async fn review(ctx: &Stage, plan: &Plan, delivery: &mut Delivery) ->
             .into_iter()
             .filter(|g| !delivery.index.reviewed_groups.contains(&g.key))
             .collect();
+        let total = pending.len();
         let mut jobs = ordered(
             ctx.project.parallel,
-            pending
-                .into_iter()
-                .take(ctx.remaining())
-                .map(|group| async move {
-                    let reply = group.ask(ctx).await;
+            pending.into_iter().take(ctx.remaining()).enumerate().map(
+                |(index, group)| async move {
+                    let reply = group.ask(ctx, index + 1, total).await;
                     (group, reply)
-                }),
+                },
+            ),
         );
         while let Some((mut group, response)) = jobs.next().await {
             ensure!(!ctx.stopped(), "Procedure review stopped.");
@@ -334,6 +334,14 @@ mod tests {
     use tokio::sync::mpsc;
 
     fn context(path: &Path, turns: usize) -> Stage {
+        context_with_events(path, turns, mpsc::unbounded_channel().0)
+    }
+
+    fn context_with_events(
+        path: &Path,
+        turns: usize,
+        events: mpsc::UnboundedSender<airstrike_harness::Event>,
+    ) -> Stage {
         Stage::new(
             "describe",
             Project {
@@ -346,7 +354,7 @@ mod tests {
             Value::Null,
             Client::new(path).program(path.join("no-model")),
             turns,
-            mpsc::unbounded_channel().0,
+            events,
         )
     }
 
@@ -421,6 +429,19 @@ mod tests {
         .unwrap();
         assert_eq!(procedures.len(), 1);
         procedures.pop().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_failed_review_names_the_group_after_family_drafting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let ctx = context_with_events(tmp.path(), 1, tx);
+        let (plan, mut delivery) = pair(&ctx);
+        review(&ctx, &plan, &mut delivery).await.unwrap();
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(airstrike_harness::Event::Failed { item, .. }) if item == "procedure group 1 of 1"
+        ));
     }
 
     #[tokio::test]
