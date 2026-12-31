@@ -242,6 +242,8 @@ fn is_source(name: &str) -> bool {
             | "dart"
             | "zig"
             | "vue"
+            | "slint"
+            | "qml"
             | "svelte"
     )
 }
@@ -385,6 +387,8 @@ mod tests {
             "dist/app",
             "vendor/ui/css",
             "src/password.rs",
+            "ui/change-password.slint",
+            "ui/reset-token.qml",
             "tests/test_secret.py",
         ] {
             assert!(!credential_path(path), "{path}");
