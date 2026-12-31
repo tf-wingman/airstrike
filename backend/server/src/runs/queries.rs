@@ -159,8 +159,14 @@ pub(super) async fn case_results(
     Query(filter): Query<Filter>,
 ) -> Result<Json<Vec<Value>>> {
     let (revision, digests) = viewed_design(&app, project, &filter).await?;
+    // Extract each digest map once. Reading frozen (the entire campaign) for
+    // each variant would repeatedly decompress all case records in that run.
     let values = sqlx::query_scalar(
-        "SELECT DISTINCT ON (v->>'case_id', v->>'revision', v->>'variant_id', v->>'target')
+        "WITH runs AS MATERIALIZED (
+            SELECT id, created_at, generation, test_revision, frozen->'design_digests' AS digests
+            FROM execution.run WHERE account_id=$1 AND project_id=$2 AND generation > 0
+         )
+         SELECT DISTINCT ON (v->>'case_id', v->>'revision', v->>'variant_id', v->>'target')
             jsonb_build_object(
                 'case_id',v->>'case_id', 'revision',v->'revision', 'variant_id',v->>'variant_id',
                 'target',v->>'target', 'outcome',v->>'outcome', 'test_revision',r.test_revision,
@@ -168,17 +174,16 @@ pub(super) async fn case_results(
                 'run_id',r.id, 'created_at',r.created_at, 'attempt',COALESCE(
                     (SELECT min((a->>'attempt')::bigint) FROM jsonb_array_elements(v->'attempts') a
                      WHERE a->>'outcome'='failed'), (v->'attempts'->-1->>'attempt')::bigint, 0))
-         FROM execution.run r JOIN execution.report p ON (p.run_id,p.generation)=(r.id,r.generation)
+         FROM runs r JOIN execution.report p ON (p.run_id,p.generation)=(r.id,r.generation)
          CROSS JOIN LATERAL jsonb_array_elements(p.result->'results') v
          CROSS JOIN LATERAL (
              SELECT COALESCE(
-                 r.frozen->'design_digests'->>(v->>'case_id') = $5::jsonb->>(v->>'case_id'),
-                 NOT (r.frozen ? 'design_digests') AND r.test_revision=$6
+                 r.digests->>(v->>'case_id') = $5::jsonb->>(v->>'case_id'),
+                 r.digests IS NULL AND r.test_revision=$6
                     AND $5::jsonb ? (v->>'case_id')
              ) AS matches_design
          ) proof
-         WHERE r.account_id=$1 AND r.project_id=$2
-           AND ($3::text IS NULL OR v->>'case_id'=$3)
+         WHERE ($3::text IS NULL OR v->>'case_id'=$3)
            AND ($4::bigint IS NULL OR (v->>'revision')::bigint=$4)
          ORDER BY v->>'case_id', v->>'revision', v->>'variant_id', v->>'target',
                   proof.matches_design DESC, r.created_at DESC, r.id DESC",
