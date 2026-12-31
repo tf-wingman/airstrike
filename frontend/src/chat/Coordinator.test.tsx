@@ -41,6 +41,14 @@ it('retains unsent text on collapse and isolates conversations by product', asyn
   expect(get).toHaveBeenLastCalledWith('/api/projects/two/chat', expect.any(AbortSignal))
 })
 
+it('offers run-specific questions only when a run is selected', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue([])
+  const {rerender} = render(<Coordinator {...props} page="runs" context={{}} />)
+  await screen.findByRole('button', {name: 'Which runs need review?'})
+  rerender(<Coordinator {...props} page="runs" context={{run: 'campaign'}} />)
+  expect(screen.getByRole('button', {name: 'What did this run verify?'})).toBeTruthy()
+})
+
 it('sends the preview only for the selected record, and supports multi-line input', async () => {
   const user = userEvent.setup()
   const image = 'data:image/png;base64,payload'

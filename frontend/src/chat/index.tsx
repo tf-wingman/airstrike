@@ -11,7 +11,10 @@ function suggestions({page, context}: ChatProps) {
   if (context.variant) return ['What does this variant verify?', 'Which check would catch a regression?']
   if (context.case_id) return ['Explain this case.', 'Which expected results are missing?']
   if (page === 'suites') return ['What do these suites cover?', 'Which cases need review?']
-  if (page === 'runs') return ['What stopped this run?', 'Which checks still need evidence?']
+  if (page === 'runs') return [
+    context.run ? 'What did this run verify?' : 'Which runs need review?',
+    'Which checks still need evidence?',
+  ]
   return ['What risks does the plan cover?', 'What is outside the test scope?']
 }
 
