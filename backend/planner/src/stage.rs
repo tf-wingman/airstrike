@@ -152,6 +152,13 @@ fn facts_key(ctx: &Stage, op: &Operation, assessment: &Assessment) -> String {
     crate::key(&[&data.to_string()])
 }
 
+fn identity_labels(row: &Obligation) -> Value {
+    json!({
+        "operation_id":row.operation_id, "actor":row.actor, "variant":row.variant,
+        "initial_state":row.initial_state, "event":row.event, "observation":row.observation
+    })
+}
+
 /// Offer a complete check only for matching facts. Other required checks in this
 /// assignment supply identity labels for a fresh decision, without stale claims.
 fn prior_context<'a>(
@@ -176,13 +183,32 @@ fn prior_context<'a>(
         {
             reusable.push(row);
         } else if row.required {
-            required_identities.push(json!({
-                "operation_id":row.operation_id, "actor":row.actor, "variant":row.variant,
-                "initial_state":row.initial_state, "event":row.event, "observation":row.observation
-            }));
+            required_identities.push(identity_labels(row));
         }
     }
     (reusable, required_identities)
+}
+
+/// Mention an earlier condition only when exactly one task now owns the old
+/// primary surface. Never let another task inherit the decision or the result.
+fn regrouped_hints(ops: &[&Operation], all: &[Operation], prior: &[Obligation]) -> Vec<Value> {
+    let surfaces: BTreeSet<_> = ops.iter().flat_map(|op| &op.surface_ids).collect();
+    prior
+        .iter()
+        .filter(|row| row.required && surfaces.contains(&row.operation_id))
+        .filter_map(|row| {
+            let mut owners = all
+                .iter()
+                .filter(|op| op.surface_ids.contains(&row.operation_id));
+            let owner = owners.next()?;
+            (owner.id != row.operation_id && owners.next().is_none()).then(|| {
+                json!({
+                    "current_operation": owner.id,
+                    "previous_labels": identity_labels(row)
+                })
+            })
+        })
+        .collect()
 }
 
 /// Resolve the assessment's opaque IDs before asking which interface can
@@ -270,6 +296,7 @@ async fn propose(
         "operations":ops, "answers":answers, "reusable":reusable,
         "declarations":declarations(ops, inventory),
         "required_identities":required_identities,
+        "regrouped_hints":regrouped_hints(ops, &assessment.operations, prior),
         "existing_access":existing.access, "upstream_candidates":offered,
         "upstream_suites":suite_findings(existing, &offered),
         "unavailable_companions":unavailable_companions(existing),
@@ -845,6 +872,35 @@ mod tests {
         assert!(input[2].required);
         assert_eq!(input[2].decision, "needs_decision");
         assert!(input[2].reason.contains("does not list"));
+    }
+
+    #[test]
+    fn only_the_unique_new_owner_sees_the_earlier_labels() {
+        let edit = Operation {
+            id: "edit".into(),
+            surface_ids: vec!["edit".into(), "save".into(), "format".into()],
+            ..Default::default()
+        };
+        let copy = Operation {
+            id: "copy".into(),
+            surface_ids: vec!["copy".into(), "format".into()],
+            ..Default::default()
+        };
+        let mut prior =
+            ["edit", "save", "format", "copy", "removed", "save"].map(|id| Obligation {
+                operation_id: id.into(),
+                required: true,
+                expected: "previous expectation".into(),
+                ..Default::default()
+            });
+        prior.last_mut().unwrap().required = false;
+        let ops = [edit, copy];
+        let hints = regrouped_hints(&[&ops[0]], &ops, &prior);
+        assert_eq!(hints.len(), 1);
+        assert_eq!(hints[0]["current_operation"], "edit");
+        assert_eq!(hints[0]["previous_labels"], identity_labels(&prior[1]));
+        assert!(!hints[0].to_string().contains("previous expectation"));
+        assert!(regrouped_hints(&[&ops[1]], &ops, &prior).is_empty());
     }
 
     #[test]
