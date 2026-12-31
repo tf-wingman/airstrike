@@ -1,0 +1,271 @@
+//! Run with cargo test -p airstrike-executor --test native -- --ignored.
+//! These are disposable fixtures. No product checkout or database is required.
+#![cfg(target_os = "linux")]
+
+use airstrike_executor::{
+    Campaign, Control, Outcome::*, RunResult, Start, Target, Workspace, execute, read_checkpoint,
+};
+use serde_json::{Value, json};
+use std::{fs, path::Path, time::Duration};
+use tokio::sync::{mpsc, watch};
+
+fn workspace() -> (tempfile::TempDir, Workspace, Campaign) {
+    let root = tempfile::tempdir().unwrap();
+    let tests = root.path().join("tests");
+    let output = root.path().join("output");
+    fs::create_dir(&tests).unwrap();
+    fs::create_dir(&output).unwrap();
+    let mut target = Target::local("app-1");
+    target.resources.push("shared".into());
+    let campaign = serde_json::from_value(json!({
+        "run_id":"campaign","test_revision":"tests-1","source_revision":"app-1",
+        "cases":[],"bindings":[],"profiles":[],"selected":[],"targets":[target],
+        "limits":{"timeout_secs":60,"runner_secs":90,"parallel":2}
+    }))
+    .unwrap();
+    (root, Workspace::new(tests, None, output), campaign)
+}
+
+fn add(c: &mut Campaign, name: &str, native: &str, mut profile: Value) {
+    profile["id"] = json!(name);
+    profile["schema_version"] = json!(1);
+    c.profiles.push(serde_json::from_value(profile).unwrap());
+    c.selected
+        .push(serde_json::from_value(json!({"case_id":name,"variant_id":"default"})).unwrap());
+    c.cases.push(
+        serde_json::from_value(json!({
+            "schema_version":1,"id":name,"revision":1,"title":name,"suite_id":"devices",
+            "variants":[{"id":"default"}],"steps":[{"id":"read","checks":[
+                {"id":"value","comparison":"eq","expected":42}
+            ]}]
+        }))
+        .unwrap(),
+    );
+    c.bindings.push(
+        serde_json::from_value(json!({"case_id":name,"revision":1,"variant_id":"default",
+        "profile_id":name,"native_id":native,"check_ids":["value"]}))
+        .unwrap(),
+    );
+}
+
+fn file(dir: &Path, name: &str, data: &str) {
+    let path = dir.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, data).unwrap();
+}
+
+async fn run(c: &Campaign, ws: &Workspace, start: Start) -> (RunResult, usize) {
+    let (_control, rx) = watch::channel(Control::Run);
+    let (tx, mut progress) = mpsc::unbounded_channel();
+    let result = execute(c.clone(), ws.clone(), start, rx, tx).await.unwrap();
+    let mut parallel = 0;
+    while let Some(p) = progress.recv().await {
+        parallel = parallel.max(p.active.len());
+        assert!(p.active.len() <= c.limits.parallel);
+        assert!(p.completed <= p.total);
+    }
+    assert_eq!(read_checkpoint(c, ws).unwrap(), result);
+    (result, parallel)
+}
+
+const PYTHON: &str = r#"
+from pathlib import Path
+import json, os, time
+shared = Path(os.environ["AIRSTRIKE_RESOURCE"]) / "shared"
+
+def event(request, value):
+    with open(os.environ["AIRSTRIKE_EVENTS"], "a") as stream:
+        print(json.dumps(dict(native_id=request.node.nodeid, step_id="read",
+            check_id="value", actual=value, outcome="passed" if value == 42 else "failed")), file=stream)
+
+def test_create(request):
+    (shared / "value").write_text("42")
+    event(request, 42)
+
+def test_read(request):
+    event(request, int((shared / "value").read_text()))
+
+def test_bad(request):
+    event(request, 43)
+    assert 43 == 42
+
+def test_wait(request):
+    event(request, 43)
+    (shared / "ready").touch()
+    time.sleep(30)
+
+def test_outside():
+    raise AssertionError("not selected")
+"#;
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest, Cargo and Playwright Test"]
+async fn one_campaign_crosses_runners_and_releases_a_shared_fixture() {
+    let (_root, ws, mut c) = workspace();
+    file(&ws.tests, "test_api.py", PYTHON);
+    add(
+        &mut c,
+        "prepare",
+        "test_api.py::test_create",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    add(
+        &mut c,
+        "consumer",
+        "test_api.py::test_read",
+        json!({"runner":"pytest","resources":["shared"],"depends_on":["prepare"]}),
+    );
+    file(
+        &ws.tests,
+        "lib/Cargo.toml",
+        "[package]\nname='example'\nversion='1.0.0'\nedition='2024'\n",
+    );
+    file(
+        &ws.tests,
+        "lib/src/lib.rs",
+        r##"
+#[test] fn read() {
+    let event=r#"{"native_id":"read","step_id":"read","check_id":"value","actual":42,"outcome":"passed"}"#;
+    std::fs::write(std::env::var("AIRSTRIKE_EVENTS").unwrap(),event).unwrap();
+}
+#[test] fn read_other() {panic!("not selected");}
+"##,
+    );
+    add(
+        &mut c,
+        "unit",
+        "read",
+        json!({"runner":"cargo","args":["--manifest-path","lib/Cargo.toml"]}),
+    );
+    file(
+        &ws.tests,
+        "ui/playwright.config.js",
+        "module.exports={testDir:'.',projects:[{name:'browser'}]};",
+    );
+    file(
+        &ws.tests,
+        "ui/api.spec.js",
+        r#"
+const {test} = require('@playwright/test');
+test('view', async () => {
+    require('fs').appendFileSync(process.env.AIRSTRIKE_EVENTS,JSON.stringify({
+        native_id:'[browser] › api.spec.js › view',step_id:'read',check_id:'value',actual:42,outcome:'passed'
+    }));
+});
+test('outside',async()=>{throw Error('not selected')});
+"#,
+    );
+    add(
+        &mut c,
+        "browser",
+        "[browser] › api.spec.js › view",
+        json!({"runner":"playwright","args":["--config","ui/playwright.config.js"]}),
+    );
+    let (result, parallel) = run(&c, &ws, Start::New).await;
+    assert_eq!(parallel, 2);
+    assert_eq!(result.state, "completed");
+    assert_eq!(result.collected, 4, "{result:#?}");
+    assert!(result.discovered > result.collected);
+    assert!(result.issues.is_empty(), "{:?}", result.issues);
+    assert!(result.unknown.is_empty());
+    for row in &result.results {
+        assert_eq!(row.outcome, Passed, "{row:#?}");
+        let attempt = &row.attempts[0];
+        assert!(attempt.started);
+        assert_eq!(attempt.checks[0].actual, Some(json!(42)));
+        assert!(
+            attempt
+                .evidence
+                .iter()
+                .all(|path| ws.output.join(path).is_file())
+        );
+        if matches!(row.case_id.as_str(), "prepare" | "consumer") {
+            assert_eq!(attempt.cleanup, Some(Passed));
+        }
+    }
+    assert!(!ws.output.join(".executor/resource-shared").exists());
+}
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
+async fn user_retry_keeps_first_failure_and_does_not_repeat_passing_work() {
+    let (_root, ws, mut c) = workspace();
+    file(&ws.tests, "test_api.py", PYTHON);
+    add(
+        &mut c,
+        "fail",
+        "test_api.py::test_bad",
+        json!({"runner":"pytest"}),
+    );
+    add(
+        &mut c,
+        "pass",
+        "test_api.py::test_create",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    add(
+        &mut c,
+        "dependent",
+        "test_api.py::test_read",
+        json!({"runner":"pytest","depends_on":["fail"]}),
+    );
+    let (first, _) = run(&c, &ws, Start::New).await;
+    let (second, _) = run(&c, &ws, Start::Retry).await;
+    assert_eq!(second.results[0].outcome, Blocked);
+    assert_eq!(second.results[1].outcome, Failed);
+    assert_eq!(second.results[2].outcome, Passed);
+    assert_eq!(second.results[2], first.results[2]);
+    let attempts = &second.results[1].attempts;
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], first.results[1].attempts[0]);
+    assert_ne!(attempts[0].evidence, attempts[1].evidence);
+    assert_eq!(attempts[1].attempt, 2);
+    assert_eq!(second.collected, 2);
+}
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
+async fn pause_after_collection_then_stop_a_running_process_without_losing_a_failure() {
+    let (_root, ws, mut c) = workspace();
+    file(
+        &ws.tests,
+        "test_api.py",
+        &format!("{PYTHON}\ntime.sleep(0.3)\n"),
+    );
+    add(
+        &mut c,
+        "slow",
+        "test_api.py::test_wait",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    let (control, rx) = watch::channel(Control::Run);
+    let (tx, mut progress) = mpsc::unbounded_channel();
+    let task = tokio::spawn(execute(c, ws.clone(), Start::New, rx, tx));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while progress.recv().await.unwrap().active.is_empty() {}
+        control.send(Control::Pause).unwrap();
+        loop {
+            let p = progress.recv().await.unwrap();
+            if p.state == "paused" && p.active.is_empty() {
+                break;
+            }
+        }
+        assert!(ws.output.join("invocation-1/process.json").is_file());
+        assert!(!ws.output.join("invocation-2").exists());
+        control.send(Control::Run).unwrap();
+        while !ws.output.join(".executor/resource-shared/ready").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        control.send(Control::Stop).unwrap();
+        let result = task.await.unwrap().unwrap();
+        assert_eq!(result.state, "stopped");
+        assert_eq!(result.results[0].outcome, Failed, "{result:#?}");
+        assert_eq!(
+            result.results[0].attempts[0].checks[0].actual,
+            Some(json!(43))
+        );
+        assert!(!ws.output.join(".executor/resource-shared").exists());
+    })
+    .await
+    .unwrap();
+}
