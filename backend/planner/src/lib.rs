@@ -1,5 +1,6 @@
 //! Scope proposals use product evidence. Rust resolves overlap and assigns the budget.
 
+pub mod proposal;
 mod selection;
 pub use selection::select;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,7 @@ pub struct Budget {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
 pub struct Obligation {
     pub id: String,
     pub operation_id: String,

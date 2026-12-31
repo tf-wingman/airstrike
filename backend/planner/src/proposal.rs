@@ -1,0 +1,233 @@
+//! Model proposals never supply source links, case IDs, budget decisions or completion status.
+use crate::Obligation;
+use airstrike_assessment::Operation;
+use airstrike_discovery::ExistingTest;
+use airstrike_methods::{IMPLEMENTATIONS, METHODS};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+
+const CONDITIONS: &[&str] = &["include", "exclude", "defer", "needs_decision"];
+
+/// Strict output contract for one assignment, restricted to the offered operation IDs.
+pub fn schema(operations: &[&Operation]) -> Value {
+    let string_list = json!({"type":"array","items":{"type":"string"}});
+    let mut fields = json!({
+        "operation_id": {"type":"string","enum": operations.iter().map(|op| &op.id).collect::<Vec<_>>()},
+        "method": {"type":"string","enum": METHODS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
+        "implementation": {"type":"string","enum": IMPLEMENTATIONS.iter().map(|m| m.id.as_str()).chain([""]).collect::<Vec<_>>()},
+        "observations": string_list, "existing_tests": string_list,
+        "decision": {"type":"string","enum":CONDITIONS},
+        "required": {"type":"boolean"}, "direct_impact": {"type":"boolean"},
+        "consequence": {"type":"integer","enum":[1,2,3,4,5]},
+        "estimate_secs": {"type":["integer","null"]}
+    });
+    for field in [
+        "suite",
+        "actor",
+        "variant",
+        "initial_state",
+        "event",
+        "observation",
+        "expected",
+        "prohibited",
+        "risk",
+        "boundary",
+        "purpose",
+        "reason",
+        "activate_when",
+    ] {
+        fields[field] = json!({"type":"string"});
+    }
+    let required: Vec<_> = fields.as_object().unwrap().keys().collect();
+    json!({
+        "type":"object", "additionalProperties":false, "required":["obligations"],
+        "properties":{"obligations":{"type":"array","items":{
+            "type":"object", "additionalProperties":false,
+            "properties":fields, "required":required
+        }}}
+    })
+}
+
+/// Validate rows independently. An invalid proposal must not remove valid checks for other tasks.
+pub fn validate(
+    response: Value,
+    operations: &[&Operation],
+    offered: &[&ExistingTest],
+) -> Result<(Vec<Obligation>, Vec<String>)> {
+    let mut accepted = Vec::new();
+    let mut gaps = Vec::new();
+    let rows = response
+        .get("obligations")
+        .and_then(Value::as_array)
+        .context("Expected an array of scope obligations.")?;
+    for (index, row) in rows.iter().enumerate() {
+        match validate_one(row.clone(), operations, offered) {
+            Ok(proposal) => accepted.push(proposal),
+            Err(error) => gaps.push(format!("Skipped scope proposal {}. {error}", index + 1)),
+        }
+    }
+    for op in operations {
+        if !accepted.iter().any(|row| row.operation_id == op.id) {
+            gaps.push(format!("No valid scope decision for {}.", op.id));
+        }
+    }
+    Ok((accepted, gaps))
+}
+
+fn validate_one(
+    mut row: Value,
+    operations: &[&Operation],
+    offered: &[&ExistingTest],
+) -> Result<Obligation> {
+    let id = row["operation_id"]
+        .as_str()
+        .context("Missing operation ID.")?;
+    let op = operations
+        .iter()
+        .find(|op| op.id == id)
+        .context("Operation outside this assignment.")?;
+    for (name, value) in [
+        ("id", json!("")),
+        ("surface_ids", json!(op.surface_ids)),
+        ("evidence", json!(op.evidence)),
+        ("selected", json!(false)),
+        ("selection_reason", json!("")),
+    ] {
+        ensure!(row.get(name).is_none(), "The planner cannot set {name}.");
+        row[name] = value;
+    }
+    let mut res: Obligation = serde_json::from_value(row)?;
+    ensure!(
+        CONDITIONS.contains(&res.decision.as_str()),
+        "Invalid scope decision."
+    );
+    ensure!(!res.reason.trim().is_empty(), "A scope reason is required.");
+    ensure!(
+        (1..=5).contains(&res.consequence),
+        "Consequence must be 1–5."
+    );
+    ensure!(
+        res.existing_tests
+            .iter()
+            .all(|id| offered.iter().any(|test| test.id == *id)),
+        "Unknown or unauthorized upstream test."
+    );
+    if res.decision == "defer" {
+        ensure!(
+            !res.activate_when.trim().is_empty(),
+            "A deferred check needs a return condition."
+        );
+    }
+    if res.decision == "exclude" {
+        ensure!(
+            !res.required && !res.evidence.is_empty(),
+            "Exclusion requires evidence and cannot silently remove required work."
+        );
+    }
+    if res.decision == "include" {
+        ensure!(
+            [
+                &res.suite,
+                &res.actor,
+                &res.variant,
+                &res.initial_state,
+                &res.event,
+                &res.observation,
+                &res.risk,
+                &res.boundary,
+                &res.purpose
+            ]
+            .iter()
+            .all(|s| !s.trim().is_empty()),
+            "An included check needs conditions, observation, risk, boundary and purpose."
+        );
+        if res.expected.trim().is_empty()
+            || res.evidence.is_empty()
+            || matches!(op.basis.as_str(), "conflicting" | "unknown" | "")
+        {
+            res.decision = "needs_decision".into();
+            res.reason = format!("No agreed expectation for {}. {}", op.id, res.reason);
+            res.activate_when =
+                "Supply the missing expectation or resolve the disagreement.".into();
+        } else if op.basis == "current behavior" {
+            res.reason = format!("Current behavior. {}", res.reason);
+        }
+    }
+    Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proposal() -> Value {
+        json!({
+            "operation_id":"op_1","suite":"Rename","actor":"Owner","variant":"normal",
+            "initial_state":"Draft","event":"Save","observation":"New reader",
+            "expected":"Final","prohibited":"Unrelated changes","risk":"Silent loss",
+            "boundary":"service","method":"example","implementation":"service",
+            "observations":["saved"],"purpose":"merge","existing_tests":[],
+            "decision":"include","required":true,"consequence":4,"direct_impact":true,
+            "estimate_secs":2,"reason":"Check the new name after saving.","activate_when":""
+        })
+    }
+
+    #[test]
+    fn contract_requires_every_model_field_except_backend_facts() {
+        let op = Operation {
+            id: "op_1".into(),
+            ..Default::default()
+        };
+        let contract = schema(&[&op]);
+        let item = &contract["properties"]["obligations"]["items"];
+        let keys: Vec<_> = proposal().as_object().unwrap().keys().cloned().collect();
+        assert_eq!(item["required"], json!(keys));
+        assert_eq!(item["additionalProperties"], false);
+        assert_eq!(item["properties"]["operation_id"]["enum"], json!(["op_1"]));
+    }
+
+    #[test]
+    fn reject_provenance_injection_and_preserve_other_valid_checks() {
+        let op = Operation {
+            id: "op_1".into(),
+            basis: "contract".into(),
+            surface_ids: vec!["surface".into()],
+            evidence: vec!["spec:2".into()],
+            ..Default::default()
+        };
+        let another = Operation {
+            id: "op_2".into(),
+            ..Default::default()
+        };
+        let mut forged = proposal();
+        forged["evidence"] = json!(["made-up"]);
+        let mut hidden = proposal();
+        hidden["existing_tests"] = json!(["test_not_offered"]);
+        let mut foreign = proposal();
+        foreign["operation_id"] = json!("op_other");
+        let (records, gaps) = validate(
+            json!({"obligations":[proposal(),forged,hidden,foreign]}),
+            &[&op, &another],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].evidence, ["spec:2"]);
+        assert_eq!(records[0].surface_ids, ["surface"]);
+        assert_eq!(gaps.len(), 4);
+        assert!(gaps.iter().any(|s| s.contains("op_2")));
+    }
+
+    #[test]
+    fn unresolved_claims_stay_visible_without_becoming_executable() {
+        let op = Operation {
+            id: "op_1".into(),
+            basis: "conflicting".into(),
+            evidence: vec!["spec:2".into()],
+            ..Default::default()
+        };
+        let row = validate_one(proposal(), &[&op], &[]).unwrap();
+        assert_eq!(row.decision, "needs_decision");
+        assert!(row.required);
+    }
+}
