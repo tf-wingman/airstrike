@@ -193,27 +193,65 @@ fn isolate(spec: &Invocation, scratch: &TempDir, output: &Path) -> Result<Comman
     Ok(cmd)
 }
 
-// Tool roots are controlled by the worker installation. Do not mount HOME,
-// .cargo, .nvm, .rustup, the AirStrike checkout, or any user-level caches.
+fn bind_tool(cmd: &mut Command, source: PathBuf, destination: &str) -> Result<()> {
+    ensure!(
+        source.canonicalize()? == source,
+        "a tool mount contains a link"
+    );
+    cmd.arg("--ro-bind").arg(source).arg(destination);
+    Ok(())
+}
+
+// Keep Cargo's writable state ephemeral. Only a separately provisioned public
+// index and the matching archive cache are eligible for read-only mounts.
+fn public_registry(cmd: &mut Command, registry: &Path) -> Result<()> {
+    let index = registry.join("index");
+    if !index.try_exists()? {
+        return Ok(());
+    }
+    ensure!(
+        index.canonicalize()? == index,
+        "registry path contains a link"
+    );
+    for entry in fs::read_dir(index)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !name
+            .strip_prefix("index.crates.io-")
+            .is_some_and(|id| id.len() == 16 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            continue;
+        }
+        for category in ["index", "cache"] {
+            let source = registry.join(category).join(name);
+            if source.is_dir() {
+                bind_tool(
+                    cmd,
+                    source,
+                    &format!("/tmp/cargo/registry/{category}/{name}"),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+// The worker selects tool locations. No test profile can add host mounts.
 fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
     let home = env::home_dir().context("worker home unavailable")?;
     let install = home.join(".local/share/airstrike/tools");
     let python = install.join("bin/pytest").is_file();
     if python {
-        cmd.arg("--ro-bind")
-            .arg(install.join("lib"))
-            .arg("/tools/python/lib")
-            .arg("--ro-bind")
-            .arg(install.join("pyvenv.cfg"))
-            .arg("/tools/python/pyvenv.cfg")
-            .args([
-                "--symlink",
-                "/usr/bin/python3",
-                "/tools/python/bin/python3",
-                "--symlink",
-                "python3",
-                "/tools/python/bin/python",
-            ]);
+        bind_tool(cmd, install.join("lib"), "/tools/python/lib")?;
+        bind_tool(cmd, install.join("pyvenv.cfg"), "/tools/python/pyvenv.cfg")?;
+        cmd.args([
+            "--symlink",
+            "/usr/bin/python3",
+            "/tools/python/bin/python3",
+            "--symlink",
+            "python3",
+            "/tools/python/bin/python",
+        ]);
     }
 
     let rust = home
@@ -221,26 +259,21 @@ fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
         .join(format!("stable-{}-unknown-linux-gnu", env::consts::ARCH));
     let cargo = rust.join("bin/cargo").is_file();
     if cargo {
-        cmd.arg("--ro-bind")
-            .arg(rust.join("bin"))
-            .arg("/tools/rust/bin")
-            .arg("--ro-bind")
-            .arg(rust.join("lib"))
-            .arg("/tools/rust/lib");
+        bind_tool(cmd, rust.join("bin"), "/tools/rust/bin")?;
+        bind_tool(cmd, rust.join("lib"), "/tools/rust/lib")?;
     }
+    public_registry(cmd, &install.join("cargo/registry"))?;
 
     let modules = install.join("node_modules");
     let playwright = modules.join(".bin/playwright").is_file();
     if playwright {
-        cmd.arg("--ro-bind").arg(modules).arg("/tools/node_modules");
+        bind_tool(cmd, modules, "/tools/node_modules")?;
     }
     if let Some(bin) = env::var_os("NVM_BIN").map(PathBuf::from)
         && bin.starts_with(home.join(".nvm/versions/node"))
         && bin.join("node").is_file()
     {
-        cmd.arg("--ro-bind")
-            .arg(bin.join("node"))
-            .arg("/tools/node/bin/node");
+        bind_tool(cmd, bin.join("node"), "/tools/node/bin/node")?;
     }
 
     Ok(match program {
@@ -252,4 +285,26 @@ fn tools(cmd: &mut Command, program: &str) -> Result<Vec<&'static str>> {
         "playwright" => vec!["/usr/bin/playwright"],
         _ => anyhow::bail!("unsupported native runner"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_registries_and_other_cargo_files_are_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let public = "index.crates.io-1234567890abcdef";
+        for branch in ["index", "cache", "src"] {
+            for name in [public, "index.crates.io-wrong", "private"] {
+                fs::create_dir_all(dir.path().join(branch).join(name)).unwrap();
+            }
+        }
+        let mut command = Command::new("bwrap");
+        public_registry(&mut command, dir.path()).unwrap();
+        let args = command.as_std().get_args().collect::<Vec<_>>();
+        assert_eq!(args.len(), 6);
+        assert_eq!(args[2], Path::new("/tmp/cargo/registry/index").join(public));
+        assert_eq!(args[5], Path::new("/tmp/cargo/registry/cache").join(public));
+    }
 }

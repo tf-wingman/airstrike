@@ -259,3 +259,27 @@ async fn playwright_test_finds_its_read_only_module() {
     assert!(result.stdout.contains("sum"));
     assert!(!tests.path().join("test-results").exists());
 }
+
+#[tokio::test]
+#[ignore = "requires bubblewrap and a worker's offline crates.io copy of anyhow"]
+async fn cargo_resolves_an_offline_public_dependency() {
+    let tests = tempdir().unwrap();
+    fs::write(
+        tests.path().join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='1.0.0'\nedition='2021'\n[lib]\npath='lib.rs'\n[dependencies]\nanyhow='1'\n",
+    ).unwrap();
+    fs::write(tests.path().join("lib.rs"), "").unwrap();
+    let result = execute(&command(
+        &tests,
+        "cargo",
+        &["metadata", "--offline", "--format-version=1"],
+    ))
+    .await;
+    assert_eq!(result.code, Some(0), "{result:?}");
+    assert!(
+        result
+            .stdout
+            .contains("/tmp/cargo/registry/src/index.crates.io-")
+    );
+    assert!(!tests.path().join("Cargo.lock").exists());
+}
