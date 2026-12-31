@@ -1,7 +1,7 @@
 //! A later implementation commit can carry an accepted design. Conversely,
 //! changing a pinned fixture without changing its label must invalidate review.
 
-use airstrike_cases::{Case, Suite};
+use airstrike_cases::{Case, Mode, Suite};
 use airstrike_repo::Repo;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -16,7 +16,12 @@ pub(super) fn with_rules(repo: &Repo, revision: &str, case: &Case) -> Result<Cas
 /// Cover the complete typed case, shared setup and boundary, then every
 /// definition in the case's ordered fixture and rule maps. Suite membership
 /// and native test code outside this design have separate change histories.
-pub(super) fn digest(repo: &Repo, revision: &str, case: &Case, suite: &Suite) -> Result<Vec<u8>> {
+pub(super) fn digest(
+    repo: &Repo,
+    revision: &str,
+    case: &Case,
+    suite: &Suite,
+) -> Result<sha2::digest::Output<Sha256>> {
     ensure!(
         suite.id == case.suite_id && suite.case_ids.contains(&case.id),
         "The primary suite does not include this case."
@@ -44,7 +49,30 @@ pub(super) fn digest(repo: &Repo, revision: &str, case: &Case, suite: &Suite) ->
             hash.update(Sha256::digest(bytes));
         }
     }
-    Ok(hash.finalize().to_vec())
+    Ok(hash.finalize())
+}
+
+/// Rebuild one review fingerprint without loading the project's complete tree.
+pub(super) fn fingerprint(
+    repo: &Repo,
+    revision: &str,
+    case: &Case,
+) -> Result<sha2::digest::Output<Sha256>> {
+    let bytes = repo.read(revision, &format!("suites/{}.json", case.suite_id))?;
+    let suite: Suite = serde_json::from_slice(&bytes)?;
+    suite.validate()?;
+    digest(repo, revision, case, &suite)
+}
+
+/// Use the exact case and pinned inputs from the historical run snapshot.
+pub(crate) fn design_digest(repo: &Repo, revision: &str, case_id: &str) -> Result<String> {
+    ensure!(
+        !case_id.starts_with(super::JOURNEY),
+        "Procedures have no case review."
+    );
+    let case = super::edit::read_case(repo, revision, case_id)?;
+    case.validate(Mode::Draft)?;
+    Ok(format!("{:x}", fingerprint(repo, revision, &case)?))
 }
 
 #[cfg(test)]

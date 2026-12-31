@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use airstrike_cases::{Case, Procedure, Suite};
+use airstrike_cases::{Case, Procedure};
 use airstrike_repo::Repo;
 use airstrike_runner::Binding;
 use anyhow::{Context, Result, ensure};
 
-use super::{Tree, design, edit};
+use super::{Tree, design_digest};
 
 type History = BTreeMap<String, (usize, String)>;
 
@@ -19,10 +19,10 @@ struct Inputs<'a> {
     history: History,
     cases: BTreeMap<&'a str, &'a Case>,
     procedures: BTreeMap<String, &'a Procedure>,
-    designs: BTreeMap<String, Vec<u8>>,
+    designs: &'a BTreeMap<String, String>,
 }
 
-pub(super) fn load(repo: &Repo, tree: &mut Tree, designs: BTreeMap<String, Vec<u8>>) -> Result<()> {
+pub(super) fn load(repo: &Repo, tree: &mut Tree) -> Result<()> {
     let paths: Vec<_> = tree
         .files
         .iter()
@@ -47,7 +47,7 @@ pub(super) fn load(repo: &Repo, tree: &mut Tree, designs: BTreeMap<String, Vec<u
     // One history traversal for the snapshot, independent of the variant count.
     let inputs = Inputs {
         repo,
-        designs,
+        designs: &tree.design_digests,
         revision: &tree.revision,
         history: repo.last_changed(&tree.revision, &paths)?,
         cases: tree
@@ -160,11 +160,8 @@ impl Inputs<'_> {
                 .keys()
                 .any(|id| touched(format!("fixtures/rules/{id}.json")))
         {
-            let source = edit::read_case(self.repo, original, &case.id)?;
-            let path = format!("suites/{}.json", source.suite_id);
-            let suite: Suite = serde_json::from_slice(&self.repo.read(original, &path)?)?;
             ensure!(
-                design::digest(self.repo, original, &source, &suite)? == *current,
+                design_digest(self.repo, original, &case.id)? == *current,
                 "Design inputs for {} changed. Revise the description and reimplement the test.",
                 case.id
             );
@@ -176,7 +173,7 @@ impl Inputs<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assets::{Acceptance, snapshot::Decisions};
+    use crate::assets::{Acceptance, design, edit, snapshot::Decisions};
     use airstrike_repo::Change;
     use serde_json::json;
 
@@ -281,6 +278,10 @@ mod tests {
             ],
         )?;
         let unchanged = load()?;
+        let original = design_digest(&repo, &bound, "read")?;
+        assert_eq!(original.len(), 64);
+        assert_eq!(unchanged.design_digests["read"], original);
+        assert!(!unchanged.design_digests.contains_key("journey.view"));
         assert_eq!(unchanged.accepted["read"], 1);
         assert_eq!(unchanged.bindings.len(), 2);
         repo.commit(
@@ -310,6 +311,7 @@ mod tests {
                 &[change],
             )?;
             let stale = load()?;
+            assert_ne!(stale.design_digests.get("read"), Some(&original));
             assert!(stale.accepted.is_empty());
             assert!(stale.bindings.is_empty(), "{:?}", stale.bindings);
             assert!(

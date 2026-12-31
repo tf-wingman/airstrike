@@ -25,6 +25,7 @@ pub(crate) struct Tree {
     pub profiles: Vec<RunProfile>,
     pub bindings: Vec<Binding>,
     pub accepted: BTreeMap<String, u32>,
+    pub design_digests: BTreeMap<String, String>,
     pub diagnostics: BTreeMap<String, Vec<Diagnostic>>,
     pub files: Vec<String>,
     pub issues: Vec<String>,
@@ -53,9 +54,9 @@ impl Tree {
             }
         }
         tree.files = files;
-        let designs = tree.link_reviews(repo, decisions);
+        tree.link_reviews(repo, decisions);
         tree.link_journeys();
-        if let Err(error) = bindings::load(repo, &mut tree, designs) {
+        if let Err(error) = bindings::load(repo, &mut tree) {
             tree.issues
                 .push(format!("Cannot verify test bindings: {error:#}"));
         }
@@ -183,8 +184,7 @@ impl Tree {
         procedure.execution_case(&self.cases)
     }
 
-    fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) -> BTreeMap<String, Vec<u8>> {
-        let mut designs = BTreeMap::new();
+    fn link_reviews(&mut self, repo: &Repo, decisions: Decisions) {
         let suites: BTreeMap<_, _> = self.suites.iter().map(|s| (&s.id, s)).collect();
         for suite in &self.suites {
             if let Err(error) = suite.validate_cases(&self.cases) {
@@ -205,16 +205,16 @@ impl Tree {
                     blocking: false,
                 }),
                 Ok(digest) => {
-                    let identity = (case.id.clone(), i64::from(case.revision), digest);
+                    let identity = (case.id.clone(), i64::from(case.revision), digest.to_vec());
                     if issues.is_empty() && decisions.contains(&identity) {
                         self.accepted.insert(case.id.clone(), case.revision);
                     }
-                    designs.insert(identity.0, identity.2);
+                    self.design_digests
+                        .insert(identity.0, format!("{digest:x}"));
                 }
             }
             self.diagnostics.insert(case.id.clone(), issues);
         }
-        designs
     }
 }
 

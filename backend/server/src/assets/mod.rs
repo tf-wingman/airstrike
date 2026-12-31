@@ -6,11 +6,12 @@ mod design;
 mod edit;
 mod snapshot;
 
+pub(crate) use design::design_digest;
 pub(crate) use edit::{Actor, Edit, Saved, Stale, save};
 pub(crate) use snapshot::Tree;
 
 use crate::{App, Error, Result};
-use airstrike_cases::{Mode, Procedure, Suite};
+use airstrike_cases::{Mode, Procedure};
 use airstrike_repo::Repo;
 use anyhow::{Context, bail, ensure};
 use axum::{
@@ -239,10 +240,7 @@ impl Acceptance {
             bail!(Stale);
         }
         case.validate(Mode::Accept)?;
-        let bytes = repo.read(&self.base, &format!("suites/{}.json", case.suite_id))?;
-        let suite: Suite = serde_json::from_slice(&bytes)?;
-        suite.validate()?;
-        design::digest(repo, &self.base, &case, &suite)
+        Ok(design::fingerprint(repo, &self.base, &case)?.to_vec())
     }
 }
 
