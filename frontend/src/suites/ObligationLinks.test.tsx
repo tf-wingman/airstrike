@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api, ApiError } from '../api'
 import type { Product } from '../types'
@@ -50,6 +50,20 @@ function start(data = review, snapshot = tree) {
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it('distinguishes the same action across variants and keeps both link choices', async () => {
+  const selected = ['viewer', 'guest'].map(variant => ({ ...review.selected[0], id: variant, variant }))
+  const links = selected.map(row => ({ ...review.links[0], obligation_id: row.id, variant_ids: [row.id] }))
+  const cases = [{ ...record, variants: selected.map(({ id }) => ({ id })), obligation_ids: ['viewer', 'guest'] }]
+  start({ ...review, selected, links }, { ...tree, cases })
+  const choices = await screen.findAllByRole('button', { name: 'Use these IDs' })
+  expect(choices).toHaveLength(2)
+  for (const { variant } of selected) {
+    expect(screen.getByText(`Rename · ${variant} · Saved name · Review required`).tagName).toBe('SUMMARY')
+  }
+  act(() => choices.forEach(button => button.click()))
+  expect(screen.getByRole('button', { name: 'Confirm links' }).hasAttribute('disabled')).toBe(false)
+})
 
 it('requires explicit re-selection and saves only the exact links against the reviewed snapshot', async () => {
   const post = vi.spyOn(api, 'post').mockResolvedValue({ ...review, verified: true, revision: 'def' })

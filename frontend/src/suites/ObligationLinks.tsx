@@ -27,7 +27,7 @@ function Obligation({ row, link, checks, resolved, editing, verified, change, op
   const status = broken ? 'Needs repair' : verified ? 'Verified' : previous ? 'Review required' : 'New'
   const complete = link.check_ids.length > 0 && link.variant_ids.length > 0
   return <details className="suite-obligation" open={expanded}>
-    <summary>{[obligation?.event || row.id, obligation?.observation, status].filter(Boolean).join(' · ')}</summary>
+    <summary>{[obligation?.event || row.id, obligation?.variant, obligation?.observation, status].filter(Boolean).join(' · ')}</summary>
     <div className="stack" data-obligation={row.id}>
       <div className="row">
         <button type="button" className="link mono" onClick={open}>{row.id}</button>
@@ -173,7 +173,7 @@ export function ObligationLinks({ endpoint, record: source, tree: latest, naviga
           {rows.map((row, i) => <Obligation key={row.id} row={row} checks={checks} link={links[i]}
             resolved={cases.data ?? []} editing={editing} verified={review.verified}
             expanded={rows.length === 1 || !!row.issue || !!row.unavailable.length}
-            change={next => { setDraft(links.with(i, next)); setError('') }}
+            change={next => { setDraft(current => (current ?? links).with(i, next)); setError('') }}
             open={() => navigate('plan', { view: 'scope', object_id: row.id, revision: tree.revision })}/>)}
           {editing && rows.length > 0 && <>
             {!failure && <p className="notice">Set the failure check to a required behavior check in the case editor.</p>}
