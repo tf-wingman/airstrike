@@ -1,0 +1,88 @@
+.suite-variants > .row,
+.suite-grid-footer {
+  justify-content: space-between;
+}
+
+.suite-variants .suite-axes {
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.suite-axes .field {
+  min-width: 0;
+  max-width: min(22ch, 100%);
+}
+
+.suite-variants .table-wrap {
+  max-height: min(50vh, 30rem);
+}
+
+.suite-variants :is(td, th, code, button) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.suite-variants :is(td, th) {
+  min-width: 13ch;
+  max-width: 40ch;
+}
+
+.suite-variants th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--panel-text);
+}
+
+.suite-variants tr > th:first-child {
+  left: 0;
+}
+
+.suite-variants tbody th {
+  top: auto;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.suite-variants .selected > th {
+  background: var(--selected);
+  color: var(--selected-text);
+}
+
+.suite-variants thead th:first-child {
+  z-index: 2;
+}
+
+.suite-matrix td {
+  vertical-align: top;
+  padding: 5px;
+  min-width: 18ch;
+  border-left: 1px solid var(--line);
+}
+
+.suite-matrix button {
+  display: grid;
+  width: 100%;
+  justify-items: start;
+  justify-content: start;
+  gap: 1px;
+  padding: 7px 10px;
+}
+
+.suite-matrix button + button {
+  margin-top: 3px;
+}
+
+.suite-matrix td > strong {
+  display: block;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.suite-grid-footer {
+  font-size: 13px;
+  margin-top: 8px;
+}
