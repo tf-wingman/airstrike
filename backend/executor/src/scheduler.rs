@@ -252,18 +252,36 @@ impl State {
         }
     }
 
-    fn dispatchable(&mut self, c: &Campaign) -> Option<usize> {
+    fn dispatchable(&mut self, c: &Campaign, next_target: &mut usize) -> Option<usize> {
+        // Prefer the least busy ready target. Rotate ties even when there are
+        // fewer slots than targets. Only reorder indices, never saved batches.
+        let mut active = vec![0usize; c.targets.len()];
+        let mut pending = Vec::new();
+        for (index, batch) in self.batches.iter().enumerate() {
+            if batch.active.is_some() {
+                active[batch.target] += 1;
+            } else if batch.phase != Phase::Done {
+                pending.push(index);
+            }
+        }
+        pending.sort_by_key(|&index| {
+            let target = self.batches[index].target;
+            (active[target], target < *next_target, target)
+        });
         // Any acyclic chain has a ready member once earlier batches finish.
         // A missing dependency blocks only its own downstream work.
         loop {
             let mut changed = false;
-            for index in 0..self.batches.len() {
+            for &index in &pending {
                 let batch = &self.batches[index];
-                if batch.phase == Phase::Done || batch.active.is_some() {
+                if batch.phase == Phase::Done {
                     continue;
                 }
                 match batch.ready(c, &self.batches, &self.run) {
-                    Ok(true) => return Some(index),
+                    Ok(true) => {
+                        *next_target = (batch.target + 1) % c.targets.len();
+                        return Some(index);
+                    }
                     Ok(false) => (),
                     Err(error) => {
                         self.block(c, index, &error.to_string());
@@ -362,6 +380,7 @@ pub async fn execute(
     let initial = Duration::from_millis(state.run.elapsed_ms);
     let began = Instant::now();
     let mut active = BTreeMap::<Id, (usize, Instant)>::new();
+    let mut next_target = 0;
     let mut tasks = JoinSet::new();
     let (cancel, _) = watch::channel(false);
     let mut stopping = None;
@@ -420,7 +439,7 @@ pub async fn execute(
             && request == Control::Run
             && active.len() < c.limits.parallel
         {
-            if let Some(index) = state.dispatchable(c) {
+            if let Some(index) = state.dispatchable(c, &mut next_target) {
                 let worker =
                     match Worker::prepare(c, ws, &store, &mut state, index, wall.min(runner)) {
                         Ok(worker) => worker,
@@ -518,6 +537,58 @@ mod tests {
         let (_tx, rx) = watch::channel(control);
         let (progress, _) = mpsc::unbounded_channel();
         execute(c, ws, start, rx, progress).await.unwrap()
+    }
+
+    #[test]
+    fn parallel_slots_spread_across_ready_targets_before_reusing_one() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.targets = (0..6)
+            .map(|i| crate::Target {
+                id: format!("worker-{i}"),
+                ..c.targets[0].clone()
+            })
+            .collect();
+        let mut profile = c.profiles[0].clone();
+        profile.id = "second".into();
+        let mut case = c.cases[0].clone();
+        case.id = "another".into();
+        c.bindings.push(crate::Binding {
+            case_id: case.id.clone(),
+            profile_id: profile.id.clone(),
+            ..c.bindings[0].clone()
+        });
+        c.selected.push(crate::Selection {
+            case_id: case.id.clone(),
+            ..c.selected[0].clone()
+        });
+        c.cases.push(case);
+        c.profiles.push(profile);
+
+        let (_store, mut state) = Store::create(&c, &ws).unwrap();
+        let mut next_target = 0;
+        // Even a single slot should visit each target before coming back
+        // to execute a successfully collected profile.
+        for target in 0..6 {
+            let index = state.dispatchable(&c, &mut next_target).unwrap();
+            assert_eq!(state.batches[index].target, target);
+            state.batches[index].phase = Phase::Execute;
+        }
+        let mut first_idle = 0;
+        for target in 0..6 {
+            let index = state.dispatchable(&c, &mut next_target).unwrap();
+            assert_eq!(state.batches[index].target, target);
+            assert_eq!(state.batches[index].phase, Phase::Execute);
+            state.batches[index].active = Some(target as u64 + 1);
+            if target == 4 {
+                first_idle = index;
+            }
+        }
+        // A faster worker gets the next command while its peers are busy.
+        state.batches[first_idle].phase = Phase::Done;
+        state.batches[first_idle].active = None;
+        let index = state.dispatchable(&c, &mut next_target).unwrap();
+        assert_eq!(state.batches[index].target, 4);
     }
 
     #[tokio::test]
