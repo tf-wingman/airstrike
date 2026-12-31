@@ -391,6 +391,17 @@ pub fn extract(
     anchors: &[usize],
     limit: usize,
 ) -> Result<Extract> {
+    sample(root, index, path, anchors, limit, false)
+}
+
+pub(crate) fn sample(
+    root: &Path,
+    index: &Inventory,
+    path: &str,
+    anchors: &[usize],
+    limit: usize,
+    forward: bool,
+) -> Result<Extract> {
     let file = index
         .files
         .iter()
@@ -430,6 +441,11 @@ pub fn extract(
                 .next_back()
                 .map(|p| n - p)
                 .unwrap_or(usize::MAX);
+            // A requested definition starts at its declaration or its first
+            // missing line. Share space across the requested bodies first.
+            if forward {
+                return Some((before, n));
+            }
             let after = points
                 .range(n..)
                 .next()
@@ -452,7 +468,7 @@ pub fn extract(
             out.partial = true;
         }
     }
-    if out.partial && index.blind {
+    if out.partial && index.blind && !forward {
         out.locate_continuations(index, &lines);
     }
     Ok(out)

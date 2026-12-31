@@ -1,6 +1,6 @@
 //! A worker can ask for the definition of a symbol in its excerpts. The
 //! backend resolves every location from a newly scanned, blind snapshot.
-use crate::evidence::{Extract, extract};
+use crate::evidence::{Extract, sample};
 use airstrike_discovery::Inventory;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -68,7 +68,7 @@ pub fn requested(
     by_file
         .into_iter()
         .filter_map(|(path, anchors)| {
-            extract(root, index, path, &anchors, 8192)
+            sample(root, index, path, &anchors, 8192, true)
                 .ok()
                 .filter(|f| !f.lines.is_empty())
         })
@@ -78,8 +78,28 @@ pub fn requested(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evidence::extract;
     use airstrike_discovery::{Options, Symbol, scan};
     use std::fs;
+
+    #[test]
+    fn the_next_read_reaches_the_return_after_a_long_preamble() {
+        let root = tempfile::tempdir().unwrap();
+        let source = format!(
+            "{}def save_item():\n{}    return commit()\n",
+            "# Package documentation\n".repeat(300),
+            "    item = take_next_item()\n".repeat(150),
+        );
+        fs::write(root.path().join("storage.py"), source).unwrap();
+        fs::write(root.path().join("app.py"), "save_item()").unwrap();
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let first = extract(root.path(), &index, "app.py", &[1], 160).unwrap();
+        let offered = related(&index, &[first]);
+        let extra = requested(root.path(), &index, &offered, &["storage.py:301".into()]);
+        assert!(extra[0].partial);
+        assert_eq!(extra[0].lines[&301], "def save_item():");
+        assert_eq!(extra[0].lines[&452].trim(), "return commit()");
+    }
 
     #[test]
     fn a_visible_declaration_can_still_need_the_rest_of_its_body() {
