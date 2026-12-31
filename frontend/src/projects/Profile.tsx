@@ -20,7 +20,8 @@ function Workflow({ initial, setContext }: WorkflowProps) {
   const [workflow, setWorkflow] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const dirty = stages.some(([stage]) => saved[stage] !== workflow[stage])
+  const changed = stages.filter(([stage]) => saved[stage] !== workflow[stage])
+  const dirty = changed.length > 0
 
   useEffect(() => setContext({ dirty }), [dirty, setContext])
 
@@ -35,7 +36,8 @@ function Workflow({ initial, setContext }: WorkflowProps) {
     setSaving(true)
     setError('')
     try {
-      const result = await api.patch<Account>('/api/profile', { workflow })
+      const updates = Object.fromEntries(changed.map(([stage]) => [stage, workflow[stage]]))
+      const result = await api.patch<Account>('/api/profile', { workflow: updates })
       setSaved(result.workflow)
       setWorkflow(result.workflow)
     } catch (cause) {

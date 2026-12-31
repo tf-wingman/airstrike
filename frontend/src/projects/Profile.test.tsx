@@ -31,16 +31,18 @@ test('all six stages load per user and saving one preserves other stages and the
   await user.click(implement.getByRole('radio', { name: 'Wait for me' }))
   expect(setContext).toHaveBeenLastCalledWith({ dirty: true })
   rerender(<Profile {...props} theme="solarized-dark" />)
-  const next = { ...workflow, implement: false }
+  const next = { ...workflow, implement: false, scope: false }
   fetch.mockResolvedValueOnce(Response.json({ ...account, workflow: next }))
   await user.click(screen.getByRole('button', { name: 'Save workflow' }))
   expect(fetch).toHaveBeenCalledTimes(2)
   const [url, options] = fetch.mock.lastCall!
   expect(url).toEqual('/api/profile')
   expect(options.method).toEqual('PATCH')
-  expect(JSON.parse(options.body)).toEqual({ workflow: next })
+  expect(JSON.parse(options.body)).toEqual({ workflow: { implement: false } })
   expect(setContext).toHaveBeenLastCalledWith({ dirty: false })
   expect(implement.getByRole('radio', { checked: true })).toBe(implement.getByLabelText('Wait for me'))
+  const scope = within(screen.getByRole('radiogroup', { name: 'Decide scope and methods' }))
+  expect(scope.getByRole('radio', { checked: true })).toBe(scope.getByLabelText('Wait for me'))
 })
 
 test('saving errors preserve the draft until the user discards it', async () => {
