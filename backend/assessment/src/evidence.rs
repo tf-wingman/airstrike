@@ -14,6 +14,7 @@ use std::{
 const MAX_FILES: usize = 18;
 const MAX_ENTRIES: usize = 64;
 const SOURCE_BYTES: usize = 88_000;
+const LINE_OVERHEAD: usize = 12;
 
 /// Each candidate belongs to one assignment. Entries are indices into the
 /// surface list for blind scans and the test list for authorized test scans.
@@ -30,6 +31,24 @@ pub struct Extract {
     pub path: String,
     pub lines: BTreeMap<usize, String>,
     pub partial: bool,
+}
+
+impl Extract {
+    fn bytes(&self) -> usize {
+        self.lines.values().map(|s| s.len() + LINE_OVERHEAD).sum()
+    }
+}
+
+/// Discovery sorts the inventory by path. The numbered excerpt may be
+/// smaller after removing blank lines and withheld content.
+fn estimated_bytes(index: &Inventory, path: &str) -> usize {
+    index
+        .files
+        .binary_search_by(|f| f.path.as_str().cmp(path))
+        .map_or(0, |i| {
+            let file = &index.files[i];
+            file.bytes + file.lines * LINE_OVERHEAD
+        })
 }
 
 pub fn current_assessment(ctx: &Stage) -> Result<Assessment> {
@@ -219,8 +238,8 @@ pub fn batches(index: &Inventory) -> Vec<Batch> {
 }
 
 impl Batch {
-    /// Read the indexed, redacted snapshot. Split the excerpt allowance over
-    /// files and use the remaining space for later ones.
+    /// Read short product files first so longer ones share the remaining
+    /// allowance. Return excerpts in the original assignment order.
     pub fn extract(&self, root: &Path, index: &Inventory) -> Result<Vec<Extract>> {
         let mut refs = BTreeMap::<&str, Vec<usize>>::new();
         for &i in &self.entries {
@@ -233,15 +252,21 @@ impl Batch {
             };
             refs.entry(path).or_default().push(line);
         }
+        let mut paths: Vec<_> = self.paths.iter().enumerate().collect();
+        if index.blind {
+            paths.sort_by_cached_key(|(_, path)| estimated_bytes(index, path));
+        }
         let mut left = SOURCE_BYTES;
         let mut result = Vec::new();
-        for (i, path) in self.paths.iter().enumerate() {
+        for (ordinal, path) in paths {
             let anchors = refs.remove(path.as_str()).unwrap_or_default();
-            let sample = extract(root, index, path, &anchors, left / (self.paths.len() - i))?;
-            left -= sample.lines.values().map(|s| s.len() + 12).sum::<usize>();
-            result.push(sample);
+            let share = left / (self.paths.len() - result.len());
+            let sample = extract(root, index, path, &anchors, share)?;
+            left -= sample.bytes();
+            result.push((ordinal, sample));
         }
-        Ok(result)
+        result.sort_unstable_by_key(|(ordinal, _)| *ordinal);
+        Ok(result.into_iter().map(|(_, sample)| sample).collect())
     }
 }
 
@@ -281,7 +306,7 @@ pub fn task_excerpts<'a>(
     for (n, (_, path, stale, points)) in readable.into_iter().enumerate() {
         match extract(root, index, path, &points, budget / (count - n)) {
             Ok(mut part) if !part.lines.is_empty() => {
-                budget -= part.lines.values().map(|s| s.len() + 12).sum::<usize>();
+                budget -= part.bytes();
                 part.partial |= stale;
                 sources.push(part);
             }
@@ -352,7 +377,7 @@ pub fn extract(
     let mut left = limit;
     for (_, n) in order {
         let line = lines[n - 1].trim_end();
-        let size = line.len() + 12;
+        let size = line.len() + LINE_OVERHEAD;
         if size <= left {
             out.lines.insert(n, line.into());
             left -= size;
@@ -535,6 +560,23 @@ mod tests {
             work.iter().map(|batch| batch.paths.len()).sum::<usize>(),
             index.files.len()
         );
+    }
+
+    #[test]
+    fn short_files_release_their_allowance_even_when_the_large_file_comes_first() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("app.py"), "value = 1\n".repeat(3000)).unwrap();
+        for n in 1..MAX_FILES {
+            fs::write(root.path().join(format!("small{n}.py")), "pass\n").unwrap();
+        }
+        let index = scan(root.path(), &Options::default()).unwrap();
+        let work = batches(&index);
+        assert_eq!(work.len(), 1);
+        let files = work[0].extract(root.path(), &index).unwrap();
+        assert_eq!(files[0].path, "app.py");
+        assert_eq!(files[0].lines.len(), 3000);
+        assert!(files.iter().all(|f| !f.partial));
+        assert!(files.iter().map(|f| &f.path).eq(&work[0].paths));
     }
 
     #[test]
