@@ -178,8 +178,10 @@ export function isAccepted(record: CaseRecord, tree: Tree) {
 
 export function implementation(record: CaseRecord, tree: Tree) {
   const checks = record.steps?.flatMap(step => step.checks ?? []) ?? []
-  const manual = checks.filter(c => c.manual_by)
-  const automated = checks.filter(c => !c.manual_by)
+  const assignedToPeople = (c: Check) => Boolean(c.manual_by) || record.implementation === 'manual' ||
+    c.comparison === 'manual' || c.comparison === 'judgment'
+  const manual = checks.filter(assignedToPeople)
+  const automated = checks.filter(c => !assignedToPeople(c))
   const bindings = tree.bindings.filter(b => b.case_id === record.id && b.revision === record.revision)
   const profiles = new Set(tree.profiles.map(p => p.id))
   const variants = (record.variants ?? []).map(v => {

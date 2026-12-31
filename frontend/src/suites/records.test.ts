@@ -36,3 +36,11 @@ it('keeps acceptance and native bindings specific to each revision and variant',
   expect(links.manual).toHaveLength(1)
   expect(links.variants[1].missing.map(c => c.id)).toEqual(['exit'])
 })
+
+it('keeps unassigned manual checks out of executable binding counts', () => {
+  const tree: Tree = { head: 'abc', revision: 'abc', suites: [], cases: [], procedures: [],
+    accepted: {}, profiles: [], bindings: [], diagnostics: {}, files: [] }
+  const links = implementation({ ...record, implementation: 'manual' }, tree)
+  expect(links.total).toBe(0)
+  expect(links.manual.map(c => c.id)).toEqual(['exit', 'look'])
+})

@@ -23,7 +23,10 @@ it('links exact attempts and shows missing bindings even when a run passed', asy
     case_id: 'edit', revision: 4, variant_id: 'owner', target: 'local', outcome: 'passed',
     test_revision: 'old', run_id: 'run-12', created_at: '2026-01-01T12:00:00Z', attempt: 2
   }
-  const query = vi.spyOn(api, 'get').mockResolvedValue([result, { ...result, revision: 2, outcome: 'failed' }])
+  const query = vi.spyOn(api, 'get').mockResolvedValue([
+    result, { ...result, revision: 2, outcome: 'failed' },
+    { ...result, run_id: 'run-13', target: '', attempt: 0, outcome: 'blocked', created_at: '2025-12-30T12:00:00Z' }
+  ])
   const navigate = vi.fn()
   const view = render(<CaseLinks record={record} tree={tree} endpoint="/api/projects/p" navigate={navigate} refreshKey={0}/>)
   expect(await screen.findByText('Passed')).toBeTruthy()
@@ -33,6 +36,10 @@ it('links exact attempts and shows missing bindings even when a run passed', asy
   await user.click(screen.getByRole('button', { name: /2026/ }))
   expect(navigate).toHaveBeenCalledWith('runs', {
     run: 'run-12', case_id: 'edit', variant: 'owner', target: 'local', attempt: '2'
+  })
+  await user.click(screen.getByRole('button', { name: /2025/ }))
+  expect(navigate).toHaveBeenLastCalledWith('runs', {
+    run: 'run-13', case_id: 'edit', variant: 'owner', target: ''
   })
   view.unmount()
   query.mockRestore()
