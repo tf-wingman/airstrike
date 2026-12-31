@@ -48,6 +48,9 @@ fn both_formats_preserve_failure_retry_and_cleanup() {
             assert!(doc.contains(field), "missing {field}");
         }
         assert!(doc.find("Required evidence gaps") < doc.find("Coverage"));
+        let total = doc.find("Total").unwrap();
+        assert!(doc.find("Required evidence gaps").unwrap() < total);
+        assert!(total < doc.find("Missing or failed evidence").unwrap());
     }
     for doc in [&output.report_md, &output.report_html] {
         for field in [
@@ -63,6 +66,11 @@ fn both_formats_preserve_failure_retry_and_cleanup() {
         assert!(doc.find("First failure") < doc.rfind("Passed"));
     }
     assert!(output.summary_md.contains("](report.md#case-1)"));
+    assert!(
+        output
+            .summary_md
+            .contains("| Total | 1 | 0 | 1 | 0 | 0 | 0 | 0 |")
+    );
     assert_eq!(
         output
             .report_md

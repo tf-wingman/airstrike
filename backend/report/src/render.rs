@@ -131,6 +131,30 @@ impl View<'_> {
         if obligations.is_empty() {
             doc.paragraph("The frozen plan lists no required obligations.");
         }
+        doc.paragraph("Release decisions require separate approval.");
+        let outcomes = |label: &str, counts: &Counts| {
+            vec![
+                text(label),
+                text(counts.selected),
+                text(counts.passed),
+                text(counts.failed),
+                text(counts.blocked),
+                text(counts.skipped),
+                text(counts.incomplete),
+                text(counts.unverified),
+            ]
+        };
+        let mut columns = [
+            "Assignments",
+            "Selected",
+            "Passed",
+            "Failed",
+            "Blocked",
+            "Skipped",
+            "Incomplete",
+            "Unverified",
+        ];
+        doc.table(&columns, [outcomes("Total", c)]);
         doc.table(
             &["Obligation", "Missing or failed evidence"],
             obligations
@@ -158,7 +182,6 @@ impl View<'_> {
                 }),
             );
         }
-        doc.paragraph("Release decisions require separate approval.");
         let issues = [
             ("Omission", &meta.omissions),
             ("Execution or parser issue", &run.issues),
@@ -217,33 +240,11 @@ impl View<'_> {
         for row in &run.results {
             groups.entry(self.group(by, row)).or_default().record(row)?;
         }
-        let totals = groups
-            .iter()
-            .map(|(name, counts)| (name.as_str(), counts))
-            .chain([("Total", c)]);
+        let label = format!("{by:?}");
+        columns[0] = &label;
         doc.table(
-            &[
-                &format!("{by:?}"),
-                "Selected",
-                "Passed",
-                "Failed",
-                "Blocked",
-                "Skipped",
-                "Incomplete",
-                "Unverified",
-            ],
-            totals.map(|(name, counts)| {
-                vec![
-                    text(name),
-                    text(counts.selected),
-                    text(counts.passed),
-                    text(counts.failed),
-                    text(counts.blocked),
-                    text(counts.skipped),
-                    text(counts.incomplete),
-                    text(counts.unverified),
-                ]
-            }),
+            &columns,
+            groups.iter().map(|(name, counts)| outcomes(name, counts)),
         );
         if run.results.iter().any(|row| row.outcome != Outcome::Passed) {
             doc.heading("Assignments that need attention");
