@@ -9,6 +9,7 @@ mod declarations;
 mod manifest;
 mod python;
 mod rust;
+mod ui;
 mod web;
 
 pub(crate) fn stable_id(prefix: &str, parts: &[&str]) -> String {
@@ -41,6 +42,7 @@ impl Calls {
             "rust" => rust::inspect(&mut file, text),
             "python" => python::inspect(&mut file),
             "javascript" | "typescript" | "vue" | "svelte" => web::inspect(&mut file),
+            "slint" | "qml" => ui::inspect(&mut file, text),
             "markup" => file.gap(1, "markup requires interface review"),
             _ => declarations::inspect(&mut file, lang),
         }
