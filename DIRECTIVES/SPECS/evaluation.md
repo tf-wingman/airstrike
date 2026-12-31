@@ -85,6 +85,9 @@ Use small controlled fixtures to check the platform before interpreting planner 
 | Remove a required variant from a suite. | Show the release gap. Refuse to substitute a pass from a different configuration. |
 | Claim pairwise coverage for a sample with missing feasible pairs. | Name the uncovered pairs and reject the claim. |
 | Supply an assertion failure followed by a passing retry. | Show both attempts. A parser correction must preserve the original evidence. |
+| Fail a prerequisite on one target. | Block dependent work. Preserve results from independent assignments. |
+| Stop a runner after it reports a failed assertion and before it releases a service. | Keep the failure. Attempt to release the recorded service. If release is uncertain, block work that needs the same resource. |
+| Share a fixture across two tests in one runner invocation. | Allow the final consumer to finish before release. Avoid duplicate cleanup. |
 
 ## Why agreement alone is insufficient
 

@@ -24,6 +24,23 @@ Before collection and again before execution, the backend must verify the adapte
 
 Before enabling a profile, compare parsed records with known samples. Include a pass, an intended assertion failure, a skipped test, an empty selection, a repeated attempt and interrupted or malformed output. Reject a mapping that assigns a result to the wrong case.
 
+## Use the product's native runner
+
+Support pytest, `cargo test` and Playwright Test through the same executor. Choose the runner that fits the suite. A product can use several. Add another adapter when a product needs one.
+
+| Runner | Example source of test results | Keep distinct |
+| --- | --- | --- |
+| pytest | JUnit XML | Parameterized cases and setup, test or teardown errors |
+| `cargo test` | Named results from the Rust test harness | Test binary, test name and build diagnostics |
+| Playwright Test | JSON reporter | Browser project, test, retry and attachments |
+
+Use the output supported by the selected runner version. Cargo's `--message-format=json` controls diagnostic messages. Do not infer test verdicts from a successful build.
+
+- https://docs.pytest.org/en/stable/how-to/output.html
+- https://doc.rust-lang.org/cargo/commands/cargo-test.html
+- https://doc.rust-lang.org/rustc/tests/index.html
+- https://playwright.dev/docs/test-reporters
+
 ## Execution contract
 
 1. Freeze the plan, selected variants, target build, test revision, fixtures, runner, parser and templates. Check the required capabilities. Keep the reason for every omission.
@@ -50,7 +67,15 @@ An exit code is a process observation. A test of a refusal can require a nonzero
 
 Keep the cause separate from the outcome. A failed fixture does not prove a product defect. If a later run passes, show both results. Never present an unverified, skipped, incomplete or blocked requirement as satisfied.
 
-A missing binding, unresolved expectation or empty set of behavior checks leaves a gap. Preserve completed checks from partial drafts. A high-level runner result may establish that a native test passed. It establishes individual checks only when the binding and the evidence confirm they ran. Report remaining gaps explicitly.
+A missing binding, unresolved expectation or empty set of behavior checks leaves a gap. Preserve completed checks from partial drafts.
+
+## Assertion evidence
+
+The runner evaluates assertions. AirStrike keeps the native result and links available observations to the case description. A test writer can record a specific observation when the product needs that evidence. Avoid universal assertion interception.
+
+For example, a test can check both an HTTP refusal and the saved document name. If the output shows only a test pass, report that pass at the native test level. If the output identifies only the HTTP check, the saved name is still unverified. Do not count either result as proof that both checks ran.
+
+Keep a failed assertion visible even if teardown times out. Show the failed check and the unfinished cleanup separately. An interruption before any verdict leaves the started test incomplete.
 
 ## Report and log
 
