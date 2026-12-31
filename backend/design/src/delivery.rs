@@ -328,8 +328,14 @@ impl Delivery {
             .keys()
             .filter(|p| p.starts_with("cases/"))
             .count();
+        let procedures = self
+            .output
+            .files
+            .keys()
+            .filter(|p| p.starts_with("procedures/"))
+            .count();
         self.output.message = format!(
-            "{families} new or revised case families. {} design gaps.",
+            "Case families changed · {families}. Procedures changed · {procedures}. Design gaps · {}.",
             self.output.gaps.len()
         );
         Ok(self.output)
@@ -412,6 +418,7 @@ mod tests {
         assert!(out.files.contains_key("suites/files.json"));
         assert!(out.files.contains_key("procedures/journey-rename.json"));
         assert!(!out.files.contains_key("cases/missing.json"));
+        assert!(out.message.contains("Procedures changed · 1"));
         assert_eq!(out.files.len(), 4);
     }
 
