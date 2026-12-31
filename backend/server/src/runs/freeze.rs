@@ -75,22 +75,33 @@ fn freeze_links(
     meta: &mut ReportMeta,
 ) {
     let mut required: BTreeSet<_> = plan.required_obligations.iter().cloned().collect();
-    meta.omissions.extend(plan.gaps.iter().cloned());
+    let mut selection_notes = BTreeSet::new();
     for row in &plan.obligations {
         if row.required {
             required.insert(row.id.clone());
         }
         if !row.selected || row.decision != "include" {
-            let reason = format!(
-                "{} ({}). {} {}",
-                row.id, row.decision, row.reason, row.selection_reason
-            );
-            meta.omissions.push(reason.clone());
+            selection_notes.extend(row.selection_gap());
+            let mut reason = format!("{} ({}). {}", row.operation_id, row.decision, row.reason);
+            if !row.selection_reason.is_empty()
+                && row.selection_reason != format!("{} — {}", row.decision, row.reason)
+            {
+                reason.push(' ');
+                reason.push_str(&row.selection_reason);
+            }
             if row.required || required.contains(&row.id) {
                 meta.plan_gaps.insert(row.id.clone(), reason);
+            } else {
+                meta.omissions.push(format!("{} · {reason}", row.id));
             }
         }
     }
+    meta.omissions.extend(
+        plan.gaps
+            .iter()
+            .filter(|g| !selection_notes.contains(*g))
+            .cloned(),
+    );
     meta.required_obligations = required.iter().cloned().collect();
     let changed = if plan.source_revision != campaign.source_revision {
         Some(format!(
@@ -105,7 +116,9 @@ fn freeze_links(
     if let Some(reason) = changed {
         meta.omissions.push(reason.clone());
         for id in required {
-            meta.plan_gaps.insert(id, reason.clone());
+            // Preserve the specific reason for any existing omission. The
+            // changed inputs already appear once for the entire campaign.
+            meta.plan_gaps.entry(id).or_insert_with(|| reason.clone());
         }
         return;
     }
@@ -215,7 +228,9 @@ fn resolve_rules(repo: &Repo, campaign: &mut Campaign, meta: &mut ReportMeta) {
                 meta.omissions.push(reason.clone());
                 for id in &case.obligation_ids {
                     if meta.required_obligations.contains(id) {
-                        meta.plan_gaps.insert(id.clone(), reason.clone());
+                        meta.plan_gaps
+                            .entry(id.clone())
+                            .or_insert_with(|| reason.clone());
                     }
                 }
             }
@@ -552,6 +567,58 @@ mod tests {
         assert!(!source.exists());
         assert!(workspace.output.exists());
         Ok(())
+    }
+
+    #[test]
+    fn distinguish_each_omission_from_unrelated_notes_and_changed_inputs() {
+        use airstrike_planner::{Obligation, select};
+        let rows =
+            [("write", true), ("list", false), ("read", false)].map(|(op, required)| Obligation {
+                operation_id: op.into(),
+                reason: format!("Missing {op} contract."),
+                decision: if op == "read" {
+                    "include"
+                } else {
+                    "needs_decision"
+                }
+                .into(),
+                required,
+                ..Default::default()
+            });
+        let required = rows[0].identity();
+        let plan = select(
+            "source",
+            "assets",
+            4,
+            10,
+            rows.into(),
+            vec!["Independent note".into()],
+        );
+        let campaign = Campaign {
+            run_id: "test".into(),
+            source_revision: "changed".into(),
+            test_revision: "assets".into(),
+            cases: vec![],
+            bindings: vec![],
+            profiles: vec![],
+            selected: vec![],
+            targets: vec![],
+            limits: Limits::default(),
+        };
+        let mut meta = ReportMeta::default();
+        freeze_links(&plan, None, &campaign, None, &mut meta);
+        assert_eq!(meta.required_obligations, std::slice::from_ref(&required));
+        assert_eq!(
+            meta.plan_gaps[&required],
+            "write (needs_decision). Missing write contract."
+        );
+        let notes = meta.omissions.join("\n");
+        assert!(!notes.contains("Missing write contract."));
+        assert_eq!(notes.matches("Missing list contract.").count(), 1);
+        assert_eq!(notes.matches("Missing read contract.").count(), 1);
+        assert!(notes.contains("No recognized implementation"));
+        assert!(notes.contains("Independent note"));
+        assert!(notes.contains("prepared for source"));
     }
 
     #[test]

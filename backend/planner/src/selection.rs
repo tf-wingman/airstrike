@@ -31,6 +31,25 @@ fn unsupported(row: &Obligation) -> String {
     )
 }
 
+impl Obligation {
+    /// The run can recognize this generated note and report the structured
+    /// decision once. Independent notes in the plan remain separate.
+    pub fn selection_gap(&self) -> Option<String> {
+        if self.selected || (!self.required && self.decision == "exclude") {
+            return None;
+        }
+        let status = if self.required {
+            "Required work missing"
+        } else {
+            "Omitted"
+        };
+        Some(format!(
+            "{status} for {} ({}). {}",
+            self.id, self.operation_id, self.selection_reason
+        ))
+    }
+}
+
 /// Rank the complete proposal set. This function does not call an agent or run a test.
 /// A missing price cannot consume the remaining allowance implicitly.
 pub fn select(
@@ -114,19 +133,7 @@ pub fn select(
             }
         }
     }
-    for row in &obligations {
-        if !row.selected && (row.required || row.decision != "exclude") {
-            let status = if row.required {
-                "Required work missing"
-            } else {
-                "Omitted"
-            };
-            gaps.push(format!(
-                "{status} for {} ({}). {}",
-                row.id, row.operation_id, row.selection_reason
-            ));
-        }
-    }
+    gaps.extend(obligations.iter().filter_map(Obligation::selection_gap));
     Plan {
         schema_version: 1,
         source_revision: source_revision.into(),
