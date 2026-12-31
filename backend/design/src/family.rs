@@ -30,6 +30,12 @@ impl Assignment {
     /// rules. Completion here means ready for review, not accepted by a user.
     pub fn validate(&self, record: &str, links: &[Link]) -> Result<Case> {
         let case = Case::parse(record)?;
+        // A generated draft cannot introduce references. A saved human case
+        // can use pins that the asset service reads from the reviewed commit.
+        ensure!(
+            case.fixtures.is_empty() && case.rules.is_empty(),
+            "State setup and comparisons directly. Do not invent fixture or rule versions."
+        );
         self.validate_case(&case, links)?;
         Ok(case)
     }
@@ -38,10 +44,6 @@ impl Assignment {
         ensure!(
             case.id == self.id && case.suite_id == self.suite_id && case.revision == self.revision,
             "Keep the assigned case ID, suite ID and revision."
-        );
-        ensure!(
-            case.fixtures.is_empty() && case.rules.is_empty(),
-            "State setup and comparisons directly. Do not invent fixture or rule versions."
         );
         let assigned: BTreeSet<_> = self.obligations.iter().map(|o| &o.id).collect();
         ensure!(
@@ -84,6 +86,14 @@ impl Assignment {
         );
         let mut linked = BTreeSet::new();
         for link in links {
+            ensure!(
+                [&link.variant_ids, &link.check_ids].iter().all(|ids| ids
+                    .iter()
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    == ids.len()),
+                "Do not repeat a check or variant ID within a link."
+            );
             ensure!(
                 !link.check_ids.is_empty() && link.check_ids.iter().all(|id| checks.contains(id)),
                 "{} needs required behavior check IDs.",

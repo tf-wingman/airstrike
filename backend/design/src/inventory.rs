@@ -254,23 +254,13 @@ impl Design {
         Ok(true)
     }
 
-    /// A release report may use generated links only for the exact frozen case
-    /// and plan. A missing or stale index is never proof of a passing check.
-    pub fn verified_links(&self, case: &Case, plan: &Plan) -> Result<&[Link]> {
+    fn selection(&self, case: &Case, plan: &Plan) -> Result<Assignment> {
         ensure!(
             self.schema_version == 1
                 && plan.schema_version == 1
                 && self.source_revision == plan.source_revision
                 && plan.catalog_version == airstrike_methods::VERSION,
-            "The design index and plan snapshots differ."
-        );
-        let saved = self
-            .families
-            .get(&case.id)
-            .context("No generated links for this case.")?;
-        ensure!(
-            saved.revision == case.revision && saved.case_digest == digest(case)?,
-            "The indexed case revision or content has changed."
+            "The design index and plan snapshots differ. Run Describe for this plan."
         );
         let ids: BTreeSet<_> = case.obligation_ids.iter().collect();
         let mut rows: Vec<_> = plan
@@ -281,19 +271,60 @@ impl Design {
             .collect();
         rows.sort_by(|a, b| a.id.cmp(&b.id));
         ensure!(
-            rows.len() == ids.len()
+            !ids.is_empty()
+                && rows.len() == ids.len()
+                && rows.iter().map(|o| &o.id).collect::<BTreeSet<_>>() == ids
                 && rows.iter().all(|o| o.selected
                     && o.decision == "include"
-                    && plan.selected.contains(&o.id))
-                && inputs(&rows)? == saved.input_digest,
-            "Scope selection or expectations have changed."
+                    && plan.selected.iter().filter(|id| **id == o.id).count() == 1),
+            "Each case obligation must be selected exactly once in the current plan."
         );
-        let job = Assignment {
+        Ok(Assignment {
             id: case.id.clone(),
             suite_id: case.suite_id.clone(),
             revision: case.revision,
             obligations: rows,
-        };
+        })
+    }
+
+    /// Show old IDs to a reviewer only. They can reference deleted checks,
+    /// changed expectations or obligations from an earlier scope.
+    pub fn suggested_links(&self, case_id: &str) -> &[Link] {
+        self.families.get(case_id).map_or(&[], |f| &f.links)
+    }
+
+    /// Save a human's explicit mapping for this exact case and scope. The
+    /// caller must load both and validate pinned assets at the reviewed Git
+    /// revision. This never accepts a case for release.
+    pub fn confirm_links(&mut self, case: &Case, plan: &Plan, links: Vec<Link>) -> Result<()> {
+        let job = self.selection(case, plan)?;
+        if let Some(old) = self.families.get(&case.id) {
+            ensure!(
+                case.revision > old.revision
+                    || (case.revision == old.revision && digest(case)? == old.case_digest),
+                "Save the changed case at a new revision before confirming links."
+            );
+        }
+        job.validate_case(case, &links)?;
+        self.store(&job, case, links, true)
+    }
+
+    /// A release report may use links only for the exact frozen case and plan.
+    /// A missing or stale index is never proof of a passing check.
+    pub fn verified_links(&self, case: &Case, plan: &Plan) -> Result<&[Link]> {
+        let job = self.selection(case, plan)?;
+        let saved = self
+            .families
+            .get(&case.id)
+            .context("No links for this case.")?;
+        ensure!(
+            saved.revision == case.revision && saved.case_digest == digest(case)?,
+            "The indexed case revision or content has changed."
+        );
+        ensure!(
+            inputs(&job.obligations)? == saved.input_digest,
+            "Scope selection or expectations have changed."
+        );
         job.validate_case(case, &saved.links)?;
         Ok(&saved.links)
     }
@@ -309,18 +340,32 @@ impl Design {
 
     /// Store the links only after the saved case has passed validation.
     pub fn record(&mut self, work: &Assignment, case: &Case, links: Vec<Link>) -> Result<()> {
+        self.store(work, case, links, false)
+    }
+
+    fn store(
+        &mut self,
+        work: &Assignment,
+        case: &Case,
+        links: Vec<Link>,
+        user_managed: bool,
+    ) -> Result<()> {
+        let family = Family {
+            revision: case.revision,
+            case_digest: digest(case)?,
+            behavior_digest: behavior(case)?,
+            user_managed,
+            input_digest: inputs(&work.obligations)?,
+            links,
+        };
+        if user_managed {
+            // Clear this assignment's old review gap. Keep other cases, missing
+            // journeys and questions still present in this revision visible.
+            let prefix = work.gap("");
+            self.gaps.retain(|gap| !gap.starts_with(&prefix));
+        }
         self.note_questions(work, case);
-        self.families.insert(
-            case.id.clone(),
-            Family {
-                revision: case.revision,
-                case_digest: digest(case)?,
-                behavior_digest: behavior(case)?,
-                user_managed: false,
-                input_digest: inputs(&work.obligations)?,
-                links,
-            },
-        );
+        self.families.insert(case.id.clone(), family);
         Ok(())
     }
 }
@@ -502,6 +547,68 @@ mod tests {
         );
         assert_eq!(index.gaps.len(), 1);
         assert!(index.verified_links(&case, &plan).is_err());
+
+        let suggested = index.suggested_links(&case.id).to_vec();
+        index.gaps.push("Another case needs review.".into());
+        index
+            .confirm_links(&case, &plan, suggested.clone())
+            .unwrap();
+        assert_eq!(index.gaps, ["Another case needs review."]);
+        assert_eq!(index.verified_links(&case, &plan).unwrap(), suggested);
+        let mut changed = plan.clone();
+        changed.obligations[0].expected = "Another result".into();
+        assert!(index.verified_links(&case, &changed).is_err());
+        assert!(
+            index
+                .pending(&changed, &cases, &BTreeMap::new(), true)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(index.gaps.len(), 1);
+        assert!(index.verified_links(&case, &changed).is_err());
+        index
+            .confirm_links(&case, &changed, suggested.clone())
+            .unwrap();
+        assert!(index.gaps.is_empty());
+        assert_eq!(index.verified_links(&case, &changed).unwrap(), suggested);
+    }
+
+    #[test]
+    fn confirm_only_explicit_links_for_the_reviewed_user_case_and_selection() {
+        let (job, record, link) = crate::family::tests::fixture();
+        let mut case = Case::parse(&record.to_string()).unwrap();
+        case.fixtures.insert("viewer".into(), "v1".into());
+        let mut plan = select("s", "r", 1, 20, vec![], vec![]);
+        plan.obligations = job.obligations;
+        plan.obligations[0].decision = "include".into();
+        plan.selected = case.obligation_ids.clone();
+        let mut index = Design::new("s".into());
+        assert!(index.suggested_links(&case.id).is_empty());
+        let links = vec![link];
+        index.confirm_links(&case, &plan, links.clone()).unwrap();
+        assert_eq!(index.verified_links(&case, &plan).unwrap(), links);
+        let prior = index.clone();
+        case.steps[0].checks[0].id = "refusal".into();
+        assert!(index.verified_links(&case, &plan).is_err());
+        let mut updated = links.clone();
+        updated[0].check_ids[0] = "refusal".into();
+        assert!(index.confirm_links(&case, &plan, updated.clone()).is_err());
+        case.revision += 1;
+        assert!(index.confirm_links(&case, &plan, vec![]).is_err());
+        assert!(index.confirm_links(&case, &plan, links.clone()).is_err());
+        let mut twice = updated.clone();
+        twice[0].variant_ids.push("viewer".into());
+        assert!(index.confirm_links(&case, &plan, twice).is_err());
+        let mut stale = plan.clone();
+        stale.source_revision = "another".into();
+        assert!(index.confirm_links(&case, &stale, updated.clone()).is_err());
+        stale = plan.clone();
+        stale.selected.clear();
+        assert!(index.confirm_links(&case, &stale, updated.clone()).is_err());
+        assert_eq!(index, prior);
+        assert_eq!(index.suggested_links(&case.id), links);
+        index.confirm_links(&case, &plan, updated.clone()).unwrap();
+        assert_eq!(index.verified_links(&case, &plan).unwrap(), updated);
     }
 
     #[test]
