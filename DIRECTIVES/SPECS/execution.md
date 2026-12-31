@@ -31,7 +31,7 @@ Before enabling a profile, compare parsed records with known samples. Include a 
 3. Run only the authorized selection. Isolate resources. Record start, completion, timeout, cancellation, process status and cleanup independently. Keep the first failure.
 4. Capture output and files for each attempt. Prevent credentials from entering captured evidence. Save raw files and logs in the product's local output directory. Never commit run output to Git. See [Storage](storage.md).
 5. Parse the recorded output. Join by native test identity and parameters. Verify required checks at the specified steps. Retain unknown IDs separately. Never assign results by row position.
-6. Save the summary, evidence references and report in PostgreSQL. A retry adds an attempt. It cannot overwrite the first attempt.
+6. Save the summary, evidence references and report in PostgreSQL. Write the summary and report to the product's test workspace as well. A retry adds an attempt. It cannot overwrite the first attempt.
 
 For a manual check, record the signed-in observer, action, actual observation, time and evidence against the exact run, case revision, variant, attempt and check. Apply the specified comparison. Keep a required human judgment explicit. An unanswered request for judgment remains unverified.
 
@@ -55,6 +55,8 @@ A missing binding, unresolved expectation or empty set of behavior checks leaves
 ## Report and log
 
 The deterministic renderer fills the saved templates from one set of parsed results. Use the versions recorded for the run. Markdown and HTML show the same counts, outcomes and gaps. No model is needed to produce either format.
+
+For each run, write `summary.md`, `summary.html`, `report.md` and `report.html` in its Git-ignored output directory. Link the summary to the detailed report. For an interrupted run, show what finished and what remains unknown. Regenerate missing files from saved results and templates without executing tests again.
 
 - **Summary.** Identify the target, revisions, scope, trigger and review status. Show required gaps first. Count case IDs, variants, generated trials and attempts separately.
 - **Coverage.** Show the numbers discovered, collected, selected, started, checked and completed. Identify which checks lack evidence. Give the denominator for each percentage.

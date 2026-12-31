@@ -30,9 +30,9 @@ Use this account for the backend in the local development environment. Keep the 
 | --- | --- |
 | AirStrike PostgreSQL database | AirStrike status, application configuration, product information, work status, review decisions, summarized run and attempt results, reports and references to evidence. |
 | External product test repository in Git | Versioned test assets and design decisions as defined in [Repositories](repositories.md). |
-| Local workspace of that product test repository | Raw results, test logs, traces, screenshots and any exported reports. Use a Git-ignored output directory outside the disposable runner workspace. |
+| Local workspace of that product test repository | Raw results, test logs, traces, screenshots and the summary and detailed report in both Markdown and HTML. Use a Git-ignored output directory outside the disposable runner workspace. |
 
-**Never commit logs, test results or generated reports to Git.** The rule applies to every repository. Save summaries and reports in PostgreSQL. Link them to local evidence. Keep raw output out of PostgreSQL.
+**Never commit logs, test results or generated reports to Git.** The rule applies to every repository. For each run, save the summary and detailed report in PostgreSQL and write both formats to the test workspace. Link to the local evidence. Keep raw output out of PostgreSQL.
 
 Identify each raw file by product, run, attempt and path within the output directory. Record the source and test revisions as inputs to the run. Writing a file never changes a case revision or its acceptance. If a file is missing, preserve known outcomes and mark the evidence unavailable. Do not repeat product actions to recover a failed save.
 

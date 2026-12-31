@@ -62,6 +62,6 @@ Use one monorepo. Build the backend in Rust. Build the frontend in ReactJS and T
 2. By default, agents analyze, design and implement draft tests automatically. Users control each agent stage in My Profile. Require acceptance of the exact design revision before its evidence can support a release decision.
 3. The Coordinator can edit only test suites and test descriptions. It can explain other information that the user is allowed to see.
 4. Preserve results and earlier revisions. A correction creates a new record linked to the earlier one.
-5. Commit the product's test definitions and code to its separate test repository. Never commit logs, run results or reports to Git. Store raw files in the product's workspace and summaries and reports in PostgreSQL.
+5. Commit the product's test definitions and code to its separate test repository. Never commit logs, run results or reports to Git. Save summaries and reports in PostgreSQL and in the product's test workspace. Keep raw files in that workspace.
 
 Examples illustrate decisions. They do not supply defaults for a new target. Keep unresolved decisions out of runtime policy.

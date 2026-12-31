@@ -35,7 +35,7 @@ For example, set **Implement tests** to **Wait for me** to review the descriptio
 - **Run now** starts the selected tests against the specified target. Show the product, selection and target before the user starts.
 - **Schedules** lets the user create, edit, enable, pause or delete a cron schedule for this product. Show the selected tests, target, cron expression, time zone, enabled state and next run time.
 - Store schedules in PostgreSQL. The backend starts a due run even when the page is closed. Use the same [execution and reporting](execution.md) process as a manual start.
-- In the run history, show who started the run or which schedule triggered it. Pausing or deleting a schedule prevents future starts and preserves past reports.
+- In the run history, show who started the run or which schedule triggered it. Link to the Markdown and HTML summaries and detailed reports. Pausing or deleting a schedule prevents future starts and preserves past reports.
 
 ## Layout
 
