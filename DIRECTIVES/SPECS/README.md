@@ -58,7 +58,7 @@ Use one monorepo. Build the backend in Rust. Build the frontend in ReactJS and T
 
 ## Core decisions
 
-1. Use one versioned test description for human review and agent implementation. Views show different parts of the same record.
+1. Use one versioned JSON description per case family for human review and agent implementation. Variants share the procedure.
 2. Permit a writer to implement complete checks in a draft immediately. Require acceptance of the exact design revision before its evidence can support a release decision.
 3. The Coordinator can edit only test suites and test descriptions. It can explain other information that the user is allowed to see.
 4. Preserve results and earlier revisions. A correction creates a new record linked to the earlier one.

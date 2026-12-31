@@ -2,7 +2,13 @@
 
 A case description is the contract between the reviewer and the test writer. It must contain enough information to rebuild the executable test after its code is lost. It must also tell the user what a pass proves.
 
-Use **one structured record** with short, descriptive sentences and named fields. Save it in the product test repository. The domain language is the set of fields, their relationships and their meaning. The file syntax remains open.
+## Case families and variants
+
+Use **one versioned JSON record per case family** in the product test repository for the initial implementation. Use JSON Schema for its structure. Keep the schema version separate from the family's revision.
+
+A **case** is the shared procedure. Its **family** consists of that procedure and all its variants. Use one case ID for the family. Each variant has its own ID within that case and supplies specific inputs and expected results. With one set of inputs, use one default variant.
+
+Store shared setup, steps, checks and cleanup once. Rust resolves the values for a variant from the same record for the review sheet and the writer. For example, four roles can exercise one permissions case through four variants.
 
 ## Suites and end-to-end procedures
 
@@ -71,6 +77,16 @@ Expand any variant to show the exact inputs and checks that the writer receives.
 
 A view must never hide a required check from the detail sheet. If a cell groups several variants, show their count and separate outcomes. Do not assign one variant's result to the others.
 
+### Example of a matrix with a hidden dimension
+
+Consider three dimensions from a project key update. They are the actor, the initial rate limit and the request field. Select an actor authorized to edit the key. Each cell shows the variant, reply and stored value after a fresh read.
+
+| Initial limit | Omit the field | Send explicit `null` |
+| --- | --- | --- |
+| 1 per 60 seconds | V1 · 200 · 1 per 60 seconds | V2 · 200 · Both fields cleared |
+
+If the columns show the actor instead, both variants occupy one cell. Show **2 variants**. Both return HTTP 200. Only V2 clears the limit. See the Sentry example in [Evaluate AirStrike](evaluation.md).
+
 ## Configurations and coverage
 
 Keep these questions independent.
@@ -79,6 +95,8 @@ Keep these questions independent.
 2. **Which combinations are in scope?** Record the coverage rule and the permitted values. A matrix does not require execution of every combination.
 3. **Which variants did this run select?** Record the selected IDs, omissions and reasons. An unavailable prerequisite blocks a selected variant.
 4. **What did the runner verify?** Link each result to its build, case revision, variant, check and attempt.
+
+Each family can use different dimensions. Keep its planned variants, supported options and constraints. Pairwise selection can suggest combinations. The case description supplies their expected results.
 
 For a generated selection, save the factors, constraints, selection rule, version and reproducible inputs. Validate the claimed coverage independently. Do not expand unrelated dimensions into a global product matrix.
 
