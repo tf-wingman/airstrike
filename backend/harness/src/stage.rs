@@ -1,0 +1,380 @@
+use super::Project;
+use airstrike_codex::{Client, Control, Event as AgentEvent, Request};
+use anyhow::{Result, ensure};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::mpsc;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Progress {
+        completed: usize,
+        total: usize,
+        message: String,
+    },
+    Started {
+        item: String,
+        thread_id: String,
+        turn_id: String,
+        model: String,
+    },
+    Finished {
+        item: String,
+        thread_id: String,
+        turn_id: String,
+        model: String,
+        usage: Option<Value>,
+    },
+    Failed {
+        item: String,
+        reason: String,
+    },
+}
+
+struct Active {
+    id: Option<String>,
+    control: mpsc::Sender<Control>,
+}
+
+#[derive(Default)]
+struct State {
+    spent: usize,
+    stopped: bool,
+    active: BTreeMap<usize, Active>,
+}
+
+/// Every clone belongs to one assignment. A new stage receives a new control boundary.
+#[derive(Clone)]
+pub struct Stage {
+    pub name: String,
+    pub project: Project,
+    pub source: Option<PathBuf>,
+    pub tests: PathBuf,
+    pub instruction: String,
+    pub evidence: Value,
+    client: Client,
+    max_turns: usize,
+    events: mpsc::UnboundedSender<Event>,
+    state: Arc<Mutex<State>>,
+}
+
+struct Slot {
+    state: Arc<Mutex<State>>,
+    key: usize,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.state.lock().unwrap().active.remove(&self.key);
+    }
+}
+
+impl Stage {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        name: impl Into<String>,
+        project: Project,
+        source: Option<PathBuf>,
+        tests: PathBuf,
+        instruction: String,
+        evidence: Value,
+        client: Client,
+        max_turns: usize,
+        events: mpsc::UnboundedSender<Event>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            project,
+            source,
+            tests,
+            instruction,
+            evidence,
+            client,
+            max_turns,
+            events,
+            state: Default::default(),
+        }
+    }
+
+    pub fn progress(&self, completed: usize, total: usize, message: impl Into<String>) {
+        let _ = self.events.send(Event::Progress {
+            completed,
+            total,
+            message: message.into(),
+        });
+    }
+
+    pub fn remaining(&self) -> usize {
+        self.max_turns.saturating_sub(self.spent())
+    }
+    pub fn spent(&self) -> usize {
+        self.state.lock().unwrap().spent
+    }
+    pub fn stopped(&self) -> bool {
+        self.state.lock().unwrap().stopped
+    }
+
+    /// Include workers still opening an app-server thread. Reject any completion after stop.
+    pub fn stop(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.stopped = true;
+        for worker in state.active.values() {
+            let _ = worker.control.try_send(Control::Interrupt);
+        }
+    }
+
+    /// No message can follow a selection into a later turn.
+    pub fn steer_active(&self, expected_turn_ids: &[String], text: &str) -> Result<()> {
+        ensure!(
+            !text.trim().is_empty(),
+            "A steering instruction is required"
+        );
+        let state = self.state.lock().unwrap();
+        let mut ids: Vec<_> = state
+            .active
+            .values()
+            .filter_map(|active| active.id.as_ref())
+            .collect();
+        let mut expected: Vec<_> = expected_turn_ids.iter().collect();
+        ids.sort();
+        expected.sort();
+        ensure!(
+            !state.stopped && !ids.is_empty() && expected == ids,
+            "The active turns changed. Refresh before steering."
+        );
+        let mut sends = Vec::new();
+        for worker in state.active.values() {
+            if let Some(id) = &worker.id {
+                // Leave a slot for a stop request.
+                ensure!(
+                    worker.control.capacity() > 1,
+                    "The turn has pending instructions"
+                );
+                sends.push((id, worker.control.try_reserve()?));
+            }
+        }
+        for (id, slot) in sends {
+            slot.send(Control::Steer {
+                expected_turn_id: id.clone(),
+                text: text.to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn steer(&self, text: &str) -> Result<()> {
+        let ids: Vec<_> = self
+            .state
+            .lock()
+            .unwrap()
+            .active
+            .values()
+            .filter_map(|active| active.id.clone())
+            .collect();
+        self.steer_active(&ids, text)
+    }
+
+    fn reserve(&self, control: mpsc::Sender<Control>) -> Result<Slot> {
+        let mut state = self.state.lock().unwrap();
+        ensure!(!state.stopped, "Stage stopped");
+        ensure!(state.spent < self.max_turns, "Agent turn budget exhausted");
+        state.spent += 1;
+        let key = state.spent;
+        state.active.insert(key, Active { id: None, control });
+        Ok(Slot {
+            state: self.state.clone(),
+            key,
+        })
+    }
+
+    fn prompt(&self, item: &str, methods: &Value, work: &Value) -> Result<String> {
+        Ok(format!(
+            "Authorized project\n{}\nStage\n{}\nRelevant methods\n{}\nWork item\n{}",
+            serde_json::to_string(&self.project)?,
+            json!({"role":self.name,"user_request":self.instruction,"turn_limit":self.max_turns}),
+            methods,
+            json!({"id":item,"inputs":work})
+        ))
+    }
+
+    fn notify(&self, slot: &Slot, item: &str, event: AgentEvent) {
+        let event = match event {
+            AgentEvent::Started {
+                thread_id,
+                turn_id,
+                model,
+            } => {
+                if let Some(active) = self.state.lock().unwrap().active.get_mut(&slot.key) {
+                    active.id = Some(turn_id.clone());
+                }
+                Event::Started {
+                    item: item.into(),
+                    thread_id,
+                    turn_id,
+                    model,
+                }
+            }
+            // Intermediate text is never evidence or a durable decision.
+            AgentEvent::Delta { .. } => return,
+            AgentEvent::Rerouted { model } => Event::Failed {
+                item: item.into(),
+                reason: format!("Unexpected model {model}"),
+            },
+            AgentEvent::SteerRejected { reason } => Event::Failed {
+                item: item.into(),
+                reason: format!("Steering rejected: {reason}"),
+            },
+        };
+        let _ = self.events.send(event);
+    }
+
+    /// One isolated turn. The stage owns the response schema and domain validation.
+    pub async fn ask(
+        &self,
+        item: &str,
+        instructions: &str,
+        methods: &Value,
+        work: &Value,
+        schema: &Value,
+    ) -> Result<Value> {
+        let request =
+            Request::new(instructions, self.prompt(item, methods, work)?).schema(schema.clone());
+        let (commands, controls) = mpsc::channel(8);
+        let slot = self.reserve(commands)?;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let turn = self
+            .client
+            .run_controlled(request, Some(tx), Some(controls));
+        tokio::pin!(turn);
+        let outcome = loop {
+            tokio::select! {
+                event=rx.recv()=>match event {
+                    Some(event)=>self.notify(&slot,item,event),
+                    None=>break turn.await,
+                },
+                result=&mut turn=>break result,
+            }
+        };
+        while let Ok(event) = rx.try_recv() {
+            self.notify(&slot, item, event);
+        }
+        drop(slot);
+        let result = outcome.and_then(|reply| {
+            ensure!(!self.stopped(), "Stage stopped before delivery");
+            let value = reply
+                .json
+                .ok_or_else(|| anyhow::anyhow!("The turn did not return a structured record"))?;
+            let _ = self.events.send(Event::Finished {
+                item: item.into(),
+                thread_id: reply.thread_id,
+                turn_id: reply.turn_id,
+                model: reply.model,
+                usage: reply.usage,
+            });
+            Ok(value)
+        });
+        if let Err(error) = &result {
+            let _ = self.events.send(Event::Failed {
+                item: item.into(),
+                reason: error.to_string(),
+            });
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Output;
+    use std::fs;
+
+    fn stage(path: &std::path::Path, turns: usize) -> Stage {
+        Stage::new(
+            "scope",
+            Project::default(),
+            None,
+            path.to_owned(),
+            "small scope".into(),
+            Value::Null,
+            Client::new(path),
+            turns,
+            mpsc::unbounded_channel().0,
+        )
+    }
+
+    #[test]
+    fn never_redirect_a_stale_steer() {
+        let dir = tempfile::tempdir().unwrap();
+        let stage = stage(dir.path(), 2);
+        let (tx, mut rx) = mpsc::channel(3);
+        let slot = stage.reserve(tx).unwrap();
+        stage.notify(
+            &slot,
+            "a",
+            AgentEvent::Started {
+                thread_id: "thread".into(),
+                turn_id: "current".into(),
+                model: "model".into(),
+            },
+        );
+        assert!(stage.steer_active(&["stale".into()], "one").is_err());
+        assert!(rx.try_recv().is_err());
+        stage.steer_active(&["current".into()], "two").unwrap();
+        assert!(
+            matches!(rx.try_recv(),Ok(Control::Steer{expected_turn_id,text}) if expected_turn_id=="current" && text=="two")
+        );
+        stage.clone().stop();
+        assert!(matches!(rx.try_recv(), Ok(Control::Interrupt)));
+        assert!(stage.reserve(mpsc::channel(2).0).is_err());
+        assert!(stage.stopped());
+    }
+
+    #[test]
+    fn budget_is_shared_even_after_slot_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let stage = stage(dir.path(), 1);
+        let worker = stage.clone();
+        drop(stage.reserve(mpsc::channel(2).0).unwrap());
+        assert_eq!(worker.remaining(), 0);
+        assert!(worker.reserve(mpsc::channel(2).0).is_err());
+        assert!(worker.state.lock().unwrap().active.is_empty());
+    }
+
+    #[test]
+    fn asset_access_does_not_expose_host_or_run_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("snapshot");
+        fs::create_dir_all(path.join("cases"))?;
+        fs::create_dir_all(path.join("runs"))?;
+        fs::write(path.join("cases/one.json"), "1")?;
+        fs::write(path.join("runs/log"), "secret")?;
+        let worker = stage(&path, 1);
+        assert_eq!(worker.json::<u32>("cases/one.json")?, 1);
+        assert_eq!(worker.list("cases")?, ["cases/one.json"]);
+        assert!(worker.list("runs").is_err());
+        assert!(worker.read("cases/../runs/log").is_err());
+        assert!(worker.read("runs/log").is_err());
+        assert!(
+            !worker
+                .prompt("test", &Value::Null, &Value::Null)?
+                .contains(path.to_str().unwrap())
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(path.join("runs"), path.join("unexpected"))?;
+            assert!(worker.read("unexpected/log").is_err());
+        }
+        let mut output = Output::default();
+        output.put_json("cases/one.json", &1)?;
+        assert!(output.put_json("cases/one.json", &2).is_err());
+        assert_eq!(output.files["cases/one.json"], "1\n");
+        Ok(())
+    }
+}
