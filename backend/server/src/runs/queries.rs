@@ -151,20 +151,44 @@ fn identities(row: &VariantResult) -> Value {
         "target":row.target, "build":row.build, "outcome":row.outcome, "attempts":attempts})
 }
 
-pub(crate) async fn chat_context(app: &App, project: Uuid, id: Uuid) -> Result<Value> {
+/// Always show the assignment the user opened, even if it passed. Limit the
+/// surrounding issues separately. An empty target is a real blocked assignment.
+fn chat_rows(
+    rows: &[VariantResult],
+    selected: Option<(&str, &str, &str)>,
+) -> (Option<Value>, Vec<Value>, usize) {
+    let mut focused = None;
+    let mut issues = Vec::new();
+    let mut omitted = 0;
+    for row in rows {
+        if selected == Some((&row.case_id, &row.variant_id, &row.target)) {
+            focused = Some(identities(row));
+        } else if row.outcome != Outcome::Passed {
+            if issues.len() < 20 {
+                issues.push(identities(row));
+            } else {
+                omitted += 1;
+            }
+        }
+    }
+    (focused, issues, omitted)
+}
+
+pub(crate) async fn chat_context(
+    app: &App,
+    project: Uuid,
+    id: Uuid,
+    selected: Option<(&str, &str, &str)>,
+) -> Result<Value> {
     let run = lookup(app, project, id).await?;
-    let issues: Vec<_> = run
-        .result
-        .as_ref()
-        .into_iter()
-        .flat_map(|r| &r.results)
-        .filter(|row| row.outcome != Outcome::Passed)
-        .take(20)
-        .map(identities)
-        .collect();
-    Ok(json!({"id":id, "status":run.status, "trigger":run.trigger,
+    let rows = run.result.as_ref().map_or(&[][..], |r| &r.results);
+    let (focused, issues, omitted) = chat_rows(rows, selected);
+    Ok(
+        json!({"id":id, "generation":run.generation, "status":run.status, "trigger":run.trigger,
         "source_revision":run.source_revision, "test_revision":run.test_revision,
-        "counts":run.counts, "error":run.error, "issues":issues}))
+        "counts":run.counts, "error":run.error, "selected":focused,
+        "issues":issues, "omitted_issues":omitted}),
+    )
 }
 
 fn maintenance_view(run: &Run) -> Value {
@@ -209,6 +233,44 @@ pub(crate) async fn maintenance_context(app: &App, project: Uuid, id: Uuid) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_pins_the_exact_assignment_even_when_passed_or_outside_the_issue_sample() {
+        let row = |case: &str, variant: &str, target: &str, outcome: &str| {
+            serde_json::from_value::<VariantResult>(json!({
+                "case_id":case, "revision":1, "variant_id":variant, "target":target,
+                "build":"one", "profile_id":"private", "native_id":"private",
+                "outcome":outcome, "reason":"private", "attempts":[]
+            }))
+            .unwrap()
+        };
+        let mut rows = (0..21)
+            .map(|i| row(&format!("case-{i}"), "one", "local", "failed"))
+            .collect::<Vec<_>>();
+        rows.extend([
+            row("read", "guest", "local", "failed"),
+            row("read", "member", "local", "passed"),
+            row("read", "guest", "", "blocked"),
+        ]);
+        for (variant, target, expected, skipped) in [
+            ("member", "local", "passed", 3),
+            ("guest", "local", "failed", 2),
+            ("guest", "", "blocked", 2),
+        ] {
+            let (selected, issues, omitted) = chat_rows(&rows, Some(("read", variant, target)));
+            let selected = selected.unwrap();
+            assert_eq!(selected["outcome"], expected);
+            assert_eq!(selected["target"], target);
+            assert_eq!(issues.len(), 20);
+            assert_eq!(omitted, skipped);
+            assert!(!json!([selected, issues]).to_string().contains("private"));
+        }
+        assert!(chat_rows(&rows, Some(("read", "member", ""))).0.is_none());
+        let (selected, issues, _) = chat_rows(&rows, Some(("case-0", "one", "local")));
+        assert_eq!(selected.unwrap()["case_id"], "case-0");
+        assert_eq!(issues[0]["case_id"], "case-1");
+        assert_eq!(chat_rows(&rows, None).2, 3);
+    }
 
     #[test]
     fn agent_context_keeps_retries_without_raw_or_observed_data() {
