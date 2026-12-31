@@ -52,6 +52,13 @@ struct App {
 }
 
 async fn with_app(test: impl AsyncFnOnce(&App) -> Result<()>) -> Result<()> {
+    with_open_access(vec![], test).await
+}
+
+async fn with_open_access(
+    open_access: Vec<String>,
+    test: impl AsyncFnOnce(&App) -> Result<()>,
+) -> Result<()> {
     let Ok(database) = std::env::var("AIRSTRIKE_TEST_DATABASE_URL") else {
         return Ok(());
     };
@@ -60,6 +67,7 @@ async fn with_app(test: impl AsyncFnOnce(&App) -> Result<()>) -> Result<()> {
     let path = dir.path().join("operator/config.toml");
     let token = initialize(&path, &dir.path().join("state"), None)?;
     let mut config = Config::read(&path)?;
+    config.principals[0].open_access = open_access;
     // Different tests may enroll their local workers concurrently.
     config.workers[0].profile.identity = Uuid::now_v7().to_string();
     let (principal, member) = Principal::issue("Project member".into(), false);
@@ -126,15 +134,19 @@ impl App {
 }
 
 #[tokio::test]
-async fn health_is_public_but_identity_and_catalog_require_a_bearer() -> Result<()> {
+async fn health_is_public_but_identity_and_catalog_require_a_bearer_by_default() -> Result<()> {
     with_app(async |app| {
         let health = app
             .json(Request::get("/health"), Value::Null, StatusCode::OK)
             .await?;
         assert_eq!(health["status"], "ok");
         for route in ["/api/v1/me", "/api/v1/catalog", "/api/v1/targets"] {
-            app.json(Request::get(route), Value::Null, StatusCode::UNAUTHORIZED)
-                .await?;
+            app.json(
+                Request::get(route).header(header::HOST, "localhost:8484"),
+                Value::Null,
+                StatusCode::UNAUTHORIZED,
+            )
+            .await?;
             app.get(route, "Bearer invalid", StatusCode::UNAUTHORIZED)
                 .await?;
         }
@@ -158,6 +170,58 @@ async fn health_is_public_but_identity_and_catalog_require_a_bearer() -> Result<
                 .await?,
             json!([])
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn open_access_keeps_existing_membership_and_write_receipts() -> Result<()> {
+    let origin = "https://server.example:8484";
+    with_open_access(vec![origin.into()], async |app| {
+        let request = |builder: Builder| builder.header(header::HOST, "server.example:8484");
+        let me = app
+            .json(
+                request(Request::get("/api/v1/me")),
+                Value::Null,
+                StatusCode::OK,
+            )
+            .await?;
+        assert_eq!(me["id"], app.owner_id.to_string());
+        let input = json!({"name": "Shared project"});
+        let key = Uuid::now_v7();
+        let create = || request(Request::post(TARGETS)).header("Idempotency-Key", key.to_string());
+        app.json(
+            create().header(header::ORIGIN, "https://elsewhere.example"),
+            input.clone(),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await?;
+        let created = app
+            .json(
+                create().header(header::ORIGIN, origin),
+                input.clone(),
+                StatusCode::OK,
+            )
+            .await?;
+        let replay = app
+            .json(
+                write(Request::post(TARGETS), &app.owner, key),
+                input,
+                StatusCode::OK,
+            )
+            .await?;
+        assert_eq!(created, replay);
+        app.json(
+            write(Request::post(TARGETS), &app.outsider, Uuid::now_v7()),
+            json!({"name":"Private project"}),
+            StatusCode::OK,
+        )
+        .await?;
+        let targets = app
+            .json(request(Request::get(TARGETS)), Value::Null, StatusCode::OK)
+            .await?;
+        assert_eq!(targets, json!([created]));
         Ok(())
     })
     .await
