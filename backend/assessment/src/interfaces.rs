@@ -80,25 +80,6 @@ pub fn add_entrypoints<'a>(
         add_command(index, ids, anchors);
     }
 
-    let entrypoints: Vec<_> = index
-        .files
-        .iter()
-        .filter(|file| {
-            let path = Path::new(&file.path);
-            let dir = path.parent().unwrap_or(Path::new(""));
-            (file.kind == "manifest"
-                || matches!(
-                    path.file_name().and_then(|n| n.to_str()),
-                    Some("main.rs" | "lib.rs" | "__init__.py" | "index.ts" | "main.py")
-                ))
-                && anchors.keys().any(|name| Path::new(name).starts_with(dir))
-        })
-        .take(12)
-        .collect();
-    for file in entrypoints {
-        anchors.entry(&file.path).or_default().insert(1);
-    }
-
     // Scanner links use a surface ID for a public caller or path#symbol
     // for an internal caller. Follow just one hop.
     let private: BTreeSet<_> = callers
@@ -137,10 +118,31 @@ pub fn add_entrypoints<'a>(
     for symbol in types.into_values().flatten().take(4) {
         anchors.entry(&symbol.path).or_default().insert(symbol.line);
     }
+
+    // Caller and signature evidence may introduce another package.
+    let entrypoints: Vec<_> = index
+        .files
+        .iter()
+        .filter(|file| {
+            let path = Path::new(&file.path);
+            let dir = path.parent().unwrap_or(Path::new(""));
+            (file.kind == "manifest"
+                || matches!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some("main.rs" | "lib.rs" | "__init__.py" | "index.ts" | "main.py")
+                ))
+                && anchors.keys().any(|name| Path::new(name).starts_with(dir))
+        })
+        .take(12)
+        .collect();
+    for file in entrypoints {
+        anchors.entry(&file.path).or_default().insert(1);
+    }
 }
 
 // A command's contract may be cited in a library while its spelling and
-// argument handling live in a separate package. Do not pick between tools.
+// argument handling live in a separate package. Include explicit assignments
+// together. Otherwise present a small set of alternatives without picking one.
 fn add_command<'a>(
     index: &'a Inventory,
     ids: &BTreeSet<&String>,
@@ -157,19 +159,23 @@ fn add_command<'a>(
         .iter()
         .filter(|s| s.kind == "command" && manifests.contains(s.path.as_str()))
         .collect();
-    let assigned: Vec<_> = commands
-        .iter()
-        .copied()
-        .filter(|s| ids.contains(&s.id))
-        .collect();
-    let [command] = (if assigned.is_empty() {
-        &commands
-    } else {
-        &assigned
-    })
-    .as_slice() else {
+    let explicit = commands.iter().any(|s| ids.contains(&s.id));
+    if !explicit && commands.len() > 4 {
         return;
-    };
+    }
+    for command in commands
+        .into_iter()
+        .filter(|s| !explicit || ids.contains(&s.id))
+    {
+        command_sources(index, command, anchors);
+    }
+}
+
+fn command_sources<'a>(
+    index: &'a Inventory,
+    command: &'a Surface,
+    anchors: &mut BTreeMap<&'a str, BTreeSet<usize>>,
+) {
     anchors
         .entry(&command.path)
         .or_default()
@@ -303,8 +309,8 @@ mod tests {
     }
 
     #[test]
-    fn resolve_an_executable_across_packages_only_for_an_unambiguous_command() -> anyhow::Result<()>
-    {
+    fn include_command_candidates_across_packages_and_prefer_assigned_commands()
+    -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let bin = root.path().join("tools");
         fs::create_dir_all(bin.join("src"))?;
@@ -334,8 +340,23 @@ mod tests {
         let index = scan(root.path(), &Options::default())?;
         let mut anchors = BTreeMap::new();
         add_command(&index, &BTreeSet::new(), &mut anchors);
-        assert!(anchors.is_empty());
-        for s in index.surfaces.iter().filter(|s| s.kind == "command") {
+        assert!(anchors.contains_key("tools/src/cli.rs"));
+        assert!(!anchors.contains_key("lib.rs"));
+        let commands: Vec<_> = index
+            .surfaces
+            .iter()
+            .filter(|s| s.kind == "command")
+            .collect();
+        assert_eq!(commands.len(), 2);
+        anchors.clear();
+        add_command(
+            &index,
+            &commands.iter().map(|s| &s.id).collect(),
+            &mut anchors,
+        );
+        assert!(anchors.contains_key("tools/src/cli.rs"));
+        assert_eq!(anchors["tools/Cargo.toml"], BTreeSet::from([2, 5]));
+        for s in commands {
             anchors.clear();
             add_command(&index, &BTreeSet::from([&s.id]), &mut anchors);
             assert_eq!(anchors.contains_key("tools/src/cli.rs"), s.name == "show");
