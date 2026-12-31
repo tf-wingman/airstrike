@@ -194,6 +194,7 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
     );
     let mut complete = 0;
     let mut failed = 0;
+    let mut last_error = String::new();
     {
         let mut workers = stream::iter(0..total.min(turns))
             .map(|n| {
@@ -217,7 +218,8 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
                 }
                 Err(error) => {
                     failed += 1;
-                    gaps.push(format!("Scope assignment failed. {error}"));
+                    // Transport errors belong to the workflow, outside the product repository.
+                    last_error = airstrike_discovery::redact(&error.to_string());
                 }
             }
             complete += 1;
@@ -229,8 +231,14 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
         }
     }
     ensure!(!ctx.stopped(), "Scope stopped.");
-    if complete > 0 && failed == complete {
-        anyhow::bail!("All scope assignments failed. {}", gaps.last().unwrap());
+    if failed > 0 {
+        ensure!(
+            failed < complete,
+            "All scope assignments failed. {last_error}"
+        );
+        gaps.push(format!(
+            "{failed} scope assignments failed. See the workflow history."
+        ));
     }
     if complete < total {
         gaps.push(format!(
