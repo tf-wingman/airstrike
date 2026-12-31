@@ -3,9 +3,9 @@ import { useResource } from '../api'
 import type { PageProps } from '../types'
 import { Directory } from './Directory'
 import { create } from './draft'
-import { Editor, locationOf } from './Editor'
+import { Editor } from './Editor'
 import { ObligationLinks } from './ObligationLinks'
-import { Review } from './Review'
+import { EarlierSnapshot, Review } from './Review'
 import type { Tree } from './records'
 import type { AssetFile } from './Sheet'
 import './suites.css'
@@ -21,6 +21,7 @@ function Workspace({ tree, endpoint, ...props }: PageProps & { tree: Tree, endpo
   const kind = view === 'cases' || view === 'procedures' ? view : 'suites'
   const record = action === 'new' ? create(kind, suite) : found
   const editing = action === 'new' || action === 'edit'
+  const links = action === 'links' && record && 'suite_id' in record ? record : undefined
   const selected = suite || case_id || procedure
 
   return <>
@@ -28,14 +29,12 @@ function Workspace({ tree, endpoint, ...props }: PageProps & { tree: Tree, endpo
       <summary>Repository issues · {tree.issues.length}</summary>
       <ul>{tree.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
     </details>}
-    {tree.head !== tree.revision && !editing && <p className="notice suite-review-panel">
-      Earlier test snapshot <code title={tree.revision}>{tree.revision.slice(0, 10)}</code>.{' '}
-      <button className="link" onClick={() => navigate('suites', record ? locationOf(record) : { view: kind })}>Open latest</button>
-    </p>}
+    {!editing && (!record || links) && <EarlierSnapshot tree={tree} navigate={navigate}
+      location={links ? params : { view: kind }}/>}
     {record ? editing
       ? <Editor {...props} {...{ endpoint, tree, record }}/>
-      : action === 'links' && 'suite_id' in record
-        ? <ObligationLinks {...props} {...{ endpoint, tree, record }}/>
+      : links
+        ? <ObligationLinks {...props} {...{ endpoint, tree, record: links }}/>
         : <Review key={tree.revision} {...props} {...{ endpoint, tree, record }}/>
       : selected || editing ? <div className="empty">
         <h1>Record unavailable</h1>

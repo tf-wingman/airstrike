@@ -18,6 +18,26 @@ const page = {
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
+it('opens the latest case at the variant and check selected in the historical sheet', async () => {
+  const user = userEvent.setup()
+  const variants = [{ id: 'editor' }, { id: 'viewer' }]
+  const steps = [{ id: 'request', action: 'Rename', checks: [
+    { id: 'reply', observed: 'Status', comparison: 'eq', evidence: 'Reply' },
+  ] }]
+  vi.spyOn(api, 'get').mockImplementation(async path => {
+    if (path.includes('/assets?')) return { revision: 'old' }
+    if (path.includes('/tree')) return { ...tree, cases: [{ ...tree.cases[0], variants, steps }] }
+    return variants.map(variant => ({ variant, steps, unresolved: [] }))
+  })
+  render(<Suites {...page} params={{ ...page.params, case_revision: '3', variant: 'editor' }}/>)
+  await user.click(await screen.findByRole('button', { name: 'viewer' }))
+  await user.click(screen.getByRole('button', { name: 'reply' }))
+  await user.click(screen.getByRole('button', { name: 'Open latest' }))
+  expect(page.navigate).toHaveBeenCalledWith('suites', {
+    case_id: 'write', suite: 'files', variant: 'viewer', step_id: 'request', check_id: 'reply',
+  })
+})
+
 it('requires a direct user confirmation to accept the exact historical design', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/tree') ? tree :

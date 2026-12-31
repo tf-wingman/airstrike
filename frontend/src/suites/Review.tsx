@@ -17,6 +17,15 @@ interface Props extends BrowseProps, Pick<PageProps, 'refresh' | 'refreshKey'> {
   record: Asset
 }
 
+export function EarlierSnapshot({ tree, navigate, location }: Pick<BrowseProps, 'tree' | 'navigate'> & { location: Params }) {
+  if (tree.head === tree.revision) return null
+  const { revision: _revision, case_revision: _number, action: _action, ...latest } = location
+  return <p className="notice suite-review-panel">
+    Earlier test snapshot <code title={tree.revision}>{tree.revision.slice(0, 10)}</code>.{' '}
+    <button className="link" onClick={() => navigate('suites', latest)}>Open latest</button>
+  </p>
+}
+
 function Acceptance({ endpoint, tree, record, refresh }: {
   endpoint: string, tree: Tree, record: CaseRecord, refresh: () => void
 }) {
@@ -121,6 +130,7 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
   }, [accepted, family, record, search, selected, setContext, suite, tree.revision])
 
   return <>
+    <EarlierSnapshot tree={tree} navigate={navigate} location={details}/>
     <nav className="row suite-trail" aria-label="Current test record">
       <button className="link" onClick={() => navigate('suites', {
         view: kind === 'procedures' ? 'procedures' : 'suites', revision: tree.revision
