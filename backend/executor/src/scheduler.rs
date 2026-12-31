@@ -573,6 +573,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_manual_target_accepts_observations_and_blocks_native_work_in_the_same_run() {
+        let (_root, ws) = sandbox();
+        let mut c = campaign();
+        c.targets[0].id = "operator".into();
+        c.targets[0].runners.clear();
+        let mut review = c.cases[0].clone();
+        review.id = "review".into();
+        review.implementation = "manual".into();
+        review.steps[1].checks[0].manual_by = "reviewer".into();
+        c.selected.push(crate::Selection {
+            case_id: review.id.clone(),
+            variant_id: "viewer".into(),
+        });
+        c.cases.push(review);
+        let mut result = run(c.clone(), ws.clone(), Start::New, Control::Run).await;
+        assert_eq!(result.results[0].outcome, Blocked);
+        assert!(result.results[0].reason.contains("Runner is not allowed"));
+        assert_eq!(result.results[1].outcome, Unverified);
+        let observation = crate::ManualObservation {
+            case_id: "review".into(),
+            target: "operator".into(),
+            ..crate::fixture::observation()
+        };
+        crate::observe(&c, &ws, &mut result, observation).unwrap();
+        assert_eq!(result.results[0].outcome, Blocked);
+        assert_eq!(result.results[1].outcome, Passed);
+        assert_eq!(result.runner_ms, 0);
+        assert!(!ws.output.join("invocation-1").exists());
+    }
+
+    #[tokio::test]
     async fn manual_retry_preserves_the_previous_observer_and_does_not_run_code() {
         let (_root, ws) = sandbox();
         let mut c = campaign();

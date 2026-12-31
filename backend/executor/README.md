@@ -11,6 +11,8 @@ The server calls `execute` after a user starts a run or a user-enabled schedule 
 
 The parallel limit counts active commands. Wall time includes pauses. Runner time adds the time of each concurrent command, including collection. Each output stream or file has its own byte limit.
 
+A target with `runners = []` accepts manual observations without a worker or SSH route. Native assignments on that target stay blocked. A manual case needs `manual_by` on each check and no native binding.
+
 ## Shared setup
 
 For example, select profiles `prepare` and `read`. Give both the local resource `data`. Set `depends_on` to `["prepare"]` for `read`. The target must allow that resource.
