@@ -26,7 +26,7 @@ Keep the method name separate from the purpose, test boundary, input choice, exp
 
 Use the product's own registries before asking an agent to enumerate items. Compare exported names, routes, command catalogs, runtime registrations and runner collection where possible. Retain unmatched names, aliases, dynamic entries and unexamined locations. An internal helper can explain an operation without needing its own suite.
 
-Look for companion test repositories in build scripts, documentation, CI dispatches and fixture references. Record inaccessible, external and unknown sources. A reference to a private job cannot establish its checks or results.
+Look for companion test repositories in build scripts, documentation, CI dispatches and fixture references. Record who owns the suite, where it lives, which fixtures it needs, who runs it and what result is visible. Record inaccessible, external and unknown sources. A reference to a private job cannot establish its checks or results.
 
 ## Assessment questions
 
@@ -60,10 +60,12 @@ For each answer record **supported**, **unknown**, **conflicting** or **inapplic
 | --- | --- |
 | Fixed example or boundary | Concrete inputs and an independent expected value or refusal. Give units and limits where relevant. |
 | Decision table | Each selected condition row and its expected effect. Identify missing or contradictory rows. |
-| Property-based testing | Input domain, generator, rule, trial budget and replay information. Record how many generated trials actually ran. |
-| Pairwise testing | Factors, levels and constraints. Check every feasible pair against the selected rows. Recalculate coverage from executed rows for the result. |
+| Property-based testing | Input domain, generator, rule, trial budget and replay information. Record actual trial counts or mark them unknown. A fixed fallback cannot prove generation. |
+| Pairwise testing | Factors, levels and constraints. Independently count feasible value pairs across distinct factors. Compare planned and executed pairs against that same total. Label a representative sample as a sample. |
 | Workflow or recovery | Starting state, action order, interruption if any, intermediate checks, final state and cleanup. |
 | Reference comparison | Independent reference, input, fields compared, normalization and justified tolerance. |
+
+Track methods observed upstream, supported by AirStrike, selected for this plan and actually executed separately. A file on disk, a collected test ID and an observed assertion establish different facts.
 
 These examples specify what the labels mean. Advertise a method as supported only when its specification rules, implementation path and checks exist. A method observed in an upstream test can remain unsupported in AirStrike.
 
