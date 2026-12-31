@@ -26,6 +26,7 @@ pub fn render(
         "[package]\nname = \"{id}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n"
     );
     if !proposal.crates.is_empty() {
+        manifest.push_str("\n[package.metadata.airstrike]\nuse-product-lock = true\n");
         manifest.push_str("\n[dependencies]\n");
         for dep in &proposal.crates {
             writeln!(
@@ -87,6 +88,7 @@ mod tests {
         let mut out = Output::default();
         render(&mut out, "tests/read", "read", &proposal, &BTreeMap::new()).unwrap();
         let manifest = &out.files["tests/read/Cargo.toml"];
+        assert!(manifest.contains("[package.metadata.airstrike]\nuse-product-lock = true"));
         assert!(
             manifest.contains("[dependencies]\nviewer = { path = \"/source/crates/viewer\" }\n")
         );

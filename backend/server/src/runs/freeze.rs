@@ -434,6 +434,7 @@ impl Frozen {
             repo.materialize_source_if(&campaign.source_revision, &source, |name| {
                 scope.permits(name)
             })?;
+            super::cargo_lock::prepare(campaign, &workspace.tests, &source)?;
             workspace.source = Some(source);
         }
         if let Some(expected) = &self.package_sha256 {

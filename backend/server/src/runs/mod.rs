@@ -2,6 +2,7 @@
 //! frozen inputs, lifecycle, identities and evidence storage. The executor
 //! handles native test invocations and recovery of their work.
 
+mod cargo_lock;
 mod controls;
 mod files;
 mod freeze;

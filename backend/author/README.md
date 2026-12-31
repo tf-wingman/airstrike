@@ -34,6 +34,13 @@ and resource limits. It leaves custom profiles and conflicting limits for review
 
 ## Inspect the proposed files
 
+Generated Cargo manifests with product path dependencies set
+`package.metadata.airstrike.use-product-lock = true`. When all those crates
+share one source lockfile, AirStrike copies it into the disposable test
+directory before collection. Cargo resolves offline and can add the test
+crate there. An explicit test lockfile takes precedence. The original
+source and test checkouts stay unchanged.
+
 | Product test path | Contents |
 | --- | --- |
 | `tests/<profile>/` | Native test and resolved input rows for one revision and target set |
