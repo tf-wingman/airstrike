@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '../api'
-import type { Product } from '../types'
+import type { Params, Product } from '../types'
 import type { Tree } from './records'
 import { Suites } from './index'
 
@@ -54,7 +54,8 @@ it('uses a pinned numeric case revision and withholds acceptance while expectati
   }))
 })
 
-it('selects a runnable procedure without accepting it or crediting the source case', async () => {
+const routes: Params[] = [{ procedure: 'journey' }, { case_id: 'linked' }]
+it.each(routes)('opens the source procedure from %j without crediting the linked case', async params => {
   const user = userEvent.setup()
   const procedure = {
     schema_version: 1, id: 'journey', revision: 1, title: 'Save and read', steps: [],
@@ -65,7 +66,7 @@ it('selects a runnable procedure without accepting it or crediting the source ca
     ...tree, revision: 'latest', procedures: [procedure], journeys: [journey], journey_sources: { linked: 'journey' }
   } : [])
   const post = vi.spyOn(api, 'post')
-  render(<Suites {...page} params={{ procedure: 'journey' }}/>)
+  render(<Suites {...page} params={params}/>)
   await user.click(await screen.findByRole('button', { name: 'Set up run' }))
   expect(page.setContext).toHaveBeenLastCalledWith({
     object_id: 'journey', revision: 'latest', filters: { view: 'procedures' }

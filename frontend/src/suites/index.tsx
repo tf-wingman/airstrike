@@ -12,8 +12,10 @@ import './suites.css'
 function Workspace({ tree, endpoint, ...props }: PageProps & { tree: Tree, endpoint: string }) {
   const { navigate, params } = props
   const { suite, case_id, procedure, action, view } = params
-  const found = case_id ? tree.cases.find(c => c.id === case_id)
-    : procedure ? tree.procedures.find(p => p.id === procedure)
+  const source = case_id && Object.hasOwn(tree.journey_sources ?? {}, case_id)
+    ? tree.journey_sources?.[case_id] : procedure
+  const found = source ? tree.procedures.find(p => p.id === source)
+    : case_id ? tree.cases.find(c => c.id === case_id)
       : tree.suites.find(s => s.id === suite)
   const kind = view === 'cases' || view === 'procedures' ? view : 'suites'
   const record = action === 'new' ? create(kind, suite) : found
