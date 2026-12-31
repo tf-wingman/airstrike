@@ -430,6 +430,34 @@ fn read_only_keyboard_actions_remain_disabled_in_a_narrow_terminal() {
 }
 
 #[test]
+fn a_shared_server_opens_the_target_picker_without_a_token_dialog() {
+    let url = airstrike_sdk::DEFAULT_URL;
+    let mut app = App::new(
+        url.into(),
+        Some(Client::open(url).unwrap()),
+        None,
+        Theme::MaterialLight,
+        Depth::Mono,
+    )
+    .unwrap();
+    assert!(app.dialog.is_none());
+    let request = app.work.queue.outgoing.pop_front().unwrap();
+    assert!(matches!(request.operation, Operation::Read(Fetch::Login)));
+    let target = Target {
+        name: "Shared Target".into(),
+        ..Target::default()
+    };
+    response(
+        &mut app,
+        request,
+        Reply::Login(Me::default(), Default::default(), vec![target]),
+    );
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("Shared Target"));
+    assert!(!screen.contains("Access token"));
+}
+
+#[test]
 fn sign_in_shows_the_origin_without_echoing_secrets_or_path_components() {
     let mut app = App::new(
         "https://test.example:8443/proxy".into(),

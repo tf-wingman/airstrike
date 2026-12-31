@@ -435,7 +435,7 @@ impl Workbench {
             Err(error) => {
                 if error.is_unauthorized() {
                     self.revoke();
-                    self.notify(Tone::Fail, "Session expired. Sign in again.");
+                    self.notify(Tone::Muted, "Sign in to continue.");
                     return Update::SignedOut;
                 }
                 let baseline = matches!(

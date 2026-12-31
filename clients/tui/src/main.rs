@@ -1,7 +1,7 @@
 //! A single terminal event loop keeps keyboard input responsive during network
 //! operations. Server-side runs continue independently of the client process.
 
-use airstrike_sdk::{Client, DEFAULT_URL, Theme, token_from_env};
+use airstrike_sdk::{Client, DEFAULT_URL, Theme};
 use airstrike_tui::{
     app::App,
     theme::{self, Depth},
@@ -14,7 +14,6 @@ use crossterm::{
 };
 use futures::StreamExt;
 use std::{
-    env,
     io::{self, IsTerminal},
     time::Duration,
 };
@@ -28,7 +27,7 @@ use uuid::Uuid;
 #[command(
     version,
     about = "Manage Targets, testing and evidence from a terminal.",
-    after_help = "Set AIRSTRIKE_TOKEN or AIRSTRIKE_TOKEN_FILE, or sign in at the masked prompt.\nPress ? for help and Space for actions in the current workspace."
+    after_help = "Shared servers open directly. For sign-in, use AIRSTRIKE_TOKEN, AIRSTRIKE_TOKEN_FILE or the masked prompt.\nPress ? for help and Space for actions in the current workspace."
 )]
 struct Args {
     /// Server origin, optionally including a reverse proxy prefix
@@ -60,16 +59,10 @@ async fn main() -> Result<()> {
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "AirStrike TUI requires an interactive terminal"
     );
-    let client = if env::var_os("AIRSTRIKE_TOKEN").is_some()
-        || env::var_os("AIRSTRIKE_TOKEN_FILE").is_some()
-    {
-        Some(Client::new(&args.server, &token_from_env()?)?)
-    } else {
-        None
-    };
+    let client = Client::from_env_at(&args.server)?;
     let mut app = App::new(
         args.server,
-        client,
+        Some(client),
         args.target,
         args.theme.unwrap_or_else(theme::load),
         Depth::detect(args.no_color),
