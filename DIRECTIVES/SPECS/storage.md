@@ -33,7 +33,7 @@ The supplied administrator account describes the local installation. The runtime
 
 Keep raw runner output, traces, screenshots, result files and test logs out of PostgreSQL and out of the AirStrike repository. A report stores the summary and links to the raw evidence. It must not embed a copy of the raw log.
 
-For each artifact, record the product, run, attempt, immutable repository revision, relative path and availability. Pin the revision that contains the artifact separately from the revision used to run the tests. A missing artifact must display as unavailable.
+For each artifact, record the product, run, attempt, immutable repository revision, relative path and availability. Pin the revision that contains the artifact separately from the revision used to run the tests. If a save fails, preserve known outcomes and mark the evidence unavailable. Withhold any claim that requires it. Verify the run and attempt IDs before retrying the save. Do not repeat product actions to recover a failed upload.
 
 A damaged search index must be recoverable from Git. A new Git checkout alone cannot prove acceptance or restore run history. Back up both forms of authoritative data.
 

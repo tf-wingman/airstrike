@@ -37,4 +37,4 @@ Identify drafts clearly. Saving a draft does not publish a branch, merge a chang
 - Remove the backend's derived index. Rebuild the same suites and descriptions from the product test repository.
 - Change a fixture after a run. The past report still identifies its original fixture.
 - Ask a runtime agent to edit its own playbook, directly or through a product test path. The request fails and no file changes.
-- Open a second product. Its records and writes stay in its own test repository.
+- Open a second product. Its test assets and raw logs go only to its own test repository. Its settings, summaries and reports use its own database records.
