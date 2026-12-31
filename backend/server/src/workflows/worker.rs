@@ -1,7 +1,7 @@
 //! Claims are durable before any worker starts. A replacement assignment gets
 //! a new ID, so a stopped or disconnected worker cannot publish a late result.
 use super::{
-    input,
+    checkpoints, input,
     proposal::{self, Proposal},
     state::{Assignment, Kind, Status},
     store::{self, Workflow},
@@ -120,6 +120,9 @@ impl Assignment {
             }
             Event::Started { item, .. } => self.message = format!("Working on {}.", redact(item)),
             Event::Finished { item, .. } => self.message = format!("Checking {}.", redact(item)),
+            Event::Recovered { item, .. } => {
+                self.message = format!("Checking the saved reply for {}.", redact(item));
+            }
             Event::Failed { item, reason } => {
                 const LIMIT: usize = 12;
                 fn short(value: &str, limit: usize) -> String {
@@ -200,6 +203,10 @@ impl Job {
             item.allowance as usize,
             tx,
         );
+        let stage = match checkpoints::open(&app, self.workflow_id, item.stage) {
+            Some(dir) => stage.with_checkpoints(dir),
+            None => stage,
+        };
         app.workflows.0.lock().await.insert(self.id, stage.clone());
         // A user can stop the assignment while a large snapshot is still being copied.
         let (mut tx, mut current) = self.lock(&app).await?;
@@ -233,7 +240,13 @@ impl Job {
         if stage.stopped() {
             return Ok(());
         }
-        let result = result?;
+        let mut result = result?;
+        if stage.recovered() > 0 {
+            result.message.push_str(&format!(
+                " Reused {} completed agent replies from this workflow.",
+                stage.recovered()
+            ));
+        }
         let proposal = Proposal::prepare(&item, result.files)?;
         // Store only a receipt and diagnostics. The Git repository owns the actual files.
         let (mut tx, mut flow) = self.lock(&app).await?;
@@ -315,6 +328,7 @@ impl Job {
         })
         .await??;
         let row = flow.running(self.id).expect("The assignment is locked");
+        let stage = row.stage;
         row.revision = revision.clone();
         row.status = Status::Completed;
         row.pending_write = None;
@@ -323,6 +337,7 @@ impl Job {
         store::event(&mut tx, self.id, "saved", json!({"revision":flow.head})).await?;
         let ids = flow.dispatch(&mut tx, &profile, None).await?;
         tx.commit().await?;
+        checkpoints::clear(app, self.workflow_id, stage);
         launch(app.clone(), &flow, ids);
         Ok(())
     }
@@ -353,6 +368,8 @@ impl Job {
         } else {
             None
         };
+        let stage = row.stage;
+        let keep = revision.is_none() && status == Status::Stopped;
         if let Some(saved) = revision {
             row.revision = saved.clone();
             row.finish(Status::Completed, "Verified the completed Git handoff.");
@@ -365,6 +382,9 @@ impl Job {
         })).await?;
         let ids = flow.dispatch(&mut tx, &profile, None).await?;
         tx.commit().await?;
+        if !keep {
+            checkpoints::clear(app, self.workflow_id, stage);
+        }
         launch(app.clone(), &flow, ids);
         Ok(())
     }

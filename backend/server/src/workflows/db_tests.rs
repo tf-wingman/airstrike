@@ -128,6 +128,9 @@ async fn recover(db: PgPool, missing: bool) {
     let path = format!("/api/projects/{project}/workflows");
     let created = ok(&router, "POST", &path, json!({})).await;
     let id = serde_json::from_value(created["id"].clone()).unwrap();
+    let saved_replies = super::checkpoints::open(&state, id, Kind::Understand).unwrap();
+    let unfinished = super::checkpoints::open(&state, id, Kind::Inspect).unwrap();
+    std::fs::write(unfinished.join("receipt"), "from earlier assignment").unwrap();
     let repo = state.project(project).await.unwrap().repo;
     let mut tx = store::lock(&state, project).await.unwrap();
     let mut flow = store::load(&mut tx, state.account_id, project, id)
@@ -178,6 +181,8 @@ async fn recover(db: PgPool, missing: bool) {
     }
     super::start(state.clone()).await.unwrap();
     super::start(state).await.unwrap();
+    assert!(!saved_replies.exists());
+    assert!(unfinished.join("receipt").exists());
     let recovered = ok(&router, "GET", &format!("{path}/{id}"), Value::Null).await;
     assert_eq!(recovered["head"], saved);
     assert_eq!(recovered["stages"][0]["status"], "completed");
@@ -186,6 +191,8 @@ async fn recover(db: PgPool, missing: bool) {
     assert_eq!(recovered["stages"][0]["attempt"], 1);
     assert_eq!(recovered["turns"], 0);
     assert_eq!(repo.head().unwrap(), saved);
+    ok(&router, "POST", &path, json!({})).await;
+    assert!(!unfinished.exists());
 }
 
 #[sqlx::test(migrations = "../db/migrations")]

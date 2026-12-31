@@ -1,6 +1,7 @@
 //! The only controls here start or interrupt an agent assignment. Running tests
 //! and accepting a release design have separate endpoints and separate authority.
 use super::{
+    checkpoints,
     proposal::{self, ASSESSMENT, EXISTING, MAINTENANCE, PLAN, SOFTWARE},
     state::{self, Gates, Kind, Status},
     store::{self, Workflow},
@@ -305,12 +306,18 @@ async fn create(
     if active {
         return Err(Error::conflict("This project has an active workflow."));
     }
+    let previous = store::latest(&mut tx, app.account_id, project).await?;
     let mut flow = Workflow::new(&app, &product, request.instruction)?;
     flow.authorize(&mut tx, &product.repo, false).await?;
     flow.insert(&mut tx, app.account_id, request.request_id)
         .await?;
     let ids = flow.dispatch(&mut tx, &profile, None).await?;
     tx.commit().await?;
+    if let Some(previous) = previous {
+        for stage in Kind::ALL {
+            checkpoints::clear(&app, previous, stage);
+        }
+    }
     worker::launch(app, &flow, ids);
     Ok(Json(flow))
 }
@@ -434,8 +441,13 @@ async fn control(
             }
         }
     }
+    let clear = command.action == Action::Changes
+        || (command.action == Action::Retry && flow.assignment(kind).status == Status::Completed);
     store::event(&mut tx, key, "control", command).await?;
     tx.commit().await?;
+    if clear {
+        checkpoints::clear(&app, id, kind);
+    }
     if let Some(stage) = interrupt {
         stage.stop();
     }

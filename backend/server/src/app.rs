@@ -129,9 +129,13 @@ impl App {
         self.packages.get(project.repo.tests()).cloned()
     }
 
+    pub(crate) fn scratch_root(&self) -> &Path {
+        self._private.path().parent().unwrap()
+    }
+
     pub(crate) fn reserved(&self, path: &Path) -> bool {
         overlap(&self.root, path)
-            || overlap(self._private.path().parent().unwrap(), path)
+            || overlap(self.scratch_root(), path)
             || self.packages.values().any(|package| overlap(path, package))
     }
 }
