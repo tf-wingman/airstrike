@@ -295,6 +295,40 @@ test('pass', async ({}, info) => {record('pass', info, 42)});
 
 #[tokio::test]
 #[ignore = "needs the Linux worker with pytest"]
+async fn serial_profiles_checkpoint_the_previous_result_with_the_next_dispatch() {
+    let (_root, ws, mut c) = workspace();
+    c.limits.parallel = 1;
+    file(&ws.tests, "test_api.py", PYTHON);
+    add(
+        &mut c,
+        "prepare",
+        "test_api.py::test_create",
+        json!({"runner":"pytest","resources":["shared"]}),
+    );
+    add(
+        &mut c,
+        "consumer",
+        "test_api.py::test_read",
+        json!({"runner":"pytest","resources":["shared"],"depends_on":["prepare"]}),
+    );
+    let (_control, rx) = watch::channel(Control::Run);
+    let (tx, mut progress) = mpsc::unbounded_channel();
+    let result = execute(c.clone(), ws.clone(), Start::New, rx, tx)
+        .await
+        .unwrap();
+    let mut checkpoints = vec![];
+    while let Some(p) = progress.recv().await {
+        checkpoints.push((p.completed, p.active.len()));
+    }
+    // Collection, execution and one terminal checkpoint. The first result
+    // is durable when its consumer is dispatched, with no idle rewrites.
+    assert_eq!(checkpoints, [(0, 1), (0, 1), (1, 1), (1, 1), (2, 0)]);
+    assert!(result.results.iter().all(|r| r.outcome == Passed));
+    assert_eq!(read_checkpoint(&c, &ws).unwrap(), result);
+}
+
+#[tokio::test]
+#[ignore = "needs the Linux worker with pytest"]
 async fn user_retry_keeps_first_failure_and_does_not_repeat_passing_work() {
     let (_root, ws, mut c) = workspace();
     file(&ws.tests, "test_api.py", PYTHON);

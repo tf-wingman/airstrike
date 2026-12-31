@@ -339,13 +339,13 @@ pub async fn execute(
                 .event("executor", None, 0, "", format!("Run {status}"), "");
         }
         state.release_unused(c, &store);
-        store.save(&state)?;
-        state.notify(c, &progress);
-        if finished {
-            return Ok(state.run);
-        }
 
-        if stopping.is_none() && request == Control::Run && active.len() < c.limits.parallel {
+        let mut dispatch = None;
+        if !finished
+            && stopping.is_none()
+            && request == Control::Run
+            && active.len() < c.limits.parallel
+        {
             if let Some(index) = state.dispatchable(c) {
                 let worker =
                     match Worker::prepare(c, ws, &store, &mut state, index, wall.min(runner)) {
@@ -372,13 +372,8 @@ pub async fn execute(
                     ),
                     "",
                 );
-                // Record ownership and the intended invocation before starting it.
-                store.save(&state)?;
-                let child = tasks.spawn(worker.run(cancel.subscribe()));
-                active.insert(child.id(), (index, Instant::now()));
-                continue;
-            }
-            if active.is_empty() {
+                dispatch = Some((index, worker));
+            } else if active.is_empty() {
                 for index in 0..state.batches.len() {
                     if state.batches[index].phase != Phase::Done {
                         state.block(c, index, "Circular prerequisite dependency");
@@ -388,7 +383,25 @@ pub async fn execute(
             }
         }
 
+        // Save the previous result and the next dispatch together before
+        // starting any dependent process. Each receipt stays separate.
+        // Pauses, waits and terminal states also pass this checkpoint.
+        store.save(&state)?;
+        state.notify(c, &progress);
+        if finished {
+            return Ok(state.run);
+        }
+        if let Some((index, worker)) = dispatch {
+            let child = tasks.spawn(worker.run(cancel.subscribe()));
+            active.insert(child.id(), (index, Instant::now()));
+            if active.len() < c.limits.parallel {
+                continue;
+            }
+        }
+
         // Charge each concurrently active native process against runner time.
+        state.run.elapsed_ms = (initial + began.elapsed()).as_millis() as u64;
+        let (wall, runner) = remaining(c, &state.run, &active);
         let deadline = wall.min(runner / active.len().max(1) as u32);
         tokio::select! {
             changed = control.changed(), if !closed && stopping.is_none() => { closed = changed.is_err(); }
