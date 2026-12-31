@@ -388,6 +388,21 @@ def test_value(request):
     assert_eq!(fs::read(out.join(raw)).unwrap(), receipt);
 
     let latest_state = fs::read(&checkpoint).unwrap();
+    let latest_log = fs::read(out.join("v3/log.md")).unwrap();
+    fs::remove_file(out.join("v3/log.md")).unwrap();
+    let (status, restored) = f.file(&format!("{path}/file?path=log.md")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(restored, latest_log);
+    assert_eq!(fs::read(out.join("v3/log.md")).unwrap(), latest_log);
+
+    // The retry has a different event stream. It cannot replace a lost log
+    // from an earlier interpretation, even if the earlier report still exists.
+    fs::remove_file(out.join("v2/log.md")).unwrap();
+    assert_eq!(
+        f.file(&format!("{path}/files/v2/log.md")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert!(!out.join("v2/log.md").exists());
     fs::write(out.join(raw), "altered").unwrap();
     assert_eq!(f.file(&file).await.0, StatusCode::CONFLICT);
     assert!(
