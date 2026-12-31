@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Check, FilePenLine, FolderOpen, Plus, Search } from 'lucide-react'
+import { pageRows, Paging } from '../Paging'
 import type { PageProps, Params } from '../types'
 import type { CaseRecord, Suite, Tree } from './records'
 import { isAccepted, suiteCases } from './records'
@@ -15,37 +16,44 @@ export function ReviewState({ accepted }: { accepted: boolean }) {
   return <span className="row">{accepted ? <><Check color="var(--pass)"/>Accepted</> : <><FilePenLine/>Draft</>}</span>
 }
 
-function filter<T extends { id: string, title: string }>(records: T[], match: string) {
-  return records.filter(item => (item.title + ' ' + item.id).toLowerCase().includes(match.trim().toLowerCase()))
-}
-
-function Find({ search, set }: { search: string, set: (text: string) => void }) {
-  return <label className="suite-search">
-    <Search/><input type="search" value={search} onChange={e => set(e.target.value)} aria-label="Find by title or ID" placeholder="Find by title or ID"/>
-  </label>
+function Listing<T extends { id: string, title: string }>({ label, records, search, setSearch, children }: {
+  label: Kind, records: T[], search: string, setSearch: (text: string) => void, children: (rows: T[]) => ReactNode
+}) {
+  const [page, setPage] = useState(0)
+  const query = search.trim().toLowerCase()
+  const matches = query ? records.filter(item => (item.title + ' ' + item.id).toLowerCase().includes(query)) : records
+  const range = pageRows(matches, page)
+  return <>
+    <div className="row">
+      <label className="suite-search">
+        <Search/><input type="search" value={search} aria-label="Find by title or ID" placeholder="Find by title or ID"
+          onChange={event => { setPage(0); setSearch(event.target.value) }}/>
+      </label>
+      <Paging label={label} page={range} onChange={setPage}/>
+    </div>
+    {matches.length ? <div className="table-wrap" key={range.index + '/' + query}>{children(range.rows)}</div>
+      : <p>No matching {label}.</p>}
+  </>
 }
 
 function Cases({ records, tree, open, suite }: {
   records: CaseRecord[], tree: Tree, open: (params: Params) => void, suite?: string
 }) {
-  if (!records.length) return <p>No matching cases.</p>
-  return <div className="table-wrap">
-    <table aria-label="Cases">
-      <thead><tr><th>Case</th><th>Revision</th><th>Review</th><th>Method</th><th>Variants</th></tr></thead>
-      <tbody>{records.map(record => <tr key={record.id}>
-        <th scope="row">
-          <button className="link" onClick={() => open({ case_id: record.id, suite: suite || record.suite_id })}>
-            {record.title}
-          </button>
-          <div className="muted mono">{record.id}</div>
-        </th>
-        <td>{record.revision}</td>
-        <td><ReviewState accepted={isAccepted(record, tree)}/></td>
-        <td>{record.method ? methodName(record.method) : 'Undecided'}</td>
-        <td>{record.variants?.length ?? 0}</td>
-      </tr>)}</tbody>
-    </table>
-  </div>
+  return <table aria-label="Cases">
+    <thead><tr><th>Case</th><th>Revision</th><th>Review</th><th>Method</th><th>Variants</th></tr></thead>
+    <tbody>{records.map(record => <tr key={record.id}>
+      <th scope="row">
+        <button className="link" onClick={() => open({ case_id: record.id, suite: suite || record.suite_id })}>
+          {record.title}
+        </button>
+        <div className="muted mono">{record.id}</div>
+      </th>
+      <td>{record.revision}</td>
+      <td><ReviewState accepted={isAccepted(record, tree)}/></td>
+      <td>{record.method ? methodName(record.method) : 'Undecided'}</td>
+      <td>{record.variants?.length ?? 0}</td>
+    </tr>)}</tbody>
+  </table>
 }
 
 export function SuiteSheet({ suite, tree, navigate, search, setSearch }: Pick<BrowseProps, 'tree' | 'navigate'> & {
@@ -66,11 +74,11 @@ export function SuiteSheet({ suite, tree, navigate, search, setSearch }: Pick<Br
           navigate('suites', { action: 'new', view: 'cases', suite: suite.id, revision: tree.revision })}><Plus/>New case</button>}
       </div>
       {missing.length > 0 && <p className="notice">Unavailable cases · {missing.join(', ')}</p>}
-      {records.length === 0 ? <p>No cases in this suite.</p> : <>
-        <Find search={search} set={setSearch}/>
-        <Cases records={filter(records, search)} tree={tree} suite={suite.id}
-          open={params => navigate('suites', { ...params, revision: tree.revision })}/>
-      </>}
+      {records.length === 0 ? <p>No cases in this suite.</p> :
+        <Listing label="cases" records={records} {...{ search, setSearch }}>
+          {rows => <Cases records={rows} tree={tree} suite={suite.id}
+            open={params => navigate('suites', { ...params, revision: tree.revision })}/>}
+        </Listing>}
     </section>
   </div>
 }
@@ -78,8 +86,6 @@ export function SuiteSheet({ suite, tree, navigate, search, setSearch }: Pick<Br
 export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
   const [search, setSearch] = useState('')
   const view: Kind = params.view === 'cases' || params.view === 'procedures' ? params.view : 'suites'
-  const suites = filter(tree.suites, search)
-  const journeys = filter(tree.procedures, search)
   const canCreate = view === 'suites' || (view === 'cases' ? tree.suites.length > 0 : tree.cases.length > 0)
   const open = (next: Params) => navigate('suites', { ...next, revision: tree.revision })
   const total = tree.cases.length
@@ -115,10 +121,11 @@ export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
       {view === 'cases' && <p>{canCreate ? 'Write a shared procedure and its variants.' : 'Create a suite first.'}</p>}
       {view === 'procedures' && <p>{canCreate ? 'Join steps from one or more cases into a user journey.' : 'Add cases before joining their steps.'}</p>}
     </div> : <div className="stack">
-      <Find search={search} set={setSearch}/>
-      {view === 'cases' && <Cases records={filter(tree.cases, search)} tree={tree} open={open}/>}
-      {view === 'suites' && (suites.length === 0 ? <p>No matching suites.</p> : <div className="table-wrap">
-        <table aria-label="Suites by task">
+      {view === 'cases' && <Listing label="cases" records={tree.cases} {...{ search, setSearch }}>
+        {rows => <Cases records={rows} tree={tree} open={open}/>}
+      </Listing>}
+      {view === 'suites' && <Listing label="suites" records={tree.suites} {...{ search, setSearch }}>
+        {suites => <table aria-label="Suites by task">
           <thead><tr><th>Suite</th><th>Purpose</th><th>Cases</th><th>Drafts</th></tr></thead>
           <tbody>{suites.map(suite => {
             const records = suiteCases(suite, tree.cases)
@@ -130,10 +137,10 @@ export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
               <td>{suite.purpose}</td><td>{records.length}</td><td>{records.filter(c => !isAccepted(c, tree)).length}</td>
             </tr>
           })}</tbody>
-        </table>
-      </div>)}
-      {view === 'procedures' && (journeys.length === 0 ? <p>No matching procedures.</p> : <div className="table-wrap">
-        <table aria-label="Procedures">
+        </table>}
+      </Listing>}
+      {view === 'procedures' && <Listing label="procedures" records={tree.procedures} {...{ search, setSearch }}>
+        {journeys => <table aria-label="Procedures">
           <thead><tr><th>Procedure</th><th>Starting interface</th><th>Final result</th><th>Steps</th></tr></thead>
           <tbody>{journeys.map(item => <tr key={item.id}>
             <th scope="row">
@@ -142,8 +149,8 @@ export function Directory({ tree, params, navigate, setContext }: BrowseProps) {
             </th>
             <td>{item.interface}</td><td>{item.outcome}</td><td>{item.steps.length}</td>
           </tr>)}</tbody>
-        </table>
-      </div>)}
+        </table>}
+      </Listing>}
     </div>}
   </>
 }

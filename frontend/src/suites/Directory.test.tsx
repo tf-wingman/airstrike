@@ -29,6 +29,27 @@ it('opens a shared case in the selected task and snapshot without inflating coun
   expect(navigate).toHaveBeenCalledWith('suites', { suite: 'write', case_id: 'rename', revision: 'old' })
 })
 
+it('pages large case tables and searches across the full snapshot', async () => {
+  const user = userEvent.setup()
+  const navigate = vi.fn()
+  const cases = Array.from({ length: 607 }, (_, i) => ({ ...record, id: 'doc-' + i, title: 'Document ' + i }))
+  const large = { ...tree, cases }
+  const context = vi.fn()
+  const view = render(<Directory params={{ view: 'cases' }} tree={large} navigate={navigate} setContext={context}/>)
+  expect(view.container.querySelectorAll('tbody tr')).toHaveLength(30)
+  expect(screen.getByText(/of 607/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Next cases' }))
+  expect(screen.queryByText('Document 0')).toBeNull()
+  const search = screen.getByRole('searchbox')
+  await user.type(search, 'Doc-606')
+  expect(view.container.querySelectorAll('tbody tr')).toHaveLength(1)
+  expect(context).toHaveBeenLastCalledWith({ revision: 'old', filters: { view: 'cases', search: 'Doc-606' } })
+  await user.click(screen.getByText('Document 606'))
+  expect(navigate).toHaveBeenCalledWith('suites', { case_id: 'doc-606', suite: 'primary', revision: 'old' })
+  await user.clear(search)
+  expect(screen.getByText('Document 0')).toBeTruthy()
+})
+
 it('resolves a journey and links back to the exact case step and earlier revision', async () => {
   const navigate = vi.fn()
   const link = { case_id: 'rename', revision: 1, variant_id: 'viewer', step_id: 'write', before: 'ready', after: 'done' }
