@@ -15,6 +15,6 @@ export const flow: Workflow = {
   stages: [{
     id: 'assignment', stage: 'scope', attempt: 1, status: 'waiting', instruction: '', run_id: null,
     completed: 0, total: 3, base: 'base', revision: '', message: 'Review product inputs.',
-    gaps: [], active_turns: [],
+    gaps: [], active_turns: [], spent: 0, allowance: 0,
   }],
 }

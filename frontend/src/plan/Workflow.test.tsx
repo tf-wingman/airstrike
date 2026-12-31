@@ -71,6 +71,18 @@ function running(turns: string[]): Workflow {
   }
 }
 
+it('shows ongoing parallel work while the ordered progress count is unchanged', () => {
+  const stage = running(['one', 'two'])
+  Object.assign(stage.stages[0], { completed: 1, spent: 5, allowance: 12 })
+  const { rerender } = render(<WorkflowView {...props} flow={stage} />)
+  expect(screen.getByText('2 active agents · 5 of 12 stage turns used')).toBeTruthy()
+  expect(screen.getByText('1 of 3')).toBeTruthy()
+  Object.assign(stage.stages[0], { active_turns: ['three'], spent: 6 })
+  rerender(<WorkflowView {...props} flow={stage} />)
+  expect(screen.getByText('1 active agent · 6 of 12 stage turns used')).toBeTruthy()
+  expect(screen.getByText('1 of 3')).toBeTruthy()
+})
+
 it('never redirects steering to a new turn and preserves the draft', async () => {
   const user = userEvent.setup()
   const post = vi.spyOn(api, 'post').mockResolvedValue(flow)

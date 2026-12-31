@@ -35,6 +35,8 @@ interface Assignment {
   message: string
   completed: number
   total: number
+  spent: number
+  allowance: number
   base: string
   revision: string
   gaps: string[]
@@ -316,6 +318,12 @@ export function WorkflowView({ product, flow, profile, readOnly, navigate, open,
                       <progress aria-label={stageNames[stage]} value={item.completed} max={item.total} />
                       {item.completed} of {item.total}
                     </div>}
+                    {item.status === 'running' && item.allowance > 0 && (
+                      <p className="muted">
+                        {item.active_turns.length} active {item.active_turns.length === 1 ? 'agent' : 'agents'}
+                        {' · '}{item.spent} of {item.allowance} stage turns used
+                      </p>
+                    )}
                     {item.message && <p className="muted">{item.status === 'running' && 'Live update · '}{item.message}</p>}
                     {flow && item.status === 'waiting' && (
                       <div className="row">
