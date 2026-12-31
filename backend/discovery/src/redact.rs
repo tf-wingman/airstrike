@@ -51,7 +51,7 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
         LazyLock::new(|| Regex::new(r"(?i)\bbasic\s+([A-Z0-9+/]{4,}={0,2})").unwrap());
     static BARE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-        r#"(?i)\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*(?:[:=]|\bis\b)\s*\S"#
+        r#"(?i)\b[\w.-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key)["']?\s*(?:[:=]|\bis\b)\s*(?:\S|$)"#
     ).unwrap()
     });
     let mut text = source.to_owned();
@@ -81,7 +81,8 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
     }
     let mut clean = String::with_capacity(text.len());
     let mut masked_secrets = false;
-    let mut in_key = false;
+    let mut block_end: Option<&str> = None;
+    let mut block_indent = None;
     let mut hide_tail = false;
     let mut in_doc_test = false;
     let mut in_test_table = false;
@@ -95,6 +96,19 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
     );
     for line in text.lines() {
         let trimmed = line.trim();
+        if let Some(end) = block_end {
+            if trimmed.contains(end) {
+                block_end = None;
+            }
+            clean.push('\n');
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if block_indent.is_some_and(|base| trimmed.is_empty() || indent > base) {
+            clean.push('\n');
+            continue;
+        }
+        block_indent = None;
         if blind {
             if lang == "rust" && (trimmed.starts_with("///") || trimmed.starts_with("//!")) {
                 if trimmed.contains("```") {
@@ -125,17 +139,24 @@ pub(crate) fn filter(source: &str, lang: &str, blind: bool) -> Evidence {
                 continue;
             }
         }
-        if trimmed.contains("-----BEGIN") && trimmed.contains("PRIVATE KEY-----") {
-            in_key = true;
-        }
         let basic = BASIC.captures_iter(line).any(|capture| {
             let value = &capture[1];
             value.len().is_multiple_of(4) && value.bytes().any(|c| !c.is_ascii_lowercase())
         });
-        if in_key || basic || CREDENTIAL.is_match(line) || (config && BARE.is_match(line)) {
+        if basic || CREDENTIAL.is_match(line) || (config && BARE.is_match(line)) {
             masked_secrets = true;
-            if trimmed.contains("-----END") && trimmed.contains("PRIVATE KEY-----") {
-                in_key = false;
+            if trimmed.contains("-----BEGIN") && trimmed.contains("PRIVATE KEY-----") {
+                block_end = Some("-----END");
+            } else if config
+                && trimmed
+                    .trim_end_matches(['-', '+'])
+                    .ends_with([':', '|', '>', '='])
+            {
+                block_indent = Some(indent);
+            } else {
+                block_end = ["\"\"\"", "'''", "`"]
+                    .into_iter()
+                    .find(|marker| trimmed.matches(marker).count() % 2 == 1);
             }
         } else {
             clean.push_str(line);
@@ -265,6 +286,19 @@ mod tests {
         }
         let code = "pub fn login(password: &str) { let password = password.trim(); }";
         assert_eq!(filter(code, "rust", true).text.trim(), code);
+    }
+
+    #[test]
+    fn multiline_credentials_do_not_leak_through_the_next_line() {
+        let config =
+            "api_key: |-\n  first\n  second\nmode: safe\npassword: \n  nested\npublic: yes";
+        assert_eq!(
+            redact(config),
+            "[redacted]\n[redacted]\n[redacted]\nmode: safe\n[redacted]\n[redacted]\npublic: yes"
+        );
+        let code = "token = '''\nprivate content\n'''\nprint('ready')";
+        let safe = filter(code, "python", true);
+        assert_eq!(safe.text, "\n\n\nprint('ready')\n");
     }
 
     #[test]
