@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeMap,
     fs::{self, DirBuilder, File},
+    io::{BufWriter, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
 };
@@ -52,8 +53,12 @@ pub(crate) fn private_dir(path: &Path) -> Result<()> {
 }
 
 pub(crate) fn atomic(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
-    let mut file = NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&mut file, value)?;
+    let file = NamedTempFile::new_in(dir)?;
+    {
+        let mut writer = BufWriter::new(file.as_file());
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
+    }
     file.as_file().sync_all()?;
     file.persist(dir.join(name))?;
     File::open(dir)?.sync_all()?;
