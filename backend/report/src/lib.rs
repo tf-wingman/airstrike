@@ -2,10 +2,13 @@
 //! The caller owns revision selection, evidence availability and persistence.
 
 mod coverage;
+mod layout;
+mod render;
 mod template;
 mod timeline;
 
 pub use coverage::{Coverage, coverage};
+pub use render::render;
 pub use template::*;
 pub use timeline::render_log;
 

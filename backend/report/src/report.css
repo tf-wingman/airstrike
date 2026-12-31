@@ -1,0 +1,103 @@
+/*
+Monokai Light
+https://github.com/zoxon/vscode-theme-monokai-light
+
+MIT License
+
+Copyright (c) 2017 Velichko Konstantin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+:root {
+  --canvas:#FEF7FF; --panel:#F3EDF7; --text:#1D1B20; --panel-text:#1D1B20;
+  --selected:#EADDFF; --selected-text:#21005D; --primary:#6750A4; --on-primary:#FFFFFF;
+  --pass:#625B71; --fail:#B3261E;
+}
+[data-theme="material-dark"] {
+  --canvas:#141218; --panel:#211F26; --text:#E6E0E9; --panel-text:#E6E0E9;
+  --selected:#4F378B; --selected-text:#EADDFF; --primary:#D0BCFF; --on-primary:#381E72;
+  --pass:#CCC2DC; --fail:#F2B8B5;
+}
+[data-theme="monokai-light"] {
+  --canvas:#FAFAFA; --panel:#E6E3C3; --text:#49483E; --panel-text:#49483E;
+  --selected:#CCC9AD; --selected-text:#49483E; --primary:#684D99; --on-primary:#FAFAFA;
+  --pass:#0089B3; --fail:#F9005A;
+}
+[data-theme="monokai-dark"] {
+  --canvas:#272822; --panel:#1E1F1C; --text:#F8F8F2; --panel-text:#F8F8F2;
+  --selected:#414339; --selected-text:#F8F8F2; --primary:#66D9EF; --on-primary:#272822;
+  --pass:#A6E22E; --fail:#F92672;
+}
+[data-theme="solarized-light"] {
+  --canvas:#FDF6E3; --panel:#EEE8D5; --text:#586E75; --panel-text:#073642;
+  --selected:#073642; --selected-text:#FDF6E3; --primary:#073642; --on-primary:#FDF6E3;
+  --pass:#6C71C4; --fail:#DC322F;
+}
+[data-theme="solarized-dark"] {
+  --canvas:#002B36; --panel:#073642; --text:#839496; --panel-text:#93A1A1;
+  --selected:#93A1A1; --selected-text:#002B36; --primary:#93A1A1; --on-primary:#002B36;
+  --pass:#859900; --fail:#93A1A1;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--canvas); color:var(--text); font:15px/1.55 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+  --gutter:clamp(1rem,5vw,4rem); --line:color-mix(in srgb,currentColor 21%,transparent)
+}
+::selection, h3:target { background:var(--selected); color:var(--selected-text) }
+main, nav { max-width:80rem; margin:auto; padding:0 var(--gutter) }
+header, th { background:var(--panel); color:var(--panel-text) }
+nav { display:flex; gap:1.25rem; align-items:center; flex-wrap:wrap; padding-block:.85rem }
+nav strong { margin-inline-end:auto; letter-spacing:-.02em; font-size:1.05rem }
+a { color:inherit; text-underline-offset:.2em }
+nav a:first-of-type { color:var(--on-primary); background:var(--primary); padding:.42rem .8rem; border-radius:.35rem }
+a:hover { text-decoration-thickness:2px }
+a:focus-visible { outline:3px solid var(--primary); outline-offset:4px }
+h1,h2,h3,h4 { line-height:1.25; margin-bottom:.65rem; break-after:avoid }
+h1 { font-size:clamp(1.65rem,4vw,2.25rem); letter-spacing:-.035em; margin-top:2rem }
+h2 { font-size:1.3rem; letter-spacing:-.02em; margin-top:2.25rem }
+h3 { font-size:1.08rem; border-top:2px solid var(--primary); margin-top:1.75rem; padding-block:.75rem; scroll-margin-top:1rem }
+h4 { font-size:1rem; margin-top:1.25rem }
+p { margin:.5rem 0; max-width:90ch }
+table { border-collapse:collapse; width:100%; font-size:.92rem; margin:.8rem 0 1.1rem }
+th, td { text-align:left; vertical-align:top; padding:.62rem .8rem; border-bottom:1px solid var(--line) }
+th { font-weight:600; font-size:.88rem }
+tr { break-inside:avoid }
+tbody tr:hover { color:var(--panel-text); background:var(--panel) }
+.outcome { white-space:nowrap; font-weight:600 }
+.outcome b { display:inline-block; text-align:center; min-width:1.1em }
+.pass { color:var(--pass) }
+.fail { color:var(--fail) }
+footer { margin:2.5rem 0; border-top:1px solid var(--line); padding-top:1rem }
+@media (max-width:48rem) {
+  nav { gap:.85rem; font-size:.9rem }
+  nav strong { width:100% }
+  table, tbody, tr { display:block }
+  thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  tr { border-top:1px solid var(--line); padding:.65rem 0 }
+  td { display:grid; grid-template-columns:34% minmax(0,1fr); gap:.75rem; padding:.22rem 0; border:0 }
+  td:before { content:attr(data-label); font-weight:600 }
+}
+@media print {
+  body { font-size:10pt; --gutter:0; print-color-adjust:exact }
+  nav a,footer { display:none }
+  table { font-size:9pt }
+  th,td { padding:.25rem }
+  th { font-size:9pt }
+}

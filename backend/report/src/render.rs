@@ -1,0 +1,469 @@
+use crate::{
+    Column, Counts, Coverage, Group, Rendered, ReportMeta, Template, coverage,
+    layout::{Cell, Document, artifact, detail_link, text, verdict},
+    render_log,
+};
+use airstrike_cases::Case;
+use airstrike_executor::{AttemptResult, Campaign, Outcome, RunResult, VariantResult};
+use anyhow::Result;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Render the pinned campaign without reading the checkout or running tests.
+/// Save the five files together so that local navigation stays revision-specific.
+pub fn render(
+    meta: &ReportMeta,
+    plan: &Campaign,
+    run: &RunResult,
+    template: &Template,
+) -> Result<Rendered> {
+    template.validate()?;
+    let view = View {
+        meta,
+        plan,
+        run,
+        template,
+        coverage: coverage(meta, plan, run)?,
+        cases: plan
+            .cases
+            .iter()
+            .map(|case| ((case.id.as_str(), case.revision), case))
+            .collect(),
+    };
+    let mut summary = Document::new(meta, template, false);
+    let mut report = Document::new(meta, template, true);
+    view.overview(&mut summary, false)?;
+    view.overview(&mut report, true)?;
+    view.details(&mut report);
+    let (summary_md, summary_html) = summary.finish();
+    let (report_md, report_html) = report.finish();
+    Ok(Rendered {
+        summary_md,
+        summary_html,
+        report_md,
+        report_html,
+        log_md: render_log(meta, run, template)?,
+        counts: view.coverage.counts,
+    })
+}
+
+struct View<'a> {
+    meta: &'a ReportMeta,
+    plan: &'a Campaign,
+    run: &'a RunResult,
+    template: &'a Template,
+    coverage: Coverage,
+    cases: BTreeMap<(&'a str, u32), &'a Case>,
+}
+
+impl View<'_> {
+    fn case(&self, row: &VariantResult) -> Option<&Case> {
+        self.cases
+            .get(&(row.case_id.as_str(), row.revision))
+            .copied()
+    }
+
+    fn field(&self, value: &str) -> Cell {
+        if value.is_empty() {
+            text(&self.template.missing)
+        } else {
+            text(value)
+        }
+    }
+
+    fn review(&self, row: &VariantResult) -> &'static str {
+        if self.meta.accepted.get(&row.case_id) == Some(&row.revision) {
+            "Accepted"
+        } else {
+            "Draft"
+        }
+    }
+
+    fn group(&self, group: Group, row: &VariantResult) -> String {
+        let case = self.case(row);
+        match group {
+            Group::Case => Some(row.case_id.clone()),
+            Group::Target => Some(row.target.clone()),
+            Group::Suite => case.map(|c| c.suite_id.clone()),
+            Group::Operation => case.map(|c| c.operation.clone()),
+            Group::Outcome => Some(format!("{:?}", row.outcome)),
+        }
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| self.template.missing.clone())
+    }
+
+    fn overview(&self, doc: &mut Document, detail: bool) -> Result<()> {
+        let (meta, run, template) = (self.meta, self.run, self.template);
+        let c = &self.coverage.counts;
+        let accepted = run
+            .results
+            .iter()
+            .filter(|row| self.review(row) == "Accepted")
+            .map(|row| &row.case_id)
+            .collect::<BTreeSet<_>>()
+            .len();
+        doc.table(
+            &["Run", "State", "Trigger", "Scope", "Accepted cases"],
+            [vec![
+                text(&run.run_id),
+                text(&run.state),
+                self.field(&meta.trigger),
+                self.field(&meta.scope),
+                text(format!("{accepted} of {}", c.cases)),
+            ]],
+        );
+        if c.selected == 0 {
+            doc.paragraph("No variants were selected. No test passed.");
+        }
+        if matches!(run.state.as_str(), "stopped" | "interrupted" | "paused") {
+            doc.paragraph(
+                "Execution stopped before all work finished. Unconfirmed checks remain open.",
+            );
+        }
+        let obligations = &self.coverage.obligations;
+        doc.heading(&format!(
+            "Required evidence gaps · {} of {}",
+            c.required_gaps,
+            obligations.len()
+        ));
+        if obligations.is_empty() {
+            doc.paragraph("The frozen plan lists no required obligations.");
+        }
+        doc.table(
+            &["Obligation", "Missing or failed evidence"],
+            obligations
+                .iter()
+                .flat_map(|(id, gaps)| gaps.iter().map(move |gap| vec![text(id), text(gap)])),
+        );
+        if detail {
+            let matched: Vec<_> = obligations
+                .iter()
+                .filter(|(_, gaps)| gaps.is_empty())
+                .map(|(id, _)| id.as_str())
+                .collect();
+            if !matched.is_empty() {
+                doc.paragraph(&format!("Matched obligations · {}", matched.join(", ")));
+            }
+        }
+        doc.paragraph("Release decisions require separate approval.");
+        let issues = [
+            ("Omission", &meta.omissions),
+            ("Execution or parser issue", &run.issues),
+            ("Unknown native ID", &run.unknown),
+            ("Evidence unavailable", &meta.unavailable),
+        ];
+        doc.table(
+            &["Other gaps", "Details"],
+            issues.into_iter().flat_map(|(kind, items)| {
+                items.iter().map(move |item| vec![text(kind), text(item)])
+            }),
+        );
+
+        doc.heading("Coverage");
+        doc.table(
+            &["Case IDs", "Variants", "Generated trials", "Attempts"],
+            [vec![
+                text(c.cases),
+                text(c.variants),
+                text(c.trials),
+                text(c.attempts),
+            ]],
+        );
+        doc.table(
+            &[
+                "Discovered",
+                "Collected",
+                "Selected",
+                "Started",
+                "Checked",
+                "Completed",
+            ],
+            [vec![
+                text(c.discovered),
+                text(c.collected),
+                text(c.selected),
+                text(c.started),
+                text(c.checked),
+                text(c.completed),
+            ]],
+        );
+        doc.paragraph("Selection counts each variant on each target once. A checked assignment has a behavior observation. Completion requires all required observations and a known cleanup result when applicable.");
+        let by = template.summary.group_by;
+        let mut groups = BTreeMap::<String, Counts>::new();
+        for row in &run.results {
+            groups.entry(self.group(by, row)).or_default().record(row)?;
+        }
+        let totals = groups
+            .iter()
+            .map(|(name, counts)| (name.as_str(), counts))
+            .chain([("Total", c)]);
+        doc.table(
+            &[
+                &format!("{by:?}"),
+                "Selected",
+                "Passed",
+                "Failed",
+                "Blocked",
+                "Skipped",
+                "Incomplete",
+                "Unverified",
+            ],
+            totals.map(|(name, counts)| {
+                vec![
+                    text(name),
+                    text(counts.selected),
+                    text(counts.passed),
+                    text(counts.failed),
+                    text(counts.blocked),
+                    text(counts.skipped),
+                    text(counts.incomplete),
+                    text(counts.unverified),
+                ]
+            }),
+        );
+        if run.results.iter().any(|row| row.outcome != Outcome::Passed) {
+            doc.heading("Assignments that need attention");
+            doc.table(
+                &["Case revision", "Variant", "Target", "Outcome", "Reason"],
+                run.results
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| row.outcome != Outcome::Passed)
+                    .map(|(index, row)| {
+                        vec![
+                            detail_link(&format!("{} r{}", row.case_id, row.revision), index + 1),
+                            text(&row.variant_id),
+                            self.field(&row.target),
+                            verdict(row.outcome),
+                            self.field(&row.reason),
+                        ]
+                    }),
+            );
+        }
+        doc.heading("Run inputs");
+        doc.table(
+            &[
+                "Source revision",
+                "Test revision",
+                "Template",
+                "Elapsed",
+                "Runner time",
+            ],
+            [vec![
+                self.field(&run.source_revision),
+                self.field(&run.test_revision),
+                text(format!(
+                    "r{} · schema {}",
+                    template.revision, template.schema_version
+                )),
+                text(template.duration_unit.format(run.elapsed_ms)),
+                text(template.duration_unit.format(run.runner_ms)),
+            ]],
+        );
+        doc.table(
+            &["Target", "Build"],
+            self.plan
+                .targets
+                .iter()
+                .map(|target| vec![text(&target.id), self.field(&target.build)]),
+        );
+        Ok(())
+    }
+
+    fn details(&self, doc: &mut Document) {
+        let by = self.template.report.group_by;
+        let mut groups = BTreeMap::<String, Vec<_>>::new();
+        for (index, row) in self.run.results.iter().enumerate() {
+            groups
+                .entry(self.group(by, row))
+                .or_default()
+                .push((index + 1, row));
+        }
+        for (group, rows) in groups {
+            doc.heading(&format!("{by:?} · {group}"));
+            for (index, row) in rows {
+                let case = self.case(row);
+                let title = case.map_or("Missing case revision", |c| &c.title);
+                doc.case(
+                    index,
+                    &format!(
+                        "{} r{} · {} · {title}",
+                        row.case_id, row.revision, row.variant_id
+                    ),
+                );
+                doc.table(
+                    &["Target", "Build", "Review", "Profile", "Outcome", "Reason"],
+                    [vec![
+                        self.field(&row.target),
+                        self.field(&row.build),
+                        text(self.review(row)),
+                        self.field(&row.profile_id),
+                        verdict(row.outcome),
+                        self.field(&row.reason),
+                    ]],
+                );
+                if let Some(case) = case {
+                    if !case.guarantee.is_empty() {
+                        doc.paragraph(&case.guarantee)
+                    }
+                    if !case.obligation_ids.is_empty() {
+                        doc.paragraph(&format!("Obligations · {}", case.obligation_ids.join(", ")));
+                    }
+                    if row.attempts.is_empty() {
+                        let checks = case
+                            .checks()
+                            .filter(|c| c.required)
+                            .map(|c| c.id.as_str())
+                            .collect::<Vec<_>>();
+                        doc.paragraph(&format!(
+                            "No attempt recorded. Required checks without observations · {}",
+                            checks.join(", ")
+                        ));
+                    }
+                }
+                self.attempts(doc, row);
+            }
+        }
+    }
+
+    fn attempts(&self, doc: &mut Document, row: &VariantResult) {
+        let template = self.template;
+        let first_failure = row
+            .attempts
+            .iter()
+            .find(|a| a.outcome == Outcome::Failed)
+            .map(|a| a.attempt);
+        let mut headings = vec!["Attempt", "Native result", "Outcome", "Cleanup", "Trials"];
+        headings.extend(template.report.columns.iter().map(|col| match col {
+            Column::NativeId => "Native ID",
+            Column::Duration => "Duration",
+            Column::Target => "Target",
+            Column::Operation => "Operation",
+            Column::Suite => "Suite",
+        }));
+        let optional =
+            |value: Option<Outcome>| value.map_or_else(|| text(&template.missing), verdict);
+        doc.table(
+            &headings,
+            row.attempts.iter().map(|attempt| {
+                let label = if first_failure == Some(attempt.attempt) {
+                    format!("{} · First failure", attempt.attempt)
+                } else if !attempt.started {
+                    format!("{} · Did not start", attempt.attempt)
+                } else {
+                    attempt.attempt.to_string()
+                };
+                let mut cells = vec![
+                    text(label),
+                    optional(attempt.native_outcome),
+                    verdict(attempt.outcome),
+                    optional(attempt.cleanup),
+                    text(attempt.trials),
+                ];
+                cells.extend(template.report.columns.iter().map(|col| match col {
+                    Column::NativeId => self.field(&row.native_id),
+                    Column::Duration => attempt.duration_ms.map_or_else(
+                        || text(&template.missing),
+                        |ms| text(template.duration_unit.format(ms)),
+                    ),
+                    Column::Target => self.field(&row.target),
+                    Column::Operation => text(self.group(Group::Operation, row)),
+                    Column::Suite => text(self.group(Group::Suite, row)),
+                }));
+                cells
+            }),
+        );
+        doc.table(
+            &["Attempt", "Reason"],
+            row.attempts
+                .iter()
+                .filter(|a| !a.reason.is_empty() && a.reason != row.reason)
+                .map(|a| vec![text(a.attempt), text(&a.reason)]),
+        );
+        for attempt in &row.attempts {
+            self.checks(doc, attempt);
+        }
+        doc.table(
+            &["Attempt", &template.links.evidence],
+            row.attempts.iter().flat_map(|attempt| {
+                attempt
+                    .evidence
+                    .iter()
+                    .map(move |file| vec![text(attempt.attempt), artifact(self.meta, file)])
+            }),
+        );
+    }
+
+    fn checks(&self, doc: &mut Document, attempt: &AttemptResult) {
+        let missing = &self.template.missing;
+        doc.table(
+            &[
+                "Attempt", "Step", "Check", "Expected", "Observed", "Outcome", "Reason",
+            ],
+            attempt.checks.iter().map(|check| {
+                let name = format!(
+                    "{} · {}",
+                    check.check_id,
+                    if check.required {
+                        "Required"
+                    } else {
+                        "Optional"
+                    }
+                );
+                let checkpoint = if check.cleanup {
+                    format!("{} · Cleanup", check.step_id)
+                } else {
+                    check.step_id.clone()
+                };
+                let expected = check.expected.as_ref().map_or_else(
+                    || text(missing),
+                    |v| text(format!("{} {v}", check.comparison)),
+                );
+                let actual = check.actual.as_ref().map_or_else(|| text(missing), text);
+                vec![
+                    text(attempt.attempt),
+                    text(checkpoint),
+                    text(name),
+                    expected,
+                    actual,
+                    verdict(check.outcome),
+                    self.field(&check.reason),
+                ]
+            }),
+        );
+        doc.table(
+            &[
+                "Manual check",
+                "Assigned to",
+                "Observer",
+                "Time",
+                "Action",
+                "Judgment",
+                &self.template.links.evidence,
+            ],
+            attempt
+                .checks
+                .iter()
+                .filter(|c| !c.manual_by.is_empty())
+                .map(|check| {
+                    let manual = check.manual.as_ref();
+                    let judgment = match manual.and_then(|m| m.judgment) {
+                        Some(true) => "Confirmed",
+                        Some(false) => "Rejected",
+                        None => missing,
+                    };
+                    vec![
+                        text(&check.check_id),
+                        text(&check.manual_by),
+                        text(manual.map_or(missing, |m| &m.observer)),
+                        manual.map_or_else(|| text(missing), |m| text(m.time.to_rfc3339())),
+                        text(manual.map_or(missing, |m| &m.action)),
+                        text(judgment),
+                        manual.map_or_else(|| text(missing), |m| artifact(self.meta, &m.evidence)),
+                    ]
+                }),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests;

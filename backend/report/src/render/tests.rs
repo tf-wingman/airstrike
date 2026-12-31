@@ -1,0 +1,152 @@
+use super::*;
+use crate::{DEFAULT_TEMPLATE, coverage::sample};
+use serde_json::{Value, json};
+
+fn layout() -> Template {
+    Template::parse(DEFAULT_TEMPLATE).unwrap()
+}
+
+#[test]
+fn both_formats_preserve_failure_retry_and_cleanup() {
+    let (mut meta, plan, mut run) = sample();
+    meta.output_depth = 1;
+    run.state = "interrupted".into();
+    run.unknown.push("new-native-test".into());
+    let row = &mut run.results[0];
+    row.outcome = Outcome::Failed;
+    row.reason = "The viewer changed a name".into();
+    let mut failure = row.attempts[0].clone();
+    failure.outcome = Outcome::Failed;
+    failure.cleanup = Some(Outcome::Incomplete);
+    failure.checks[0].actual = Some(json!(204));
+    failure.checks[0].outcome = Outcome::Failed;
+    row.attempts[0].attempt = 2;
+    row.attempts.insert(0, failure);
+    let template = layout();
+    let output = render(&meta, &plan, &run, &template).unwrap();
+    assert_eq!(
+        output.files(),
+        render(&meta, &plan, &run, &template).unwrap().files()
+    );
+    assert_eq!(output.counts.attempts, 2);
+    assert_eq!(output.counts.failed, 1);
+    for doc in [
+        &output.summary_md,
+        &output.summary_html,
+        &output.report_md,
+        &output.report_html,
+    ] {
+        for field in [
+            "interrupted",
+            "Required evidence gaps · 1 of 1",
+            "The viewer changed a name",
+            "new-native-test",
+            "refusal r3",
+            "viewer",
+            "b3",
+        ] {
+            assert!(doc.contains(field), "missing {field}");
+        }
+        assert!(doc.find("Required evidence gaps") < doc.find("Coverage"));
+    }
+    for doc in [&output.report_md, &output.report_html] {
+        for field in [
+            "First failure",
+            "eq 403",
+            "204",
+            "Incomplete",
+            "../tmp/a%20%231.xml",
+            "case-1",
+        ] {
+            assert!(doc.contains(field), "missing {field}");
+        }
+        assert!(doc.find("First failure") < doc.rfind("Passed"));
+    }
+    assert!(output.summary_md.contains("](report.md#case-1)"));
+    assert!(output.summary_html.contains("href=\"report.html#case-1\""));
+}
+
+#[test]
+fn null_manual_observation_and_missing_observation_are_distinct() {
+    let (meta, mut plan, mut run) = sample();
+    plan.cases[0].steps[0].checks[0].manual_by = "Editor".into();
+    let check = &mut run.results[0].attempts[0].checks[0];
+    check.expected = Some(Value::Null);
+    check.actual = Some(Value::Null);
+    check.manual_by = "Editor".into();
+    check.manual = Some(serde_json::from_value(json!({
+        "case_id":"refusal","revision":3,"variant_id":"viewer","target":"local","attempt":1,"check_id":"status",
+        "observer":"Ari", "time":"2026-06-01T12:00:00Z","action":"Read status","actual":null,"evidence":"proof.png"
+    })).unwrap());
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    for doc in [&output.report_md, &output.report_html] {
+        for field in ["Ari", "Read status", "12:00:00", "eq null", "proof.png"] {
+            assert!(doc.contains(field));
+        }
+    }
+    run.results[0].attempts[0].checks[0].actual = None;
+    let output = render(&meta, &plan, &run, &layout()).unwrap();
+    assert!(output.report_md.contains("eq null | Not recorded"));
+    assert_eq!(output.counts.required_gaps, 1);
+}
+
+#[test]
+fn templates_and_untrusted_data_cannot_insert_active_content() {
+    let (mut meta, plan, mut run) = sample();
+    meta.product = "</title><script>alert(1)</script>".into();
+    meta.theme = "x\" onload=\"alert(1)".into();
+    meta.unavailable.push("missing.png".into());
+    let mut template = layout();
+    template.report.title = "<img src='x'>".into();
+    template.links.evidence = "[fake](javascript:steal)".into();
+    let attempt = &mut run.results[0].attempts[0];
+    attempt.evidence = vec![
+        "../secret".into(),
+        "javascript:steal".into(),
+        "missing.png".into(),
+    ];
+    attempt.checks[0].actual = Some(json!("</td></tr><script>steal()</script>"));
+    let output = render(&meta, &plan, &run, &template).unwrap();
+    let html = &output.report_html;
+    assert!(html.contains("default-src 'none'") && html.contains("&lt;script&gt;"));
+    for item in [
+        "<img",
+        "<script",
+        "\" onload=\"",
+        "href=\"javascript:",
+        "href=\"../",
+        "href=\"missing.png",
+    ] {
+        assert!(!html.contains(item), "unsafe HTML {item}");
+    }
+    assert!(output.report_md.contains("Unavailable · missing.png"));
+    assert!(!output.report_md.contains("](javascript:"));
+    assert_eq!(output.counts.passed, 1);
+}
+
+#[test]
+fn empty_selection_and_all_six_offline_palettes() {
+    let (mut meta, mut plan, mut run) = sample();
+    plan.selected.clear();
+    run.results.clear();
+    for name in [
+        "material-light",
+        "material-dark",
+        "monokai-light",
+        "monokai-dark",
+        "solarized-light",
+        "solarized-dark",
+    ] {
+        meta.theme = name.into();
+        let output = render(&meta, &plan, &run, &layout()).unwrap();
+        assert_eq!(output.counts.passed, 0);
+        assert!(
+            output
+                .summary_html
+                .contains(&format!("data-theme=\"{name}\""))
+        );
+        assert!(output.summary_html.contains("No test passed."));
+        assert!(output.report_md.contains("was omitted"));
+        assert!(output.log_md.contains("No events were recorded."));
+    }
+}
