@@ -2,6 +2,8 @@
 //! hints. Collection, generated IDs, active variants and runtime checks require
 //! evidence from a runner.
 
+mod native;
+
 use crate::{
     ExistingTest, Inventory,
     surface::{brief, stable_id},
@@ -53,6 +55,8 @@ pub(crate) fn inspect(index: &mut Inventory, path: &str, lang: &str, text: &str)
             };
             suite.javascript(runner);
         }
+        "java" | "kotlin" | "scala" => suite.jvm(),
+        "go" | "cpp" | "c" | "tcl" | "perl" => suite.native(lang),
         _ => {}
     }
 }
@@ -77,24 +81,34 @@ impl Suite<'_> {
         }
     }
 
+    fn block_end(&self, i: usize) -> usize {
+        let indent = self.lines[i].len() - self.lines[i].trim_start().len();
+        self.lines
+            .iter()
+            .enumerate()
+            .skip(i + 1)
+            .find(|(_, s)| !s.trim().is_empty() && s.len() - s.trim_start().len() <= indent)
+            .map_or(self.lines.len(), |(i, _)| i)
+    }
+
     fn record(&mut self, mut test: ExistingTest, start: usize, end: usize) {
         static ASSERT: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
-            r"\b(?:assert\w*|debug_assert\w*|prop_assert\w*|expect|raises|fail|require|check|EXPECT_\w+|ASSERT_\w+)\b\s*(?:[!(.]|\s)"
+            r"^\s*(?:ok|is|isnt)\s*\(|\b(?:t\.(?:Errorf?|Fatalf?)|assert\w*|debug_assert\w*|prop_assert\w*|expect|raises|fail|require|check|EXPECT_\w+|ASSERT_\w+)\b\s*(?:[!(.]|\s)"
         ).unwrap()
         });
         static VARIANT: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
-            r"parametrize\(|#\[(?:case|test_case|values)\b|\.each\(|@(?:ValueSource|CsvSource|MethodSource)\b"
+            r"\b(?:TEST_P|TYPED_TEST)\b|parametrize\(|#\[(?:case|test_case|values)\b|\.each\(|@(?:ValueSource|CsvSource|MethodSource)\b"
         ).unwrap()
         });
         static METHOD: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
             [
-            ("property", r"@given\b|\bhypothesis\.|\b(?:proptest|quickcheck|prop_assert\w*|fastcheck|fc\.property)\b"),
+            ("property", r"@(?:given|Property)\b|\bhypothesis\.|\b(?:proptest|quickcheck|prop_assert\w*|fastcheck|fc\.property)\b"),
             ("pairwise", r"\b(?:allpairspy|AllPairs|PICT|pairwise_testing)\b"),
             ("reference", r"\b(?:toMatchSnapshot|toMatchInlineSnapshot|assert_snapshot|assert_json_snapshot|assert_matches_snapshot)\b"),
             ("fuzz", r"\b(?:fuzz_target|Fuzz\w+|fuzzing)\b"),
-            ("performance", r"\b(?:benchmark|bench_function)\b"),
+            ("performance", r"\b(?:benchmark|bench_function|Benchmark\w+)\b"),
         ].into_iter().map(|(method, pattern)| (method, Regex::new(pattern).unwrap())).collect()
         });
         test.id = stable_id("test", &[self.path, &test.runner, &test.native_id]);
@@ -181,13 +195,7 @@ impl Suite<'_> {
                     test.fixtures.push(name.to_owned());
                 }
             }
-            let end = self
-                .lines
-                .iter()
-                .enumerate()
-                .skip(i + 1)
-                .find(|(_, s)| !s.trim().is_empty() && s.len() - s.trim_start().len() <= indent)
-                .map_or(self.lines.len(), |(i, _)| i);
+            let end = self.block_end(i);
             self.record(test, start, end);
         }
     }
@@ -284,13 +292,7 @@ impl Suite<'_> {
             if line.contains(".skip(") || line.contains(".fixme(") {
                 test.limits.push("Declared skipped in source.".into());
             }
-            let end = self
-                .lines
-                .iter()
-                .enumerate()
-                .skip(i + 1)
-                .find(|(_, s)| !s.trim().is_empty() && s.len() - s.trim_start().len() <= indent)
-                .map_or(self.lines.len(), |(i, _)| i);
+            let end = self.block_end(i);
             self.record(test, i, end);
         }
     }
