@@ -30,6 +30,9 @@ An input value stays literal. Only a top-level expectation can be a reference.
 An output or rule stays symbolic until the consumer has independent evidence.
 Never credit a symbolic reference as a matching literal.
 
+Store fixtures in `fixtures/<id>.json` and rules in `fixtures/rules/<id>.json`.
+Each JSON object must have strings `id` and `version` that match the key and value in the case's `fixtures` or `rules` map.
+
 Use `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains` or `matches`.
 Numeric tolerances apply to `eq` and `ne`. For `manual` or `judgment`, set `manual_by`.
 
