@@ -144,7 +144,10 @@ pub fn reinterpret(
     current: &RunResult,
     mut read: impl FnMut(&str) -> Result<Vec<u8>>,
 ) -> Result<RunResult> {
-    let (run, batches) = campaign.prepare()?;
+    let (mut run, batches) = campaign.prepare()?;
+    // The original result already contains selection omissions. Only replace
+    // the diagnostics derived from the saved native execution receipts.
+    run.issues.clear();
     ensure!(
         current.terminal()
             && current.run_id == run.run_id
@@ -357,12 +360,10 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn one_receipt_is_read_once_and_results_bind_by_native_id() -> Result<()> {
-        let mut c = campaign();
-        let mut variant = c.cases[0].variants[0].clone();
-        variant.id = "second".into();
-        c.cases[0].variants.push(variant);
+    fn add_second_variant(c: &mut Campaign) {
+        let mut second = c.cases[0].variants[0].clone();
+        second.id = "second".into();
+        c.cases[0].variants.push(second);
         c.selected.push(crate::Selection {
             variant_id: "second".into(),
             ..c.selected[0].clone()
@@ -372,6 +373,47 @@ mod tests {
             native_id: "test_api.py::test_other".into(),
             ..c.bindings[0].clone()
         });
+    }
+
+    #[test]
+    fn aggregate_target_exclusions_once_without_adding_failed_assignments() -> Result<()> {
+        let mut c = campaign();
+        c.targets.push(crate::Target {
+            id: "other".into(),
+            ..c.targets[0].clone()
+        });
+        c.profiles[0].targets.push("local".into());
+        let (old, files) = sample(&c, &[403])?;
+        assert_eq!(old.results.len(), 1);
+        let corrected = reinterpret(&c, &old, |p| Ok(files[p].clone()))?;
+        assert_eq!(
+            corrected.issues,
+            ["Profile api excludes target other for 1 selected variant."]
+        );
+        assert_eq!(corrected.results[0].outcome, Passed);
+        add_second_variant(&mut c);
+        let (both, _) = c.prepare()?;
+        assert_eq!(both.results.len(), 2);
+        assert_eq!(
+            both.issues,
+            ["Profile api excludes target other for 2 selected variants."]
+        );
+        c.targets.remove(0);
+        let blocked = c.prepare()?.0;
+        assert!(
+            blocked
+                .results
+                .iter()
+                .all(|row| row.outcome == Outcome::Blocked)
+        );
+        assert!(blocked.issues.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn one_receipt_is_read_once_and_results_bind_by_native_id() -> Result<()> {
+        let mut c = campaign();
+        add_second_variant(&mut c);
         let (mut old, mut files) = sample(&c, &[403])?;
         old.results.reverse();
         let corrected = reinterpret(&c, &old, |p| files.remove(p).context("repeated read"))?;

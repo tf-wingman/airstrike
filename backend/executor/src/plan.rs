@@ -222,11 +222,13 @@ impl Campaign {
             run.issues
                 .push("Empty selection. No behavior verified.".into());
         }
+        let mut exclusions = BTreeMap::new();
         for selected in selection {
             let case = cases.get(&selected.case_id).copied();
             let revision = case.map_or(0, |i| self.cases[i].revision);
             let current = bindings.get(&(&selected.case_id, &selected.variant_id));
             let before = run.results.len();
+            let mut excluded = BTreeSet::new();
             for (target_index, target) in self.targets.iter().enumerate() {
                 let candidates: Vec<_> = current
                     .into_iter()
@@ -238,7 +240,12 @@ impl Campaign {
                             .is_none_or(|&p| applies(&self.profiles[p], target))
                     })
                     .collect();
-                if current.is_some() && candidates.is_empty() {
+                if let Some(bound) = current
+                    && candidates.is_empty()
+                {
+                    for &i in bound {
+                        excluded.insert((&target.id, &self.bindings[i].profile_id));
+                    }
                     continue;
                 }
                 let index = run.results.len();
@@ -318,7 +325,19 @@ impl Campaign {
             }
             if run.results.len() == before {
                 run.results.push(selected.row(revision, None));
+            } else {
+                // An unmatched selection already has a blocked row. Summarize
+                // only omissions on other targets for applicable selections.
+                for key in excluded {
+                    *exclusions.entry(key).or_insert(0usize) += 1;
+                }
             }
+        }
+        for ((target, profile), count) in exclusions {
+            let noun = if count == 1 { "variant" } else { "variants" };
+            run.issues.push(format!(
+                "Profile {profile} excludes target {target} for {count} selected {noun}."
+            ));
         }
         Ok((run, grouped.into_values().collect()))
     }
