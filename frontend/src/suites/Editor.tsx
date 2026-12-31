@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ApiError, api, message, useResource } from '../api'
+import type { Context, PageProps, Params } from '../types'
+import { CaseFields } from './CaseFields'
+import { edit, kindOf, serialize, type Draft } from './draft'
+import { Text } from './Fields'
+import { ProcedureFields, SuiteFields } from './GroupFields'
+import { Diff } from './History'
+import type { Asset, Tree } from './records'
+import type { AssetFile } from './Sheet'
+
+export const names = { cases: 'case', suites: 'suite', procedures: 'procedure' }
+
+export function locationOf(record: Asset, revision?: string): Params {
+  const path: Params = revision ? { revision } : {}
+  if ('suite_id' in record) return { ...path, case_id: record.id, suite: record.suite_id }
+  if ('interface' in record) return { ...path, procedure: record.id }
+  return { ...path, suite: record.id }
+}
+
+export function recordContext(record: Asset, revision: string): Context {
+  const common = { object_id: record.id || undefined, revision }
+  if ('suite_id' in record) return { ...common, case_id: record.id || undefined, suite: record.suite_id || undefined }
+  if ('case_ids' in record) return { ...common, suite: record.id || undefined }
+  return common
+}
+
+interface Props extends Pick<PageProps, 'params' | 'setContext' | 'navigate' | 'refresh'> {
+  endpoint: string
+  record: Asset
+  tree: Tree
+}
+
+export function Editor({ endpoint, record, tree, params, setContext, navigate, refresh }: Props) {
+  // An external edit can refresh the page while the user's form is open.
+  // Keep its original base, the exact fields and unsaved text together.
+  const [base] = useState({ tree, record })
+  const [draft, setDraft] = useState(() => edit(base.record))
+  const [reason, setReason] = useState('')
+  const [dirty, setDirty] = useState(false)
+  const [focus, setFocus] = useState<Context>({ variant: params.variant, check_id: params.check_id })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [comparison, setComparison] = useState('')
+  const [conflict, setConflict] = useState('')
+  const latest = useResource<AssetFile>(conflict ? endpoint + '/assets?' + new URLSearchParams({ path: conflict }) : null)
+  const kind = kindOf(draft)
+  const name = names[kind]
+  const fresh = !base.record.id
+  const active = useRef(false)
+  const issue = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
+  useEffect(() => {
+    setContext({ ...recordContext(base.record, base.tree.revision), draft: true, dirty, ...focus })
+  }, [base, dirty, focus, setContext])
+  useEffect(() => {
+    if (error) issue.current?.focus()
+  }, [error])
+
+  function change(next: Draft) {
+    setDraft(next)
+    setDirty(true)
+    setComparison('')
+    if (!conflict) setError('')
+  }
+
+  function preview() {
+    try {
+      setComparison(JSON.stringify(serialize(draft)))
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (saving || conflict) return
+    const path = kind + '/' + draft.id + '.json'
+    setSaving(true)
+    setError('')
+    try {
+      if (fresh && base.tree.files.includes(path)) throw new Error('This ID already exists. Choose another ID.')
+      if (!reason.trim()) throw new Error('Enter a reason for this change.')
+      const value = serialize(draft)
+      const saved = await api.post<{ value: Asset, revision: string }>(endpoint + '/assets', {
+        base: base.tree.revision, path, value, reason: reason.trim()
+      })
+      if (!active.current) return
+      const destination = locationOf(saved.value, saved.revision)
+      if ('suite_id' in saved.value && saved.value.variants?.some(v => v.id === params.variant)) destination.variant = params.variant
+      setContext({ dirty: false })
+      refresh()
+      navigate('suites', destination)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setConflict(path)
+      setError(message(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function cancel() {
+    if (!fresh) navigate('suites', locationOf(base.record))
+    else if (kind === 'cases' && params.suite) navigate('suites', { suite: params.suite })
+    else navigate('suites', { view: kind })
+  }
+
+  return <form className="suite-edit" onSubmit={save} onFocus={event => {
+    const field = event.target
+    if (!field.matches('input,select,textarea')) return
+    const step = field.closest<HTMLElement>('[data-step]')?.dataset.step
+    setFocus({
+      focused_field: [step, field.getAttribute('name')].filter(Boolean).join(' · '),
+      variant: field.closest<HTMLElement>('[data-variant]')?.dataset.variant,
+      check_id: field.closest<HTMLElement>('[data-check]')?.dataset.check
+    })
+  }}>
+    <header className="page-header">
+      <div>
+        <h1>{fresh ? 'New' : 'Edit'} {name}</h1>
+        <p className="muted">{fresh ? 'New record' : 'Based on revision ' + base.record.revision}
+          {dirty && ' · Unsaved changes'} · * Required</p>
+      </div>
+      <button type="button" disabled={saving} onClick={cancel}>Cancel</button>
+    </header>
+    <fieldset className="stack" disabled={saving}>
+      {tree.head !== base.tree.revision &&
+        <p className="notice">The test repository changed. AirStrike will save only if this record still matches your base.</p>}
+      <div className="suite-columns">
+        <Text label="ID" required readOnly={!fresh} value={draft.id} set={id => change({ ...draft, id })}
+          hint={fresh ? 'Use letters, numbers, dots, dashes or underscores. Start with a letter or number.' : 'Stable across revisions.'}/>
+        <Text label="Title" required value={draft.title} set={title => change({ ...draft, title })}/>
+      </div>
+      {'suite_id' in draft ? <CaseFields value={draft} set={change} tree={base.tree}/> :
+        'case_ids' in draft ? <SuiteFields value={draft} set={change} tree={base.tree}/> :
+          <ProcedureFields value={draft} set={change} tree={base.tree} endpoint={endpoint}/>}
+      <section className="stack">
+        <Text label="Reason for change" required value={reason} set={text => { setReason(text); setDirty(true) }}/>
+        {kind === 'cases' && <p className="muted">Saving a changed case starts a draft. Earlier decisions and results stay with their revisions.</p>}
+        {error && <div className="error" role="alert" ref={issue} tabIndex={-1}>
+          <strong>Changes remain unsaved.</strong> {error}
+        </div>}
+        {conflict && <>
+          <p>Review the latest saved version before editing again.</p>
+          {latest.error && <p role="alert" className="error">{latest.error}</p>}
+          {latest.data && <Diff before={JSON.stringify(base.record)} after={latest.data.content}/>}
+          <button type="button" onClick={cancel}>Return to latest</button>
+        </>}
+        {comparison && <Diff before={fresh ? '{}' : JSON.stringify(base.record)} after={comparison}/>}
+        <div className="actions">
+          <button className="primary" disabled={!dirty || !!conflict} type="submit">
+            {saving ? 'Saving…' : kind === 'cases' ? 'Save draft' : 'Save ' + name}
+          </button>
+          <button type="button" onClick={preview}>Review changes</button>
+          <button type="button" onClick={cancel}>Cancel</button>
+        </div>
+      </section>
+    </fieldset>
+  </form>
+}

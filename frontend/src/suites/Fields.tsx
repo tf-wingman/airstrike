@@ -37,7 +37,7 @@ export function Fields({ title, entries, set, names, valueLabel = 'JSON value', 
 }) {
   return <fieldset className="suite-pairs">
     <legend>{title}</legend>
-    {entries.map((field, index) => <div className="suite-pair" key={index}>
+    {entries.map((field, index) => <div className="suite-pair" key={index} data-check={nameLabel === 'Check ID' ? field.name : undefined}>
       <Text label={nameLabel} required value={field.name} choices={names}
         set={name => set(entries.with(index, { ...field, name }))}/>
       <Text label={valueLabel} required value={field.text} set={text => set(entries.with(index, { ...field, text }))}/>
