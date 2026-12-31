@@ -47,6 +47,9 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
   const kind = kindOf(draft)
   const name = names[kind]
   const fresh = !base.record.id
+  const shared = 'suite_id' in base.record && params.suite !== base.record.suite_id
+    ? base.tree.suites.find(s => s.id === params.suite && s.case_ids.includes(base.record.id))?.id
+    : undefined
   const active = useRef(false)
   const issue = useRef<HTMLDivElement>(null)
 
@@ -55,11 +58,23 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
     return () => { active.current = false }
   }, [])
   useEffect(() => {
-    setContext({ ...recordContext(base.record, base.tree.revision), draft: true, dirty, ...focus })
-  }, [base, dirty, focus, setContext])
+    const context = recordContext(base.record, base.tree.revision)
+    if (shared) context.suite = shared
+    setContext({ ...context, draft: true, dirty, ...focus })
+  }, [base, dirty, focus, setContext, shared])
   useEffect(() => {
     if (error) issue.current?.focus()
   }, [error])
+
+  function destination(record: Asset, revision?: string) {
+    const next = locationOf(record, revision)
+    if ('suite_id' in record) {
+      if (shared) next.suite = shared
+      if (record.variants?.some(v => v.id === params.variant)) next.variant = params.variant
+      if (record.steps?.some(s => s.checks?.some(c => c.id === params.check_id))) next.check_id = params.check_id
+    }
+    return next
+  }
 
   function change(next: Draft) {
     setDraft(next)
@@ -90,11 +105,9 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
         base: base.tree.revision, path, value, reason: reason.trim()
       })
       if (!active.current) return
-      const destination = locationOf(saved.value, saved.revision)
-      if ('suite_id' in saved.value && saved.value.variants?.some(v => v.id === params.variant)) destination.variant = params.variant
       setContext({ dirty: false })
       refresh()
-      navigate('suites', destination)
+      navigate('suites', destination(saved.value, saved.revision))
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setConflict(path)
       setError(message(e))
@@ -104,7 +117,7 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
   }
 
   function cancel() {
-    if (!fresh) navigate('suites', locationOf(base.record))
+    if (!fresh) navigate('suites', destination(base.record))
     else if (kind === 'cases' && params.suite) navigate('suites', { suite: params.suite })
     else navigate('suites', { view: kind })
   }
@@ -114,7 +127,7 @@ export function Editor({ endpoint, record, tree, params, setContext, navigate, r
     if (!field.matches('input,select,textarea')) return
     const step = field.closest<HTMLElement>('[data-step]')?.dataset.step
     setFocus({
-      focused_field: [step, field.getAttribute('name')].filter(Boolean).join(' · '),
+      focused_field: [step, field.closest<HTMLElement>('[data-input]')?.dataset.input, field.getAttribute('name')].filter(Boolean).join(' · '),
       variant: field.closest<HTMLElement>('[data-variant]')?.dataset.variant,
       check_id: field.closest<HTMLElement>('[data-check]')?.dataset.check
     })

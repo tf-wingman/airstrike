@@ -57,3 +57,27 @@ it('keeps unsaved work across refresh and conflict without rebasing or writing t
   expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(true)
   expect(props.navigate).not.toHaveBeenCalled()
 })
+
+it.each(['save', 'cancel'])('keeps the shared suite and bound check after %s', async action => {
+  vi.spyOn(api, 'get').mockResolvedValue({ methods: [], implementations: [] })
+  const shared = { ...tree.suites[0], id: 'shared' }
+  const linked = { ...record, steps: [{ id: 'read', action: 'Read', checks: [
+    { id: 'saved', observed: 'saved', comparison: 'eq', evidence: 'File' }
+  ] }] }
+  const navigate = vi.fn()
+  const setContext = vi.fn()
+  const params = { suite: 'shared', variant: 'viewer', check_id: 'saved' }
+  render(<Editor endpoint="/api/projects/p" tree={{ ...tree, suites: [...tree.suites, shared] }}
+    params={params} record={linked} setContext={setContext} navigate={navigate} refresh={vi.fn()}/>)
+  expect(setContext).toHaveBeenLastCalledWith(expect.objectContaining(params))
+  if (action === 'save') {
+    vi.spyOn(api, 'post').mockResolvedValue({ value: linked, revision: 'new' })
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Revised' } })
+    fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: 'Clarify name' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(navigate).toHaveBeenCalledWith('suites', { ...params, case_id: 'rename', revision: 'new' })
+  } else {
+    await userEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0])
+    expect(navigate).toHaveBeenCalledWith('suites', { ...params, case_id: 'rename' })
+  }
+})
