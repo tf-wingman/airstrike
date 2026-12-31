@@ -38,7 +38,14 @@ impl State {
             "{} / {} / {:?} / {}",
             target, profile.id, batch.phase, status
         );
-        run.event(target, None, 0, "", &context, &paths[0]);
+        run.event(
+            target,
+            None,
+            0,
+            "",
+            format!("Controller received {context}"),
+            &paths[0],
+        );
         for path in &paths[1..] {
             run.event(target, None, 0, "", "Captured native evidence", path);
         }
@@ -91,6 +98,8 @@ impl State {
                 .map(|issue| format!("{context}. {issue}")),
         );
         let mut missing = BTreeSet::new();
+        let mut observations = Vec::new();
+        let mut verdicts = Vec::new();
         for member in &batch.remaining {
             let binding = &campaign.bindings[member.binding];
             let case = &campaign.cases[member.case];
@@ -138,23 +147,9 @@ impl State {
                         ));
                         continue;
                     }
-                    run.event(
-                        target,
-                        Some(member.row),
-                        number,
-                        &event.step_id,
-                        format!("Parsed observation {}", event.check_id),
-                        &paths[0],
-                    );
+                    observations.push((member.row, number, event));
                 }
-                run.event(
-                    target,
-                    Some(member.row),
-                    number,
-                    "",
-                    format!("Recorded {outcome:?}"),
-                    &paths[0],
-                );
+                verdicts.push((member.row, number, outcome));
             }
             if !found {
                 let row = &mut run.results[member.row];
@@ -167,6 +162,33 @@ impl State {
                 row.refresh();
                 missing.insert(&binding.native_id);
             }
+        }
+        // Native results are joined by identity. The original JSONL line
+        // orders observations across tests, even when their IDs interleave.
+        observations.sort_unstable_by_key(|(_, _, event)| event.line);
+        let log = format!("invocation-{serial}/events.jsonl");
+        for (row, number, event) in observations {
+            run.event(
+                target,
+                Some(row),
+                number,
+                &event.step_id,
+                format!(
+                    "Controller parsed observation {} at line {}",
+                    event.check_id, event.line
+                ),
+                &log,
+            );
+        }
+        for (row, number, outcome) in verdicts {
+            run.event(
+                target,
+                Some(row),
+                number,
+                "",
+                format!("Controller recorded {outcome:?}"),
+                &paths[0],
+            );
         }
         if !missing.is_empty() {
             run.issues.push(format!(
@@ -316,6 +338,66 @@ mod tests {
                 ..Default::default()
             },
         }
+    }
+
+    #[test]
+    fn controller_records_b_before_a_when_the_native_log_does() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspace::new(PathBuf::new(), None, root.path().into());
+        let mut c = campaign();
+        let variant = c.cases[0].variants.pop().unwrap();
+        let selected = c.selected.pop().unwrap();
+        let binding = c.bindings.pop().unwrap();
+        for id in ["a", "b"] {
+            let mut row = variant.clone();
+            row.id = id.into();
+            c.cases[0].variants.push(row);
+            let mut choice = selected.clone();
+            choice.variant_id = id.into();
+            c.selected.push(choice);
+            let mut native = binding.clone();
+            native.variant_id = id.into();
+            native.native_id = format!("test_api.py::test_{id}");
+            c.bindings.push(native);
+        }
+        let (_store, mut state) = Store::create(&c, &ws).unwrap();
+        state.batches[0].active = Some(2);
+        state.batches[0].phase = Phase::Execute;
+        let mut r = receipt("");
+        r.process.files.insert(
+            "junit.xml".into(),
+            r#"<testsuite>
+            <testcase classname="test_api" name="test_a"/>
+            <testcase classname="test_api" name="test_b"/>
+        </testsuite>"#
+                .into(),
+        );
+        r.process.files.insert("events.jsonl".into(), concat!(
+            r#"{"native_id":"test_api.py::test_b","started":true}"#, "\n",
+            r#"{"native_id":"test_api.py::test_b","step_id":"request","check_id":"status","actual":403,"outcome":"passed"}"#, "\n",
+            r#"{"native_id":"test_api.py::test_a","step_id":"request","check_id":"status","actual":200,"outcome":"passed"}"#
+        ).into());
+        state.receive(&c, 0, r).unwrap();
+        assert_eq!(state.run.results[0].variant_id, "a");
+        assert_eq!(state.run.results[0].outcome, Failed);
+        assert_eq!(state.run.results[1].outcome, Passed);
+        let events: Vec<_> = state
+            .run
+            .events
+            .iter()
+            .filter(|event| event.step_id == "request")
+            .collect();
+        assert_eq!(events.len(), 2);
+        for (event, variant, line) in [(events[0], "b", 2), (events[1], "a", 3)] {
+            assert_eq!(event.variant_id, variant);
+            assert_eq!(event.attempt, 1);
+            assert_eq!(event.evidence, "invocation-2/events.jsonl");
+            assert_eq!(
+                event.event,
+                format!("Controller parsed observation status at line {line}")
+            );
+        }
+        assert!(events[0].sequence < events[1].sequence);
     }
 
     #[test]

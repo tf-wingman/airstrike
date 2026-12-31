@@ -196,6 +196,8 @@ fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Event {
+    /// Controller time when the event was recorded. For a native observation
+    /// this is parse time. The evidence file supplies its original line order.
     pub time: DateTime<Utc>,
     pub source: String,
     pub sequence: u64,

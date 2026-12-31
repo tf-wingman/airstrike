@@ -374,6 +374,7 @@ mod tests {
             outcome: Passed,
             reason: String::new(),
             observations: vec![Observation {
+                line: 1,
                 step_id: "request".into(),
                 check_id: "status".into(),
                 actual: json!(403),

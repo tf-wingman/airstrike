@@ -36,6 +36,8 @@ Start a new run after any change to the frozen inputs. A completed campaign can 
 
 Use `AIRSTRIKE_EVENTS` to record observations at the specified step. A native pass alone cannot confirm a required check.
 
+Event times show when the controller received or parsed evidence. Within each invocation, the log preserves the original order of observations in `events.jsonl`. Each parsed observation links to that file and names the source line.
+
 - A `$output` reference needs an earlier capture in the same attempt.
 - The server resolves each [pinned rule](../cases/README.md) to a literal before dispatch. An unresolved `$rule` cannot supply a pass.
 - Record manual checks through `observe` against the exact revision, target and attempt.
