@@ -1,12 +1,13 @@
-import { Plus, Settings2 } from 'lucide-react'
+import { CircleAlert, Plus, Settings2 } from 'lucide-react'
 import type { ProjectsProps } from '../types'
 import { ProductForm } from './ProductForm'
 import './directory.css'
 
 export { Profile } from './Profile'
 
-function Revision({ value }: { value: string }) {
-  return value ? <code title={value}>{value.slice(0, 10)}</code> : <span>Unavailable</span>
+function Revision({ value, missing }: { value: string, missing: string }) {
+  if (value) return <code title={value}>{value.slice(0, 10)}</code>
+  return <strong className="product-missing"><CircleAlert aria-hidden="true" /> {missing}</strong>
 }
 
 export function Projects(props: ProjectsProps) {
@@ -48,7 +49,7 @@ export function Projects(props: ProjectsProps) {
               {product.source ? (
                 <>
                   <dt>Source</dt>
-                  <dd><Revision value={product.source_revision} /> <code>{product.source}</code></dd>
+                  <dd><Revision value={product.source_revision} missing="Source revision unavailable" /> <code>{product.source}</code></dd>
                 </>
               ) : (
                 <>
@@ -57,7 +58,7 @@ export function Projects(props: ProjectsProps) {
                 </>
               )}
               <dt>Tests</dt>
-              <dd><Revision value={product.head} /> <code>{product.tests}</code></dd>
+              <dd><Revision value={product.head} missing="Test repository unavailable" /> <code>{product.tests}</code></dd>
             </dl>
             <button aria-label={'Settings for ' + product.name}
               onClick={() => navigate('projects', { action: 'edit', id: product.id })}>

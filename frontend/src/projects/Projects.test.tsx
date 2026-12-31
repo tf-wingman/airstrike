@@ -50,3 +50,19 @@ test('empty workspaces open registration and stale product links cannot redirect
   expect(screen.getByRole('alert').textContent).toContain('unavailable')
   expect(screen.queryByLabelText('Product name')).toBeNull()
 })
+
+test('a missing test repository is visible in the list and settings without hiding other products', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json([])))
+  const page = props([{ ...product('first'), head: '' }, product('second')])
+  const { rerender } = render(<Projects {...page} />)
+  expect(screen.getByText('Test repository unavailable')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'second' })).toBeTruthy()
+  const params = { action: 'edit', id: 'first' }
+  rerender(<Projects {...page} params={params} />)
+  expect(screen.getByRole('alert').textContent).toContain('Test repository unavailable')
+  await user.click(screen.getByRole('button', { name: 'Refresh status' }))
+  expect(page.refresh).toHaveBeenCalledOnce()
+  rerender(<Projects {...page} products={[product('first')]} params={params} />)
+  expect(screen.queryByRole('alert')).toBeNull()
+})

@@ -38,6 +38,11 @@
   font-weight: 550;
 }
 
+.product-missing svg {
+  color: var(--fail);
+  vertical-align: text-bottom;
+}
+
 @container workspace (max-width: 780px) {
   .product-list li {
     grid-template-columns: minmax(0, 1fr) auto;

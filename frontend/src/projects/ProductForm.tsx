@@ -106,6 +106,16 @@ export function ProductForm({ product, products, setContext, navigate, selectPro
         </div>
       </header>
       <form className="product-form" onSubmit={save}>
+        {product && (!product.head || (product.source && !product.source_revision)) && (
+          <div className="error row" role="alert">
+            <span>
+              {!product.head && 'Test repository unavailable. '}
+              {product.source && !product.source_revision && 'Source revision unavailable. '}
+              Check access to the configured paths.
+            </span>
+            <button type="button" className="small" disabled={saving} onClick={refresh}>Refresh status</button>
+          </div>
+        )}
         <fieldset disabled={saving}>
           <section className="stack">
             <label className="field">
