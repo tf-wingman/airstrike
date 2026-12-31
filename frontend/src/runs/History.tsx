@@ -2,7 +2,7 @@ import { History as HistoryIcon } from 'lucide-react'
 import { useResource } from '../api'
 import type { PageProps } from '../types'
 import { Timestamp, useRefresh } from './Overview'
-import { projectPath, purposes } from './campaign'
+import { count, projectPath, purposes } from './campaign'
 import { Status } from './Status'
 import { active, fileUrl, type Run } from './run'
 import './history.css'
@@ -58,7 +58,7 @@ export function History({ product, navigate, refreshKey }: PageProps) {
             {active(run) && run.progress ? <p>{run.progress.completed} of {run.progress.total} assignments · {run.progress.blocked} blocked</p> :
               run.counts && <>
                 <p>{run.counts.passed} of {run.counts.selected} passed · {run.counts.failed} failed</p>
-                <p>{run.counts.attempts} attempts · {run.counts.required_gaps} required gaps</p>
+                <p>{count(run.counts.attempts, 'attempt')} · {count(run.counts.required_gaps, 'required gap')}</p>
               </>}
             {run.error && <p>{run.error}</p>}
           </td>

@@ -66,3 +66,29 @@ it('saves an enabled schedule without triggering the run endpoint', async () => 
     body: { name: 'Daily', cron: '0 2 * * *', timezone: 'UTC', enabled: true, selection },
   }])
 })
+
+it('counts one case for multiple variants and applies the budget across authorized targets', async () => {
+  const props = page({ action: 'new' })
+  props.product.budget.max_cases = 1
+  props.product.targets = ['a', 'b', 'c']
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => Response.json(path === '/api/targets'
+    ? ['a', 'b', 'c', 'other'].map(id => ({ id, build: '2', runners: ['cargo'] }))
+    : {
+        revision: 'frozen', suites: [], profiles: [], accepted: {}, bindings: [],
+        cases: [
+          { id: 'add', variants: [{ id: 'owner' }, { id: 'viewer' }] },
+          { id: 'read', variants: [{ id: 'owner' }] },
+        ],
+      })))
+  render(<Setup {...props} />)
+  await user.click(await screen.findByText('Select all targets'))
+  expect(screen.getByText('3 targets')).toBeTruthy()
+  await user.selectOptions(screen.getByLabelText('Run purpose'), 'merge')
+  await user.click(screen.getByLabelText('Select all 3 visible variants'))
+  const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Run now' })
+  expect(start.disabled).toBe(true)
+  expect(screen.getByRole('alert').textContent).toMatch(/exceeds/)
+  await user.click(screen.getByLabelText('read/owner'))
+  expect(start.disabled).toBe(false)
+})

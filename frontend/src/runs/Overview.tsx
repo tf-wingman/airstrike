@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { choiceId } from './Cases'
-import type { Selection } from './campaign'
+import { count, type Selection } from './campaign'
 import './overview.css'
 
 export function useRefresh(reload: () => void, delay: number | null) {
@@ -28,7 +28,7 @@ export function Timestamp({ value, zone }: { value: string; zone?: string }) {
 export function SelectionInfo({ selection }: { selection: Selection }) {
   const items = selection.selected
   return <details className="run-selection">
-    <summary>{new Set(items.map(item => item.case_id)).size} cases · {items.length} variants</summary>
+    <summary>{count(new Set(items.map(item => item.case_id)).size, 'case')} · {count(items.length, 'variant')}</summary>
     <ul>{items.map(item => <li key={choiceId(item)}><code>{choiceId(item)}</code></li>)}</ul>
   </details>
 }

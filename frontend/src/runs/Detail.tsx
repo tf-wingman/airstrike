@@ -6,7 +6,7 @@ import { Attempts } from './Attempts'
 import { Files } from './History'
 import { SelectionInfo, Timestamp, useRefresh } from './Overview'
 import { Status } from './Status'
-import { projectPath, purposes } from './campaign'
+import { count, projectPath, purposes } from './campaign'
 import { active, fileUrl, type Counts, type Run } from './run'
 import type { Observation, Outcome } from './results'
 import './detail.css'
@@ -15,8 +15,8 @@ const outcomes: Outcome[] = ['failed', 'blocked', 'incomplete', 'unverified', 's
 
 function Coverage({ counts }: { counts: Counts }) {
   return <section className="run-coverage">
-    <h2>{counts.required_gaps} required gaps</h2>
-    <p>{counts.cases} cases · {counts.variants} variants · {counts.selected} target assignments · {counts.attempts} attempts · {counts.trials} generated trials</p>
+    <h2>{count(counts.required_gaps, 'required gap')}</h2>
+    <p>{count(counts.cases, 'case')} · {count(counts.variants, 'variant')} · {count(counts.selected, 'target assignment')} · {count(counts.attempts, 'attempt')} · {count(counts.trials, 'generated trial')}</p>
     <div className="row">{outcomes.map(outcome => <span className="row" key={outcome}>
       <Status value={outcome} />{counts[outcome]}
     </span>)}</div>
@@ -153,7 +153,7 @@ export function Detail({ product, navigate, refreshKey, params, setContext }: Pa
                 {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
                 <span><strong>{case_id}</strong> / {variant}</span>
                 <span>{target}</span>
-                <span>{row.attempts.length} attempts{firstFailure && row.attempts.length > 1 && ' · First failure #' + firstFailure.attempt}</span>
+                <span>{count(row.attempts.length, 'attempt')}{firstFailure && row.attempts.length > 1 && ' · First failure #' + firstFailure.attempt}</span>
                 <Status value={row.outcome} />
               </button>
               {open && <div className="stack">

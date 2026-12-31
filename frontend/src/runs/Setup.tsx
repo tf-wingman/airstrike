@@ -4,7 +4,7 @@ import { api, message, useResource } from '../api'
 import type { PageProps, Target } from '../types'
 import type { Tree } from '../suites/records'
 import { Cases, choiceId, choices, runnerName, type Choice } from './Cases'
-import { projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
+import { count, projectPath, purposes, type Schedule, type ScheduleInput, type Selection } from './campaign'
 import './setup.css'
 
 export function Setup(props: PageProps) {
@@ -58,13 +58,18 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
   const [error, setError] = useState('')
   const request = useRef('')
   const available = targets.filter(target => product.targets.includes(target.id))
+  const allTargets = available.every(target => hosts.includes(target.id))
+  const sharedRunners = available.length > 1 &&
+    available.every(target => target.runners.join() === available[0].runners.join())
   const ids = new Set(rows.map(row => row.id))
   const missing = selected.filter(choice => !ids.has(choiceId(choice)))
   const absent = hosts.filter(id => !available.some(target => target.id === id))
   const hasMissing = missing.length + absent.length > 0
   const selectedIds = new Set(selected.map(choiceId))
   const draft = rows.some(row => selectedIds.has(row.id) && !row.accepted)
-  const ready = !busy && !stale && !hasMissing && hosts.length && selected.length && purpose
+  const caseCount = new Set(selected.map(item => item.case_id)).size
+  const overBudget = caseCount > product.budget.max_cases
+  const ready = !busy && !stale && !hasMissing && !overBudget && hosts.length && selected.length && purpose
   const single = selected.length === 1 ? selected[0] : undefined
 
   useEffect(() => {
@@ -135,8 +140,19 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
         </select>
       </label>
       <section>
-        <h2>Targets and builds</h2>
-        {!available.length && <p className="notice">No authorized targets. Check the product settings.</p>}
+        <div className="row">
+          <h2>Targets and builds</h2>
+          {available.length > 1 && <button type="button" className="link" onClick={() => {
+            changed()
+            setHosts([...absent, ...(allTargets ? [] : available.map(target => target.id))])
+          }}>{allTargets ? 'Clear targets' : 'Select all targets'}</button>}
+        </div>
+        {sharedRunners && <p className="muted">All targets support {available[0].runners.map(runnerName).join(', ')}.</p>}
+        {!available.length && <p className="notice">No authorized targets.{' '}
+          <button type="button" className="link" onClick={() => navigate('projects', { action: 'edit', id: product.id })}>
+            Open product settings
+          </button>
+        </p>}
         <div className="run-targets">
           {available.map(target => <label key={target.id}>
             <input type="checkbox" checked={hosts.includes(target.id)} onChange={event => {
@@ -144,7 +160,7 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
               setHosts(event.target.checked ? [...hosts, target.id] : hosts.filter(id => id !== target.id))
             }} />
             <span><strong>{target.id}</strong> · {target.build || 'Build unknown'}
-              <small className="muted">{target.runners.map(runnerName).join(' · ')}</small></span>
+              {!sharedRunners && <small className="muted">{target.runners.map(runnerName).join(' · ')}</small>}</span>
           </label>)}
         </div>
       </section>
@@ -162,9 +178,11 @@ function Editor({ tree, targets, scheduled, existing, stale, product, params, na
     {error && <p className="error" role="alert">{error}</p>}
     <footer className="run-submit">
       <div>
-        <strong>{product.name}</strong> · {selected.length} variants · {hosts.join(', ') || 'Select a target'}
+        <strong>{product.name}</strong> · Cases {caseCount}/{product.budget.max_cases} · {count(selected.length, 'variant')} ·{' '}
+        <span title={hosts.join(', ')}>{hosts.length > 2 ? count(hosts.length, 'target') : hosts.join(', ') || 'Select a target'}</span>
         {scheduled && dirty && <span> · Unsaved</span>}
-        {draft && <p className="muted">Draft results cannot support a release until the exact design is accepted.</p>}
+        {overBudget ? <p role="alert">The selection exceeds the case limit.</p> :
+          draft && <p className="muted">Release evidence requires acceptance of the exact design.</p>}
       </div>
       <button className="primary" disabled={!ready}>
         {scheduled ? <CalendarClock aria-hidden="true" /> : <Play aria-hidden="true" />}

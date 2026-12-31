@@ -27,3 +27,7 @@ export interface Schedule extends ScheduleInput {
 export function projectPath(id: string) {
   return '/api/projects/' + encodeURIComponent(id)
 }
+
+export function count(value: number, label: string) {
+  return value + ' ' + label + (value === 1 ? '' : 's')
+}

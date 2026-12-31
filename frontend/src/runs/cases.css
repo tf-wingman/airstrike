@@ -9,6 +9,10 @@
 .run-choice-table small { display: block; font-size: 12px; }
 .run-choice-table tr.selected:focus-within { --primary: var(--selected-text); }
 
+@container workspace (max-width: 480px) {
+  .run-filters > input[type=search] { flex-basis: 100%; }
+}
+
 @container workspace (max-width: 620px) {
   .run-choice-table :is(table, thead, tbody) { display: block; }
   .run-choice-table thead { position: sticky; top: 0; z-index: 1; }
