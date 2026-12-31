@@ -18,6 +18,7 @@ These files are the source of truth for coding tools that build and maintain Air
 | [Execution and reports](execution.md) | How a product profile drives collection, execution, parsing, reporting and logs. |
 | [User workspace](workspace.md) | Navigation, review views, visual context and Coordinator permissions. |
 | [Themes](themes.md) | Six reference palettes, color roles and contrast requirements. |
+| [Evaluate AirStrike](evaluation.md) | How to measure independent discovery and compare it with 17 public suites. |
 
 ## Product boundary
 
