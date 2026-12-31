@@ -722,3 +722,231 @@ are aliases or entry points to the same analysis services.
 | Environment operations | `environment-serve`, `environment-export`, `environment-compare`, `environment-build` |
 | Process and desktop operations | `capture-process`, `capture-desktop-application`, `inspect-desktop-application-state`, `export-desktop-application`, `describe-desktop-application-task` |
 | Scenario validation | `validate-browser-scenario` |
+
+## 11. What REA implemented and what predates it
+
+**First inventions established by this review — none.** Source inspection
+can show that REA implements an algorithm or combines tools in a particular
+way. Establishing who first invented a technique requires separate
+historical evidence. The three tables below identify the work visible
+in REA for each of its 153 local, hybrid and workflow operations. The
+20 platform services are covered in section 12. Section 10 identifies
+the engines behind the other 132 operations.
+
+### Earlier work and credited adaptations
+
+| Related capability | Earlier implementation or standard | What the comparison establishes |
+| --- | --- | --- |
+| Giving agents access to decompilers | GhidraMCP and ida-pro-mcp | Both exposed existing engines through MCP before the reviewed REA release. |
+| Cross-language code graphs | Joern | Program relationships were already represented as queryable graphs. REA defines its own entity and evidence schemas. |
+| Comparing functions across builds | BinDiff | Binary matching predates REA. REA documents its own exact-match and ambiguity rules. |
+| Tracking provenance | W3C PROV-DM | Linking records to their origins is established practice. REA defines its own evidence identities and verification rules. |
+
+These precedents establish related capabilities. The direct adaptation
+credits below come from REA's own notices and source comments.
+
+- LaurieWired/GhidraMCP (2025-06-23) — https://github.com/LaurieWired/GhidraMCP/blob/27f316f80139e2d5dec882519a1bdf4aa46ac04c/README.md
+- mrexodia/ida-pro-mcp (2026-04-10) — https://github.com/mrexodia/ida-pro-mcp/blob/af706266b52b733771231025dfa4f26a66b8d227/README.md
+- joernio/joern (2026-04-10) — https://github.com/joernio/joern/blob/b48167cb68bd2ff9468654e9224ef9137f08c5e1/README.md
+- google/bindiff (2025-11-10) — https://github.com/google/bindiff/blob/156cc32a39863e8795fbbe05da113f005f72752b/README.md
+- W3C PROV-DM (2013-04-30) — https://www.w3.org/TR/prov-dm/
+
+| Component | What REA credits | Source in the reviewed revision |
+| --- | --- | --- |
+| NativeAOT | TypeScript parser derived in part from ghidra-nativeaot and .NET layouts. This is an optional Ghidra path. | `src/domain/native/nativeAotPe.ts#L895` |
+| PE imports | Selected ordinal names used for import hashes derive from pefile. | `src/native/pe/pefileOrdinalNames.ts#L2` |
+| UF2 | Family names and IDs come from a subset of the Microsoft registry. | `src/domain/firmware/uf2Families.ts#L2` |
+| WPF BAML | Known type, string and property IDs are generated from WPF sources. | `src/domain/managed/wpfBamlKnownTypes.ts#L3` |
+| UEFI | The x86 BCJ filter adapts Igor Pavlov’s Bra86.c. The credit covers a component of firmware processing. | `src/uefi/UefiX86BranchFilter.ts#L6` |
+| CLI | Several CLI components credit Incur. This concerns output, suggestions, manifest generation and update handling. | `src/cli/cliOutputFormatter.ts` |
+
+### Implementation index
+
+Paths are relative to the pinned REA tree. Each path points to a relevant
+entry point, binding, schema or implementation. Follow its imports for
+the remaining logic. Each row describes REA's contribution to the named
+operation, including any use of upstream results.
+
+https://github.com/morluto/rea/tree/ec47190da03da0f7022cb23c2f8bcf3c95c120a9
+
+<details>
+<summary>Hybrid analysis (27 operations)</summary>
+
+| Operation | REA contribution | Source location |
+| --- | --- | --- |
+| `analyze_function` | Assembles a function dossier from provider-reported facts and their limitations. | `src/application/DirectAnalysis.ts#L736` |
+| `analyze_javascript_application` | Resolves module references and builds application and semantic graphs above Babel parsing. | `src/application/javascript/JavaScriptApplicationService.ts#L48` |
+| `analyze_swift_types` | Groups Swift type observations from native analysis. | `src/application/EnhancedTools.ts#L227` |
+| `analyze_web_bundle` | Recovers chunk relationships, routes and endpoint candidates from browser assets. | `src/domain/webBundleAnalyzer.ts` |
+| `batch_decompile` | Preserves request order and per-function outcomes across multiple decompiler reads. | `src/application/EnhancedTools.ts#L221` |
+| `binary_overview` | Consolidates document, inventory and segment facts with coverage. | `src/application/DirectAnalysis.ts#L985` |
+| `capture_browser_scenario` | Converts browser actions into scenario evidence through Playwright. | `src/browser/PlaywrightBrowserScenarioProvider.ts#L65` |
+| `capture_electron_scenario` | Coordinates Playwright observations across application processes. | `src/application/javascript/ElectronActiveObservationService.ts#L33` |
+| `capture_native_ui_scenario` | Coordinates UI actions and captures through platform-specific helpers. | `src/native/NativeUiProvider.ts#L141` |
+| `capture_process_scenario` | Records a terminal scenario and related file observations using a PTY. | `src/process/capture/ProcessHarness.ts#L1274` |
+| `decompile_all` | Exports provider pseudocode as files with an index and per-function results. | `src/application/decompileDirectory/decompileAll.ts#L145` |
+| `derive_byte_signature` | Builds a byte signature from Ghidra-backed observations. | `src/ghidra/GhidraProviderCapabilities.ts#L206` |
+| `find_xrefs_to_name` | Resolves observed names and imports before querying their references. | `src/application/EnhancedTools.ts#L229` |
+| `get_call_graph` | Traverses caller or callee relationships with coverage for each node. | `src/application/EnhancedTools.ts#L225` |
+| `get_objc_classes` | Combines class labels with decoded Apple class lists when address identities allow. | `src/application/EnhancedTools.ts#L217` |
+| `get_objc_protocols` | Collects and deduplicates Objective-C and Swift protocol labels. | `src/application/EnhancedTools.ts#L219` |
+| `inspect_address_context` | Combines the available context for one native address. | `src/application/AnalysisContextQueries.ts#L191` |
+| `inspect_android_jni_bindings` | Links DEX declarations to native export or registration candidates by ABI. | `src/android/AndroidJniLibraries.ts#L313` |
+| `inspect_native_api` | Consolidates recovered function boundary types and dispatch information. | `src/application/DirectAnalysis.ts#L986` |
+| `inspect_procedure_hardware_instructions` | Classifies architectural hardware instructions within a disassembled procedure. | `src/application/firmware/HardwareInstructionChannelsService.ts#L19` |
+| `inspect_sqlite_database` | Projects selected SQLite schema and table observations through Node’s SQLite engine. | `src/sqlite/SqliteDatabaseProvider.ts#L69` |
+| `observe_native_ui` | Projects macOS or Windows accessibility and screen observations into a common result. | `src/native/NativeUiProvider.ts#L140` |
+| `sample_windows_process` | Collects and structures timed process samples through the Windows native worker. | `src/native/NativeWindowsProcessSampleRuntime.ts#L32` |
+| `trace_call_path` | Follows provider-reported call relationships from a start toward an optional goal. | `src/application/CallPathTracing.ts#L100` |
+| `trace_feature` | Joins native symbol and string search results with observed references. | `src/application/DirectAnalysis.ts#L989` |
+| `trace_native_ui_action` | Connects authored interface actions to native symbols or function addresses. | `src/application/native/NativeUiActionTrace.ts#L68` |
+| `trace_native_values` | Traces value dependencies using Ghidra high p-code and resolved call facts. | `src/application/native/NativeValueTrace.ts#L107` |
+
+</details>
+
+<details>
+<summary>Workflows over evidence or environments (45 operations)</summary>
+
+| Operation | REA contribution | Source location |
+| --- | --- | --- |
+| `act_on_build_computer` | Sends actions to an AgentEnv desktop and returns action receipts. | `src/application/desktop/DesktopBuildComputers.ts#L73` |
+| `audit_release_exposure` | Checks release contents for exposure indicators and records coverage. | `src/artifacts/ReleaseExposureReader.ts` |
+| `build_call_path` | Finds paths over direct callee relationships in supplied function records. | `src/domain/callPath.ts#L131` |
+| `build_reconstruction_obligation_ledger` | Checks reviewed obligations against a manifest, evidence and outstanding questions. | `src/application/ReconstructionObligationLedgerService.ts#L14` |
+| `check_build_task` | Evaluates a prepared desktop task against its expected state. | `src/application/desktop/DesktopBuildSteps.ts#L133` |
+| `close_build_computer` | Releases the desktop instance and its owned resources. | `src/application/desktop/DesktopBuildComputers.ts#L74` |
+| `cluster_artifacts` | Groups artifacts by identical roots and shared content across inventories. | `src/application/artifacts/ArtifactFamilyClusteringEvidence.ts#L30` |
+| `compare_application_versions` | Compares two application graphs and identifies changes in entities and relationships. | `src/application/javascript/JavaScriptApplicationWorkflowService.ts#L169` |
+| `compare_artifacts` | Compares occurrences, metadata, content and relationships across inventories. | `src/application/artifacts/ArtifactComparisonEvidence.ts#L41` |
+| `compare_bundles` | Compares bundle membership and explicitly paired observations. | `src/application/investigation/BundleComparisonEvidence.ts#L19` |
+| `compare_functions` | Compares two function dossiers, including recorded calls and references. | `src/application/investigation/FunctionComparisonEvidence.ts#L37` |
+| `compare_javascript_export_shapes` | Compares static return-property shapes for a selected module export. | `src/application/javascript/JavaScriptApplicationWorkflowService.ts#L313` |
+| `compare_managed_members` | Compares selected .NET members using managed identities. | `src/application/managed/ManagedMemberComparisonService.ts#L43` |
+| `compare_process_captures` | Compares recorded process interactions and their observed effects. | `src/application/process/ProcessComparisonService.ts#L48` |
+| `compare_source_to_bundle` | Compares supplied source facts against facts recovered from a shipped bundle. | `src/application/javascript/JavaScriptApplicationWorkflowService.ts#L245` |
+| `compare_static_and_observed_endpoints` | Checks which statically identified endpoints appear in recorded traffic. | `src/application/javascript/StaticObservedEndpointComparisonService.ts` |
+| `compare_wasm_interfaces` | Computes interface differences from two WebAssembly records. | `src/application/wasm/WasmInterfaceComparisonService.ts#L50` |
+| `compare_web_captures` | Compares recorded browser observations for changes. | `src/application/BrowserObservationService.ts#L170` |
+| `compare_web_screenshots` | Compares captured images and reports visual differences. | `src/application/BrowserObservationService.ts#L207` |
+| `correlate_static_and_runtime` | Tests explicit hypotheses linking static changes to recorded runtime changes. | `src/domain/staticRuntimeCorrelation.ts#L572` |
+| `evaluate_reconstruction_coverage` | Evaluates required surfaces, claim support, risks and package proofs. | `src/application/ReconstructionCoverageService.ts#L12` |
+| `export_build_environment` | Exports a desktop capture as a practice environment with tasks. | `src/application/desktop/DesktopBuildExport.ts#L57` |
+| `export_environment_bundle` | Projects a recorded environment manifest into an AgentEnv bundle. | `src/application/environment/environmentExport.ts#L442` |
+| `export_web_scripts` | Exports captured script sources with their capture identities. | `src/application/WebScriptExportService.ts#L73` |
+| `find_changed_behavior` | Combines function, artifact and process comparisons into evidence of behavior changes. | `src/domain/changedBehavior.ts#L443` |
+| `import_managed_reconstruction` | Imports separately reconstructed managed code and labels its evidentiary status. | `src/application/managed/ManagedReconstructionService.ts#L18` |
+| `inventory_managed_features` | Organizes feature indicators recovered from managed metadata. | `src/dotnet/features/ManagedFeatureInventoryProvider.ts#L31` |
+| `mark_build_checkpoint` | Records named checkpoints in a desktop capture. | `src/application/desktop/DesktopBuildCapture.ts#L62` |
+| `match_native_functions` | Pairs functions by unique symbol and observed byte matches while retaining ambiguity. | `src/application/native/NativeFunctionMatchingService.ts#L33` |
+| `measure_build_task` | Measures task difficulty using repeated AgentEnv solver trials and verification outcomes. | `src/application/desktop/DesktopBuildComputers.ts#L75` |
+| `project_android_application_graph` | Projects APK inventory evidence into Android application entities and relationships. | `src/application/InventoryProjectionEvidence.ts#L139` |
+| `project_apple_application_graph` | Projects Apple bundle inventory into an application graph. | `src/application/apple/AppleApplicationGraph.ts#L25` |
+| `project_harmony_application_graph` | Projects HarmonyOS package inventory into an application graph. | `src/application/InventoryProjectionEvidence.ts#L146` |
+| `project_managed_application_graph` | Connects managed assemblies, members and recorded relationships. | `src/application/managed/ManagedApplicationGraphService.ts#L23` |
+| `reconcile_javascript_runtime` | Matches runtime scripts to shipped code by content and location and keeps ambiguous candidates. | `src/application/javascript/JavaScriptRuntimeReconciliationService.ts#L24` |
+| `record_build_consent` | Records consent decisions for a desktop capture. | `src/application/desktop/DesktopBuildSteps.ts#L120` |
+| `start_build_capture` | Starts a recording on an existing desktop instance. | `src/application/desktop/DesktopBuildCapture.ts#L61` |
+| `start_build_computer` | Creates a managed desktop instance for a practice task. | `src/application/desktop/DesktopBuildComputers.ts#L72` |
+| `stop_build_capture` | Finalizes the desktop recording and checkpoint data. | `src/application/desktop/DesktopBuildCapture.ts#L91` |
+| `trace_application_feature` | Follows typed graph edges from a route, module, channel or other feature seed. | `src/application/javascript/JavaScriptApplicationWorkflowService.ts#L101` |
+| `trace_javascript_semantics` | Traverses semantic dependencies with retained source locations. | `src/application/javascript/JavaScriptSemanticTraceService.ts#L20` |
+| `trace_web_module_imports` | Traces captured module import relationships. | `src/application/WebModuleTraceService.ts#L45` |
+| `trace_web_source_location` | Maps a captured code location through retained source mappings. | `src/application/WebSourceLocationService.ts#L43` |
+| `verify_managed_native_boundaries` | Checks managed interop claims against separately supplied native evidence. | `src/application/managed/ManagedNativeVerificationService.ts#L27` |
+| `verify_reconstruction` | Tests finite structural, behavioral and visual claims against a supplied bundle. | `src/domain/reconstructionVerification.ts#L116` |
+
+</details>
+
+<details>
+<summary>Local readers and calculations (81 operations)</summary>
+
+| Operation | REA contribution | Source location |
+| --- | --- | --- |
+| `decode_interface_builder` | Decodes compiled Apple interface archives and their connections. | `src/artifacts/apple/InterfaceBuilderAnalysis.ts` |
+| `decode_solidity_abi_payload` | Interprets payload fields under the supplied Solidity ABI. | `src/evm/SolidityAbiPayloadProvider.ts#L35` |
+| `extract_artifact` | Materializes selected archive members from the artifact inventory. | `src/artifacts/ArtifactProvider.ts#L506` |
+| `extract_uefi_firmware` | Extracts selected objects from parsed firmware volumes. | `src/domain/uefi/uefiFirmwareAnalysis.ts#L262` |
+| `identify_flutter_build` | Identifies Flutter builds from observed snapshot and per-architecture metadata. | `src/flutter/FlutterBuildProvider.ts#L141` |
+| `identify_native_toolchain` | Classifies compiler and linker indicators in native images. | `src/native/toolchain/NativeToolchainProvider.ts#L28` |
+| `inspect_api_contract` | Resolves OpenAPI declarations and GraphQL schema or operation facts. | `src/domain/apiContract/apiContract.ts#L7` |
+| `inspect_apk_signature` | Reads package signing structures from an APK. | `src/apkSignature/ApkSignatureProvider.ts#L82` |
+| `inspect_apple_ips` | Parses crash and process records from Apple IPS reports. | `src/native/apple/AppleIpsProvider.ts#L45` |
+| `inspect_artifact` | Identifies formats, content and path occurrences and records incomplete traversal. | `src/artifacts/ArtifactProvider.ts#L167` |
+| `inspect_asset_catalog` | Inventories compiled Apple asset catalog and rendition metadata. | `src/artifacts/apple/AppleAssetCatalogAnalysis.ts#L71` |
+| `inspect_baml` | Decodes compiled WPF records using generated upstream identifier tables. | `src/dotnet/baml/BamlProvider.ts#L26` |
+| `inspect_binary_hardening` | Derives hardening indicators from executable metadata. | `src/native/hardening/BinaryHardeningProvider.ts#L34` |
+| `inspect_byte_entropy` | Calculates bounded byte entropy over selected file regions. | `src/application/binaryDiagnostics/ByteEntropyService.ts#L27` |
+| `inspect_cargo_manifest` | Interprets package declarations in Cargo manifests using TOML parsing. | `src/domain/cargoManifest/cargoManifest.ts#L29` |
+| `inspect_cpp_classes` | Recovers C++ class metadata from native artifacts. | `src/native/cpp/CppClassesProvider.ts#L36` |
+| `inspect_dart_aot` | Reads supported Dart AOT snapshot layouts from one APK architecture. | `src/flutter/FlutterBuildProvider.ts#L748` |
+| `inspect_deb_package` | Decodes Debian package structure and control metadata. | `src/deb/DebPackageParser.ts#L107` |
+| `inspect_delphi_map` | Parses Delphi linker map records. | `src/application/binaryDiagnostics/DelphiMapService.ts#L40` |
+| `inspect_desktop_application` | Ranks desktop runtime candidates and applicable next inspections from file markers. | `src/application/artifacts/DesktopApplicationService.ts#L26` |
+| `inspect_devicetree` | Decodes flattened device tree nodes and properties. | `src/application/binaryDiagnostics/DevicetreeService.ts#L14` |
+| `inspect_dwarf_units` | Reads compilation-unit metadata from DWARF sections. | `src/native/dwarf/DwarfUnitsProvider.ts#L39` |
+| `inspect_electron_fuses` | Reads embedded runtime feature switches from the fuse encoding. | `src/application/electron/ElectronFuseService.ts#L14` |
+| `inspect_elf_debug_link` | Extracts ELF debug companion link metadata. | `src/native/elf/ElfDebugLinkProvider.ts#L42` |
+| `inspect_elf_dependencies` | Reads ELF dynamic dependency records. | `src/native/elf/ElfDependenciesProvider.ts#L23` |
+| `inspect_elf_notes` | Decodes ELF note records. | `src/native/elf/ElfNotesProvider.ts#L25` |
+| `inspect_elf_unwind_ranges` | Derives function ranges from ELF unwind tables. | `src/native/elf/ElfUnwindRangesProvider.ts#L27` |
+| `inspect_erlang_beam` | Reads compiled Erlang BEAM chunks. | `src/erlang/BeamProvider.ts#L22` |
+| `inspect_esp_nvs` | Interprets records from an Espressif nonvolatile storage image. | `src/firmware/espNvs/EspNvsProvider.ts#L25` |
+| `inspect_evtx_archive` | Decodes archived Windows event records and event XML. | `src/application/evtxArchive/EvtxArchiveService.ts` |
+| `inspect_file_strings` | Collects strings with bounded file locations. | `src/application/binaryDiagnostics/FileStringsService.ts#L24` |
+| `inspect_firmware_architecture_candidates` | Ranks architecture candidates using observed firmware characteristics. | `src/firmware/architectureCandidates/FirmwareArchitectureCandidatesProvider.ts#L25` |
+| `inspect_firmware_mmio` | Reports candidate memory-mapped I/O observations. | `src/application/binaryDiagnostics/FirmwareMmioService.ts#L26` |
+| `inspect_firmware_vector_table` | Interprets firmware vector table entries. | `src/firmware/vectorTable/FirmwareVectorTableProvider.ts#L34` |
+| `inspect_go_binary` | Extracts Go build and module information. | `src/go/GoBinaryProvider.ts#L44` |
+| `inspect_gpu_code_objects` | Inventories code objects and their GPU metadata. | `src/gpu/GpuCodeObjectsProvider.ts#L70` |
+| `inspect_il2cpp_metadata` | Parses Unity IL2CPP global metadata and optional binary associations. | `src/il2cpp/Il2cppMetadataProvider.ts#L80` |
+| `inspect_jvm_debug_metadata` | Recovers source filenames, line mappings and local slots from JVM debug attributes. | `src/artifacts/JvmDebugArtifactReader.ts#L205` |
+| `inspect_jvm_members` | Reads JVM fields, methods, interfaces and member references. | `src/artifacts/ArtifactProvider.ts#L394` |
+| `inspect_kernel_build_config` | Extracts embedded kernel configuration data. | `src/native/elf/KernelBuildConfigProvider.ts#L26` |
+| `inspect_kernel_module` | Decodes native kernel module metadata. | `src/native/elf/KernelModuleParser.ts#L1465` |
+| `inspect_keyed_archive` | Decodes object references from Foundation keyed archives. | `src/artifacts/apple/KeyedArchiveReader.ts#L83` |
+| `inspect_labview_artifact` | Inventories resources in LabVIEW RSRC data. | `src/labview/LabviewArtifactProvider.ts#L46` |
+| `inspect_macho_function_starts` | Reads Mach-O function starts and data-in-code entries. | `src/native/apple/MachoFunctionStartsProvider.ts#L33` |
+| `inspect_managed_artifact` | Reads managed assembly and image metadata locally. | `src/dotnet/ManagedStaticProvider.ts#L234` |
+| `inspect_managed_members` | Selects managed members and reports their metadata. | `src/dotnet/ManagedStaticProvider.ts#L105` |
+| `inspect_managed_native_boundaries` | Identifies managed declarations that cross into native code. | `src/dotnet/ManagedStaticProvider.ts` |
+| `inspect_maven_gradle_metadata` | Interprets Maven POM and Gradle module dependency metadata. | `src/java/MavenGradleMetadataProvider.ts#L32` |
+| `inspect_model_artifact` | Inventories model headers and container metadata. | `src/model/ModelArtifactProvider.ts#L74` |
+| `inspect_native_dispatch_metadata` | Decodes Objective-C and Swift dispatch metadata from a Mach-O slice. | `src/native/NativeMacOSProvider.ts#L408` |
+| `inspect_native_exports` | Reads native export records and their locations. | `src/native/exports/NativeExportsProvider.ts#L37` |
+| `inspect_native_initializers` | Identifies image initialization entries from executable structures. | `src/native/initializers/NativeInitializersProvider.ts#L31` |
+| `inspect_nettrace` | Interprets recorded .NET runtime events. | `src/application/netTrace/NetTraceService.ts` |
+| `inspect_ntfs_journal` | Joins USN changes with supplied MFT references while retaining unresolved identities. | `src/application/ntfs/NtfsJournalService.ts#L35` |
+| `inspect_nuget_nupkg` | Reads NuGet package metadata and archive contents. | `src/application/nuget/NugetNupkgService.ts#L16` |
+| `inspect_oci_image_layout` | Interprets OCI manifests, layers and referenced content. | `src/oci/OciImageLayoutProvider.ts#L46` |
+| `inspect_pe_certificates` | Reads PE certificate table entries. | `src/native/pe/PeCertificatesProvider.ts#L31` |
+| `inspect_pe_imports` | Interprets PE imports and uses credited pefile ordinal names for import hashing. | `src/native/pe/PeImportsProvider.ts#L29` |
+| `inspect_pe_load_config` | Parses PE load configuration fields. | `src/native/pe/PeLoadConfigProvider.ts#L28` |
+| `inspect_pe_overlay` | Identifies bytes beyond mapped PE structures. | `src/native/pe/PeOverlayProvider.ts#L17` |
+| `inspect_pe_resources` | Reads the PE resource hierarchy. | `src/native/pe/PeResourcesProvider.ts#L46` |
+| `inspect_pe_unwind_ranges` | Derives PE function ranges from unwind records. | `src/native/pe/PeUnwindRangesProvider.ts#L27` |
+| `inspect_playwright_trace` | Reconstructs actions and associated events from an offline Playwright trace ZIP. | `src/domain/playwrightTrace/playwrightTrace.ts#L12` |
+| `inspect_privacy_manifests` | Extracts declared privacy metadata from Apple manifests. | `src/application/binaryDiagnostics/PrivacyManifestService.ts#L15` |
+| `inspect_provisioning_profile` | Interprets Apple provisioning profile metadata. | `src/native/apple/ProvisioningProfileProvider.ts#L51` |
+| `inspect_python_pyc` | Decodes supported CPython bytecode container and marshal structures. | `src/python/PythonPycProvider.ts#L28` |
+| `inspect_python_wheel` | Inspects wheel archive and distribution metadata. | `src/python/PythonWheelProvider.ts#L28` |
+| `inspect_rust_binary` | Reads embedded Rust build and dependency information. | `src/rust/RustBinaryProvider.ts#L58` |
+| `inspect_uefi_firmware` | Inventories UEFI volumes, files and sections with decompression support. | `src/uefi/UefiAnalysisProvider.ts#L228` |
+| `inspect_uefi_nvram` | Reads UEFI variable-store records. | `src/uefi/UefiAnalysisProvider.ts#L447` |
+| `inspect_uniffi_library` | Identifies UniFFI binding metadata in native libraries. | `src/native/uniffi/UniffiLibraryProvider.ts#L25` |
+| `inspect_v8_code_cache` | Interprets V8 code cache metadata. | `src/v8/V8CodeCacheProvider.ts#L24` |
+| `inspect_vsix_package` | Resolves extension metadata and entry points from VSIX archives. | `src/vsix/VsixPackageProvider.ts#L39` |
+| `inspect_web_network_capture` | Normalizes saved HAR, SAZ, mitmproxy and qlog observations. | `src/application/WebNetworkCaptureService.ts#L29` |
+| `inspect_windows_minidump` | Reads selected streams and diagnostic facts from a Windows minidump. | `src/native/minidump/WindowsMinidumpProvider.ts#L25` |
+| `inspect_windows_shortcut` | Decodes Windows shell link fields and target metadata. | `src/native/windows/WindowsShortcutProvider.ts#L34` |
+| `map_solidity_source` | Associates compiler source-map entries with Solidity source locations. | `src/evm/SoliditySourceMapProvider.ts#L52` |
+| `read_file_bytes` | Returns a bounded file range with its location. | `src/application/binaryDiagnostics/FileBytesService.ts#L17` |
+| `recover_protobuf_descriptors` | Locates embedded protocol descriptors in managed code and decodes them with protobuf support. | `src/dotnet/protobuf/ProtobufDescriptorsProvider.ts#L96` |
+| `trace_dylib_resolution` | Models dynamic library resolution for Mach-O load commands. | `src/artifacts/apple/DylibResolutionReader.ts#L38` |
+| `verify_solidity_metadata` | Checks the association between Solidity metadata and an artifact. | `src/evm/SolidityMetadataBindingProvider.ts#L23` |
+
+</details>
+
+The most reusable outputs in this index are the typed graphs, normalized
+observations and verification results. Different providers can supply
+observations to the same workflow when their identity, scope and evidence
+requirements match.
