@@ -179,6 +179,10 @@ export function isAccepted(record: CaseRecord, tree: Tree) {
   return tree.accepted[record.id] === record.revision
 }
 
+export function linkIssue(record: CaseRecord, tree: Tree) {
+  return tree.link_issues && Object.hasOwn(tree.link_issues, record.id) ? tree.link_issues[record.id] : ''
+}
+
 // Generated Cargo and Playwright IDs name a test, not its source file.
 export function sourcePath(files: Set<string>, native: string, profile?: Pick<RunProfile, 'id' | 'runner'>) {
   const named = native.split(':', 1)[0]

@@ -4,7 +4,7 @@ import type { PageProps } from '../types'
 import { Expectation } from './CaseSheet'
 import { locationOf, recordContext } from './Editor'
 import { linkChoices, type Choice, type Link, type LinkReview } from './obligations'
-import { isAccepted, type CaseRecord, type Check, type ResolvedCase, type Tree } from './records'
+import { isAccepted, linkIssue, type CaseRecord, type Check, type ResolvedCase, type Tree } from './records'
 import { Facts } from './Sheet'
 import './obligations.css'
 
@@ -89,6 +89,7 @@ export function ObligationLinks({ endpoint, record: source, tree: latest, naviga
   const here = useRef<HTMLDivElement>(null)
   const current = tree.head === tree.revision
   const review = saved ?? info.data
+  const planIssue = review?.verified && linkIssue(record, tree)
   const base = locationOf(record, tree.revision)
   if (params.suite && tree.suites.some(s => s.id === params.suite && s.case_ids.includes(record.id))) base.suite = params.suite
   for (const key of ['variant', 'step_id', 'check_id']) if (params[key]) base[key] = params[key]
@@ -160,6 +161,11 @@ export function ObligationLinks({ endpoint, record: source, tree: latest, naviga
           {current && !editing && <button type="button" className="small" onClick={() => setDraft(links)}>Edit links</button>}
         </div>
         {review.reason && <p className="notice">{review.reason}</p>}
+        {planIssue && <p className="notice"><strong>Plan conflict</strong> · {planIssue}{' '}
+          <button type="button" className="link" onClick={() => navigate('plan', { view: 'scope', revision: tree.revision })}>
+            Review the affected cases
+          </button>
+        </p>}
         {removed.map(link => <p className="notice" key={link.obligation_id}>
           Removed obligation · {link.obligation_id}. Variants {link.variant_ids.join(', ')} · Checks {link.check_ids.join(', ')}.
           {' '}Restore the ID in the case editor to link it again.</p>)}

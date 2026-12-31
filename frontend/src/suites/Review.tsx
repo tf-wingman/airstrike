@@ -10,7 +10,7 @@ import { locationOf, names, recordContext } from './Editor'
 import { History } from './History'
 import { ProcedureSheet } from './ProcedureSheet'
 import type { Asset, CaseRecord, Tree } from './records'
-import { isAccepted } from './records'
+import { isAccepted, linkIssue } from './records'
 
 interface Props extends BrowseProps, Pick<PageProps, 'refresh' | 'refreshKey'> {
   endpoint: string
@@ -103,8 +103,7 @@ export function Review({ endpoint, record, tree, params, navigate, setContext, r
   })
   const runVariant = journey?.variants?.[0]?.id ?? selected.variant
   const current = tree.head === tree.revision
-  const issue = family && tree.link_issues && Object.hasOwn(tree.link_issues, family.id)
-    ? tree.link_issues[family.id] : ''
+  const issue = family && linkIssue(family, tree)
   const details: Params = locationOf(record, tree.revision)
   if (suite) details.suite = suite
   if (selected.variant) details.variant = selected.variant

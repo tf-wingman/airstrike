@@ -89,10 +89,18 @@ it('shows broken links and keeps their replacements after a conflict', async () 
 })
 
 it('displays verified historical links read-only', async () => {
-  start({ ...review, reason: '', verified: true }, { ...tree, head: 'later' })
+  start({ ...review, reason: '', verified: true }, { ...tree, head: 'later', link_issues: {} })
   expect(await screen.findByText(/Verified links/)).toBeTruthy()
   expect(await screen.findByText('null')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Edit links|Confirm links/ })).toBeNull()
+})
+
+it('shows competing cases even when this case has verified local links', async () => {
+  const { user, navigate } = start({ ...review, reason: '', verified: true },
+    { ...tree, link_issues: { rename: 'More than one case claims deny.' } })
+  expect(await screen.findByText(/More than one case/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Review the affected cases' }))
+  expect(navigate).toHaveBeenCalledWith('plan', { view: 'scope', revision: 'abc' })
 })
 
 it('directs the reviewer to repair missing obligation references in the case editor', async () => {
