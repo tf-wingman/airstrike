@@ -2,7 +2,7 @@ use crate::{Obligation, Plan, SCOPE_PATH, proposal, select};
 use airstrike_assessment::{
     ASSESSMENT_PATH, Assessment, EXISTING_PATH, Existing, ExistingSuite, INVENTORY_PATH, Operation,
 };
-use airstrike_discovery::{ExistingTest, Inventory};
+use airstrike_discovery::{ExistingTest, Inventory, Surface};
 use airstrike_harness::{Output, Stage};
 use anyhow::{Result, ensure};
 use futures_util::{StreamExt, stream};
@@ -185,6 +185,53 @@ fn prior_context<'a>(
     (reusable, required_identities)
 }
 
+/// Resolve the assessment's opaque IDs before asking which interface can
+/// expose a failure. Only the assigned declarations establish provenance.
+fn declarations(ops: &[&Operation], inventory: &Inventory) -> Value {
+    fn receiver(item: &Surface) -> Option<(&str, &str)> {
+        let owner = item
+            .symbol
+            .rsplit_once("::")
+            .or_else(|| item.symbol.rsplit_once('.'))?
+            .0;
+        (item.kind == "method").then_some((item.path.as_str(), owner))
+    }
+    fn record(item: &Surface) -> Value {
+        json!({
+            "id":item.id, "kind":item.kind, "path":item.path, "line":item.line,
+            "symbol":item.symbol, "declaration":item.evidence
+        })
+    }
+    let ids: BTreeSet<_> = ops.iter().flat_map(|op| &op.surface_ids).collect();
+    let mut linked = Vec::new();
+    let mut owners = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for item in inventory.surfaces.iter().filter(|s| ids.contains(&s.id)) {
+        linked.push(record(item));
+        owners.extend(receiver(item));
+        if item.kind == "type" {
+            owners.insert((item.path.as_str(), item.symbol.as_str()));
+        }
+        names.extend(item.symbol.split([':', '.']));
+        names.extend(
+            item.evidence
+                .split(|c: char| !c.is_alphanumeric() && c != '_'),
+        );
+    }
+    // A receiver method or re-export can point to a usable interface.
+    // Keep these hints separate. Similar names alone cannot prove a link.
+    let related = inventory.surfaces.iter().filter(|item| {
+        !ids.contains(&item.id)
+            && (receiver(item).is_some_and(|r| owners.contains(&r))
+                || (item.kind == "export"
+                    && !item.name.is_empty()
+                    && names.contains(item.name.as_str())))
+    });
+    let mut candidates = related.peekable();
+    let hints = candidates.by_ref().take(16).map(record).collect::<Vec<_>>();
+    json!({ "assigned":linked, "related":hints, "more_related":candidates.peek().is_some() })
+}
+
 async fn propose(
     ctx: &Stage,
     n: usize,
@@ -192,7 +239,7 @@ async fn propose(
     assessment: &Assessment,
     existing: &Existing,
     prior: &[Obligation],
-    catalog: &Value,
+    inventory: &Inventory,
 ) -> Result<(Vec<Obligation>, Vec<String>)> {
     let answers: Vec<_> = assessment
         .answers
@@ -214,8 +261,14 @@ async fn propose(
         vec![]
     };
     let (reusable, required_identities) = prior_context(prior, &facts, &offered);
+    let catalog = json!({
+        "version":airstrike_methods::VERSION, "methods":*airstrike_methods::METHODS,
+        "implementations":*airstrike_methods::IMPLEMENTATIONS,
+        "existing_evidence": airstrike_methods::question("Q11")
+    });
     let work = json!({
         "operations":ops, "answers":answers, "reusable":reusable,
+        "declarations":declarations(ops, inventory),
         "required_identities":required_identities,
         "existing_access":existing.access, "upstream_candidates":offered,
         "upstream_suites":suite_findings(existing, &offered),
@@ -226,7 +279,7 @@ async fn propose(
         .ask(
             &format!("scope-{n}"),
             INSTRUCTIONS,
-            catalog,
+            &catalog,
             &work,
             &proposal::schema(ops, &offered, &reusable),
         )
@@ -311,11 +364,6 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
         gaps.push("No assessed operation is available for scope.".into());
     }
     let mut proposals = vec![];
-    let catalog = json!({
-        "version":airstrike_methods::VERSION, "methods":*airstrike_methods::METHODS,
-        "implementations":*airstrike_methods::IMPLEMENTATIONS,
-        "existing_evidence": airstrike_methods::question("Q11")
-    });
     let turns = ctx.remaining();
     let batch_size = ops.len().div_ceil(turns.max(1)).clamp(8, 16);
     let batches: Vec<_> = ops.chunks(batch_size).collect();
@@ -338,7 +386,7 @@ pub async fn scope(ctx: &Stage) -> Result<Output> {
                     &assessment,
                     &existing,
                     &prior,
-                    &catalog,
+                    &inventory,
                 )
             })
             .buffer_unordered(ctx.project.parallel.max(1));
@@ -434,6 +482,48 @@ mod tests {
     use airstrike_harness::Project;
     use std::fs;
     use tempfile::TempDir;
+
+    #[test]
+    fn resolve_assigned_declarations_and_label_related_interfaces_as_hints() {
+        let function = |id: &str, symbol: &str, path: &str| Surface {
+            id: id.into(),
+            symbol: symbol.into(),
+            path: path.into(),
+            kind: "method".into(),
+            ..Surface::default()
+        };
+        let inventory = Inventory {
+            surfaces: vec![
+                Surface {
+                    evidence: "pub fn can_edit(&self, actor: &User) -> bool".into(),
+                    ..function("edit", "Document::can_edit", "doc.rs")
+                },
+                function("read", "Document::can_read", "doc.rs"),
+                function("unrelated", "Document::delete", "other/doc.rs"),
+                Surface {
+                    kind: "export".into(),
+                    name: "User".into(),
+                    ..function("user", "auth::User", "lib.rs")
+                },
+            ],
+            ..Inventory::default()
+        };
+        let op = Operation {
+            surface_ids: vec!["edit".into()],
+            ..Default::default()
+        };
+        let context = declarations(&[&op], &inventory);
+        assert_eq!(context["assigned"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            context["assigned"][0]["declaration"],
+            inventory.surfaces[0].evidence
+        );
+        assert_eq!(context["related"][0]["id"], "read");
+        assert_eq!(context["related"][1]["id"], "user");
+        assert_eq!(context["more_related"], false);
+        assert!(!context.to_string().contains("unrelated"));
+        assert_eq!(declarations(&[], &inventory)["related"], json!([]));
+    }
 
     fn fixture(turns: usize) -> Result<(TempDir, Stage)> {
         let root = tempfile::tempdir()?;
