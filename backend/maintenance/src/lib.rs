@@ -210,7 +210,13 @@ pub async fn maintain(ctx: &Stage) -> Result<Output> {
         review.proposals.len()
     );
     output.gaps.extend(review.gaps.iter().cloned());
-    if !review.proposals.is_empty() || !review.gaps.is_empty() {
+    // Saved output opens the repository at the published revision. Supersede
+    // earlier work once so a clean review cannot show stale proposals.
+    let has_work = |r: &Review| !r.proposals.is_empty() || !r.gaps.is_empty();
+    if has_work(&review)
+        || (ctx.list("analysis")?.iter().any(|p| p == MAINTENANCE_PATH)
+            && has_work(&ctx.json(MAINTENANCE_PATH)?))
+    {
         output.put_json(MAINTENANCE_PATH, &review)?;
     }
     Ok(output)

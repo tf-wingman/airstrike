@@ -61,6 +61,37 @@ async fn budget_shortfall_keeps_issue_references_outside_git() {
 }
 
 #[tokio::test]
+async fn clean_review_supersedes_prior_proposals_only_once() -> Result<()> {
+    let (mut ctx, _dir) = assignment(0);
+    let prior = maintain(&ctx).await?;
+    assert!(prior.files[MAINTENANCE_PATH].contains("publish"));
+
+    ctx.project.test_revision = "T2".into();
+    let run = &mut ctx.evidence["current"];
+    run["test_revision"] = json!("T2");
+    run["id"] = json!("clean-run");
+    let row = &mut run["result"]["results"][0];
+    row["outcome"] = json!("passed");
+    row["attempts"][0]["outcome"] = json!("passed");
+    row["attempts"][0]["checks"][0]["outcome"] = json!("passed");
+    assert!(maintain(&ctx).await?.files.is_empty());
+
+    let path = ctx.tests.join(MAINTENANCE_PATH);
+    fs::create_dir(ctx.tests.join("analysis"))?;
+    fs::write(&path, &prior.files[MAINTENANCE_PATH])?;
+    let clean = maintain(&ctx).await?;
+    let record = &clean.files[MAINTENANCE_PATH];
+    assert_eq!(
+        serde_json::from_str::<Value>(record)?,
+        json!({"schema_version":1,"source_revision":"S","test_revision":"T2","proposals":[],"gaps":[]})
+    );
+    assert_eq!(fs::read_to_string(&path)?, prior.files[MAINTENANCE_PATH]);
+    fs::write(path, record)?;
+    assert!(maintain(&ctx).await?.files.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn incomplete_inputs_leave_review_gaps_without_losing_other_work() {
     let (mut ctx, _dir) = assignment(1);
     fs::write(ctx.tests.join("cases/invalid.json"), b"{}").unwrap();
