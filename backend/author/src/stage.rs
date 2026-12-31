@@ -70,7 +70,13 @@ impl Drafts {
         Ok(jobs)
     }
 
-    fn deliver(&mut self, ctx: &Stage, job: &Assignment, records: &[Value]) -> Result<()> {
+    fn deliver(
+        &mut self,
+        ctx: &Stage,
+        job: &Assignment,
+        index: &airstrike_discovery::Inventory,
+        records: &[Value],
+    ) -> Result<()> {
         let mut matching = records.iter().filter(|p| p["case_id"] == job.case.id);
         let raw = matching
             .next()
@@ -90,6 +96,7 @@ impl Drafts {
             .filter_map(|t| t["id"].as_str().or_else(|| t.as_str()))
             .collect();
         let result = render::render(job, &proposal, &targets)?;
+        crate::cargo::verify(ctx.source.as_deref(), index, &proposal.crates)?;
         if proposal.runner.is_some() {
             crate::prior::check_repairs(job, &result)?;
         }
@@ -220,7 +227,7 @@ pub async fn implement(ctx: &Stage) -> Result<Output> {
                 match reply {
                     Ok(records) => {
                         for job in batch {
-                            if let Err(err) = state.deliver(ctx, job, &records) {
+                            if let Err(err) = state.deliver(ctx, job, &index.files, &records) {
                                 let reason = redact(&err.to_string());
                                 if round == 0 {
                                     again.insert(job.case.id.clone(), reason);
@@ -445,7 +452,9 @@ mod tests {
         response["code"] = json!(
             "def exercise(probe):\n    title,key = save(probe.inputs['1.title'])\n    probe.capture('1','key',key)\n    probe.check('1.title', title)\n    probe.check('2.title', save(key)[0])"
         );
-        state.deliver(&ctx, journey, &[response]).unwrap();
+        state
+            .deliver(&ctx, journey, &Default::default(), &[response])
+            .unwrap();
         assert_eq!(state.written, 1);
         assert!(
             !state
@@ -560,14 +569,20 @@ mod tests {
         let job = state.load(&ctx, &plan).unwrap().remove(0);
         let mut wrong = proposal();
         wrong["revision"] = json!(1);
-        assert!(state.deliver(&ctx, &job, &[wrong]).is_err());
         assert!(
             state
-                .deliver(&ctx, &job, &[proposal(), proposal()])
+                .deliver(&ctx, &job, &Default::default(), &[wrong])
+                .is_err()
+        );
+        assert!(
+            state
+                .deliver(&ctx, &job, &Default::default(), &[proposal(), proposal()])
                 .is_err()
         );
         assert!(state.out.files.is_empty());
-        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        state
+            .deliver(&ctx, &job, &Default::default(), &[proposal()])
+            .unwrap();
         let path = state
             .out
             .files
@@ -579,7 +594,11 @@ mod tests {
         fs::write(&path, "human edit").unwrap();
         let mut again = Drafts::default();
         again.load(&ctx, &plan).unwrap();
-        assert!(again.deliver(&ctx, &job, &[proposal()]).is_err());
+        assert!(
+            again
+                .deliver(&ctx, &job, &Default::default(), &[proposal()])
+                .is_err()
+        );
         assert!(again.out.files.is_empty());
         assert_eq!(fs::read_to_string(&path).unwrap(), "human edit");
     }
@@ -609,7 +628,9 @@ mod tests {
         }
         assert!(!job.automated.contains_key("named"));
         assert_eq!(job.automated["empty"], ["title"]);
-        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        state
+            .deliver(&ctx, &job, &Default::default(), &[proposal()])
+            .unwrap();
         assert!(!state.out.files.contains_key("bindings/custom.json"));
         assert!(!state.out.files.contains_key("bindings/unreadable.json"));
         assert_eq!(
@@ -636,7 +657,9 @@ mod tests {
         let (root, mut ctx, plan) = snapshot();
         let mut state = Drafts::default();
         let job = state.load(&ctx, &plan).unwrap().remove(0);
-        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        state
+            .deliver(&ctx, &job, &Default::default(), &[proposal()])
+            .unwrap();
         let valid = valid_bindings(&state.out);
         let mut rows = None;
         for (path, data) in state.out.files {
@@ -692,7 +715,9 @@ mod tests {
         let (root, mut ctx, plan) = snapshot();
         let mut state = Drafts::default();
         let job = state.load(&ctx, &plan).unwrap().remove(0);
-        state.deliver(&ctx, &job, &[proposal()]).unwrap();
+        state
+            .deliver(&ctx, &job, &Default::default(), &[proposal()])
+            .unwrap();
         ctx.evidence = valid_bindings(&state.out);
         let mut profile = String::new();
         for (path, data) in state.out.files {
@@ -712,8 +737,14 @@ mod tests {
         assert_eq!(restore.preserved, 0);
         let mut changed = proposal();
         changed["rows"][0]["targets"] = json!([]);
-        assert!(restore.deliver(&ctx, &job, &[changed]).is_err());
-        restore.deliver(&ctx, &job, &[proposal()]).unwrap();
+        assert!(
+            restore
+                .deliver(&ctx, &job, &Default::default(), &[changed])
+                .is_err()
+        );
+        restore
+            .deliver(&ctx, &job, &Default::default(), &[proposal()])
+            .unwrap();
         assert_eq!(restore.out.files.len(), 1);
         assert!(restore.out.files.keys().next().unwrap().contains("/test_"));
         fs::remove_file(root.path().join(profile)).unwrap();

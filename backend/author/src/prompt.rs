@@ -33,7 +33,7 @@ pub fn methods(batch: &[&Assignment]) -> Value {
 
 #[derive(Default)]
 pub struct Evidence {
-    files: Inventory,
+    pub files: Inventory,
     assessment: Assessment,
 }
 
