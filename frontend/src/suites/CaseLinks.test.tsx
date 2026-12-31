@@ -1,0 +1,39 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '../api'
+import type { CaseRecord, Tree } from './records'
+import { CaseLinks } from './CaseLinks'
+
+it('links exact attempts and shows missing bindings even when a run passed', async () => {
+  const user = userEvent.setup()
+  const record: CaseRecord = {
+    id: 'edit', title: 'Edit', suite_id: 'write', schema_version: 1, revision: 4,
+    variants: [{ id: 'owner' }],
+    steps: [{ id: 'step', action: 'Commit', checks: [
+      { id: 'saved', observed: 'Name', comparison: 'eq', evidence: 'File' }
+    ] }]
+  }
+  const tree: Tree = {
+    head: 'new', revision: 'old', suites: [], procedures: [], cases: [record],
+    accepted: {}, diagnostics: {}, profiles: [], bindings: [], files: []
+  }
+  const result = {
+    case_id: 'edit', revision: 4, variant_id: 'owner', target: 'local', outcome: 'passed',
+    test_revision: 'old', run_id: 'run-12', created_at: '2026-01-01T12:00:00Z', attempt: 2
+  }
+  const query = vi.spyOn(api, 'get').mockResolvedValue([result, { ...result, revision: 2, outcome: 'failed' }])
+  const navigate = vi.fn()
+  const view = render(<CaseLinks record={record} tree={tree} endpoint="/api/projects/p" navigate={navigate} refreshKey={0}/>)
+  expect(await screen.findByText('Passed')).toBeTruthy()
+  expect(query.mock.calls[0][0]).toBe('/api/projects/p/case-results?case_id=edit&revision=4')
+  expect(screen.queryByText('Failed')).toBeNull()
+  expect(screen.getByText('Unlinked checks · saved')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: /2026/ }))
+  expect(navigate).toHaveBeenCalledWith('runs', {
+    run: 'run-12', case_id: 'edit', variant: 'owner', target: 'local', attempt: '2'
+  })
+  view.unmount()
+  query.mockRestore()
+})
