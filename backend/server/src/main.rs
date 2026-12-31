@@ -1,7 +1,7 @@
 //! Run from the installation root. Credentials stay in conf/airstrike.conf.
-use airstrike::{App, config::Config, workspace};
+use airstrike::{App, config::Config, lan_workspace, workspace};
 use anyhow::{Context, Result};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -11,22 +11,42 @@ async fn main() -> Result<()> {
         .init();
     let root = std::env::current_dir()?;
     let settings = Config::load(&root)?;
-    let address = (Ipv4Addr::LOCALHOST, settings.port);
-    let listener = TcpListener::bind(address)
+    let local = TcpListener::bind((Ipv4Addr::LOCALHOST, settings.port))
         .await
         .context("Cannot bind the local port in conf/airstrike.conf")?;
+    let lan = if let Some(ip) = settings.lan_ip {
+        let address = SocketAddrV4::new(ip, settings.port);
+        let listener = TcpListener::bind(address).await.with_context(|| {
+            format!("Cannot bind {address}. Check lan_ip in conf/airstrike.conf")
+        })?;
+        Some((listener, address))
+    } else {
+        None
+    };
     let app = App::start(&root, settings).await?;
     airstrike::start_workers(&app).await?;
-    tracing::info!(
-        "AirStrike is listening at http://{}:{}",
-        address.0,
-        address.1
-    );
-    axum::serve(listener, workspace(app.clone()))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let local = serve(local, workspace(app.clone()));
+    if let Some((listener, address)) = lan {
+        let remote = serve(listener, lan_workspace(app.clone(), address));
+        tokio::try_join!(local, remote)?;
+    } else {
+        local.await?;
+    }
     app.drain_runs().await;
     Ok(())
+}
+
+async fn serve(listener: TcpListener, router: axum::Router) -> std::io::Result<()> {
+    tracing::info!(
+        "AirStrike is listening at http://{}",
+        listener.local_addr()?
+    );
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await
 }
 
 async fn shutdown() {

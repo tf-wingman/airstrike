@@ -7,7 +7,7 @@ shows the decisions, the evidence for each check and the work that remains.
 ## Start a local workspace
 
 Use a Linux workstation with stable Rust, Node.js LTS, Git and local PostgreSQL 18
-or later. The server uses one local operator per instance. Keep it on loopback.
+or later. The server uses one operator per instance.
 
 1. Create the `airstrike` database on the existing local PostgreSQL service.
    The server applies the [migrations](backend/db/migrations) on startup.
@@ -30,6 +30,15 @@ cargo run --locked -p airstrike
 
 Open http://127.0.0.1:8711/ with the example port. Keep the server running
 while an assessment, campaign or schedule is active.
+
+### Share the workspace on a trusted LAN
+
+By default, only the local computer can connect. To keep local access and
+listen on one LAN address, set `lan_ip` beside `port` in `conf/airstrike.conf`.
+Use the server's private IPv4 address. Restart AirStrike after active work
+finishes. For example, `lan_ip = "192.168.2.10"` adds http://192.168.2.10:8711/.
+Clients share the operator's permissions over HTTP without a login.
+Remove `lan_ip` and restart to restore local access only.
 
 ## Test a product
 

@@ -11,6 +11,7 @@ use sqlx::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    net::Ipv4Addr,
     num::NonZeroU32,
     path::{Path, PathBuf},
 };
@@ -22,6 +23,7 @@ const FILE: &str = "conf/airstrike.conf";
 pub struct Config {
     pub user: String,
     pub port: u16,
+    pub lan_ip: Option<Ipv4Addr>,
     pub scratch: PathBuf,
     pub transport: Connection,
     pub codex_turn_timeout_secs: Option<NonZeroU32>,
@@ -114,6 +116,10 @@ impl Config {
             "{FILE}: invalid user"
         );
         ensure!(cfg.port > 0, "{FILE}: invalid port");
+        ensure!(
+            cfg.lan_ip.is_none_or(|ip| ip.is_private()),
+            "{FILE}: lan_ip must be a private IPv4 address"
+        );
         ensure!(
             cfg.scratch.is_absolute(),
             "{FILE}: scratch requires an absolute directory"
@@ -220,6 +226,19 @@ mod tests {
         ] {
             let error = message(&text);
             assert!(error.contains(FILE) && !error.contains("do-not-print"));
+        }
+    }
+
+    #[test]
+    fn lan_access_requires_an_explicit_private_address() {
+        let parse = |ip: &str| Config::parse(&format!("lan_ip = \"{ip}\"\n{}", sample()));
+        assert!(Config::parse(&sample()).unwrap().lan_ip.is_none());
+        assert_eq!(
+            parse("192.168.2.10").unwrap().lan_ip,
+            Some(Ipv4Addr::new(192, 168, 2, 10))
+        );
+        for address in ["0.0.0.0", "127.0.0.1", "203.0.113.1", "localhost"] {
+            assert!(parse(address).is_err());
         }
     }
 

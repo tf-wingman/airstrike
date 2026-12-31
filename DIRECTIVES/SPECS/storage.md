@@ -10,6 +10,13 @@ Centralize all AirStrike configuration files under `conf/` at the root of the mo
 - If a required value is missing or invalid, identify the file and setting. Do not display its secret value or silently select another service.
 - Versioned catalogs and runtime playbooks are part of the product logic. Product test descriptions, fixtures and report profiles are project records. Keep them with their owners.
 
+## Workspace addresses
+
+Listen on loopback by default. The optional `lan_ip` setting adds one private IPv4
+address on the same port for a trusted LAN. Both addresses use the same workspace
+and operator. There is no separate login. Check the requested host and origin
+against the listener. Keep the database connection local.
+
 ## PostgreSQL
 
 Use the existing local PostgreSQL service. Do not provision another instance for AirStrike.

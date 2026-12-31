@@ -38,4 +38,4 @@ pub async fn start_workers(app: &App) -> anyhow::Result<()> {
 #[cfg(test)]
 mod api_tests;
 mod http;
-pub use http::workspace;
+pub use http::{lan_workspace, workspace};
