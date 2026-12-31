@@ -1,7 +1,7 @@
 use super::{
     EXISTING_PATH, Existing, ExistingSuite,
-    evidence::{Batch, batches},
-    proposal::{References, object},
+    evidence::{Batch, Extract, batches},
+    proposal::object,
     understand::{discover, sources},
 };
 use airstrike_discovery::Inventory;
@@ -16,6 +16,13 @@ use std::{
     sync::Arc,
 };
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Location {
+    path: String,
+    line: usize,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Note {
@@ -27,7 +34,18 @@ struct Note {
     fixtures: Vec<String>,
     checks: Vec<String>,
     limits: Vec<String>,
-    evidence: Vec<String>,
+    evidence: Vec<Location>,
+}
+
+impl Note {
+    fn supported_by(&mut self, excerpts: &[Extract]) -> bool {
+        self.evidence.retain(|e| {
+            excerpts
+                .iter()
+                .any(|s| s.path == e.path && s.lines.contains_key(&e.line))
+        });
+        self.evidence.iter().any(|e| e.path == self.path)
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -37,7 +55,7 @@ struct Review {
     gaps: Vec<String>,
 }
 
-fn schema() -> Value {
+fn schema(assigned: &BTreeSet<(String, String)>) -> Value {
     let text = json!({"type":"string"});
     let list = json!({"type":"array","items":text});
     let choices = IMPLEMENTATIONS
@@ -45,10 +63,14 @@ fn schema() -> Value {
         .map(|m| m.id.as_str())
         .chain(["unknown"])
         .collect::<Vec<_>>();
+    let paths: BTreeSet<_> = assigned.iter().map(|(p, _)| p).collect();
+    let runners: BTreeSet<_> = assigned.iter().map(|(_, r)| r).collect();
+    let location = object(json!({"path":text,"line":{"type":"integer"}}));
     let note = object(json!({
-        "path":text,"runner":text,"owner":text,"executor":text,
+        "path":{"type":"string","enum":paths},"runner":{"type":"string","enum":runners},
+        "owner":text,"executor":text,
         "implementation":{"type":"string","enum":choices},
-        "fixtures":list,"checks":list,"limits":list,"evidence":list
+        "fixtures":list,"checks":list,"limits":list,"evidence":{"type":"array","items":location}
     }));
     object(json!({"suites":{"type":"array","items":note},"gaps":list}))
 }
@@ -61,10 +83,6 @@ async fn review(
 ) -> Result<Review> {
     ensure!(!ctx.stopped(), "Inspection stopped");
     let excerpts = sources(ctx, index.clone(), batch.clone()).await?;
-    let refs = References {
-        sources: &excerpts,
-        ..Default::default()
-    };
     let mut assigned = BTreeSet::new();
     let mut tests = Vec::new();
     for &i in &batch.entries {
@@ -88,17 +106,14 @@ async fn review(
             include_str!("inspect.md"),
             &methods,
             &work,
-            &schema(),
+            &schema(&assigned),
         )
         .await?;
     let mut review: Review = serde_json::from_value(reply)?;
     review.suites.retain_mut(|note| {
-        note.evidence.retain(|e| refs.resolves(e));
-        let direct = note.evidence.iter().any(|e| {
-            e.rsplit_once(':')
-                .is_some_and(|(path, _)| path == note.path)
-        });
-        if direct && assigned.remove(&(note.path.clone(), note.runner.clone())) {
+        if note.supported_by(&excerpts)
+            && assigned.remove(&(note.path.clone(), note.runner.clone()))
+        {
             true
         } else {
             review
@@ -149,7 +164,12 @@ fn enrich(existing: &mut Existing, reviews: Vec<Review>) {
             reconcile(owner, note.owner);
             reconcile(executor, note.executor);
             fixtures.extend(note.fixtures);
-            let refs = note.evidence.join(", ");
+            let refs = note
+                .evidence
+                .iter()
+                .map(|e| format!("{}:{}", e.path, e.line))
+                .collect::<Vec<_>>()
+                .join(", ");
             checks.extend(note.checks.into_iter().map(|s| format!("{s} [{refs}]")));
             limits.extend(note.limits);
             for list in [fixtures, checks, limits] {
@@ -297,6 +317,39 @@ mod tests {
     }
 
     #[test]
+    fn suite_evidence_requires_a_visible_line_from_its_own_file() {
+        let assigned = BTreeSet::from([("test_cart.py".into(), "pytest".into())]);
+        let fields = &schema(&assigned)["properties"]["suites"]["items"]["properties"];
+        assert_eq!(fields["path"]["enum"], json!(["test_cart.py"]));
+        assert_eq!(fields["runner"]["enum"], json!(["pytest"]));
+        assert_eq!(
+            fields["evidence"]["items"]["properties"]["line"]["type"],
+            "integer"
+        );
+        let excerpts = ["test_cart.py", "settings.py"].map(|path| Extract {
+            path: path.into(),
+            lines: BTreeMap::from([(5, "known".into())]),
+            partial: true,
+            continuations: BTreeMap::new(),
+        });
+        let mut note = Note {
+            path: "test_cart.py".into(),
+            evidence: serde_json::from_value(json!([
+                {"path":"settings.py","line":5},{"path":"test_cart.py","line":4}
+            ]))
+            .unwrap(),
+            ..Default::default()
+        };
+        assert!(!note.supported_by(&excerpts));
+        assert_eq!(note.evidence.len(), 1);
+        note.evidence.push(Location {
+            path: note.path.clone(),
+            line: 5,
+        });
+        assert!(note.supported_by(&excerpts));
+    }
+
+    #[test]
     fn review_does_not_change_test_identity_or_create_runtime_evidence() {
         let mut existing = Existing {
             suites: vec![ExistingSuite {
@@ -313,7 +366,10 @@ mod tests {
             path: "list.py".into(),
             runner: "pytest".into(),
             implementation: "cli".into(),
-            evidence: vec!["list.py:9".into()],
+            evidence: vec![Location {
+                path: "list.py".into(),
+                line: 9,
+            }],
             checks: vec!["Lines match.".into()],
             ..Default::default()
         };
