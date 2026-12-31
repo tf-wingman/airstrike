@@ -43,6 +43,44 @@ async fn fixture(db: PgPool) -> (tempfile::TempDir, App, Router, Uuid) {
 
 #[sqlx::test(migrations = "../db/migrations")]
 #[ignore = "requires DATABASE_URL for disposable SQLx databases"]
+async fn an_exhausted_reassessment_keeps_the_plan_and_dependent_stages(db: PgPool) {
+    let (_dir, state, router, project) = fixture(db).await;
+    let path = format!("/api/projects/{project}/workflows");
+    let created = ok(&router, "POST", &path, json!({})).await;
+    let id: Uuid = serde_json::from_value(created["id"].clone()).unwrap();
+    let mut tx = store::lock(&state, project).await.unwrap();
+    let mut flow = store::load(&mut tx, state.account_id, project, id)
+        .await
+        .unwrap();
+    for item in &mut flow.stages[..4] {
+        item.status = Status::Completed;
+        item.base = flow.base.clone();
+        item.revision = flow.head.clone();
+    }
+    flow.turns = flow.budget.max_agent_turns as i32;
+    flow.stages[0].spent = flow.turns;
+    flow.stages[0].allowance = flow.turns;
+    flow.stages[2].gaps.push("Unpriced case".into());
+    flow.save(&mut tx, None).await.unwrap();
+    tx.commit().await.unwrap();
+    let before = ok(&router, "GET", &path, Value::Null).await;
+    for action in ["retry", "changes"] {
+        let request = json!({"action":action, "stage":"scope", "base":flow.head,
+            "assignment_id":flow.stages[2].id,
+            "instruction":if action == "changes" {"Review costs."} else {""}});
+        let (status, response) =
+            send(&router, "POST", &format!("{path}/{id}/control"), request).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(
+            response.to_string().contains("No agent turns"),
+            "{response}"
+        );
+        assert_eq!(before, ok(&router, "GET", &path, Value::Null).await);
+    }
+}
+
+#[sqlx::test(migrations = "../db/migrations")]
+#[ignore = "requires DATABASE_URL for disposable SQLx databases"]
 async fn approval_starts_only_the_reviewed_assignment(db: PgPool) {
     let (_dir, state, router, project) = fixture(db).await;
     let root = format!("/api/projects/{project}");

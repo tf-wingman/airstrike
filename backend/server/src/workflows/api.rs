@@ -388,6 +388,13 @@ impl Command {
         if matches!(self.action, Changes | Steer) && self.instruction.trim().is_empty() {
             return Err(Error::bad("Describe the requested change."));
         }
+        if item.status == Status::Completed
+            && state::free_turns(&flow.stages, flow.budget.max_agent_turns as i32, flow.turns) == 0
+        {
+            return Err(Error::conflict(
+                "No agent turns are available to revise completed work. Wait for active stages or start a new assessment.",
+            ));
+        }
         Ok(())
     }
 }

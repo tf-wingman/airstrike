@@ -163,6 +163,15 @@ pub(super) struct Gates<'a> {
     pub inspect_tests: bool,
 }
 
+pub(super) fn free_turns(stages: &[Assignment], limit: i32, used: i32) -> i32 {
+    let reserved: i32 = stages
+        .iter()
+        .filter(|s| s.status == Running)
+        .map(|s| s.allowance - s.spent)
+        .sum();
+    (limit - used - reserved).max(0)
+}
+
 impl Gates<'_> {
     /// Reserve turns before launching workers. Unspent turns return to the next stage.
     fn allowance(&self, stage: Kind, free: i32) -> i32 {
@@ -180,12 +189,9 @@ impl Gates<'_> {
     /// Return only newly claimed assignments. Human gates apply to a stage once, including
     /// after server restarts. A manual stage start does not authorize the next stage.
     pub fn dispatch(&self, stages: &mut [Assignment]) -> Vec<Uuid> {
-        let mut free = self.max_turns - self.used;
-        let mut available = self.parallel;
-        for s in stages.iter().filter(|s| s.status == Running) {
-            free -= s.allowance - s.spent;
-            available = available.saturating_sub(1);
-        }
+        let mut free = free_turns(stages, self.max_turns, self.used);
+        let running = stages.iter().filter(|s| s.status == Running).count();
+        let mut available = self.parallel.saturating_sub(running);
         let mut claimed = Vec::new();
         for index in 0..stages.len() {
             let kind = stages[index].stage;
@@ -208,7 +214,7 @@ impl Gates<'_> {
                 continue;
             }
             item.base = self.head.to_owned();
-            item.allowance = self.allowance(kind, free.max(0));
+            item.allowance = self.allowance(kind, free);
             item.status = Running;
             item.message = "Preparing the authorized snapshot.".into();
             claimed.push(item.id);
