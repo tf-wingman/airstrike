@@ -3,6 +3,7 @@
 //! The executor supplies authorized selections and supervises processes. This
 //! crate does no I/O and never runs commands from a test repository.
 
+mod discovery;
 mod invocation;
 
 use std::collections::BTreeMap;
