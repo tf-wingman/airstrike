@@ -108,7 +108,9 @@ impl App {
         .bind(&settings.user)
         .fetch_one(&db)
         .await?;
-        let mut codex = Client::new(neutral).transport(settings.transport.into());
+        let mut codex = Client::new(neutral)
+            .workspace(&root)
+            .transport(settings.transport.into());
         if let Some(seconds) = settings.codex_turn_timeout_secs {
             codex = codex.timeout(Duration::from_secs(seconds.get().into()));
         }

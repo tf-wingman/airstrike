@@ -36,7 +36,7 @@ pub fn routes() -> Router<App> {
         .route("/api/projects/{id}/chat/{tid}/control", post(control))
 }
 
-/// An interrupted ephemeral turn never contains a completed proposal.
+/// Codex history cannot authorize an edit after an interrupted Coordinator turn.
 pub async fn start(app: App) -> anyhow::Result<()> {
     sqlx::query(
         "UPDATE coordinator.turn SET status='failed',updated_at=now(),

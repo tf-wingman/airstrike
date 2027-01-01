@@ -135,9 +135,11 @@ pub(super) async fn run(
         return Ok(());
     }
     let (sender, mut events) = mpsc::unbounded_channel();
-    let turn = app
+    let client = app
         .codex
-        .run_controlled(request, Some(sender), Some(control));
+        .clone()
+        .named(&format!("{} · Coordinator · {id}", product.settings.name));
+    let turn = client.run_controlled(request, Some(sender), Some(control));
     // Drain model changes even when the provider closes the turn in the same
     // packet. A rerouted or interrupted turn cannot become an edit.
     let record = async {

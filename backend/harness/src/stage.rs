@@ -385,9 +385,20 @@ impl Stage {
         let (commands, controls) = mpsc::channel(8);
         let slot = self.reserve(commands)?;
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let turn = self
+        let role = match self.name.as_str() {
+            "understand" => "Product discovery",
+            "inspect" => "Existing tests",
+            "scope" => "Test planning",
+            "describe" => "Test design",
+            "implement" => "Test implementation",
+            "maintain" => "Maintenance",
+            other => other,
+        };
+        let client = self
             .client
-            .run_controlled(request, Some(tx), Some(controls));
+            .clone()
+            .named(&format!("{} · {role} · {item}", self.project.name));
+        let turn = client.run_controlled(request, Some(tx), Some(controls));
         tokio::pin!(turn);
         let outcome = loop {
             tokio::select! {
