@@ -14,6 +14,6 @@ Replace the catalog dropdown with three visible tabs. Show the same definitions 
 
 Keep these catalogs with the AirStrike source code. Users and runtime agents can read the entries. Only an AirStrike code change can add, edit or remove an entry.
 
-Keep product findings and decisions separate. **Plan → Inventory** shows what AirStrike found in the product. **Plan → Scope & budget** shows which methods it selected and why.
+Keep product findings and decisions separate. [**Plan → Product Knowledge**](product-knowledge.md) shows what AirStrike found in the product. **Plan → Scope & budget** shows which methods it selected and why.
 
 See [Inventories and product assessment](../SPECS/inventories.md) and [User workspace](../SPECS/workspace.md).
