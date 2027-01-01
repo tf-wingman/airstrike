@@ -264,6 +264,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extra_evidence_updates_only_valid_unbound_reasons() {
+        let first = json!({
+            "case_id":"save","revision":3,"runner":null,"code":"","rows":[],"fixtures":[],
+            "prerequisites":[],"resources":[],"crates":[],"gaps":["Requested the save definition."]
+        });
+        let mut updated = first.clone();
+        updated["gaps"] = json!(["The save function requires a live account."]);
+        let mut rows = [first.clone()];
+        fill_unbound(&mut rows, &json!({"implementations":[updated]}));
+        assert_eq!(rows[0], updated);
+
+        for (field, bad) in [
+            ("revision", json!(4)),
+            ("code", json!("side_effect()")),
+            ("gaps", json!([])),
+            ("gaps", json!(["  "])),
+            ("gaps", json!(["{\"token\":\"example\"}"])),
+            ("gaps", json!([1])),
+        ] {
+            let mut invalid = updated.clone();
+            invalid[field] = bad;
+            let mut rows = [first.clone()];
+            fill_unbound(&mut rows, &json!({"implementations":[invalid]}));
+            assert_eq!(rows[0], first, "{field}");
+        }
+        let mut rows = [first.clone()];
+        fill_unbound(&mut rows, &json!({"implementations":[updated,updated]}));
+        assert_eq!(rows[0], first);
+    }
+
+    #[test]
     fn preserve_absent_checks_as_gaps() {
         let job = Assignment::prepare(sample(), &[], |_| unreachable!()).unwrap();
         let p: Proposal = serde_json::from_value(proposal()).unwrap();
