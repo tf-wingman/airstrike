@@ -2,9 +2,11 @@
 
 ## Confirmed behavior
 
-Users can inspect every built-in inventory in **Plan → Catalogs**. Show the same definitions that AirStrike uses, including entries that the agents did not select for the current product.
+Move **Catalogs** out of **Plan**. Give it a top-level navigation item alongside **Products** and **My Profile**. Users can open it before they add or select a product. Keep **Plan**, **Suites** and **Runs** under the selected product.
 
-| Catalog | What the user can learn |
+Replace the catalog dropdown with three visible tabs. Show the same definitions that AirStrike uses, including entries that no agent has selected.
+
+| Tab | What the user can learn |
 | --- | --- |
 | Product analysis questions | What the agent asks, when the question applies, which evidence it needs and when it can stop. |
 | Testing methods | What each method tests, when to use it and which inputs it needs. |
