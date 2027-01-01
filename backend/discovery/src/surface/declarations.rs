@@ -27,13 +27,25 @@ static SQL: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static RPC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^rpc\s+(\w+)\s*\(").unwrap());
+static JAVA_NON_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"//[^\n]*|(?s:/\*.*?\*/|""".*?""")|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'"#)
+        .unwrap()
+});
 
-pub(super) fn inspect(file: &mut Source<'_>, lang: &str) {
+pub(super) fn inspect(file: &mut Source<'_>, lang: &str, source: &str) {
+    // Ignore braces in comments and literals while keeping evidence line numbers.
+    let java = (lang == "java").then(|| {
+        JAVA_NON_CODE.replace_all(source, |c: &regex::Captures<'_>| {
+            format!(" {}", "\n".repeat(c[0].matches('\n').count()))
+        })
+    });
+    let mut depth = 0usize;
+    let mut parents = Vec::new();
     let mut owner = String::new();
-    for i in 0..file.lines.len() {
+    for (i, raw) in java.as_deref().unwrap_or(source).lines().enumerate() {
         let line = i + 1;
-        let text = file.lines[i].trim();
-        if text.is_empty() || text.starts_with(['#', '/', '*', '-']) {
+        let text = raw.trim();
+        if text.is_empty() || (lang != "java" && text.starts_with(['#', '/', '*', '-'])) {
             continue;
         }
         let hidden = text
@@ -69,7 +81,7 @@ pub(super) fn inspect(file: &mut Source<'_>, lang: &str) {
                 file.op(line, "interface", &c[1], &c[1], vec![]);
             }
         } else if matches!(lang, "c" | "cpp" | "objective-c") {
-            if file.lines[i].starts_with(char::is_whitespace) || text.starts_with("return ") {
+            if raw.starts_with(char::is_whitespace) || text.starts_with("return ") {
                 continue;
             }
             if let Some(c) = NATIVE.captures(text) {
@@ -85,6 +97,9 @@ pub(super) fn inspect(file: &mut Source<'_>, lang: &str) {
                 }
             }
         } else if let Some(c) = TYPE.captures(text) {
+            if lang == "java" {
+                parents.push((depth, std::mem::take(&mut owner)));
+            }
             owner = c[2].to_owned();
             file.symbol(line, &c[1], &owner);
             if !hidden && (lang != "java" || text.starts_with("public ")) {
@@ -123,12 +138,59 @@ pub(super) fn inspect(file: &mut Source<'_>, lang: &str) {
                 }
             }
         }
+        if lang == "java" {
+            for ch in text.bytes() {
+                match ch {
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth = depth.saturating_sub(1);
+                        if let Some((_, parent)) = parents.pop_if(|(d, _)| *d == depth) {
+                            owner = parent;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{Inventory, surface::Calls};
+
+    #[test]
+    fn java_restores_the_enclosing_owner_after_nested_types() {
+        let source = r#"
+public class Editor {
+    private record Reply(int status) {}
+    public void open() {}
+    public static class Options
+    {
+        private String marker = "}"; // }
+        /* }
+        } */
+        public void reset() { if (true) {} }
+    }
+    public void save() {}
+}
+"#;
+        let mut calls = Calls::default();
+        let mut index = Inventory::default();
+        calls.index(&mut index, "Editor.java", "java", source);
+        calls.finish(&mut index);
+        let names: Vec<_> = index.surfaces.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Editor",
+                "Editor.open",
+                "Options",
+                "Options.reset",
+                "Editor.save"
+            ]
+        );
+    }
 
     #[test]
     fn declaration_hints_exclude_private_helpers() {

@@ -55,7 +55,7 @@ impl Calls {
             "javascript" | "typescript" | "vue" | "svelte" => web::inspect(&mut file),
             "slint" | "qml" => ui::inspect(&mut file, text),
             "markup" => file.gap(1, "markup requires interface review"),
-            _ => declarations::inspect(&mut file, lang),
+            _ => declarations::inspect(&mut file, lang, text),
         }
     }
 
