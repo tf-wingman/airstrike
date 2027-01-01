@@ -87,6 +87,14 @@ new agent turn. Partial replies and steered turns are ineligible. The server
 clears these temporary files after delivery or when a new assessment replaces
 the workflow. A stage retry cannot start a test run.
 
+## Find agent conversations
+
+Open the AirStrike checkout in Codex and search history for `AirStrike ·`.
+Each new thread title includes the product, stage and work item. Coordinator
+titles include the product and request ID. A saved conversation can contain
+the assignment prompt, source excerpts and agent reply. It does not give
+access to private model reasoning. Earlier temporary threads cannot be restored.
+
 ## Execution limits
 
 The [executor](backend/executor/README.md) collects and runs selected tests with

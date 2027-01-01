@@ -29,12 +29,20 @@ Select only the context needed for the assignment. Keep an index of omitted evid
 1. The user sets up and starts local Codex. The backend uses its app-server connection when an agent has work. Leave installation, startup and environment verification to the user.
 2. Send `initialize`, wait for success and send `initialized`. Use the protocol definitions for the installed Codex version.
 3. Request **GPT-6.1 Sol** with model ID `gpt-6.1-sol` and reasoning effort `high`. If the request fails, show the error for that assignment. Never select a replacement silently.
-4. Use `thread/start` for a fresh independent assignment. Give each Coordinator conversation a separate thread. Resume only the same authorized task. Keep the product, worker, request, thread and turn IDs associated.
+4. Use `thread/start` with `ephemeral: false` for each independent assignment and Coordinator request. Resume only the same authorized task. Keep the product, worker, request, thread and turn IDs associated.
 5. Send `turn/start` with the assigned model, effort, restricted workspace and input. Supply `outputSchema` on each turn that must return a structured record.
 6. Show streamed progress separately from saved output. Wait for the matching `turn/completed` event. Require completed status and validate the returned record before applying it. Preserve interruption and failure details.
 7. For an authorized clarification of an active turn, use `turn/steer` with the matching `expectedTurnId`. If the turn ended, do not apply the message to a different job. Use `turn/interrupt` to stop a turn. A stop cannot reverse a completed action.
 
 Record the effective model and any `model/rerouted` event. Hold output from an unexpected model for review. Reconcile uncertain outcomes after a disconnect before retrying. Never treat a partial streamed message as a saved decision.
+
+## Codex history
+
+Use the AirStrike repository root as the thread workspace. Start the client process in private scratch space. Keep the thread read-only, disable its execution environments and external tools, and exclude project instructions.
+
+Before the first turn, set the title to `AirStrike · <product> · <stage> · <work item>`. For chat, use `AirStrike · <product> · Coordinator · <request ID>`. Keep prompts and evidence out of titles.
+
+Codex stores conversation history separately from AirStrike's validated outputs and temporary recovery files. A change in Codex history cannot change an accepted case, a saved result or a workflow decision.
 
 ## Roles and enforcement
 
