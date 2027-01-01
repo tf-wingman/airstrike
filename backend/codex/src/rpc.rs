@@ -118,12 +118,16 @@ impl Rpc {
         Self::new(Wire::lines(Box::new(stream)), None)
     }
 
-    pub async fn initialize(&mut self) -> Result<()> {
-        self.call("initialize", json!({
+    pub async fn initialize(&mut self) -> Result<std::path::PathBuf> {
+        let server = self.call("initialize", json!({
             "clientInfo": {"name":"airstrike","title":"AirStrike","version":env!("CARGO_PKG_VERSION")},
             "capabilities": {"experimentalApi":true}
         })).await?;
-        self.wire.write(json!({"method":"initialized"})).await
+        self.wire.write(json!({"method":"initialized"})).await?;
+        Ok(server["codexHome"]
+            .as_str()
+            .context("Missing Codex home")?
+            .into())
     }
 
     pub async fn send(&mut self, method: &str, params: Value) -> Result<u64> {

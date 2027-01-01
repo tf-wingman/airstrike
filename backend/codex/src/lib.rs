@@ -27,6 +27,8 @@ pub enum Transport {
 #[derive(Clone)]
 pub struct Client {
     cwd: PathBuf,
+    workspace: PathBuf,
+    title: String,
     program: PathBuf,
     transport: Transport,
     timeout: Duration,
@@ -136,12 +138,33 @@ type Controls = Option<mpsc::Receiver<Control>>;
 impl Client {
     /// Use an existing absolute scratch directory outside the product and test repositories.
     pub fn new(cwd: impl Into<PathBuf>) -> Self {
+        let cwd = cwd.into();
         Self {
-            cwd: cwd.into(),
+            workspace: cwd.clone(),
+            cwd,
+            title: "AirStrike · Assignment".into(),
             program: "codex".into(),
             transport: Transport::Proxy,
             timeout: Duration::from_secs(1800),
         }
+    }
+
+    /// Associate saved conversations with the checkout. The process still starts in scratch.
+    pub fn workspace(mut self, root: impl Into<PathBuf>) -> Self {
+        self.workspace = root.into();
+        self
+    }
+
+    /// Use assignment labels only. Never derive a sidebar title from the prompt.
+    pub fn named(mut self, label: &str) -> Self {
+        let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !label.is_empty() {
+            self.title = format!(
+                "AirStrike · {}",
+                label.chars().take(160).collect::<String>()
+            );
+        }
+        self
     }
 
     pub fn program(mut self, path: impl Into<PathBuf>) -> Self {
@@ -162,8 +185,8 @@ impl Client {
     /// Open one isolated thread for one authorized conversation.
     pub async fn session(&self, instructions: impl Into<String>) -> Result<Session> {
         ensure!(
-            self.cwd.is_absolute(),
-            "Codex needs an absolute scratch directory"
+            self.cwd.is_absolute() && self.workspace.is_absolute(),
+            "Codex needs absolute scratch and workspace paths"
         );
         let instructions = instructions.into();
         timeout(self.timeout.min(Duration::from_secs(60)), async {
@@ -191,6 +214,24 @@ impl Client {
     }
 }
 
+async fn disabled_servers(rpc: &mut Rpc, workspace: &std::path::Path) -> Result<Value> {
+    let settings = rpc
+        .call(
+            "config/read",
+            json!({
+                "cwd":workspace, "includeLayers":false, "excludeOrigins":true
+            }),
+        )
+        .await?;
+    let mut servers = json!({});
+    if let Some(configured) = settings["config"]["mcp_servers"].as_object() {
+        for name in configured.keys() {
+            servers[name] = json!({"enabled":false});
+        }
+    }
+    Ok(servers)
+}
+
 /// A single conversational context with fixed instructions and sequential turns.
 pub struct Session {
     rpc: Rpc,
@@ -203,20 +244,33 @@ pub struct Session {
 
 impl Session {
     async fn start(client: &Client, mut rpc: Rpc, instructions: String) -> Result<Self> {
-        rpc.initialize().await?;
+        let home = rpc.initialize().await?;
+        // Codex only supports isolatedDynamicTools on temporary threads. Disable
+        // inherited servers by name because an empty table merges with local settings.
+        let servers = disabled_servers(&mut rpc, &client.workspace).await?;
         let started = rpc
             .call(
                 "thread/start",
                 json!({
-                    "cwd": client.cwd,
+                    "cwd": client.workspace,
                     "model": MODEL,
                     "allowProviderModelFallback": false,
-                    "config": {"model_reasoning_effort": EFFORT},
+                    "config": {
+                        "model_reasoning_effort": EFFORT,
+                        "project_doc_max_bytes": 0,
+                        "web_search": "disabled",
+                        "memories": {"generate_memories":false, "use_memories":false},
+                        "mcp_servers": servers,
+                        "features": {
+                            "apps":false, "plugins":false, "hooks":false, "shell_tool":false,
+                            "code_mode":false, "js_repl":false, "multi_agent":false,
+                            "multi_agent_v2":false, "image_generation":false,
+                            "browser_use":false, "computer_use":false
+                        }
+                    },
                     "baseInstructions": POLICY,
                     "developerInstructions": instructions,
-                    "ephemeral": true,
-                    "isolatedDynamicTools": true,
-                    "dynamicTools": [],
+                    "ephemeral": false,
                     "environments": [],
                     "approvalPolicy": "never",
                     "sandbox": "read-only"
@@ -224,15 +278,21 @@ impl Session {
             )
             .await?;
         ensure!(
-            started["isolatedDynamicTools"] == true
-                && started["thread"]["ephemeral"] == true
+            started["thread"]["ephemeral"] == false
+                && started["thread"]["cwd"] == json!(client.workspace)
+                && started["thread"]["environments"] == json!([])
                 && started["instructionSources"]
                     .as_array()
-                    .is_some_and(Vec::is_empty)
+                    .is_some_and(|paths| {
+                        paths.iter().all(|path| {
+                            path == &json!(home.join("AGENTS.md"))
+                                || path == &json!(home.join("AGENTS.override.md"))
+                        })
+                    })
                 && started["approvalPolicy"] == "never"
                 && started["sandbox"]["type"] == "readOnly"
                 && started["sandbox"]["networkAccess"] == false,
-            "Codex did not confirm an isolated ephemeral thread"
+            "Codex did not confirm a saved, restricted thread in the AirStrike workspace"
         );
         ensure!(
             started["model"] == MODEL && started["reasoningEffort"] == EFFORT,
@@ -241,6 +301,26 @@ impl Session {
             started["reasoningEffort"]
         );
         let thread = identifier(&started["thread"])?;
+        let status = rpc
+            .call(
+                "mcpServerStatus/list",
+                json!({
+                    "threadId": thread, "limit": 100, "detail": "toolsAndAuthOnly"
+                }),
+            )
+            .await?;
+        ensure!(
+            status["nextCursor"].is_null()
+                && status["data"].as_array().is_some_and(|servers| servers
+                    .iter()
+                    .all(|server| server["runtimeStatus"] == "disabled")),
+            "Codex did not disable all MCP servers for this thread"
+        );
+        rpc.call(
+            "thread/name/set",
+            json!({"threadId":thread, "name":client.title}),
+        )
+        .await?;
         Ok(Self {
             rpc,
             instructions,

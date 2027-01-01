@@ -45,37 +45,78 @@ impl Mock {
         self.0.send(msg.to_string()).await.unwrap();
     }
 
-    async fn start(mut modify: impl FnMut(&mut Value)) -> (Result<Session>, Self) {
+    async fn start(modify: impl FnMut(&mut Value)) -> (Result<Session>, Self) {
+        Self::start_with_server(modify, "disabled").await
+    }
+
+    async fn start_with_server(
+        mut modify: impl FnMut(&mut Value),
+        status: &str,
+    ) -> (Result<Session>, Self) {
         let (a, b) = duplex(64 * 1024);
         let mut server = Self(Framed::new(b, LinesCodec::new()));
-        let client = Client::new("/neutral").timeout(Duration::from_secs(3));
+        let client = Client::new("/neutral")
+            .workspace("/checkout")
+            .named("Example\n ·  Scope · scope-7")
+            .timeout(Duration::from_secs(3));
         let mut thread = json!({
-            "thread":{"id":"ours","ephemeral":true},
-            "isolatedDynamicTools":true, "instructionSources":[],
+            "thread":{"id":"ours","ephemeral":false,"cwd":"/checkout","environments":[]},
+            "instructionSources":["/codex/AGENTS.md"],
             "approvalPolicy":"never","sandbox":{"type":"readOnly","networkAccess":false},
             "model":MODEL,"reasoningEffort":EFFORT
         });
         modify(&mut thread);
-        server.write(json!({"id":1,"result":{}})).await;
-        server.write(json!({"id":2,"result":thread})).await;
+        server
+            .write(json!({"id":1,"result":{"codexHome":"/codex"}}))
+            .await;
+        server.write(json!({"id":2,"result":{"config":{"mcp_servers":{"external":{"command":"unused"}}}}})).await;
+        server.write(json!({"id":3,"result":thread})).await;
+        server
+            .write(json!({"id":4,"result":{"data":[{"runtimeStatus":status}],"nextCursor":null}}))
+            .await;
+        server.write(json!({"id":5,"result":{}})).await;
         let session = Session::start(&client, Rpc::mock(a), "designer".into()).await;
         let init = server.read("initialize").await;
         assert_eq!(init["params"]["capabilities"]["experimentalApi"], true);
         server.read("initialized").await;
+        assert_eq!(
+            server.read("config/read").await["params"]["cwd"],
+            "/checkout"
+        );
         let request = server.read("thread/start").await;
         let p = &request["params"];
         assert_eq!(p["developerInstructions"], "designer");
-        assert_eq!(p["isolatedDynamicTools"], true);
-        assert_eq!(p["dynamicTools"], json!([]));
+        assert_eq!(p["cwd"], "/checkout");
+        assert!(p.get("isolatedDynamicTools").is_none());
+        assert!(p.get("dynamicTools").is_none());
+        assert_eq!(
+            p["config"]["mcp_servers"],
+            json!({"external":{"enabled":false}})
+        );
+        assert_eq!(p["config"]["features"]["shell_tool"], false);
+        assert_eq!(p["config"]["web_search"], "disabled");
+        assert_eq!(p["config"]["project_doc_max_bytes"], 0);
         assert_eq!(p["environments"], json!([]));
         assert_eq!(p["allowProviderModelFallback"], false);
-        assert_eq!(p["ephemeral"], true);
+        assert_eq!(p["ephemeral"], false);
         assert_eq!(p["sandbox"], "read-only");
+        if session.is_ok() {
+            assert_eq!(
+                server.read("mcpServerStatus/list").await["params"]["threadId"],
+                "ours"
+            );
+            assert_eq!(
+                server.read("thread/name/set").await["params"],
+                json!({
+                    "threadId":"ours", "name":"AirStrike · Example · Scope · scope-7"
+                })
+            );
+        }
         (session, server)
     }
 
     async fn turn(&mut self) {
-        self.write(json!({"id":3,"result":{"turn":{"id":"current","status":"inProgress"}}}))
+        self.write(json!({"id":6,"result":{"turn":{"id":"current","status":"inProgress"}}}))
             .await;
     }
 
@@ -117,15 +158,32 @@ fn request() -> Request {
 
 #[tokio::test]
 async fn isolate_before_sending_evidence() {
+    assert!(
+        Mock::start_with_server(|_| {}, "connected")
+            .await
+            .0
+            .is_err()
+    );
     for (key, value) in [
-        ("isolatedDynamicTools", json!(false)),
-        ("instructionSources", json!(["AGENTS.md"])),
+        ("instructionSources", json!(["/checkout/AGENTS.md"])),
         ("model", json!("different")),
         ("reasoningEffort", json!("low")),
         ("sandbox", json!({"type":"dangerFullAccess"})),
     ] {
         assert!(
             Mock::start(|reply| reply[key] = value.clone())
+                .await
+                .0
+                .is_err()
+        );
+    }
+    for (key, value) in [
+        ("ephemeral", json!(true)),
+        ("cwd", json!("/other")),
+        ("environments", json!([{"id":"local"}])),
+    ] {
+        assert!(
+            Mock::start(|reply| reply["thread"][key] = value.clone())
                 .await
                 .0
                 .is_err()
@@ -306,13 +364,30 @@ async fn live_isolated_json_turn() -> Result<()> {
     for transport in [Transport::Proxy, Transport::Stdio] {
         let req =
             Request::new("Reply with a JSON object.", r#"Return {"ok":true}."#).schema(schema());
-        let reply = Client::new(scratch.path())
+        let client = Client::new(scratch.path())
+            .workspace(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .ancestors()
+                    .nth(2)
+                    .unwrap(),
+            )
+            .named("Synthetic connection test")
             .transport(transport)
-            .timeout(Duration::from_secs(90))
-            .run(req)
-            .await?;
+            .timeout(Duration::from_secs(90));
+        let reply = client.run(req).await?;
         assert_eq!(reply.model, MODEL);
         assert_eq!(reply.json, Some(json!({"ok":true})));
+        let mut rpc = Rpc::connect(&client).await?;
+        rpc.initialize().await?;
+        let saved = rpc
+            .call("thread/read", json!({"threadId":reply.thread_id}))
+            .await?;
+        assert_eq!(saved["thread"]["ephemeral"], false);
+        assert_eq!(saved["thread"]["cwd"], json!(client.workspace));
+        assert_eq!(
+            saved["thread"]["name"],
+            "AirStrike · Synthetic connection test"
+        );
     }
     Ok(())
 }
@@ -355,7 +430,7 @@ async fn reuse_a_conversation_without_reusing_an_earlier_answer() {
     let first = session.turn(request(), None, None).await.unwrap();
     server.read("turn/start").await;
     server
-        .write(json!({"id":4,"result":{"turn":{"id":"next"}}}))
+        .write(json!({"id":7,"result":{"turn":{"id":"next"}}}))
         .await;
     server.answer(r#"{"ok":false}"#).await;
     server.done("completed").await;
